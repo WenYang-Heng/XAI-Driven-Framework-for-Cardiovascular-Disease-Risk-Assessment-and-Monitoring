@@ -18,6 +18,7 @@ type DialogProps = {
 /** Modal dialog: traps focus, closes on Escape or backdrop click, and returns focus to the opener. */
 export function Dialog({ open, onClose, title, description, children, placement = "center" }: DialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   const titleId = useId();
   const descriptionId = useId();
@@ -32,7 +33,8 @@ export function Dialog({ open, onClose, title, description, children, placement 
     if (!panel) return;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const focusables = () => Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE));
-    (focusables()[0] ?? panel).focus();
+    // Prefer the first control in the body (e.g. a form field) over the header's close button.
+    (bodyRef.current?.querySelector<HTMLElement>(FOCUSABLE) ?? focusables()[0] ?? panel).focus();
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -110,7 +112,9 @@ export function Dialog({ open, onClose, title, description, children, placement 
             <X className="h-5 w-5" />
           </button>
         </div>
-        <div className="mt-5">{children}</div>
+        <div ref={bodyRef} className="mt-5">
+          {children}
+        </div>
       </div>
     </div>,
     document.body,
