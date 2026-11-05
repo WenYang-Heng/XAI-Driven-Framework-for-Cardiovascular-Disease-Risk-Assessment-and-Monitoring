@@ -836,7 +836,7 @@ function PatientSidebar({
   onChange: (tab: PatientTab) => void;
 }) {
   return (
-    <aside className="sticky top-0 z-20 flex h-auto flex-col gap-5 border-b border-slate-200 bg-white px-4 py-5 text-slate-950 lg:h-screen lg:border-b-0 lg:border-r">
+    <aside className="z-20 flex h-auto flex-col gap-5 border-b border-slate-200 bg-white px-4 py-5 text-slate-950 lg:sticky lg:top-0 lg:h-screen lg:border-b-0 lg:border-r">
       <div className="rounded-[22px] bg-slate-950 p-5 text-white">
         <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-cyan-400/20 text-cyan-200">
           <Activity className="h-6 w-6" />
