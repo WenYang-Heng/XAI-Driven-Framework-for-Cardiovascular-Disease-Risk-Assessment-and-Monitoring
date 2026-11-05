@@ -3,6 +3,7 @@ import {
   Activity,
   ArrowRight,
   Bell,
+  CalendarDays,
   ClipboardList,
   HeartPulse,
   LogOut,
@@ -15,6 +16,7 @@ import { Button } from "../../components/ui/Button";
 import { Card, CardHeader } from "../../components/ui/Card";
 import { API_BASE_URL } from "../domain-expert/constants";
 import { ActionPlanPage } from "./action-plan/ActionPlanPage";
+import { AppointmentsPage } from "./appointments/AppointmentsPage";
 import { AssessmentHistoryPage, type AssessmentHistoryItem, type PatientExplanation, type XaiTopFactor } from "./assessment-history/AssessmentHistoryPage";
 import { RiskAssessment as PatientRiskAssessment } from "./assessment/RiskAssessment";
 import { ChatbotContextProvider, useChatbotContext, type ChatbotPageContext } from "./chatbot/ChatbotContext";
@@ -29,6 +31,7 @@ type PatientTab =
   | "action"
   | "simulator"
   | "reminders"
+  | "appointments"
   | "navigator";
 
 type StatusTone = "green" | "amber" | "red";
@@ -102,6 +105,7 @@ const navItems: NavItem[] = [
   { id: "action", label: "Action Plan", icon: ClipboardList },
   { id: "simulator", label: "What-If Simulator", icon: TrendingDown },
   { id: "reminders", label: "Reminders", icon: Bell },
+  { id: "appointments", label: "Appointments", icon: CalendarDays },
 ];
 
 const riskFactors: RiskFactor[] = [
@@ -800,6 +804,9 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
             ) : null}
             {activePage === "reminders" ? (
               <RemindersPage userId={userId} reminders={reminders} onRefresh={refreshReminders} />
+            ) : null}
+            {activePage === "appointments" ? (
+              <AppointmentsPage userId={userId} fullName={currentUser?.fullName} />
             ) : null}
             {activePage === "navigator" ? <CareNavigator /> : null}
             </div>
