@@ -7,6 +7,8 @@ import { NewAssessment } from './components/NewAssessment';
 import { AssessmentResult, BatchAssessmentResult } from './components/Results';
 import { BatchXaiWorkspace, XaiWorkspace } from './components/Xai';
 import { AssessmentHistory } from './components/History';
+import { SchedulePage } from './schedule/SchedulePage';
+import { MyPatientsPage } from './schedule/patients/MyPatientsPage';
 import { getValidationSummary } from './validation';
 
 export function DomainExpertDashboard({
@@ -447,6 +449,8 @@ export function DomainExpertDashboard({
                 }}
               />
             ) : null}
+            {activeTab === "schedule" ? <SchedulePage doctorUserId={userId} /> : null}
+            {activeTab === "patients" ? <MyPatientsPage doctorUserId={userId} /> : null}
           </div>
         </section>
       </div>

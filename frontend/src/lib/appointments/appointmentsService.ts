@@ -25,6 +25,8 @@ import type {
 
 export type * from "./types";
 export { AppointmentError, errorMessage, isAppointmentError } from "./errors";
+/** Pure helper (no data access) used to shade working hours in the doctor's calendar. */
+export { getWorkingRanges } from "./slots";
 
 export const isMockAppointments = (import.meta.env?.VITE_USE_MOCK_APPOINTMENTS ?? "true") !== "false";
 

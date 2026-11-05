@@ -1,4 +1,4 @@
-import { BarChart3, Brain, ClipboardList, Gauge, History } from "lucide-react";
+import { BarChart3, Brain, CalendarDays, ClipboardList, Gauge, History, Users } from "lucide-react";
 import type {
   AssessmentModel,
   MainTab,
@@ -50,6 +50,18 @@ export const tabMeta: Record<
     title: "Assessment History",
     subtitle: "View saved assessment records and reopen previous XAI reports.",
     icon: History,
+  },
+  schedule: {
+    title: "Schedule",
+    subtitle:
+      "See your sessions and manage when patients can book. Uses demo data until the appointments service is connected.",
+    icon: CalendarDays,
+  },
+  patients: {
+    title: "My Patients",
+    subtitle:
+      "Patients assigned to you for appointments, with their next session. Uses demo data until the appointments service is connected.",
+    icon: Users,
   },
 };
 

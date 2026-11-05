@@ -2,7 +2,9 @@ export type MainTab =
   | "new"
   | "result"
   | "xai"
-  | "history";
+  | "history"
+  | "schedule"
+  | "patients";
 
 export type XaiTab = "overview" | "shap" | "lime" | "comparison";
 
