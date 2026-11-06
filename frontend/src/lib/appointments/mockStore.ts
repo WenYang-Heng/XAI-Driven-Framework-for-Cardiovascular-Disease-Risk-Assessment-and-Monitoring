@@ -1,7 +1,7 @@
 import { differenceInCalendarDays, parseISO } from "date-fns";
 import { createSeedData, type MockState } from "./mockData";
 
-export const MOCK_STORAGE_KEY = "cardioxai.mock.appointments.v1";
+export const MOCK_STORAGE_KEY = "cardioxai.mock.appointments.v3";
 
 /** Seed dates are relative to the day they were created; reseed after this many days so the demo stays current. */
 const MAX_SEED_AGE_DAYS = 7;

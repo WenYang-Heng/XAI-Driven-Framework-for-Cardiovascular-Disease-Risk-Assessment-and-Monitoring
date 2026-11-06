@@ -26,7 +26,7 @@ export function TimeSlotGroups({ slots, selected, onSelect }: TimeSlotGroupsProp
               <Icon aria-hidden="true" className="h-4 w-4 text-slate-400" />
               {label}
             </p>
-            <div className="mt-2 flex flex-wrap gap-2">
+            <div className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(6rem,1fr))] gap-2">
               {group.map((slot) => {
                 const isSelected = selected?.starts_at === slot.starts_at;
                 return (
@@ -35,9 +35,9 @@ export function TimeSlotGroups({ slots, selected, onSelect }: TimeSlotGroupsProp
                     type="button"
                     aria-pressed={isSelected}
                     onClick={() => onSelect(slot)}
-                    className={`min-h-11 min-w-24 rounded-full px-4 text-sm font-semibold transition focus:outline-none focus:ring-4 focus:ring-cyan-100 ${
+                    className={`min-h-11 rounded-full px-3 text-sm font-semibold transition focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100 ${
                       isSelected
-                        ? "bg-cyan-600 text-white shadow-lg shadow-cyan-600/20"
+                        ? "border border-cyan-600 bg-cyan-600 text-white"
                         : "border border-slate-200 bg-white text-slate-700 hover:border-cyan-300 hover:text-cyan-700"
                     }`}
                   >

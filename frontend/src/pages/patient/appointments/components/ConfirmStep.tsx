@@ -1,9 +1,10 @@
+import { CalendarCheck } from "lucide-react";
 import { Button } from "../../../../components/ui/Button";
 import { Card } from "../../../../components/ui/Card";
 import { Notice } from "../../../../components/ui/Notice";
-import { formatLongDate, formatTimeRange } from "../../../../components/scheduling/format";
-import { MODE_META } from "../../../../components/scheduling/labels";
+import { formatLongDate, formatTime } from "../../../../components/scheduling/format";
 import type { Appointment, MyDoctor, Slot } from "../../../../lib/appointments/appointmentsService";
+import { AppointmentSummary } from "./AppointmentSummary";
 import type { VisitDetails } from "./visitDetails";
 
 type ConfirmStepProps = {
@@ -14,50 +15,67 @@ type ConfirmStepProps = {
   submitting: boolean;
   error: string | null;
   onBack: () => void;
+  onCancel: () => void;
   onConfirm: () => void;
 };
 
-export function ConfirmStep({ myDoctor, details, slot, original, submitting, error, onBack, onConfirm }: ConfirmStepProps) {
+/** Appointment-card style review: doctor header, details grid, actions in the footer. */
+export function ConfirmStep({
+  myDoctor,
+  details,
+  slot,
+  original,
+  submitting,
+  error,
+  onBack,
+  onCancel,
+  onConfirm,
+}: ConfirmStepProps) {
   const { doctor, policy } = myDoctor;
-  const items = [
-    { label: original ? "New date" : "Date", value: formatLongDate(slot.starts_at) },
-    { label: "Time", value: `${formatTimeRange(slot.starts_at, slot.ends_at)} (${policy.slot_minutes} min)` },
-    { label: "Doctor", value: `${doctor.full_name}, ${doctor.specialty}` },
-    {
-      label: "Where",
-      value: details.mode === "video" ? "Video call" : `${doctor.clinic_name}, ${doctor.clinic_address}`,
-    },
-    { label: "Visit type", value: MODE_META[details.mode].label },
-    { label: "Reason", value: details.reason.trim() },
-    ...(details.patient_notes.trim() ? [{ label: "Your notes", value: details.patient_notes.trim() }] : []),
-  ];
 
   return (
-    <Card className="grid gap-6 p-5 sm:p-6">
-      <dl className="grid gap-4 sm:grid-cols-2">
-        {items.map((item) => (
-          <div key={item.label} className="grid gap-1">
-            <dt className="text-xs font-semibold uppercase tracking-wide text-slate-400">{item.label}</dt>
-            <dd className="break-words text-sm font-medium text-slate-800">{item.value}</dd>
-          </div>
-        ))}
-      </dl>
+    <Card className="w-full overflow-hidden">
+      <AppointmentSummary
+        doctor={doctor}
+        mode={details.mode}
+        startsAt={slot.starts_at}
+        endsAt={slot.ends_at}
+        durationMinutes={policy.slot_minutes}
+        dateLabel={original ? "New date" : "Date"}
+      >
+        {original ? (
+          <p className="mt-5 text-sm text-slate-500">
+            Replaces{" "}
+            <span className="line-through">
+              {formatLongDate(original.starts_at)}, {formatTime(original.starts_at)}
+            </span>
+            . Your current booking is released once the new time is confirmed.
+          </p>
+        ) : (
+          <p className="mt-5 text-sm text-slate-500">
+            You can reschedule or cancel online up to {policy.cancel_cutoff_hours} hours before the session.
+          </p>
+        )}
 
-      <Notice>
-        {original
-          ? "Your current booking will be released once the new time is confirmed."
-          : `You can reschedule or cancel online up to ${policy.cancel_cutoff_hours} hours before the session.`}
-      </Notice>
+        <div aria-live="assertive">{error ? <Notice tone="danger" className="mt-4">{error}</Notice> : null}</div>
+      </AppointmentSummary>
 
-      <div aria-live="assertive">{error ? <Notice tone="danger">{error}</Notice> : null}</div>
-
-      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      <div className="flex flex-col gap-2 p-5 sm:flex-row sm:items-center sm:gap-3 sm:p-6">
+        <Button onClick={onConfirm} disabled={submitting} className="gap-2">
+          <CalendarCheck aria-hidden="true" className="h-4 w-4" />
+          {submitting ? "Confirming…" : original ? "Confirm new time" : "Confirm booking"}
+        </Button>
         <Button variant="secondary" onClick={onBack} disabled={submitting}>
           Change time
         </Button>
-        <Button onClick={onConfirm} disabled={submitting}>
-          {submitting ? "Confirming…" : original ? "Confirm new time" : "Confirm booking"}
-        </Button>
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={submitting}
+          className="min-h-11 rounded-2xl px-4 text-sm font-semibold text-red-700 transition hover:bg-red-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-red-100 disabled:opacity-50"
+        >
+          {original ? "Keep current booking" : "Cancel"}
+        </button>
       </div>
     </Card>
   );

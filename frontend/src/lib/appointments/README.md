@@ -5,7 +5,7 @@ Doctor–patient appointment booking currently runs entirely in the browser on f
 ## Mock mode
 
 - Controlled by `VITE_USE_MOCK_APPOINTMENTS` in `frontend/.env` (default `true`). Set it to `false` once the real API exists. Until then, every service call throws `AppointmentError("NOT_IMPLEMENTED")`.
-- Demo data lives in memory and is mirrored to `localStorage` under **`cardioxai.mock.appointments.v1`**:
+- Demo data lives in memory and is mirrored to `localStorage` under **`cardioxai.mock.appointments.v3`**:
   - A patient can book, log out, and a doctor in the same browser sees the booking.
   - Data is per browser. Other devices and other people never see it.
   - It is reseeded when storage is empty, unreadable, or more than 7 days old, because seed dates are relative to the day they were created.
