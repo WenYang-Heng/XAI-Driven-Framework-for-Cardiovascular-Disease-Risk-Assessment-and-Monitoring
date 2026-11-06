@@ -57,20 +57,25 @@ async def generate_chatbot_message(
     normalised_context = _compact_page_context(page_context or {"page": "unknown"})
     history = conversation_history[-MAX_HISTORY_MESSAGES:]
     suggested_questions = _contextual_suggested_questions(normalised_context)
-    retrieved_knowledge = chatbot_rag_service.retrieve_knowledge(message, normalised_context)
+    previous_user_message = next((item.content for item in reversed(history) if item.role == "user"), None)
+    retrieved_knowledge = chatbot_rag_service.retrieve_knowledge(
+        message,
+        normalised_context,
+        previous_user_message=previous_user_message,
+    )
     page = str(normalised_context.get("page", "unknown"))
 
     _log(
         f"request received page={page} history={len(history)} "
         f"message_length={len(message.strip())}"
     )
-    _log(
-        "rag "
-        f"hits={len(retrieved_knowledge)} "
-        f"topics={','.join(str(item.get('topic')) for item in retrieved_knowledge)}"
+    hit_labels = ",".join(
+        f"{item.get('source_name')}:p{item.get('page')}" if item.get("kind") == "guideline" else str(item.get("topic"))
+        for item in retrieved_knowledge
     )
+    _log(f"rag hits={len(retrieved_knowledge)} sources={hit_labels}")
 
-    if not _is_in_scope(message, suggested_questions, history):
+    if not _is_in_scope(message, suggested_questions, history, retrieved_knowledge):
         latency_ms = int((time.perf_counter() - started_at) * 1000)
         _log(f"scope_blocked latency_ms={latency_ms} suggested_questions={len(suggested_questions)}")
         return {
@@ -175,6 +180,7 @@ def _is_in_scope(
     message: str,
     suggested_questions: list[str],
     conversation_history: list[ChatbotHistoryMessage],
+    retrieved_knowledge: list[dict[str, Any]] | None = None,
 ) -> bool:
     lowered = message.strip().lower()
     if not lowered:
@@ -183,7 +189,10 @@ def _is_in_scope(
         return True
     if _is_contextual_follow_up(lowered, conversation_history):
         return True
-    return any(term in lowered for term in ALLOWED_TERMS)
+    if any(term in lowered for term in ALLOWED_TERMS):
+        return True
+    # A close match in the CVD guidelines means the question is about heart health even without a listed keyword.
+    return chatbot_rag_service.has_relevant_guideline(retrieved_knowledge)
 
 
 def _is_contextual_follow_up(message: str, conversation_history: list[ChatbotHistoryMessage]) -> bool:
