@@ -50,3 +50,6 @@ build/
 .DS_Store
 Thumbs.db
 
+
+# Chatbot guideline index: built locally from copyrighted CPG PDFs (server-api/scripts/build_guideline_index.py)
+server-api/app/knowledge/index/
