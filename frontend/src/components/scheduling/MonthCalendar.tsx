@@ -30,7 +30,7 @@ function weeksOf(month: Date) {
   return Array.from({ length: days.length / 7 }, (_, week) => days.slice(week * 7, week * 7 + 7));
 }
 
-/** Monday-first month grid. Available days are bold buttons; others stay focusable but aria-disabled. */
+/** Monday-first month grid (the caller renders the month title and navigation). Available days are bold buttons; others stay focusable but aria-disabled. */
 export function MonthCalendar({ month, selectedDate, isAvailable, onSelect, loading = false }: MonthCalendarProps) {
   const gridRef = useRef<HTMLDivElement>(null);
   const today = toDateKey(new Date());
@@ -55,7 +55,6 @@ export function MonthCalendar({ month, selectedDate, isAvailable, onSelect, load
 
   return (
     <div className="min-w-0">
-      <h3 className="text-center text-sm font-semibold text-slate-950">{format(month, "MMMM yyyy")}</h3>
       <div
         ref={gridRef}
         role="grid"

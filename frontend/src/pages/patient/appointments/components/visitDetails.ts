@@ -6,10 +6,12 @@ export type VisitDetails = {
   patient_notes: string;
 };
 
-export type WizardStep = 1 | 2 | 3;
+export type WizardStep = 1 | 2;
+
+/** Patients no longer fill in visit details; bookings use this reason and the doctor's first visit type. */
+export const DEFAULT_REASON = "General consultation";
 
 export const STEP_TITLES: Record<WizardStep, string> = {
-  1: "Visit details",
-  2: "Appointment time",
-  3: "Review and confirm",
+  1: "Select a date",
+  2: "Review and confirm",
 };

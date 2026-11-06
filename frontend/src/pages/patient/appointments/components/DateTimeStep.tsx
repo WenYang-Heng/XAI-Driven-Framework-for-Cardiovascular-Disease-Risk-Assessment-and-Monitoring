@@ -1,54 +1,66 @@
-import { addMonths, isAfter, isBefore, startOfMonth } from "date-fns";
+import { addMonths, format, isAfter, isBefore, startOfMonth } from "date-fns";
 import { CalendarX2, ChevronLeft, ChevronRight } from "lucide-react";
+import { Button } from "../../../../components/ui/Button";
 import { Card } from "../../../../components/ui/Card";
 import { Notice } from "../../../../components/ui/Notice";
 import { MonthCalendar } from "../../../../components/scheduling/MonthCalendar";
-import { formatDateKeyLong, gmtLabel, toDateKey } from "../../../../components/scheduling/format";
-import type { Slot } from "../../../../lib/appointments/appointmentsService";
+import {
+  formatDateKeyLong,
+} from "../../../../components/scheduling/format";
+import type {
+  Appointment,
+  MyDoctor,
+  Slot,
+} from "../../../../lib/appointments/appointmentsService";
 import type { AvailabilityState } from "../hooks/useAvailability";
-import { FirstAvailableBanner } from "./FirstAvailableBanner";
+import { BookingDoctorPanel } from "./BookingDoctorPanel";
 import { TimeSlotGroups } from "./TimeSlotGroups";
+import type { VisitDetails } from "./visitDetails";
 
 type DateTimeStepProps = {
+  myDoctor: MyDoctor;
+  details: VisitDetails;
+  original?: Appointment;
   availability: AvailabilityState;
   visibleMonth: Date;
   onMonthChange: (month: Date) => void;
   lastMonth: Date;
-  bookingWindowDays: number;
   selectedDate: string | null;
   onSelectDate: (dateKey: string) => void;
   slot: Slot | null;
   onSelectSlot: (slot: Slot) => void;
   conflict: string | null;
+  onContinue: () => void;
 };
 
 const navButtonClass =
   "grid h-11 w-11 place-items-center rounded-2xl border border-slate-200 bg-white text-slate-700 transition hover:border-cyan-200 hover:bg-cyan-50 focus:outline-none focus:ring-4 focus:ring-cyan-100 disabled:cursor-not-allowed disabled:opacity-40";
 
+/** One container: doctor details, calendar and available times side by side on wide screens. */
 export function DateTimeStep({
+  myDoctor,
+  details,
+  original,
   availability,
   visibleMonth,
   onMonthChange,
   lastMonth,
-  bookingWindowDays,
   selectedDate,
   onSelectDate,
   slot,
   onSelectSlot,
   conflict,
+  onContinue,
 }: DateTimeStepProps) {
   const firstMonth = startOfMonth(new Date());
   const nextMonth = addMonths(visibleMonth, 1);
   const canGoBack = isAfter(visibleMonth, firstMonth);
   const canGoForward = isBefore(visibleMonth, lastMonth);
   const daySlots = selectedDate ? availability.slotsFor(selectedDate) : [];
-  const noAvailability = availability.hasLoaded && !availability.loading && !availability.firstAvailable;
-
-  const pickFirstAvailable = (first: Slot) => {
-    onMonthChange(startOfMonth(new Date(first.starts_at)));
-    onSelectDate(toDateKey(new Date(first.starts_at)));
-    onSelectSlot(first);
-  };
+  const noAvailability =
+    availability.hasLoaded &&
+    !availability.loading &&
+    !availability.firstAvailable;
 
   return (
     <Card className="grid gap-6 p-4 sm:p-6">
@@ -56,27 +68,67 @@ export function DateTimeStep({
       {availability.error ? (
         <Notice tone="danger">
           {availability.error}{" "}
-          <button type="button" onClick={availability.refetch} className="font-semibold underline">
+          <button
+            type="button"
+            onClick={availability.refetch}
+            className="font-semibold underline"
+          >
             Try again
           </button>
         </Notice>
       ) : null}
 
-      <FirstAvailableBanner slot={availability.firstAvailable} loading={availability.loading} onSelect={pickFirstAvailable} />
+      {/* Three columns from xl (doctor | calendar | times); below that the times drop under the first two. */}
+      <div className="grid gap-6 md:grid-cols-[minmax(0,220px)_minmax(0,1fr)] md:gap-x-8 xl:grid-cols-[minmax(0,220px)_minmax(0,22rem)_minmax(0,1fr)]">
+        <BookingDoctorPanel
+          myDoctor={myDoctor}
+          details={details}
+          original={original}
+        />
 
-      {noAvailability ? (
-        <div className="grid justify-items-center gap-2 rounded-2xl border border-dashed border-slate-200 px-4 py-10 text-center">
-          <CalendarX2 aria-hidden="true" className="h-8 w-8 text-slate-400" />
-          <p className="font-semibold text-slate-950">No availability in the next {bookingWindowDays} days</p>
-          <p className="max-w-sm text-sm text-slate-500">Please check back later or contact the clinic directly.</p>
-        </div>
-      ) : (
-        <>
-          <div className="flex items-start gap-2">
-            <button type="button" aria-label="Previous month" disabled={!canGoBack} onClick={() => onMonthChange(addMonths(visibleMonth, -1))} className={navButtonClass}>
-              <ChevronLeft aria-hidden="true" className="h-5 w-5" />
-            </button>
-            <div className="grid min-w-0 flex-1 gap-6 md:grid-cols-2">
+        <div className="min-w-0 border-t border-slate-100 pt-6 md:border-l md:border-t-0 md:pl-8 md:pt-0">
+          {noAvailability ? (
+            <div className="grid h-full content-center justify-items-center gap-2 rounded-2xl border border-dashed border-slate-200 px-4 py-10 text-center">
+              <CalendarX2
+                aria-hidden="true"
+                className="h-8 w-8 text-slate-400"
+              />
+              <p className="font-semibold text-slate-950">
+                No availability in the next{" "}
+                {myDoctor.policy.booking_window_days} days
+              </p>
+              <p className="max-w-sm text-sm text-slate-500">
+                Please check back later or contact the clinic directly.
+              </p>
+            </div>
+          ) : (
+            <div className="mx-auto w-full max-w-sm">
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  aria-label="Previous month"
+                  disabled={!canGoBack}
+                  onClick={() => onMonthChange(addMonths(visibleMonth, -1))}
+                  className={navButtonClass}
+                >
+                  <ChevronLeft aria-hidden="true" className="h-5 w-5" />
+                </button>
+                <h3
+                  aria-live="polite"
+                  className="text-sm font-semibold text-slate-950"
+                >
+                  {format(visibleMonth, "MMMM yyyy")}
+                </h3>
+                <button
+                  type="button"
+                  aria-label="Next month"
+                  disabled={!canGoForward}
+                  onClick={() => onMonthChange(nextMonth)}
+                  className={navButtonClass}
+                >
+                  <ChevronRight aria-hidden="true" className="h-5 w-5" />
+                </button>
+              </div>
               <MonthCalendar
                 month={visibleMonth}
                 selectedDate={selectedDate}
@@ -84,40 +136,56 @@ export function DateTimeStep({
                 onSelect={onSelectDate}
                 loading={availability.isMonthLoading(visibleMonth)}
               />
-              <div className="hidden md:block">
-                <MonthCalendar
-                  month={nextMonth}
-                  selectedDate={selectedDate}
-                  isAvailable={availability.isAvailable}
-                  onSelect={onSelectDate}
-                  loading={availability.isMonthLoading(nextMonth)}
-                />
-              </div>
             </div>
-            <button type="button" aria-label="Next month" disabled={!canGoForward} onClick={() => onMonthChange(nextMonth)} className={navButtonClass}>
-              <ChevronRight aria-hidden="true" className="h-5 w-5" />
-            </button>
-          </div>
+          )}
+        </div>
 
-          <section aria-label="Available times" className="border-t border-slate-100 pt-5">
+        {noAvailability ? null : (
+          <section
+            aria-label="Available times"
+            className="flex min-w-0 flex-col border-t border-slate-100 pt-5 md:col-span-2 xl:col-span-1 xl:border-l xl:border-t-0 xl:pl-6 xl:pt-0"
+          >
             {selectedDate ? (
               <>
-                <h3 className="font-semibold text-slate-950">{formatDateKeyLong(selectedDate)}</h3>
-                <div className="mt-4">
+                <h3 className="font-semibold text-slate-950">
+                  {formatDateKeyLong(selectedDate)}
+                </h3>
+                {/* On xl the list scrolls inside the column so it never outgrows the calendar beside it. */}
+                <div className="mt-4 xl:max-h-[380px] xl:overflow-y-auto xl:pr-1">
                   {daySlots.length > 0 ? (
-                    <TimeSlotGroups slots={daySlots} selected={slot} onSelect={onSelectSlot} />
+                    <TimeSlotGroups
+                      slots={daySlots}
+                      selected={slot}
+                      onSelect={onSelectSlot}
+                    />
                   ) : (
-                    <p className="text-sm text-slate-500">No times left on this day. Please choose another date.</p>
+                    <p className="text-sm text-slate-500">
+                      No times left on this day. Please choose another date.
+                    </p>
                   )}
                 </div>
               </>
             ) : (
-              <p className="text-sm text-slate-500">Choose a date to see available times.</p>
+              <p className="flex flex-1 items-center justify-center py-10 text-center font-semibold text-slate-950">
+                Select a date to see time slots
+              </p>
             )}
-            <p className="mt-4 text-xs text-slate-500">Times shown in {gmtLabel()} (your device's time zone).</p>
+
+            {/* Desktop only; below `lg` the fixed MobileContinueBar takes over. */}
+            {selectedDate ? (
+              <div className="mt-auto hidden gap-3 pt-5 lg:grid">
+                <Button
+                  onClick={onContinue}
+                  disabled={slot === null}
+                  className="w-full"
+                >
+                  Continue
+                </Button>
+              </div>
+            ) : null}
           </section>
-        </>
-      )}
+        )}
+      </div>
     </Card>
   );
 }

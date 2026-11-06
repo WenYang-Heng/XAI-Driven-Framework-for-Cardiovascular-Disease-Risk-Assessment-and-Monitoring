@@ -65,7 +65,7 @@ function AppointmentsWorkspace({ userId, fullName }: { userId: string; fullName?
   }
 
   return (
-    <section className="grid gap-6">
+    <section className="mx-auto grid w-full max-w-6xl gap-6">
       <LiveRegion message={loading ? "Loading appointments" : message} />
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="max-w-3xl">
