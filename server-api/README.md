@@ -120,3 +120,25 @@ select public.unschedule_reminder_email_processor();
 ```
 
 The ML output is a decision-support risk estimate and should not be presented as a final medical diagnosis.
+
+## Chatbot guideline retrieval (RAG)
+
+The Virtual Care Navigator grounds its answers in excerpts from Malaysian clinical practice
+guidelines. Currently enabled: **Malaysian Hypertension CPG 2018** (others are configured in
+`app/services/guideline_sources.py`; add an id to `ACTIVE_SOURCE_IDS` and rebuild to enable).
+
+- Only patient-relevant pages are indexed; pharmacological chapters, dosing tables, appendices and
+  references are excluded, and any passage mentioning a drug name or class is dropped.
+- Key tables (BP categories, home BP thresholds, follow-up intervals) are added as hand-written
+  passages because PDF extraction garbles them.
+- The index is **not committed** (the guideline text is copyrighted). Build it locally:
+
+```bash
+cd server-api
+.venv/Scripts/python -m scripts.build_guideline_index --pdf-dir "<folder containing the CPG PDFs>"
+# add --dry-run to preview chunk counts without calling OpenAI
+```
+
+This writes `app/knowledge/index/` using `OPENAI_EMBEDDING_MODEL` (default `text-embedding-3-small`).
+Restart the API after rebuilding. Without an index the chatbot still works, just without guideline
+grounding; the server log prints `rag hits=N sources=...` for each message.

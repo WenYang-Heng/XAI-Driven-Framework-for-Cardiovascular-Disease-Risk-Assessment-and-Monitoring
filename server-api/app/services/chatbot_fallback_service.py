@@ -132,10 +132,12 @@ def out_of_scope_reply() -> str:
 
 
 def _knowledge_fallback_reply(retrieved_knowledge: list[dict[str, Any]]) -> str | None:
-    if not retrieved_knowledge:
+    # Guideline excerpts are clinician-facing text; only curated, patient-ready snippets are echoed verbatim.
+    curated = [item for item in retrieved_knowledge if item.get("kind") != "guideline"]
+    if not curated:
         return None
 
-    primary = retrieved_knowledge[0]
+    primary = curated[0]
     topic = str(primary.get("topic") or "")
     content = str(primary.get("content") or "").strip()
     if not content:

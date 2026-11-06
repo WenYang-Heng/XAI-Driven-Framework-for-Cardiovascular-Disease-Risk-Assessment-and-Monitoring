@@ -1,12 +1,26 @@
 import json
+import os
 import re
+import sys
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from app.services.guideline_sources import SOURCES_BY_ID
 
 KNOWLEDGE_PATH = Path(__file__).resolve().parent.parent / "data" / "chatbot_knowledge.json"
+INDEX_DIR = Path(__file__).resolve().parent.parent / "knowledge" / "index"
 MAX_SNIPPET_LENGTH = 360
+
+DEFAULT_EMBEDDING_MODEL = "text-embedding-3-small"
+EMBEDDING_TIMEOUT_SECONDS = 4.0
+GUIDELINE_LIMIT = 4
+# Cosine similarity below this is treated as "not about the question" (text-embedding-3-small scale).
+MIN_GUIDELINE_SIMILARITY = 0.35
+# A guideline match this strong also lets an otherwise unrecognised question through the scope check.
+MIN_SCOPE_SIMILARITY = 0.42
+MIN_LEXICAL_OVERLAP = 3
+FOLLOW_UP_MAX_WORDS = 6
 STOP_WORDS = {
     "about",
     "after",
@@ -37,11 +51,56 @@ STOP_WORDS = {
 }
 
 
+def embedding_model() -> str:
+    return os.getenv("OPENAI_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL)
+
+
 def retrieve_knowledge(
     message: str,
     page_context: dict[str, Any],
     limit: int = 3,
+    previous_user_message: str | None = None,
 ) -> list[dict[str, Any]]:
+    """Guideline excerpts (semantic search) first, then curated snippets (keyword match). Never raises."""
+    guideline_hits = retrieve_guidelines(message, previous_user_message)
+    return guideline_hits + _retrieve_curated(message, page_context, limit)
+
+
+def retrieve_guidelines(message: str, previous_user_message: str | None = None) -> list[dict[str, Any]]:
+    index = _load_guideline_index()
+    if index is None:
+        return []
+    chunks, matrix = index
+    query = _guideline_query(message, previous_user_message)
+
+    try:
+        scores = matrix @ _embed_query(query)
+        ranked = [(float(scores[i]), chunks[i]) for i in scores.argsort()[::-1][:GUIDELINE_LIMIT]]
+        hits = [(score, chunk) for score, chunk in ranked if score >= MIN_GUIDELINE_SIMILARITY]
+        match = "semantic"
+    except Exception as error:  # no key, network or model mismatch: fall back to word overlap
+        _log(f"guideline_semantic_unavailable reason={type(error).__name__}")
+        hits = _lexical_guideline_hits(query, chunks)
+        match = "lexical"
+
+    return [_public_guideline(chunk, score, match) for score, chunk in hits]
+
+
+def has_relevant_guideline(retrieved_knowledge: list[dict[str, Any]]) -> bool:
+    # Only cosine similarities are comparable to the threshold; lexical scores are word-overlap counts.
+    return any(
+        item.get("match") == "semantic" and float(item.get("score") or 0) >= MIN_SCOPE_SIMILARITY
+        for item in retrieved_knowledge
+    )
+
+
+def _retrieve_curated(
+    message: str,
+    page_context: dict[str, Any],
+    limit: int,
+) -> list[dict[str, Any]]:
+    if not _load_knowledge():
+        return []
     message_text = message.lower()
     message_terms = _terms(message_text)
     query_text = _build_query_text(message, page_context)
@@ -66,11 +125,84 @@ def retrieve_knowledge(
 
 @lru_cache(maxsize=1)
 def _load_knowledge() -> tuple[dict[str, Any], ...]:
-    with KNOWLEDGE_PATH.open("r", encoding="utf-8") as file:
-        data = json.load(file)
+    # Optional hand-curated snippets; app/data/ is gitignored, so the file may not exist.
+    try:
+        with KNOWLEDGE_PATH.open("r", encoding="utf-8") as file:
+            data = json.load(file)
+    except (OSError, ValueError):
+        return tuple()
     if not isinstance(data, list):
         return tuple()
     return tuple(item for item in data if isinstance(item, dict))
+
+
+@lru_cache(maxsize=1)
+def _load_guideline_index() -> tuple[list[dict[str, Any]], Any] | None:
+    chunks_path = INDEX_DIR / "guideline_chunks.json"
+    matrix_path = INDEX_DIR / "guideline_embeddings.npy"
+    try:
+        import numpy as np
+
+        payload = json.loads(chunks_path.read_text(encoding="utf-8"))
+        matrix = np.load(matrix_path)
+    except (OSError, ValueError, ImportError):
+        _log("guideline_index_missing (run scripts.build_guideline_index to enable guideline retrieval)")
+        return None
+
+    chunks = payload.get("chunks", [])
+    if payload.get("embedding_model") != embedding_model() or len(chunks) != len(matrix):
+        _log("guideline_index_mismatch (rebuild the index for the configured embedding model)")
+        return None
+    _log(f"guideline_index_loaded chunks={len(chunks)}")
+    return chunks, matrix
+
+
+def _guideline_query(message: str, previous_user_message: str | None) -> str:
+    # Short follow-ups ("what about salt?") borrow the previous question for context.
+    if previous_user_message and len(message.split()) <= FOLLOW_UP_MAX_WORDS:
+        return f"{previous_user_message.strip()}\n{message.strip()}"
+    return message.strip()
+
+
+def _embed_query(query: str) -> Any:
+    import numpy as np
+    from openai import OpenAI
+
+    if not os.getenv("OPENAI_API_KEY"):
+        raise RuntimeError("OPENAI_API_KEY is not configured")
+    client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"), timeout=EMBEDDING_TIMEOUT_SECONDS)
+    response = client.embeddings.create(model=embedding_model(), input=[query])
+    vector = np.asarray(response.data[0].embedding, dtype=np.float32)
+    return vector / np.linalg.norm(vector)
+
+
+def _lexical_guideline_hits(query: str, chunks: list[dict[str, Any]]) -> list[tuple[float, dict[str, Any]]]:
+    query_terms = _terms(query)
+    scored = []
+    for chunk in chunks:
+        overlap = len(query_terms & _terms(f"{chunk.get('section', '')} {chunk.get('text', '')}"))
+        if overlap >= MIN_LEXICAL_OVERLAP:
+            scored.append((float(overlap), chunk))
+    scored.sort(key=lambda pair: -pair[0])
+    return scored[:GUIDELINE_LIMIT]
+
+
+def _public_guideline(chunk: dict[str, Any], score: float, match: str) -> dict[str, Any]:
+    source = SOURCES_BY_ID.get(str(chunk.get("source_id")))
+    return {
+        "id": chunk.get("id"),
+        "kind": "guideline",
+        "match": match,
+        "topic": chunk.get("section") or "",
+        "source_name": source.short_name if source else str(chunk.get("source_id")),
+        "page": chunk.get("page"),
+        "content": chunk.get("text", ""),
+        "score": round(score, 3),
+    }
+
+
+def _log(message: str) -> None:
+    print(f"[chatbot-rag] {message}", file=sys.stderr, flush=True)
 
 
 def _build_query_text(message: str, page_context: dict[str, Any]) -> str:
@@ -134,6 +266,7 @@ def _public_item(item: dict[str, Any], score: int) -> dict[str, Any]:
     hint = str(item.get("safe_response_hint", ""))[:MAX_SNIPPET_LENGTH]
     return {
         "id": item.get("id"),
+        "kind": "curated",
         "topic": item.get("topic"),
         "source_name": item.get("source_name"),
         "source_url": item.get("source_url"),
