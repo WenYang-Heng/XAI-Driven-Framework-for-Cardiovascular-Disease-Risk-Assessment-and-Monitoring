@@ -162,7 +162,7 @@ export function RiskGauge({ riskScore, riskLevel }: { riskScore: number; riskLev
       <div className="relative flex h-40 w-40 flex-col items-center justify-center rounded-full bg-white shadow-inner">
         <span className="text-4xl font-bold text-slate-950">{percent(riskScore)}</span>
         <span className="mt-1 text-sm font-semibold text-slate-600">{riskLabel(riskLevel)} risk</span>
-        <span className="text-xs text-slate-400">10-year CHD</span>
+        <span className="text-xs text-slate-400">10-year CVD</span>
       </div>
     </div>
   );
@@ -336,10 +336,10 @@ export function ModelPerformancePanel({
             <div className="bg-slate-100 p-3" />
             <div className="bg-slate-100 p-3 font-bold text-slate-600">Not flagged</div>
             <div className="bg-slate-100 p-3 font-bold text-slate-600">Flagged</div>
-            <div className="bg-slate-100 p-3 font-bold text-slate-600">No CHD</div>
+            <div className="bg-slate-100 p-3 font-bold text-slate-600">No CVD event</div>
             <div className="bg-emerald-50 p-4 font-bold text-emerald-700">{confusion.true_negative}</div>
             <div className="bg-red-50 p-4 font-bold text-red-700">{confusion.false_positive}</div>
-            <div className="bg-slate-100 p-3 font-bold text-slate-600">CHD in 10 yrs</div>
+            <div className="bg-slate-100 p-3 font-bold text-slate-600">CVD event in 10 yrs</div>
             <div className="bg-red-50 p-4 font-bold text-red-700">{confusion.false_negative}</div>
             <div className="bg-emerald-50 p-4 font-bold text-emerald-700">{confusion.true_positive}</div>
           </div>

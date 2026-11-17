@@ -1,8 +1,8 @@
 # server-ml
 
-FastAPI machine learning service that estimates **10-year coronary heart disease (CHD) risk** using the Framingham Heart Study teaching dataset.
+FastAPI machine learning service that estimates **10-year cardiovascular disease (CVD) risk** using the Framingham Heart Study teaching dataset.
 
-The dataset ships with the service at `app/resources/framingham.csv` (4,240 rows; the 489 rows with any missing value are dropped, leaving 3,751), so no download is needed. Models are trained on demand and cached as `.pkl` artifacts.
+The dataset ships with the service at `app/resources/framingham_cvd.csv` (4,240 rows; 3,730 are used after dropping rows with a missing value and people who had already had a stroke), so no download is needed. Models are trained on demand and cached as `.pkl` artifacts.
 
 ## Requirements
 
@@ -47,12 +47,16 @@ The legacy `/api/v1` routes are still registered for compatibility.
 
 ## Dataset
 
-Source: Framingham Heart Study teaching extract (Kaggle copy). The target is `ten_year_chd` (source column `TenYearCHD`): whether the participant developed CHD within 10 years.
+Source: Framingham Heart Study teaching extract (Kaggle copy), with the outcome rebuilt from the event dates in the NHLBI teaching dataset. The target is `ten_year_cvd` (source column `TenYearCVD`): whether the participant had a first cardiovascular event (myocardial infarction, fatal coronary heart disease or stroke) within 10 years of the exam.
+
+The Kaggle file's own `TenYearCHD` column is kept in the CSV but not used. It is 1 whenever follow-up for CHD ended within 10 years, so 265 of its 644 positives are people who died or left the study without a CHD event. See `docs/Teaching_Dataset_Experiment.md`.
 
 | Binary class | Meaning | Rows | Percentage |
 | --- | --- | ---: | ---: |
-| `0` | No CHD within 10 years | 3,596 | 84.8% |
-| `1` | CHD within 10 years | 644 | 15.2% |
+| `0` | No CVD event within 10 years | 3,846 | 91.2% |
+| `1` | CVD event within 10 years | 369 | 8.8% |
+
+The other 25 rows are people who had already had a stroke at the exam. Their outcome is blank, so they are not used. Of the 3,730 rows the models use, 334 (9.0%) are positive.
 
 The model uses 14 input features (API name ← source column):
 
@@ -75,15 +79,15 @@ The model uses 14 input features (API name ← source column):
 
 `education` is dropped: it is not a clinical risk factor and should not be collected by a clinical tool.
 
-Rows with any missing value (glucose 388, BPMeds 53, totChol 50, cigsPerDay 29, BMI 19, heartRate 1; 489 rows in total) are dropped, so every model trains and is tested on the same 3,751 complete records. The pipelines' median imputers are kept but have nothing to fill in.
+Rows with any missing value (glucose 388, BPMeds 53, totChol 50, cigsPerDay 29, BMI 19, heartRate 1; 489 rows in total) are dropped, as are people with a previous stroke, so every model trains and is tested on the same 3,730 records. The pipelines' median imputers are kept but have nothing to fill in.
 
-Known limitations: a mid-20th-century US cohort that is predominantly white, ages 32–70, a CHD-only outcome, and no HDL cholesterol.
+Known limitations: a mid-20th-century US cohort that is predominantly white, ages 32–70, and no HDL cholesterol. NHLBI anonymised the teaching dataset and states it is not suitable for publication. People who died of other causes within 10 years count as no CVD event.
 
 ## Models
 
 The prediction endpoint supports five model names:
 
-- `fasterrisk`: points-based score card (FasterRisk, Liu et al., NeurIPS 2022), the default model clinicians are given
+- `fasterrisk`: points-based score card (FasterRisk, Liu et al., NeurIPS 2022)
 - `xgboost`
 - `random_forest`
 - `neural_network`
@@ -121,7 +125,7 @@ When a prediction is requested, the service first checks whether the selected mo
 
 The service trains a supervised binary classifier on the 14 features above:
 
-1. Load `app/resources/framingham.csv` and rename columns to API names.
+1. Load `app/resources/framingham_cvd.csv` and rename columns to API names.
 2. Split 80/20 train/test, stratified on the target (`random_state=42`).
 3. Train the selected model on the training split (complete rows only).
 4. Evaluate on the untouched test split, and run 5-fold stratified cross-validation on the training split.
@@ -140,12 +144,13 @@ Current results (test split, threshold 0.20):
 
 | Model | AUC | Brier | Sensitivity | Specificity | 5-fold CV AUC |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `logistic_regression` | 0.702 | 0.121 | 0.45 | 0.79 | 0.732 ± 0.031 |
-| `random_forest` | 0.683 | 0.122 | 0.43 | 0.79 | 0.724 ± 0.034 |
-| `xgboost` | 0.673 | 0.124 | 0.43 | 0.78 | 0.717 ± 0.033 |
-| `neural_network` | 0.656 | 0.125 | 0.47 | 0.74 | 0.685 ± 0.012 |
+| `logistic_regression` | 0.744 | 0.079 | 0.36 | 0.89 | 0.783 ± 0.006 |
+| `random_forest` | 0.749 | 0.076 | 0.27 | 0.92 | 0.772 ± 0.010 |
+| `xgboost` | 0.759 | 0.077 | 0.34 | 0.89 | 0.761 ± 0.014 |
+| `neural_network` | 0.645 | 0.086 | 0.43 | 0.80 | 0.656 ± 0.063 |
+| `fasterrisk` | 0.722 | 0.080 | 0.24 | 0.92 | 0.748 ± 0.030 |
 
-AUCs of about 0.70–0.73 match published results on this dataset. The much higher AUCs seen on the UCI Cleveland dataset come from diagnostic inputs (angiography, stress tests), not from better risk prediction.
+The published Framingham General CVD score (BMI model) reaches 0.739 on the same test split. Only about 9% of people have an event, so few patients reach the 20% cut-off and sensitivity there is low; at a 10% cut-off the score card's sensitivity is 0.73 and specificity 0.63. The much higher AUCs seen on the UCI Cleveland dataset come from diagnostic inputs (angiography, stress tests), not from better risk prediction.
 
 ## How the Explanations Are Computed
 
@@ -171,7 +176,7 @@ The risk score is the model's predicted probability for class `1`.
 In this project:
 
 ```text
-class 1 = CHD within 10 years
+class 1 = CVD event within 10 years
 ```
 
 So:
@@ -204,7 +209,7 @@ It can be read like this:
 | --- | --- |
 | `predict_proba(input_frame)` | Return probability values for each class. |
 | `[0]` | Select the first patient row in the prediction batch. |
-| `[1]` | Select the probability for class `1`, CHD within 10 years. |
+| `[1]` | Select the probability for class `1`, a CVD event within 10 years. |
 
 The `predict_proba` output gives probabilities for both classes. For example, the model may return:
 
@@ -216,8 +221,8 @@ This means:
 
 | Value | Meaning |
 | --- | --- |
-| `0.32` | Probability of class `0`, no CHD within 10 years |
-| `0.68` | Probability of class `1`, CHD within 10 years |
+| `0.32` | Probability of class `0`, no CVD event within 10 years |
+| `0.68` | Probability of class `1`, a CVD event within 10 years |
 
 Therefore:
 
@@ -228,7 +233,7 @@ risk_score = 0.68
 This can be interpreted as:
 
 ```text
-The model estimates a 68% probability that the patient develops CHD within 10 years.
+The model estimates a 68% probability that the patient has a CVD event within 10 years.
 ```
 
 Different model types produce this probability in different ways:
@@ -255,7 +260,7 @@ probability of class 1
 
 ## How the Risk Category Is Assigned
 
-`risk_score` is the estimated probability of CHD within 10 years. It is banded using common 10-year-risk cut-offs:
+`risk_score` is the estimated probability of a CVD event within 10 years. It is banded using common 10-year-risk cut-offs:
 
 | Risk score | Risk level |
 | --- | --- |

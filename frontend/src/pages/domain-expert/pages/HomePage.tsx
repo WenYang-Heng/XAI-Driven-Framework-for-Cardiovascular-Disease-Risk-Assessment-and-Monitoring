@@ -64,7 +64,7 @@ export function HomePage() {
         <EmptyState
           icon={ClipboardList}
           title="No assessments yet"
-          description="Run your first 10-year CHD risk assessment."
+          description="Run your first 10-year CVD risk assessment."
           actionLabel="New assessment"
           onAction={() => navigate("/assessments/new")}
         />

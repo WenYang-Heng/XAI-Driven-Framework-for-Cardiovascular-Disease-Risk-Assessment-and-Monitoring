@@ -67,7 +67,7 @@ export function Patients({
         <EmptyState
           icon={Users}
           title={query ? "No matching patients" : "No patients yet"}
-          description={query ? "Try a different name or reference." : "Add your first patient to start assessing their 10-year CHD risk."}
+          description={query ? "Try a different name or reference." : "Add your first patient to start assessing their 10-year CVD risk."}
           actionLabel={query ? undefined : "New patient"}
           onAction={query ? undefined : onNewPatient}
         />

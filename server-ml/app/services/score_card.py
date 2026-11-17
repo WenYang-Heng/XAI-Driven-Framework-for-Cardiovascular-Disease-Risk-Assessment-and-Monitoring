@@ -59,8 +59,10 @@ CANDIDATE_RULES = [
     Rule("glucose", 126, "Glucose 126 mg/dL or higher"),
 ]
 
-# Number of rules on the card. 5-fold CV on the training split: AUC 0.708 with 5 rules,
-# 0.721 with 6, then flat (0.721-0.724 up to 10), so 6 keeps the card short at no cost.
+# Number of rules on the card. 5-fold CV on the training split (10-year CVD outcome): AUC 0.731
+# with 4 rules, 0.749 with 5, 0.748 with 6, 0.755 with 7 (adds smoking), 0.757 with 8 (adds BMI).
+# The differences from 5 upwards are inside the fold-to-fold spread (about 0.02-0.03), so the
+# size is a clinical choice: 7 or 8 rules bring in smoking and BMI at no cost in accuracy.
 CARD_SIZE = 6
 MIN_POINTS, MAX_POINTS = -5, 5
 
@@ -134,12 +136,15 @@ class ScoreCardModel:
 # =========================
 # SCORE BANDS + SCORE TABLE
 # =========================
-# Points that make up each risk band. On this card they match the Malaysian CPG 10-year bands
-# (5 points = 9.8%, 6 = 12.6%, 8 = 20.0%). To be confirmed with the clinical collaborator.
-SCORE_BANDS: list[tuple[str, int, int | None]] = [("low", 0, 5), ("moderate", 6, 7), ("high", 8, None)]
+# Points that make up each risk band: low under 10%, moderate 10-20%, high above 20%, the cut-offs
+# Dr. Nor Ashikin confirmed (6 Nov 2026). On this card 6 points = 7.8%, 7 = 10.8%, 9 = 19.6% and
+# 10 = 25.8%. These ranges belong to this card: re-derive them whenever the card is retrained
+# (tests/test_api.py checks that they still agree with the card's points-to-risk table).
+SCORE_BANDS: list[tuple[str, int, int | None]] = [("low", 0, 6), ("moderate", 7, 9), ("high", 10, None)]
 
-# Rows of the score table: how many patients with these points developed CHD within 10 years.
-SCORE_GROUPS: list[tuple[int, int | None]] = [(0, 5), (6, 7), (8, 10), (11, 13), (14, None)]
+# Rows of the score table: how many patients with these points had a CVD event within 10 years.
+# Only 27 check-group patients score 12 or more, too few for a stable rate, so 10+ is one row.
+SCORE_GROUPS: list[tuple[int, int | None]] = [(0, 4), (5, 6), (7, 9), (10, None)]
 
 
 def score_band(points: int) -> str:
@@ -171,7 +176,7 @@ def wilson_interval(events: int, patients: int, z: float = 1.96) -> tuple[float,
 
 
 def observed_rates(card: "ScoreCardModel", X: pd.DataFrame, y: pd.Series) -> dict[tuple[int, int | None], dict]:
-    """Per score group: patients, CHD events, observed rate and its 95% interval."""
+    """Per score group: patients, CVD events, observed rate and its 95% interval."""
     points = card.total_points(X).astype(int)
     outcomes = np.asarray(y)
     table = {}

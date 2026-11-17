@@ -65,13 +65,13 @@ RiskBand = Literal["low", "moderate", "high"]
 
 
 class ScoreCardResult(BaseModel):
-    """The FasterRisk card for one patient: its score, band, and how often patients with that score had CHD."""
+    """The FasterRisk card for one patient: its score, band, and how often patients with that score had a CVD event."""
 
     total_points: int
     lines: list[ScoreCardLine]
     band: RiskBand | None = None
     group_label: str | None = Field(None, description="Score group the patient falls in, e.g. '11–13'")
-    observed_risk: float | None = Field(None, description="Share of training patients in this group who had CHD within 10 years")
+    observed_risk: float | None = Field(None, description="Share of training patients in this group who had a CVD event within 10 years")
     observed_ci_low: float | None = None
     observed_ci_high: float | None = None
     group_patients: int | None = None
@@ -159,7 +159,7 @@ class GlobalShapResponse(BaseModel):
 class RiskPredictionResponse(BaseModel):
     model_name: ModelName
     risk_score: float = Field(..., ge=0, le=1, examples=[0.68])
-    predicted_class: Literal[0, 1] = Field(..., description="1 = high 10-year CHD risk (score >= 0.20)")
+    predicted_class: Literal[0, 1] = Field(..., description="1 = high 10-year CVD risk (score >= 0.20)")
     risk_level: Literal["low", "moderate", "high"] = Field(..., examples=["high"])
     explanation: list[str] = Field(..., examples=[["Exercise induced angina increased the risk estimate."]])
     model_version: str = Field(..., examples=["framingham-chd10-logistic_regression"])

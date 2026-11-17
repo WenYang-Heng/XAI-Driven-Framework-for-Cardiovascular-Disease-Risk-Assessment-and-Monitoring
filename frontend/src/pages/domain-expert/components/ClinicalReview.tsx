@@ -51,7 +51,7 @@ export function ClinicalReview({
   return (
     <div className="space-y-6">
       <div className="hidden print:block">
-        <p className="text-lg font-bold">CardioXAI · 10-year coronary heart disease risk report</p>
+        <p className="text-lg font-bold">CardioXAI · 10-year cardiovascular disease (CVD) risk report</p>
         <p className="text-xs text-slate-500">
           {assessment.patient ? `${assessment.patient.display_name || assessment.patient.patient_reference_id} · ` : ""}
           Assessed {formatDate(assessment.assessed_at)} · {modelLabels[assessment.model_name]}. Printed {formatDate(new Date().toISOString())}.
@@ -67,7 +67,7 @@ export function ClinicalReview({
             <>
               <RiskGauge riskScore={assessment.risk_score} riskLevel={assessment.risk_level} />
               <p className="mt-5 text-center text-sm leading-6 text-slate-600">
-                Model probability {outOf100}% (10-year CHD)
+                Model probability {outOf100}% (10-year CVD)
               </p>
               <div className="mt-5"><RiskBandLegend /></div>
             </>
