@@ -1,22 +1,26 @@
 import { API_BASE_URL } from "./constants";
 import type {
   AssessmentDetail,
+  AssessmentFilters,
+  AssessmentListItem,
   AssessmentRunResponse,
   FeatureKey,
   GlobalShapExplanation,
   HistoryKey,
   MeasurementInput,
+  ModelAgreement,
   ModelKey,
   ModelPerformance,
   ModelSummary,
+  Overview,
   Patient,
   PatientDetail,
   PatientListItem,
+  PredictionResult,
   Prefill,
   Review,
   ReviewInput,
-  WhatIfResult,
-  Worklist,
+  ScoreCard,
 } from "./types";
 
 export class ApiError extends Error {
@@ -58,8 +62,43 @@ const query = (params: Record<string, string | undefined>) =>
   new URLSearchParams(Object.entries(params).filter((entry): entry is [string, string] => Boolean(entry[1]))).toString();
 
 export const clinicianApi = {
-  worklist: (clinicianId: string) =>
-    request<Worklist & { success: boolean }>(`/api/clinician/worklist?${query({ clinician_id: clinicianId })}`),
+  overview: (clinicianId: string) =>
+    request<Overview>(`/api/clinician/overview?${query({ clinician_id: clinicianId })}`),
+
+  listAssessments: (clinicianId: string, filters: AssessmentFilters = {}) =>
+    request<{ items: AssessmentListItem[] }>(
+      `/api/clinician/assessments?${query({
+        clinician_id: clinicianId,
+        status: filters.status,
+        risk_level: filters.risk_level,
+        patient_case_id: filters.patient_case_id,
+        unlinked: filters.unlinked ? "true" : undefined,
+        q: filters.q,
+      })}`,
+    ).then((body) => body.items),
+
+  runQuickAssessment: (clinicianId: string, features: Record<FeatureKey, number>, visitLabel?: string) =>
+    request<AssessmentRunResponse>("/api/clinician/assessments", {
+      method: "POST",
+      body: JSON.stringify({ clinician_id: clinicianId, features, visit_label: visitLabel }),
+    }),
+
+  linkAssessment: (clinicianId: string, resultId: string, patientCaseId: string) =>
+    request<{ assessment: AssessmentDetail }>(`/api/clinician/assessments/${resultId}/link`, {
+      method: "POST",
+      body: JSON.stringify({ clinician_id: clinicianId, patient_case_id: patientCaseId }),
+    }).then((body) => body.assessment),
+
+  agreement: (clinicianId: string, resultId: string) =>
+    request<{ agreement: ModelAgreement }>(
+      `/api/clinician/assessments/${resultId}/agreement?${query({ clinician_id: clinicianId })}`,
+    ).then((body) => body.agreement),
+
+  explain: (clinicianId: string, resultId: string, modelName: ModelKey) =>
+    request<{ prediction: PredictionResult }>(`/api/clinician/assessments/${resultId}/explain`, {
+      method: "POST",
+      body: JSON.stringify({ clinician_id: clinicianId, model_name: modelName }),
+    }).then((body) => body.prediction),
 
   listPatients: (clinicianId: string, q?: string) =>
     request<{ items: PatientListItem[] }>(`/api/clinician/patients?${query({ clinician_id: clinicianId, q })}`).then(
@@ -106,12 +145,6 @@ export const clinicianApi = {
       `/api/clinician/assessments/${resultId}?${query({ clinician_id: clinicianId })}`,
     ).then((body) => body.assessment),
 
-  whatIf: (clinicianId: string, resultId: string, changes: Partial<Record<FeatureKey, number>>) =>
-    request<WhatIfResult>(`/api/clinician/assessments/${resultId}/what-if`, {
-      method: "POST",
-      body: JSON.stringify({ clinician_id: clinicianId, changes }),
-    }),
-
   review: (clinicianId: string, resultId: string, payload: ReviewInput) =>
     request<{ review: Review }>(`/api/clinician/assessments/${resultId}/review`, {
       method: "PUT",
@@ -123,4 +156,6 @@ export const modelApi = {
   list: () => request<{ items: ModelSummary[]; default_model: ModelKey }>("/api/admin/models"),
   metrics: (modelName: ModelKey) => request<ModelPerformance>(`/api/models/${modelName}/metrics`),
   globalShap: (modelName: ModelKey) => request<GlobalShapExplanation>(`/api/models/${modelName}/global-shap`),
+  scoreCard: () => request<ScoreCard>("/api/models/fasterrisk/score-card"),
+  allMetrics: () => request<{ metrics: ModelPerformance[] }>("/api/models/metrics").then((body) => body.metrics),
 };

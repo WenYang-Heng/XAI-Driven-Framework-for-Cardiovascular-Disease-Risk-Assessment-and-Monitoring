@@ -468,12 +468,16 @@ async def save_prediction(
     entry_type: str = "single",
     input_sources: dict[str, Any] | None = None,
     measurement_id: str | None = None,
+    attach_patient: bool = True,
 ) -> tuple[str, str, str | None, str | None]:
     request_id = str(uuid4())
     result_id = str(uuid4())
     user_id = request_payload.get("user_id")
     await ensure_user_profile(user_id)
-    patient_case = await get_or_create_patient_case(request_payload.get("patient_reference_id"), user_id)
+    # A clinician's quick assessment has no patient yet; it can be linked to one later.
+    patient_case = (
+        await get_or_create_patient_case(request_payload.get("patient_reference_id"), user_id) if attach_patient else {}
+    )
     patient_case_id = patient_case.get("patient_case_id")
     patient_reference_id = patient_case.get("patient_reference_id")
     model_id = _model_id(request_payload["model_name"])
@@ -1518,6 +1522,7 @@ def _display_model_name(model_name: str) -> str:
         "random_forest": "Random Forest",
         "neural_network": "Neural Network",
         "logistic_regression": "Logistic Regression",
+        "fasterrisk": "FasterRisk Score Card",
     }
     return labels.get(model_name, model_name.replace("_", " ").title())
 
@@ -1528,6 +1533,7 @@ def _normalise_metric_rows(metrics: list[dict[str, Any]]) -> list[dict[str, Any]
         "random_forest": 1,
         "neural_network": 2,
         "logistic_regression": 3,
+        "fasterrisk": 4,
     }
     return sorted(
         [{**metric, "created_at": metric.get("created_at") or _now()} for metric in metrics],

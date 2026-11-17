@@ -48,7 +48,8 @@ FEATURE_COLUMNS = [
 
 
 @lru_cache(maxsize=1)
-def load_heart_disease_data() -> tuple[pd.DataFrame, pd.Series]:
+def _load_raw_data() -> pd.DataFrame:
+    """The CSV with API column names, before any rows are removed."""
     if not DATASET_PATH.exists():
         raise RuntimeError(f"Framingham dataset not found at {DATASET_PATH}.")
 
@@ -58,10 +59,15 @@ def load_heart_disease_data() -> tuple[pd.DataFrame, pd.Series]:
         missing = ", ".join(missing_columns)
         raise ValueError(f"Framingham dataset is missing required columns: {missing}")
 
-    data = raw[list(SOURCE_COLUMN_MAP)].rename(columns=SOURCE_COLUMN_MAP)
-    data = data.dropna(subset=[TARGET_COLUMN])
+    return raw[list(SOURCE_COLUMN_MAP)].rename(columns=SOURCE_COLUMN_MAP)
 
-    # Missing feature values are kept and imputed inside each model pipeline.
+
+@lru_cache(maxsize=1)
+def load_heart_disease_data() -> tuple[pd.DataFrame, pd.Series]:
+    # Rows with any missing value are dropped (4,240 -> 3,751), so every model trains and
+    # is tested on the same complete records and nothing is filled in with guessed values.
+    data = _load_raw_data().dropna(subset=[*FEATURE_COLUMNS, TARGET_COLUMN])
+
     X = data[FEATURE_COLUMNS].astype(float).reset_index(drop=True)
     y = data[TARGET_COLUMN].astype(int).reset_index(drop=True)
     return X, y
@@ -69,13 +75,15 @@ def load_heart_disease_data() -> tuple[pd.DataFrame, pd.Series]:
 
 def get_dataset_summary() -> DatasetSummary:
     X, y = load_heart_disease_data()
+    raw = _load_raw_data()
     return DatasetSummary(
         dataset_name=DATASET_NAME,
         input_features=FEATURE_COLUMNS,
         target=TARGET_COLUMN,
         rows=len(y),
         positive_rate=round(float(y.mean()), 4),
+        # Missing values in the original file, i.e. why rows were dropped.
         missing_values={
-            column: int(count) for column, count in X.isna().sum().items() if count
+            column: int(count) for column, count in raw[FEATURE_COLUMNS].isna().sum().items() if count
         },
     )

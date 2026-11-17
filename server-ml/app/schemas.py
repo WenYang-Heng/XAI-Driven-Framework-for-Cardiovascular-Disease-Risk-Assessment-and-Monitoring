@@ -3,7 +3,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 
-ModelName = Literal["xgboost", "random_forest", "neural_network", "logistic_regression"]
+ModelName = Literal["xgboost", "random_forest", "neural_network", "logistic_regression", "fasterrisk"]
 
 
 class RiskPredictionRequest(BaseModel):
@@ -28,6 +28,7 @@ class ModelScore(BaseModel):
     model_name: ModelName
     risk_score: float = Field(..., ge=0, le=1)
     risk_level: Literal["low", "moderate", "high"]
+    total_points: int | None = None
 
 
 class ModelScoresResponse(BaseModel):
@@ -49,10 +50,86 @@ class LimeExplanation(BaseModel):
     contributions: list[FeatureContribution]
 
 
+class ScoreCardItem(BaseModel):
+    feature: str
+    threshold: float
+    label: str
+    points: int
+
+
+class ScoreCardLine(ScoreCardItem):
+    applies: bool = Field(..., description="Whether the patient meets this rule and gets its points")
+
+
+RiskBand = Literal["low", "moderate", "high"]
+
+
+class ScoreCardResult(BaseModel):
+    """The FasterRisk card for one patient: its score, band, and how often patients with that score had CHD."""
+
+    total_points: int
+    lines: list[ScoreCardLine]
+    band: RiskBand | None = None
+    group_label: str | None = Field(None, description="Score group the patient falls in, e.g. '11–13'")
+    observed_risk: float | None = Field(None, description="Share of training patients in this group who had CHD within 10 years")
+    observed_ci_low: float | None = None
+    observed_ci_high: float | None = None
+    group_patients: int | None = None
+
+
 class XaiExplanation(BaseModel):
     shap: ShapExplanation
     lime: LimeExplanation
     summary: list[str]
+    score_card: ScoreCardResult | None = None
+
+
+class ScoreToRisk(BaseModel):
+    total_points: int
+    risk: float
+
+
+class ScoreBand(BaseModel):
+    level: RiskBand
+    min_points: int
+    max_points: int | None
+
+
+class ScoreGroupStats(BaseModel):
+    patients: int
+    events: int
+    rate: float
+    ci_low: float
+    ci_high: float
+
+
+class ScoreGroup(BaseModel):
+    label: str
+    min_points: int
+    max_points: int | None
+    band: RiskBand
+    training: ScoreGroupStats
+    test: ScoreGroupStats
+
+
+class ReferenceScore(BaseModel):
+    name: str
+    citation: str
+    test_auc: float
+    card_test_auc: float
+
+
+class ScoreCardResponse(BaseModel):
+    """The whole FasterRisk card: rules, points, bands, the validated score table and a published reference."""
+
+    model_name: ModelName
+    intercept: float
+    multiplier: float
+    items: list[ScoreCardItem]
+    score_to_risk: list[ScoreToRisk]
+    bands: list[ScoreBand]
+    score_table: list[ScoreGroup]
+    reference: ReferenceScore
 
 
 class GlobalShapRequest(BaseModel):

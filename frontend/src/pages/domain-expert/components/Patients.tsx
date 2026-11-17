@@ -11,14 +11,15 @@ import { EmptyState, ErrorBanner, LoadingCard, ReviewStatusBadge, RiskPill, Sele
 export function Patients({
   clinicianId,
   onOpenPatient,
+  onNewPatient,
 }: {
   clinicianId: string;
   onOpenPatient: (patientCaseId: string) => void;
+  onNewPatient: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [patients, setPatients] = useState<PatientListItem[] | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
-  const [isCreating, setIsCreating] = useState(false);
 
   useEffect(() => {
     let current = true;
@@ -53,20 +54,12 @@ export function Patients({
               onChange={(event) => setQuery(event.target.value)}
             />
           </label>
-          <Button onClick={() => setIsCreating(true)}>
+          <Button onClick={onNewPatient}>
             <UserPlus className="h-4 w-4" />
             New patient
           </Button>
         </div>
       </Card>
-
-      {isCreating ? (
-        <NewPatientForm
-          clinicianId={clinicianId}
-          onCancel={() => setIsCreating(false)}
-          onCreated={(patient) => onOpenPatient(patient.patient_case_id)}
-        />
-      ) : null}
 
       {error ? <ErrorBanner message={error.message} details={error.details} /> : null}
       {!patients && !error ? <LoadingCard label="Loading patients…" /> : null}
@@ -76,7 +69,7 @@ export function Patients({
           title={query ? "No matching patients" : "No patients yet"}
           description={query ? "Try a different name or reference." : "Add your first patient to start assessing their 10-year CHD risk."}
           actionLabel={query ? undefined : "New patient"}
-          onAction={query ? undefined : () => setIsCreating(true)}
+          onAction={query ? undefined : onNewPatient}
         />
       ) : null}
 
@@ -102,7 +95,7 @@ export function Patients({
                     <p className="font-semibold text-slate-900">{patient.display_name || patient.patient_reference_id}</p>
                     <p className="text-xs text-slate-500">{patient.patient_reference_id}</p>
                   </td>
-                  <td className="px-5 py-4"><RiskPill level={patient.latest_risk_level} score={patient.latest_risk_score} /></td>
+                  <td className="px-5 py-4"><RiskPill level={patient.latest_risk_level} score={patient.latest_risk_score} points={patient.latest_total_points} /></td>
                   <td className="px-5 py-4 text-slate-600">{formatDate(patient.latest_assessed_at)}</td>
                   <td className="px-5 py-4">
                     {patient.latest_result_id ? <ReviewStatusBadge status={patient.latest_review_status} /> : "–"}
@@ -119,7 +112,7 @@ export function Patients({
 
 const yesNo: [string, string][] = [["1", "Yes"], ["0", "No"]];
 
-function NewPatientForm({
+export function NewPatientForm({
   clinicianId,
   onCancel,
   onCreated,
@@ -176,8 +169,7 @@ function NewPatientForm({
     <Card className="p-6">
       <form onSubmit={submit}>
         <CardHeader
-          title="New patient"
-          subtitle="Stable details only. Blood pressure, cholesterol and other readings are entered at each assessment."
+          title="Details"
           action={
             <Button type="button" variant="ghost" onClick={onCancel} aria-label="Close">
               <X className="h-4 w-4" />
@@ -185,8 +177,8 @@ function NewPatientForm({
           }
         />
         <div className="mt-6 grid gap-4 md:grid-cols-3">
-          <TextField label="Name (optional)" value={name} onChange={setName} placeholder="Leave blank to stay pseudonymous" />
-          <TextField label="Patient reference (optional)" value={reference} onChange={setReference} placeholder="Auto-generated if blank" />
+          <TextField label="Name (optional)" value={name} onChange={setName} placeholder="Optional" />
+          <TextField label="Patient reference (optional)" value={reference} onChange={setReference} placeholder="Auto-generated" />
           <TextField label="Date of birth" type="date" value={dob} onChange={setDob} />
         </div>
 

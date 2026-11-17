@@ -1,5 +1,5 @@
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 from fastapi import APIRouter, HTTPException, Query
@@ -7,10 +7,14 @@ from fastapi import APIRouter, HTTPException, Query
 from app.models import (
     AssessmentCreate,
     ClinicalReviewRequest,
+    ExplainRequest,
+    LinkAssessmentRequest,
     MeasurementCreate,
     PatientProfileCreate,
     PatientProfileUpdate,
-    WhatIfRequest,
+    QuickAssessmentCreate,
+    ReviewStatus,
+    RiskLevel,
 )
 from app.services import clinical
 
@@ -32,6 +36,11 @@ async def _handle(action: Callable[[], Awaitable[Any] | Any]) -> Any:
         raise HTTPException(status_code=422, detail=error.errors) from error
     except httpx.HTTPError as error:
         raise HTTPException(status_code=502, detail=f"server-ml request failed: {error}") from error
+
+
+@router.get("/overview")
+async def get_overview(clinician_id: str = Query(...)) -> dict:
+    return {"success": True, **await _handle(lambda: clinical.overview(clinician_id))}
 
 
 @router.get("/worklist")
@@ -93,6 +102,25 @@ async def create_assessment(patient_case_id: str, request: AssessmentCreate) -> 
     return {"success": True, **await _handle(lambda: clinical.run_assessment(patient_case_id, payload))}
 
 
+@router.get("/assessments")
+async def list_assessments(
+    clinician_id: str = Query(...),
+    status: ReviewStatus | Literal["unreviewed"] | None = None,
+    risk_level: RiskLevel | None = None,
+    patient_case_id: str | None = None,
+    unlinked: bool = False,
+    q: str | None = Query(None, max_length=100),
+) -> dict:
+    items = await _handle(lambda: clinical.list_assessments(clinician_id, status, risk_level, patient_case_id, unlinked, q))
+    return {"success": True, "items": items}
+
+
+@router.post("/assessments", status_code=201)
+async def create_quick_assessment(request: QuickAssessmentCreate) -> dict:
+    payload = request.model_dump(mode="json", exclude_none=True)
+    return {"success": True, **await _handle(lambda: clinical.run_quick_assessment(payload))}
+
+
 @router.get("/assessments/{result_id}")
 async def get_assessment(result_id: str, clinician_id: str = Query(...)) -> dict:
     return {"success": True, "assessment": await _handle(lambda: clinical.get_assessment(result_id, clinician_id))}
@@ -104,7 +132,23 @@ async def review_assessment(result_id: str, request: ClinicalReviewRequest) -> d
     return {"success": True, "review": review}
 
 
-@router.post("/assessments/{result_id}/what-if")
-async def what_if(result_id: str, request: WhatIfRequest) -> dict:
-    result = await _handle(lambda: clinical.what_if(result_id, str(request.clinician_id), request.changes))
-    return {"success": True, **result}
+@router.post("/assessments/{result_id}/link")
+async def link_assessment(result_id: str, request: LinkAssessmentRequest) -> dict:
+    assessment = await _handle(
+        lambda: clinical.link_assessment(result_id, str(request.clinician_id), str(request.patient_case_id))
+    )
+    return {"success": True, "assessment": assessment}
+
+
+@router.get("/assessments/{result_id}/agreement")
+async def get_agreement(result_id: str, clinician_id: str = Query(...)) -> dict:
+    return {"success": True, "agreement": await _handle(lambda: clinical.assessment_agreement(result_id, clinician_id))}
+
+
+@router.post("/assessments/{result_id}/explain")
+async def explain_assessment(result_id: str, request: ExplainRequest) -> dict:
+    prediction = await _handle(
+        lambda: clinical.explain_with_model(result_id, str(request.clinician_id), request.model_name)
+    )
+    return {"success": True, "prediction": prediction}
+

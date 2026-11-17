@@ -39,14 +39,33 @@ from app.schemas import (
     ModelScoresResponse,
     RiskPredictionRequest,
     RiskPredictionResponse,
+    ReferenceScore,
+    ScoreBand,
+    ScoreCardItem,
+    ScoreCardLine,
+    ScoreCardResponse,
+    ScoreCardResult,
+    ScoreGroup,
+    ScoreGroupStats,
+    ScoreToRisk,
     ShapExplanation,
     XaiExplanation,
 )
 from app.services.dataset import DATASET_NAME, FEATURE_COLUMNS, load_heart_disease_data
+from app.services import framingham_reference
+from app.services.score_card import (
+    SCORE_BANDS,
+    SCORE_GROUPS,
+    ScoreCardModel,
+    group_for,
+    group_label,
+    observed_rates,
+    score_band,
+)
 
 
 MODEL_VERSION_PREFIX = "framingham-chd10"
-MODEL_TRAINING_STRATEGY = "framingham-holdout-v2"
+MODEL_TRAINING_STRATEGY = "framingham-complete-rows-v3"
 CV_FOLDS = 5
 
 # 10-year CHD risk bands. predicted_class and the classification metrics use the
@@ -84,7 +103,13 @@ MODEL_INFOS = [
         display_name="Logistic Regression",
         description="Linear baseline classifier using scikit-learn LogisticRegression.",
     ),
+    ModelInfo(
+        name="fasterrisk",
+        display_name="FasterRisk Score Card",
+        description="Points-based score card learned with FasterRisk: 6 yes/no rules with whole-number points.",
+    ),
 ]
+MODEL_CACHE_SIZE = len(MODEL_INFOS)
 
 FEATURE_LABELS = {
     "sex": "Sex",
@@ -149,7 +174,7 @@ def get_evaluation_split() -> tuple[pd.DataFrame, pd.DataFrame, pd.Series, pd.Se
     return train_test_split(X, y, test_size=0.2, stratify=y, random_state=42)
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=MODEL_CACHE_SIZE)
 def get_model(model_name: ModelName) -> Any:
     stored_model = _load_model_artifact(model_name)
     if stored_model is not None:
@@ -166,7 +191,7 @@ def train_and_save_model(model_name: ModelName) -> Any:
     return model
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=MODEL_CACHE_SIZE)
 def get_model_metrics(model_name: ModelName) -> ModelMetricsResponse:
     _, X_test, _, y_test = get_evaluation_split()
     model = get_model(model_name)
@@ -196,7 +221,7 @@ def get_model_metrics(model_name: ModelName) -> ModelMetricsResponse:
     )
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=MODEL_CACHE_SIZE)
 def get_cross_validation_metrics(model_name: ModelName) -> CrossValidationMetrics:
     """Stratified k-fold on the training split only, so the test set stays untouched."""
     X_train, _, y_train, _ = get_evaluation_split()
@@ -224,8 +249,8 @@ def predict_risk(request: RiskPredictionRequest) -> RiskPredictionResponse:
     model = get_model(request.model_name)
     input_frame = pd.DataFrame([_feature_payload(request)], columns=FEATURE_COLUMNS)
     risk_score = round(float(model.predict_proba(input_frame)[0][1]), 4)
-    predicted_class = 1 if risk_score >= HIGH_RISK_THRESHOLD else 0
-    risk_level = _risk_level(risk_score)
+    risk_level = _model_risk_level(model, input_frame, risk_score)
+    predicted_class = 1 if risk_level == "high" else 0
     explanation = _build_explanation(request)
     xai = _build_xai_explanation(request.model_name, model, input_frame, risk_score, risk_level, explanation)
 
@@ -240,13 +265,64 @@ def predict_risk(request: RiskPredictionRequest) -> RiskPredictionResponse:
     )
 
 
+@lru_cache(maxsize=1)
+def card_score_table() -> dict[str, dict]:
+    """Observed 10-year CHD rate per score group: built on training patients, checked on test patients."""
+    X_train, X_test, y_train, y_test = get_evaluation_split()
+    card = get_model("fasterrisk")
+    return {"training": observed_rates(card, X_train, y_train), "test": observed_rates(card, X_test, y_test)}
+
+
+@lru_cache(maxsize=1)
+def get_score_card() -> ScoreCardResponse:
+    card = get_model("fasterrisk")
+    _, X_test, _, y_test = get_evaluation_split()
+    table = card_score_table()
+    return ScoreCardResponse(
+        model_name="fasterrisk",
+        intercept=card.intercept,
+        multiplier=card.multiplier,
+        items=[ScoreCardItem(feature=rule.feature, threshold=rule.threshold, label=rule.label, points=points)
+               for rule, points in card.rules],
+        score_to_risk=[ScoreToRisk(total_points=total, risk=round(float(card.points_to_risk(total)), 4))
+                       for total in card.score_range()],
+        bands=[ScoreBand(level=level, min_points=low, max_points=high) for level, low, high in SCORE_BANDS],
+        score_table=[
+            ScoreGroup(
+                label=group_label(low, high),
+                min_points=low,
+                max_points=high,
+                band=score_band(low),
+                training=ScoreGroupStats(**table["training"][(low, high)]),
+                test=ScoreGroupStats(**table["test"][(low, high)]),
+            )
+            for low, high in SCORE_GROUPS
+        ],
+        reference=ReferenceScore(
+            name="Framingham General CVD (BMI model)",
+            citation=framingham_reference.CITATION,
+            test_auc=round(float(roc_auc_score(y_test, framingham_reference.general_cvd_risk(X_test))), 4),
+            card_test_auc=round(float(roc_auc_score(y_test, card.predict_proba(X_test)[:, 1])), 4),
+        ),
+    )
+
+
 def score_all_models(request: RiskPredictionRequest) -> ModelScoresResponse:
     """Risk score from every model without XAI, used to show clinicians model agreement."""
     input_frame = pd.DataFrame([_feature_payload(request)], columns=FEATURE_COLUMNS)
     scores = []
     for info in MODEL_INFOS:
-        risk_score = round(float(get_model(info.name).predict_proba(input_frame)[0][1]), 4)
-        scores.append(ModelScore(model_name=info.name, risk_score=risk_score, risk_level=_risk_level(risk_score)))
+        model = get_model(info.name)
+        risk_score = round(float(model.predict_proba(input_frame)[0][1]), 4)
+        points = int(model.total_points(input_frame)[0]) if isinstance(model, ScoreCardModel) else None
+        scores.append(
+            ModelScore(
+                model_name=info.name,
+                risk_score=risk_score,
+                risk_level=_model_risk_level(model, input_frame, risk_score),
+                total_points=points,
+            )
+        )
     return ModelScoresResponse(scores=scores)
 
 
@@ -325,6 +401,9 @@ def _build_model(model_name: ModelName) -> Any:
             ]
         )
 
+    if model_name == "fasterrisk":
+        return ScoreCardModel()
+
     return Pipeline(
         steps=[
             ("imputer", SimpleImputer(strategy="median")),
@@ -370,6 +449,13 @@ def _feature_payload(request: RiskPredictionRequest) -> dict[str, float | int]:
     payload = request.model_dump()
     payload.pop("model_name", None)
     return payload
+
+
+def _model_risk_level(model: Any, input_frame: pd.DataFrame, risk_score: float) -> str:
+    """The score card's band comes from its points; the ML classifiers' from their probability."""
+    if isinstance(model, ScoreCardModel):
+        return score_band(int(model.total_points(input_frame)[0]))
+    return _risk_level(risk_score)
 
 
 def _risk_level(score: float) -> str:
@@ -424,7 +510,7 @@ def _background_sample() -> pd.DataFrame:
     return complete.sample(n=sample_size, random_state=42).reset_index(drop=True)
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=MODEL_CACHE_SIZE)
 def _lime_explainer(model_name: ModelName) -> Any:
     from lime.lime_tabular import LimeTabularExplainer
 
@@ -482,6 +568,27 @@ def _build_xai_explanation(
         shap=shap_explanation,
         lime=lime_explanation,
         summary=summary,
+        score_card=_score_card_result(model, input_frame),
+    )
+
+
+def _score_card_result(model: Any, input_frame: pd.DataFrame) -> ScoreCardResult | None:
+    """Only the FasterRisk model has a score card; it is its exact explanation."""
+    if not isinstance(model, ScoreCardModel):
+        return None
+    lines = [ScoreCardLine(**line) for line in model.breakdown(input_frame)]
+    points = sum(line.points for line in lines if line.applies)
+    low, high = group_for(points)
+    observed = card_score_table()["training"][(low, high)]
+    return ScoreCardResult(
+        total_points=points,
+        lines=lines,
+        band=score_band(points),
+        group_label=group_label(low, high),
+        observed_risk=observed["rate"],
+        observed_ci_low=observed["ci_low"],
+        observed_ci_high=observed["ci_high"],
+        group_patients=observed["patients"],
     )
 
 
@@ -517,7 +624,7 @@ def _build_shap_explanation(
     )
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=MODEL_CACHE_SIZE)
 def _kernel_shap_explainer(model_name: ModelName) -> tuple[Any, float]:
     import shap
 
@@ -589,7 +696,7 @@ def _global_shap_explainer_and_input(model_name: ModelName, model: Any, sample: 
 
     # LinearExplainer would report logistic regression in log-odds; KernelExplainer keeps every
     # model's global SHAP in probability units, matching the per-patient explanations.
-    if model_name in ("logistic_regression", "neural_network"):
+    if model_name in ("logistic_regression", "neural_network", "fasterrisk"):
         background = _background_sample()
 
         def predict_positive(data: Any) -> np.ndarray:

@@ -3,7 +3,8 @@
 Mirrors storage.py: Postgres when DATABASE_URL is set, in-memory lists otherwise.
 """
 
-from datetime import UTC, datetime
+from collections import Counter
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -13,7 +14,6 @@ from app.features import (
     FEATURE_COLUMNS,
     HISTORY_FIELDS,
     MEASUREMENT_FIELDS,
-    MODIFIABLE_FIELDS,
     STALE_AFTER_DAYS,
     age_on,
     bmi_from,
@@ -25,12 +25,13 @@ from app.services import ml_client, storage
 from app.services.database import database_enabled, get_connection
 
 
-DEFAULT_MODEL_FALLBACK = "logistic_regression"
+DEFAULT_MODEL_FALLBACK = "fasterrisk"
 MODEL_DISPLAY_NAMES = {
     "logistic_regression": "Logistic Regression",
     "random_forest": "Random Forest",
     "xgboost": "XGBoost",
     "neural_network": "Neural Network",
+    "fasterrisk": "FasterRisk Score Card",
 }
 
 _measurements: list[dict[str, Any]] = []
@@ -223,6 +224,7 @@ def list_patients(clinician_id: str, query: str | None = None) -> list[dict[str,
               pc.*,
               latest.result_id as latest_result_id,
               latest.risk_score as latest_risk_score,
+              latest.total_points as latest_total_points,
               latest.risk_level as latest_risk_level,
               latest.created_at as latest_assessed_at,
               latest.review_status as latest_review_status
@@ -230,6 +232,7 @@ def list_patients(clinician_id: str, query: str | None = None) -> list[dict[str,
             left join lateral (
               select
                 pr.result_id, pr.risk_score, pr.risk_level, pr.created_at,
+                (pr.xai -> 'score_card' ->> 'total_points')::int as total_points,
                 coalesce(
                   (select def.review_status from public.domain_expert_feedback def
                    where def.result_id = pr.result_id order by def.created_at desc limit 1),
@@ -272,6 +275,7 @@ def list_patients(clinician_id: str, query: str | None = None) -> list[dict[str,
                 **patient,
                 "latest_result_id": latest["result_id"] if latest else None,
                 "latest_risk_score": latest["risk_score"] if latest else None,
+                "latest_total_points": latest["total_points"] if latest else None,
                 "latest_risk_level": latest["risk_level"] if latest else None,
                 "latest_assessed_at": latest["assessed_at"] if latest else None,
                 "latest_review_status": latest["review_status"] if latest else None,
@@ -476,7 +480,7 @@ def get_assessment(result_id: str, clinician_id: str | None = None) -> dict[str,
         rows = storage._query_database(
             """
             select
-              pr.result_id, pr.request_id, pr.model_name, pr.model_version, pr.risk_score,
+              pr.result_id, pr.request_id, pr.user_id, pr.model_name, pr.model_version, pr.risk_score,
               pr.predicted_class, pr.risk_level, pr.explanation, pr.xai, pr.created_at as assessed_at,
               req.patient_case_id, req.input_features, req.input_sources, req.visit_label, req.feature_set,
               req.measurement_id
@@ -493,6 +497,9 @@ def get_assessment(result_id: str, clinician_id: str | None = None) -> dict[str,
 
     if not assessment:
         raise NotFoundError("Assessment not found.")
+    # An assessment without a patient is only visible to the clinician who ran it.
+    if not assessment.get("patient_case_id") and clinician_id and assessment.get("user_id") not in (None, clinician_id):
+        raise NotFoundError("Assessment not found.")
 
     patient = get_patient(assessment["patient_case_id"], clinician_id) if assessment.get("patient_case_id") else None
     reviews = storage.feedback_for_result(result_id)
@@ -501,43 +508,71 @@ def get_assessment(result_id: str, clinician_id: str | None = None) -> dict[str,
 
 
 # =========================
-# WHAT-IF
+# QUICK ASSESSMENT (no patient) + LINKING
 # =========================
-async def what_if(result_id: str, clinician_id: str, changes: dict[str, float]) -> dict[str, Any]:
-    """Re-score a saved assessment with modifiable inputs changed. Nothing is stored."""
-    assessment = get_assessment(result_id, clinician_id)
-    baseline = assessment.get("input_features") or {}
-    if set(baseline) != set(FEATURE_COLUMNS):
-        raise ValidationFailedError(["What-if is only available for Framingham assessments."])
-
-    not_modifiable = [feature for feature in changes if feature not in MODIFIABLE_FIELDS]
-    if not_modifiable:
-        raise ValidationFailedError([f"{feature} cannot be changed in a what-if." for feature in not_modifiable])
-
-    scenario = {**baseline, **changes}
-    # Quitting smoking means zero cigarettes; keep the pair consistent the same way the form does.
-    if float(scenario["current_smoker"]) == 0:
-        scenario["cigs_per_day"] = 0
-    errors = validate_features(scenario)
+async def run_quick_assessment(payload: dict[str, Any]) -> dict[str, Any]:
+    """Assess hand-entered values without a patient profile; it can be linked to a patient later."""
+    clinician_id = payload["clinician_id"]
+    errors = validate_features(payload["features"])
     if errors:
         raise ValidationFailedError(errors)
 
-    model_name = assessment["model_name"]
-    scores = await ml_client.predict_scores(coerce_features(scenario))
-    score = next((item for item in scores if item["model_name"] == model_name), None)
-    if score is None:
-        raise ValidationFailedError([f"Model {model_name} is not available for what-if scoring."])
-
+    features = coerce_features(payload["features"])
+    model_name = default_model_name()
+    prediction = (await ml_client.predict({**features, "model_name": model_name})).model_dump(mode="json")
+    agreement = await _model_agreement(features, model_name)
+    entered = {"source": "clinician", "recorded_at": storage._now(), "stale": False}
+    request_id, result_id, _, _ = await storage.save_prediction(
+        {**features, "user_id": clinician_id, "model_name": model_name, "visit_label": payload.get("visit_label")},
+        prediction,
+        input_sources={feature: entered for feature in features},
+        attach_patient=False,
+    )
     return {
+        "request_id": request_id,
         "result_id": result_id,
+        "patient_case_id": None,
+        "patient_reference_id": None,
         "model_name": model_name,
-        "baseline_risk": assessment["risk_score"],
-        "baseline_level": assessment["risk_level"],
-        "risk_score": score["risk_score"],
-        "risk_level": score["risk_level"],
-        "change": round(score["risk_score"] - float(assessment["risk_score"]), 4),
-        "scenario": coerce_features(scenario),
+        "prediction": prediction,
+        "model_agreement": agreement,
+        "inputs": None,
     }
+
+
+async def link_assessment(result_id: str, clinician_id: str, patient_case_id: str) -> dict[str, Any]:
+    assessment = get_assessment(result_id, clinician_id)
+    if assessment.get("patient_case_id"):
+        raise ConflictError("This assessment already belongs to a patient.")
+    get_patient(patient_case_id, clinician_id)
+
+    if database_enabled():
+        storage._update_database("prediction_requests", "request_id", assessment["request_id"], {"patient_case_id": patient_case_id})
+    else:
+        request = next(row for row in storage._requests if row["request_id"] == assessment["request_id"])
+        request["patient_case_id"] = patient_case_id
+
+    await storage.log_activity(clinician_id, "LINK_ASSESSMENT_TO_PATIENT", "prediction_requests", assessment["request_id"])
+    return get_assessment(result_id, clinician_id)
+
+
+async def assessment_agreement(result_id: str, clinician_id: str) -> dict[str, Any]:
+    """Every model's risk for a saved assessment, so the agreement strip can be shown on any visit."""
+    assessment = get_assessment(result_id, clinician_id)
+    baseline = assessment.get("input_features") or {}
+    if set(baseline) != set(FEATURE_COLUMNS):
+        return {"available": False, "scores": [], "spread": None, "agrees": None, "message": None}
+    return await _model_agreement(coerce_features(baseline), assessment["model_name"])
+
+
+async def explain_with_model(result_id: str, clinician_id: str, model_name: str) -> dict[str, Any]:
+    """Score and explain a saved assessment with another model, for side-by-side comparison. Nothing is stored."""
+    assessment = get_assessment(result_id, clinician_id)
+    baseline = assessment.get("input_features") or {}
+    if set(baseline) != set(FEATURE_COLUMNS):
+        raise ValidationFailedError(["Model comparison is only available for Framingham assessments."])
+    prediction = await ml_client.predict({**coerce_features(baseline), "model_name": model_name})
+    return prediction.model_dump(mode="json")
 
 
 # =========================
@@ -570,6 +605,7 @@ async def review_assessment(result_id: str, payload: dict[str, Any]) -> dict[str
         "clinical_action": payload.get("clinical_action"),
         "feedback_comment": payload.get("feedback_comment"),
         "use_for_future_retraining": payload.get("use_for_future_retraining", False),
+        "follow_up_on": payload.get("follow_up_on"),
         "review_status": "signed_off" if payload.get("sign_off") else "draft",
         "signed_off_at": now if payload.get("sign_off") else None,
         "updated_at": now,
@@ -600,10 +636,11 @@ async def review_assessment(result_id: str, payload: dict[str, Any]) -> dict[str
 # =========================
 _ASSESSMENT_LIST_COLUMNS = """
   pr.result_id, pr.model_name, pr.risk_score, pr.risk_level, pr.created_at as assessed_at,
+  (pr.xai -> 'score_card' ->> 'total_points')::int as total_points,
   req.patient_case_id, req.visit_label, req.input_features,
   pc.patient_reference_id, pc.display_name,
   coalesce(def.review_status, 'unreviewed') as review_status,
-  def.clinical_action, def.clinician_risk_level, def.signed_off_at
+  def.clinical_action, def.clinician_risk_level, def.signed_off_at, def.follow_up_on
 """
 
 
@@ -706,6 +743,7 @@ def _memory_assessment_rows(clinician_id: str | None = None) -> list[dict[str, A
                 "risk_score": result["risk_score"],
                 "predicted_class": result.get("predicted_class"),
                 "risk_level": result["risk_level"],
+                "total_points": ((result.get("xai") or {}).get("score_card") or {}).get("total_points"),
                 "explanation": result.get("explanation"),
                 "xai": result.get("xai"),
                 "assessed_at": result["created_at"],
@@ -723,6 +761,7 @@ def _memory_assessment_rows(clinician_id: str | None = None) -> list[dict[str, A
                 "clinical_action": review.get("clinical_action"),
                 "clinician_risk_level": review.get("clinician_risk_level"),
                 "signed_off_at": review.get("signed_off_at"),
+                "follow_up_on": review.get("follow_up_on"),
             }
         )
     return rows
@@ -732,3 +771,126 @@ def _memory_assessments(patient_case_id: str) -> list[dict[str, Any]]:
     rows = [row for row in _memory_assessment_rows() if row["patient_case_id"] == patient_case_id]
     return sorted(rows, key=lambda row: row["assessed_at"], reverse=True)
 
+
+
+# =========================
+# ASSESSMENT HISTORY + OVERVIEW
+# =========================
+RISK_BAND_ORDER = {"low": 0, "moderate": 1, "high": 2}
+RISING_RISK_CHANGE = 0.05  # 5 percentage points between visits counts as rising risk
+FOLLOW_UP_WINDOW_DAYS = 14  # follow-ups due within two weeks are shown on the overview
+
+
+def _clinician_assessments(clinician_id: str) -> list[dict[str, Any]]:
+    """Every Framingham assessment the clinician ran or that belongs to their patients, newest first."""
+    if database_enabled():
+        return storage._query_database(
+            f"""
+            select {_ASSESSMENT_LIST_COLUMNS}
+            from public.prediction_results pr
+            join public.prediction_requests req on req.request_id = pr.request_id
+            left join public.patient_cases pc on pc.patient_case_id = req.patient_case_id
+            left join lateral (
+              select * from public.domain_expert_feedback d
+              where d.result_id = pr.result_id and d.expert_id = %(clinician_id)s
+              order by d.created_at desc limit 1
+            ) def on true
+            where req.feature_set = 'framingham'
+              and (pr.user_id = %(clinician_id)s or pc.assigned_clinician_id = %(clinician_id)s)
+            order by pr.created_at desc
+            limit 500
+            """,
+            {"clinician_id": clinician_id},
+        )
+    rows = [
+        row
+        for row in _memory_assessment_rows(clinician_id)
+        if clinician_id in (row.get("assigned_clinician_id"), row.get("user_id"))
+    ]
+    return sorted(rows, key=lambda row: row["assessed_at"], reverse=True)
+
+
+def list_assessments(
+    clinician_id: str,
+    status: str | None = None,
+    risk_level: str | None = None,
+    patient_case_id: str | None = None,
+    unlinked: bool = False,
+    query: str | None = None,
+) -> list[dict[str, Any]]:
+    rows = _clinician_assessments(clinician_id)
+    if status:
+        rows = [row for row in rows if row["review_status"] == status]
+    if risk_level:
+        rows = [row for row in rows if row["risk_level"] == risk_level]
+    if patient_case_id:
+        rows = [row for row in rows if row.get("patient_case_id") == patient_case_id]
+    if unlinked:
+        rows = [row for row in rows if not row.get("patient_case_id")]
+    if query:
+        needle = query.strip().lower()
+        rows = [
+            row
+            for row in rows
+            if any(needle in (row.get(field) or "").lower() for field in ("display_name", "patient_reference_id", "visit_label"))
+        ]
+    return rows
+
+
+def overview(clinician_id: str, today: date | None = None) -> dict[str, Any]:
+    today = today or datetime.now(UTC).date()
+    rows = _clinician_assessments(clinician_id)
+    month_start = today.replace(day=1)
+    last_month_start = (month_start - timedelta(days=1)).replace(day=1)
+
+    def assessed_on(row: dict[str, Any]) -> date:
+        return datetime.fromisoformat(str(row["assessed_at"]).replace("Z", "+00:00")).date()
+
+    this_month = [row for row in rows if assessed_on(row) >= month_start]
+    last_month = [row for row in rows if last_month_start <= assessed_on(row) < month_start]
+    awaiting = [row for row in rows if row["review_status"] != "signed_off"]
+
+    by_patient: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:  # rows are newest first, so each patient's list is too
+        if row.get("patient_case_id"):
+            by_patient.setdefault(row["patient_case_id"], []).append(row)
+
+    rising_risk = []
+    for visits in by_patient.values():
+        if len(visits) < 2:
+            continue
+        latest, previous = visits[0], visits[1]
+        change = float(latest["risk_score"]) - float(previous["risk_score"])
+        moved_up_a_band = RISK_BAND_ORDER[latest["risk_level"]] > RISK_BAND_ORDER[previous["risk_level"]]
+        if moved_up_a_band or change >= RISING_RISK_CHANGE:
+            rising_risk.append(
+                {**latest, "previous_risk_score": previous["risk_score"], "previous_risk_level": previous["risk_level"], "change": round(change, 4)}
+            )
+
+    follow_ups = []
+    for visits in by_patient.values():
+        # A follow-up is pending while no newer assessment exists after the one that set it.
+        latest = visits[0]
+        if not latest.get("follow_up_on"):
+            continue
+        follow_up_on = date.fromisoformat(str(latest["follow_up_on"])[:10])
+        days_until = (follow_up_on - today).days
+        if days_until <= FOLLOW_UP_WINDOW_DAYS:
+            follow_ups.append({**latest, "days_until": days_until, "overdue": days_until < 0})
+
+    risk_mix = Counter(visits[0]["risk_level"] for visits in by_patient.values())
+    return {
+        "counts": {
+            "assessments_this_month": len(this_month),
+            "assessments_last_month": len(last_month),
+            "active_patients": len(list_patients(clinician_id)),
+            "awaiting_sign_off": len(awaiting),
+            "high_risk_this_month": sum(1 for row in this_month if row["risk_level"] == "high"),
+            "without_patient": sum(1 for row in rows if not row.get("patient_case_id")),
+        },
+        "needs_review": sorted(awaiting, key=lambda row: (row["review_status"] == "draft", -float(row["risk_score"])))[:8],
+        "rising_risk": sorted(rising_risk, key=lambda row: -row["change"]),
+        "follow_ups": sorted(follow_ups, key=lambda row: row["days_until"]),
+        "risk_mix": {level: risk_mix.get(level, 0) for level in RISK_BAND_ORDER},
+        "recent": rows[:5],
+    }

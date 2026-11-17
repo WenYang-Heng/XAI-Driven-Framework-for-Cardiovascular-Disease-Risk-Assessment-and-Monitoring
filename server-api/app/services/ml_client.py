@@ -25,6 +25,13 @@ async def get_model_metrics(model_name: str) -> ModelMetricsResponse:
         return ModelMetricsResponse(**response.json())
 
 
+async def get_score_card() -> dict[str, Any]:
+    async with httpx.AsyncClient(timeout=60) as client:
+        response = await client.get(f"{SERVER_ML_BASE_URL}/models/fasterrisk/score-card")
+        response.raise_for_status()
+        return response.json()
+
+
 async def get_all_model_metrics() -> ModelMetricsListResponse:
     async with httpx.AsyncClient(timeout=120) as client:
         response = await client.get(f"{SERVER_ML_BASE_URL}/models/metrics")

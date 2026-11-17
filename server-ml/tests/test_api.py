@@ -361,7 +361,8 @@ def test_framingham_dataset_loads_expected_shape():
     X, y = load_heart_disease_data()
 
     assert list(X.columns) == FEATURE_COLUMNS
-    assert len(X) == 4240
+    assert len(X) == 3751  # 4,240 rows minus those with any missing value
+    assert not X.isna().any().any()
     assert set(y.unique()) == {0, 1}
 
 
@@ -397,5 +398,74 @@ def test_predict_scores_returns_every_model():
         "random_forest",
         "neural_network",
         "logistic_regression",
+        "fasterrisk",
     }
     assert all(0 <= score["risk_score"] <= 1 for score in scores)
+
+
+def test_fasterrisk_prediction_includes_its_score_card():
+    response = client.post("/predict", json={**_prediction_payload(), "model_name": "fasterrisk"})
+
+    assert response.status_code == 200
+    body = response.json()
+    card = body["xai"]["score_card"]
+    assert card["lines"]
+    assert card["total_points"] == sum(line["points"] for line in card["lines"] if line["applies"])
+    assert body["xai"]["shap"]["contributions"]  # SHAP and LIME still run on the card
+
+
+def test_other_models_have_no_score_card():
+    response = client.post("/predict", json={**_prediction_payload(), "model_name": "logistic_regression"})
+
+    assert response.json()["xai"]["score_card"] is None
+
+
+def test_score_card_points_and_risk_table_match_predictions():
+    from app.services.risk_model import get_model
+
+    body = client.get("/models/fasterrisk/score-card").json()
+
+    assert all(-5 <= item["points"] <= 5 for item in body["items"])
+    risks = [row["risk"] for row in body["score_to_risk"]]
+    assert risks == sorted(risks)
+
+    # The risk a patient gets is the table's risk for their total points.
+    prediction = client.post("/predict", json={**_prediction_payload(), "model_name": "fasterrisk"}).json()
+    table = {row["total_points"]: row["risk"] for row in body["score_to_risk"]}
+    assert prediction["risk_score"] == table[prediction["xai"]["score_card"]["total_points"]]
+    assert get_model("fasterrisk").rules
+
+
+def test_score_card_band_comes_from_points_and_reports_observed_rate():
+    response = client.post("/predict", json={**_prediction_payload(), "model_name": "fasterrisk"})
+
+    body = response.json()
+    card = body["xai"]["score_card"]
+    from app.services.score_card import score_band
+
+    assert body["risk_level"] == card["band"] == score_band(card["total_points"])
+    assert body["predicted_class"] == int(card["band"] == "high")
+    assert card["observed_ci_low"] <= card["observed_risk"] <= card["observed_ci_high"]
+    assert card["group_patients"] > 0
+
+
+def test_score_table_covers_every_patient_and_cites_a_published_reference():
+    from app.services.risk_model import get_evaluation_split
+
+    body = client.get("/models/fasterrisk/score-card").json()
+    X_train, X_test, _, _ = get_evaluation_split()
+
+    assert sum(group["training"]["patients"] for group in body["score_table"]) == len(X_train)
+    assert sum(group["test"]["patients"] for group in body["score_table"]) == len(X_test)
+    assert [band["level"] for band in body["bands"]] == ["low", "moderate", "high"]
+    assert "Circulation 2008" in body["reference"]["citation"]
+    assert 0.5 < body["reference"]["test_auc"] < 1
+
+
+def test_wilson_interval_contains_the_rate():
+    from app.services.score_card import wilson_interval
+
+    low, high = wilson_interval(40, 100)
+
+    assert low < 0.40 < high
+    assert wilson_interval(0, 0) == (0.0, 0.0)

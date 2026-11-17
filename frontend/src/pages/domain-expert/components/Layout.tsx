@@ -1,114 +1,147 @@
-import { Activity, LogOut, Stethoscope } from 'lucide-react';
+import { Activity, ChevronRight, LogOut, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { DomainExpertUser, NavKey } from '../types';
+import { Link, NavLink, Outlet } from 'react-router-dom';
+import type { NavKey } from '../types';
 import { navMeta } from '../constants';
+import { useClinician } from '../ClinicianContext';
 import { Button } from '../../../components/ui/Button';
 
-export function Sidebar({
-  active,
-  onChange,
-}: {
-  active: NavKey | null;
-  onChange: (key: NavKey) => void;
-}) {
-  const items = Object.entries(navMeta) as [NavKey, (typeof navMeta)[NavKey]][];
+const navItems = Object.entries(navMeta) as [NavKey, (typeof navMeta)[NavKey]][];
+
+/** Sidebar + page area shared by every clinician route. */
+export function ClinicianShell({ onLogout }: { onLogout?: () => void }) {
+  return (
+    <main className="min-h-screen bg-[#F8FAFC] text-slate-950">
+      <div className="flex min-h-screen">
+        <Sidebar onLogout={onLogout} />
+        <section className="min-w-0 flex-1 px-4 py-5 lg:px-8">
+          <MobileNav />
+          <Outlet />
+        </section>
+      </div>
+    </main>
+  );
+}
+
+function Sidebar({ onLogout }: { onLogout?: () => void }) {
+  const { currentUser } = useClinician();
+  const displayName = currentUser?.fullName || currentUser?.email || "Signed-in clinician";
 
   return (
-    <aside className="hidden w-[260px] shrink-0 border-r border-slate-200 bg-white px-4 py-5 lg:block print:hidden">
-      <div className="rounded-[22px] bg-slate-950 p-5 text-white">
-        <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-cyan-400/20 text-cyan-200">
-          <Activity className="h-6 w-6" />
-        </div>
-        <h1 className="mt-4 text-xl font-bold">CardioXAI</h1>
-        <p className="mt-1 text-sm text-slate-300">Clinician Workspace</p>
-      </div>
+    <aside className="sticky top-0 hidden h-screen w-[260px] shrink-0 flex-col border-r border-slate-200 bg-white px-4 py-5 lg:flex print:hidden">
+      <Link to="/home" className="flex items-center gap-3 rounded-[22px] bg-slate-950 p-4 text-white">
+        <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-cyan-400/20 text-cyan-200">
+          <Activity className="h-5 w-5" />
+        </span>
+        <span>
+          <span className="block text-lg font-bold">CardioXAI</span>
+          <span className="block text-xs text-slate-300">Clinician workspace</span>
+        </span>
+      </Link>
 
-      <nav className="mt-5 space-y-2">
-        {items.map(([id, item]) => {
+      <Link
+        to="/assessments/new"
+        className="mt-5 flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-cyan-600 px-4 text-sm font-bold text-white shadow-sm transition hover:bg-cyan-700"
+      >
+        <Plus className="h-4 w-4" />
+        New assessment
+      </Link>
+
+      <nav className="mt-5 space-y-1.5">
+        {navItems.map(([id, item]) => {
           const Icon = item.icon;
-          const selected = active === id;
-
           return (
-            <button
+            <NavLink
               key={id}
-              onClick={() => onChange(id)}
-              className={`flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-semibold transition ${
-                selected
-                  ? "bg-cyan-50 text-cyan-700 ring-1 ring-cyan-100"
-                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"
-              }`}
+              to={item.path}
+              end={id === "assessments"}
+              className={({ isActive }) =>
+                `flex items-center gap-3 rounded-2xl px-4 py-3 text-sm font-semibold transition ${
+                  isActive ? "bg-cyan-50 text-cyan-700 ring-1 ring-cyan-100" : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"
+                }`
+              }
             >
               <Icon className="h-5 w-5" />
               {item.label}
-            </button>
+            </NavLink>
           );
         })}
       </nav>
+
+      <div className="mt-auto rounded-2xl border border-slate-200 p-4">
+        <p className="truncate text-sm font-bold text-slate-900">{displayName}</p>
+        {currentUser?.email && currentUser.fullName ? <p className="truncate text-xs text-slate-500">{currentUser.email}</p> : null}
+        {onLogout ? (
+          <Button variant="secondary" className="mt-3 w-full" onClick={onLogout}>
+            <LogOut className="h-4 w-4" />
+            Log out
+          </Button>
+        ) : null}
+      </div>
     </aside>
   );
 }
 
 /** Compact nav for screens narrower than the sidebar breakpoint. */
-export function MobileNav({ active, onChange }: { active: NavKey | null; onChange: (key: NavKey) => void }) {
+function MobileNav() {
   return (
     <nav className="mb-4 flex gap-2 overflow-x-auto lg:hidden print:hidden">
-      {(Object.entries(navMeta) as [NavKey, (typeof navMeta)[NavKey]][]).map(([id, item]) => (
-        <button
+      <Link to="/assessments/new" className="shrink-0 rounded-2xl bg-cyan-600 px-4 py-2 text-sm font-semibold text-white">
+        + New
+      </Link>
+      {navItems.map(([id, item]) => (
+        <NavLink
           key={id}
-          onClick={() => onChange(id)}
-          className={`shrink-0 rounded-2xl px-4 py-2 text-sm font-semibold ${
-            active === id ? "bg-cyan-600 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200"
-          }`}
+          to={item.path}
+          end={id === "assessments"}
+          className={({ isActive }) =>
+            `shrink-0 rounded-2xl px-4 py-2 text-sm font-semibold ${
+              isActive ? "bg-slate-950 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200"
+            }`
+          }
         >
           {item.label}
-        </button>
+        </NavLink>
       ))}
     </nav>
   );
 }
 
-export function TopHeader({
+export type Crumb = { label: string; to?: string };
+
+/** Title block at the top of each page, with optional breadcrumbs and actions. */
+export function PageHeader({
   title,
   subtitle,
-  currentUser,
-  onLogout,
-  breadcrumb,
+  crumbs,
+  actions,
 }: {
-  title: string;
-  subtitle: string;
-  breadcrumb?: ReactNode;
-  currentUser?: DomainExpertUser;
-  onLogout?: () => void;
+  title: ReactNode;
+  subtitle?: ReactNode;
+  crumbs?: Crumb[];
+  actions?: ReactNode;
 }) {
-  const displayName = currentUser?.fullName || currentUser?.email || "Signed-in user";
-
   return (
-    <header className="print:hidden flex flex-col gap-4 rounded-[24px] border border-white bg-white/80 px-5 py-5 shadow-soft backdrop-blur lg:flex-row lg:items-center lg:justify-between">
-      <div>
-        {breadcrumb}
-        <p className="flex items-center gap-2 text-sm font-semibold text-cyan-700">
-          <Stethoscope className="h-4 w-4" />
-          Clinician workspace
-        </p>
-        <h2 className="mt-2 text-2xl font-bold tracking-tight text-slate-950">
-          {title}
-        </h2>
-        <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-500">
-          {subtitle}
-        </p>
-      </div>
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="rounded-2xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-800 shadow-sm">
-          {displayName}
-        </div>
-        {onLogout ? (
-          <Button variant="secondary" onClick={onLogout}>
-            <LogOut className="h-4 w-4" />
-            Logout
-          </Button>
+    <header className="mb-6 flex flex-col gap-4 print:hidden lg:flex-row lg:items-end lg:justify-between">
+      <div className="min-w-0">
+        {crumbs?.length ? (
+          <ol className="mb-2 flex flex-wrap items-center gap-1 text-sm text-slate-500">
+            {crumbs.map((crumb, index) => (
+              <li key={`${crumb.label}-${index}`} className="flex items-center gap-1">
+                {index > 0 ? <ChevronRight className="h-3.5 w-3.5" /> : null}
+                {crumb.to ? (
+                  <Link to={crumb.to} className="font-semibold hover:text-cyan-700">{crumb.label}</Link>
+                ) : (
+                  <span>{crumb.label}</span>
+                )}
+              </li>
+            ))}
+          </ol>
         ) : null}
+        <h1 className="text-2xl font-bold tracking-tight text-slate-950 md:text-3xl">{title}</h1>
+        {subtitle ? <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-500">{subtitle}</p> : null}
       </div>
+      {actions ? <div className="flex flex-wrap items-center gap-3">{actions}</div> : null}
     </header>
   );
 }
-

@@ -67,6 +67,12 @@ Every request carries the clinician's user id (`clinician_id` in the body or que
 
 | Method | Path | Purpose |
 | --- | --- | --- |
+| `GET` | `/api/clinician/overview?clinician_id=` | Home page: counts, needs review, rising risk (band up or +5 points since last visit), follow-ups due within 14 days, risk mix, recent |
+| `GET` | `/api/clinician/assessments?clinician_id=&status=&risk_level=&patient_case_id=&unlinked=&q=` | Assessment history with filters |
+| `POST` | `/api/clinician/assessments` | Quick assessment without a patient (`{"features": {...all 14...}}`) |
+| `POST` | `/api/clinician/assessments/{result_id}/link` | Attach a quick assessment to a patient (once) |
+| `GET` | `/api/clinician/assessments/{result_id}/agreement?clinician_id=` | Every model's risk for a saved assessment |
+| `POST` | `/api/clinician/assessments/{result_id}/explain` | SHAP + LIME for the saved inputs with another model (`{"model_name": "xgboost"}`); saves nothing |
 | `GET` | `/api/clinician/worklist?clinician_id=` | Unreviewed assessments (highest risk first), drafts, recently signed off |
 | `GET` | `/api/clinician/patients?clinician_id=&q=` | My patients with their latest risk |
 | `POST` | `/api/clinician/patients` | Create a patient profile (demographics + history, with a source tag) |
@@ -76,8 +82,7 @@ Every request carries the clinician's user id (`clinician_id` in the body or que
 | `GET` | `/api/clinician/patients/{id}/prefill?clinician_id=` | All 14 model inputs with source, age in days, staleness and missing fields |
 | `POST` | `/api/clinician/patients/{id}/assessments` | Save today's readings and confirmed history, run the default model, return prediction + model agreement |
 | `GET` | `/api/clinician/assessments/{result_id}?clinician_id=` | Assessment with inputs, XAI, patient and reviews |
-| `PUT` | `/api/clinician/assessments/{result_id}/review` | Save a draft verdict or sign off (`sign_off: true` requires `clinical_action`; signed-off reviews are locked) |
-| `POST` | `/api/clinician/assessments/{result_id}/what-if` | Re-score with modifiable inputs changed (`{"changes": {"sys_bp": 130, "current_smoker": 0}}`); uses the assessment's model and saves nothing |
+| `PUT` | `/api/clinician/assessments/{result_id}/review` | Save a draft verdict or sign off (`sign_off: true` requires `clinical_action`; signed-off reviews are locked). Optional `follow_up_on` date |
 
 Staleness rules: vitals older than 90 days and labs older than 365 days are flagged.
 

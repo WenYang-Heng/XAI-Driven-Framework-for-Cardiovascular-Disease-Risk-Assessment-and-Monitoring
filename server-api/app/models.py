@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 
-ModelName = Literal["xgboost", "random_forest", "neural_network", "logistic_regression"]
+ModelName = Literal["xgboost", "random_forest", "neural_network", "logistic_regression", "fasterrisk"]
 RiskLevel = Literal["low", "moderate", "high"]
 UserRole = Literal["ADMIN", "DOMAIN_EXPERT", "GENERAL_USER"]
 PatientCaseStatus = Literal["active", "archived"]
@@ -71,10 +71,32 @@ class LimeExplanation(BaseModel):
     contributions: list[FeatureContribution]
 
 
+class ScoreCardLine(BaseModel):
+    feature: str
+    threshold: float
+    label: str
+    points: int
+    applies: bool
+
+
+class ScoreCardResult(BaseModel):
+    """FasterRisk card for one patient (only for the fasterrisk model): its score, band and exact explanation."""
+
+    total_points: int
+    lines: list[ScoreCardLine]
+    band: RiskLevel | None = None
+    group_label: str | None = None
+    observed_risk: float | None = None
+    observed_ci_low: float | None = None
+    observed_ci_high: float | None = None
+    group_patients: int | None = None
+
+
 class XaiExplanation(BaseModel):
     shap: ShapExplanation
     lime: LimeExplanation
     summary: list[str] = Field(default_factory=list)
+    score_card: ScoreCardResult | None = None
 
 
 class PredictionResponse(BaseModel):
@@ -484,12 +506,26 @@ class ClinicalReviewRequest(BaseModel):
     clinical_action: ClinicalAction | None = None
     feedback_comment: str | None = Field(None, max_length=2000)
     use_for_future_retraining: bool = False
+    follow_up_on: date | None = None
     sign_off: bool = False
 
 
-class WhatIfRequest(BaseModel):
+class QuickAssessmentCreate(BaseModel):
+    """An assessment that is not tied to a patient yet (all 14 inputs entered by hand)."""
+
     clinician_id: UUID
-    changes: dict[str, float] = Field(..., min_length=1)
+    features: dict[str, float]
+    visit_label: str | None = Field(None, max_length=120)
+
+
+class LinkAssessmentRequest(BaseModel):
+    clinician_id: UUID
+    patient_case_id: UUID
+
+
+class ExplainRequest(BaseModel):
+    clinician_id: UUID
+    model_name: ModelName
 
 
 class DefaultModelRequest(BaseModel):
