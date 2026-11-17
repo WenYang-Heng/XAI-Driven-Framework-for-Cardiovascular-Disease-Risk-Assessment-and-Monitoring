@@ -181,7 +181,7 @@ export function GlobalShapPanel({
     <Card className="p-6">
       <CardHeader
         title="What drives the model overall"
-        subtitle="Average impact of each input across the dataset (mean |SHAP|). This is model behaviour, not one patient."
+        subtitle="Mean |SHAP| across the dataset"
         action={globalShap ? <Badge tone="green">{globalShap.samples_explained ?? "–"} samples</Badge> : null}
       />
       {globalShap?.summary_text ? (
@@ -210,7 +210,7 @@ export function GlobalShapPanel({
         <p className="mt-5 rounded-2xl bg-slate-50 p-4 text-sm leading-6 text-slate-600">
           {isLoading
             ? "Loading global feature importance…"
-            : "No global SHAP explanation has been generated for this model yet. Run server-ml/scripts/save_global_shap.py to create it."}
+            : "Not generated yet."}
         </p>
       )}
     </Card>

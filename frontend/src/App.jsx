@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { AdminAIMonitoringPanel } from "./pages/admin";
 import { AuthPage } from "./pages/auth";
-import { DomainExpertDashboard } from "./pages/domain-expert";
+import { ClinicianApp } from "./pages/domain-expert";
 import { PatientDashboard } from "./pages/patient";
 import { supabase } from "./lib/supabase";
 import { API_BASE_URL } from "./pages/domain-expert/constants";
@@ -11,6 +12,12 @@ function App() {
     isPasswordRecoveryUrl() ? "reset-password" : "login",
   );
   const [currentUser, setCurrentUser] = useState(null);
+  // Wait for the saved session before deciding what to show, so a refresh keeps the current URL.
+  const [isRestoring, setIsRestoring] = useState(true);
+  const navigate = useNavigate();
+  const location = useLocation();
+  // The page asked for before signing in, to return to afterwards (e.g. a shared /assessments/:id link).
+  const requestedPath = useRef(`${location.pathname}${location.search}`);
 
   useEffect(() => {
     let mounted = true;
@@ -50,7 +57,7 @@ function App() {
       }
     }
 
-    restoreSession();
+    restoreSession().finally(() => mounted && setIsRestoring(false));
     window.addEventListener("hashchange", handleRecoveryUrl);
     window.addEventListener("popstate", handleRecoveryUrl);
     const authListener = supabase?.auth.onAuthStateChange((event) => {
@@ -72,18 +79,29 @@ function App() {
     await supabase?.auth.signOut();
     setCurrentUser(null);
     setCurrentPage("login");
+    requestedPath.current = "/home";
+    navigate("/login", { replace: true });
+  }
+
+  if (isRestoring) {
+    return <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC] text-sm text-slate-500">Loading CardioXAI…</div>;
   }
 
   if (currentPage === "domain-expert") {
-    return <DomainExpertDashboard currentUser={currentUser} onLogout={logout} />;
+    return <ClinicianApp currentUser={currentUser} onLogout={logout} />;
   }
 
+  // Admin and patient apps each live under their own URL prefix.
   if (currentPage === "admin") {
-    return <AdminAIMonitoringPanel onLogout={logout} />;
+    return location.pathname.startsWith("/admin") ? <AdminAIMonitoringPanel onLogout={logout} /> : <Navigate to="/admin" replace />;
   }
 
   if (currentPage === "patient") {
-    return <PatientDashboard onLogout={logout} />;
+    return location.pathname.startsWith("/me") ? <PatientDashboard onLogout={logout} /> : <Navigate to="/me" replace />;
+  }
+
+  if (currentPage === "login" && location.pathname !== "/login") {
+    return <Navigate to="/login" replace />;
   }
 
   return (
@@ -92,6 +110,9 @@ function App() {
       onAuthenticated={(role, user) => {
         setCurrentUser(user);
         setCurrentPage(pageForRole(role));
+        const wanted = requestedPath.current;
+        // Clinicians go back to the page they asked for; ClinicianApp sends anything else to /home.
+        navigate(pageForRole(role) === "domain-expert" && !["/", "/login"].includes(wanted) ? wanted : "/", { replace: true });
       }}
       onPasswordResetComplete={() => {
         setCurrentUser(null);

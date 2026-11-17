@@ -313,39 +313,122 @@ def test_models_in_same_band_agree_even_with_wide_spread(monkeypatch):
     assert agreement["message"] is None
 
 
-def test_what_if_rescores_modifiable_changes_with_assessment_model(monkeypatch):
-    sent: list[dict] = []
+QUICK_FEATURES = {
+    "sex": 1, "age": 58, "current_smoker": 1, "cigs_per_day": 15, "bp_meds": 0, "prevalent_stroke": 0,
+    "prevalent_hyp": 1, "diabetes": 0, "tot_chol": 240, "sys_bp": 150, "dia_bp": 95, "bmi": 28, "heart_rate": 80, "glucose": 90,
+}
 
-    async def scenario_scores(features: dict) -> list[dict]:
-        sent.append(features)
-        return [{"model_name": "logistic_regression", "risk_score": 0.15, "risk_level": "moderate"}]
 
-    patient = _create_patient()
-    result_id = _assess(patient["patient_case_id"])["result_id"]
-    monkeypatch.setattr(ml_client, "predict_scores", scenario_scores)
+def _quick_assess(clinician_id: str = CLINICIAN) -> dict:
+    response = client.post("/api/clinician/assessments", json={"clinician_id": clinician_id, "features": QUICK_FEATURES})
+    assert response.status_code == 201, response.text
+    return response.json()
 
-    response = client.post(
-        f"/api/clinician/assessments/{result_id}/what-if",
-        json={"clinician_id": CLINICIAN, "changes": {"current_smoker": 0, "sys_bp": 130}},
-    )
 
-    body = response.json()
+def _list(**params) -> list[dict]:
+    response = client.get("/api/clinician/assessments", params={"clinician_id": CLINICIAN, **params})
     assert response.status_code == 200, response.text
-    assert body["baseline_risk"] == 0.24
-    assert body["risk_level"] == "moderate"
-    assert body["change"] == -0.09
-    assert sent[0]["cigs_per_day"] == 0
-    assert sent[0]["sys_bp"] == 130
-    assert len(storage._results) == 1
+    return response.json()["items"]
 
 
-def test_what_if_rejects_non_modifiable_inputs():
-    patient = _create_patient()
-    result_id = _assess(patient["patient_case_id"])["result_id"]
+def test_quick_assessment_has_no_patient_and_is_private():
+    body = _quick_assess()
 
+    assert body["patient_case_id"] is None
+    assert storage._patient_cases == []  # no placeholder patient is created
+    assert [row["result_id"] for row in _list(unlinked=True)] == [body["result_id"]]
+    other = client.get(f"/api/clinician/assessments/{body['result_id']}", params={"clinician_id": OTHER_CLINICIAN})
+    assert other.status_code == 404
+
+
+def test_quick_assessment_requires_all_inputs():
     response = client.post(
-        f"/api/clinician/assessments/{result_id}/what-if",
-        json={"clinician_id": CLINICIAN, "changes": {"age": 40}},
+        "/api/clinician/assessments",
+        json={"clinician_id": CLINICIAN, "features": {**QUICK_FEATURES, "glucose": None}},
     )
 
     assert response.status_code == 422
+
+
+def test_quick_assessment_can_be_linked_to_a_patient_once():
+    body = _quick_assess()
+    patient = _create_patient()
+
+    linked = client.post(
+        f"/api/clinician/assessments/{body['result_id']}/link",
+        json={"clinician_id": CLINICIAN, "patient_case_id": patient["patient_case_id"]},
+    )
+
+    assert linked.status_code == 200, linked.text
+    assert linked.json()["assessment"]["patient"]["patient_case_id"] == patient["patient_case_id"]
+    assert _list(unlinked=True) == []
+    again = client.post(
+        f"/api/clinician/assessments/{body['result_id']}/link",
+        json={"clinician_id": CLINICIAN, "patient_case_id": patient["patient_case_id"]},
+    )
+    assert again.status_code == 409
+
+
+def test_explain_scores_saved_inputs_with_another_model(in_memory_backend):
+    body = _quick_assess()
+
+    response = client.post(
+        f"/api/clinician/assessments/{body['result_id']}/explain",
+        json={"clinician_id": CLINICIAN, "model_name": "xgboost"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["prediction"]["model_name"] == "xgboost"
+    assert in_memory_backend[-1]["model_name"] == "xgboost"
+    assert in_memory_backend[-1]["glucose"] == 90
+
+
+def test_history_filters_by_review_status_and_patient():
+    patient = _create_patient()
+    signed = _assess(patient["patient_case_id"])["result_id"]
+    _quick_assess()
+    client.put(
+        f"/api/clinician/assessments/{signed}/review",
+        json={"clinician_id": CLINICIAN, "clinical_action": "lifestyle", "sign_off": True},
+    )
+
+    assert len(_list()) == 2
+    assert [row["result_id"] for row in _list(status="signed_off")] == [signed]
+    assert [row["result_id"] for row in _list(patient_case_id=patient["patient_case_id"])] == [signed]
+    assert len(_list(status="unreviewed")) == 1
+
+
+def test_overview_counts_rising_risk_and_follow_ups(monkeypatch):
+    scores = iter([0.08, 0.24])
+
+    async def rising_predict(payload: dict) -> PredictionResponse:
+        risk = next(scores)
+        contributions = [{"feature": feature, "value": 0.01} for feature in FEATURE_COLUMNS]
+        return PredictionResponse(
+            model_name=payload["model_name"], risk_score=risk, predicted_class=int(risk >= 0.2),
+            risk_level="high" if risk >= 0.2 else "low", explanation=[],
+            model_version="framingham-chd10-test",
+            xai={"shap": {"base_value": 0.15, "final_value": risk, "contributions": contributions}, "lime": {"contributions": contributions}, "summary": []},
+        )
+
+    monkeypatch.setattr(ml_client, "predict", rising_predict)
+    patient = _create_patient()
+    _assess(patient["patient_case_id"])
+    latest = _assess(patient["patient_case_id"])["result_id"]
+    follow_up = (datetime.now(UTC).date() + timedelta(days=3)).isoformat()
+    client.put(
+        f"/api/clinician/assessments/{latest}/review",
+        json={"clinician_id": CLINICIAN, "follow_up_on": follow_up},
+    )
+
+    body = client.get("/api/clinician/overview", params={"clinician_id": CLINICIAN}).json()
+
+    assert body["counts"]["assessments_this_month"] == 2
+    assert body["counts"]["active_patients"] == 1
+    assert body["counts"]["awaiting_sign_off"] == 2
+    assert body["counts"]["high_risk_this_month"] == 1
+    assert body["risk_mix"] == {"low": 0, "moderate": 0, "high": 1}
+    assert [row["result_id"] for row in body["rising_risk"]] == [latest]
+    assert body["rising_risk"][0]["change"] == 0.16
+    assert body["follow_ups"][0]["days_until"] == 3
+    assert body["follow_ups"][0]["overdue"] is False

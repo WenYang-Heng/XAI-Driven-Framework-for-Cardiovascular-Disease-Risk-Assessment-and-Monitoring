@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, Lock, Printer, Scale } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { AlertTriangle, ArrowDown, ArrowUp, CalendarClock, CheckCircle2, Lock, Scale } from 'lucide-react';
 import type {
   AssessmentDetail,
+  ScoreCard,
   ClinicalAction,
   FeatureKey,
   ModelAgreement,
@@ -15,53 +16,35 @@ import { formatDate, formatFeatureValue, percent, riskLabel, sortedByMagnitude }
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardHeader } from '../../../components/ui/Card';
-import { ErrorBanner, LoadingCard, RiskBandLegend, RiskGauge, SelectField, SourceTag } from './Shared';
-import { TechnicalXai, deriveAgreement } from './Xai';
-import { WhatIfPanel } from './WhatIfPanel';
+import { ErrorBanner, RiskBandLegend, RiskGauge, SelectField, SourceTag } from './Shared';
+import { deriveAgreement } from './Xai';
+import { ExplanationComparison } from './ExplanationComparison';
+import { ScoreCardBreakdown, ScoreResult } from './ScoreCard';
 
 export function ClinicalReview({
   clinicianId,
-  resultId,
+  assessment,
   agreement,
-  onOpenPatient,
+  card,
+  onAssessmentChange,
 }: {
   clinicianId: string;
-  resultId: string;
-  /** Only available straight after running the assessment. */
+  assessment: AssessmentDetail;
   agreement: ModelAgreement | null;
-  onOpenPatient: (patientCaseId: string) => void;
+  /** The whole FasterRisk card (bands and score table), for score-card assessments. */
+  card: ScoreCard | null;
+  onAssessmentChange: (assessment: AssessmentDetail) => void;
 }) {
-  const [assessment, setAssessment] = useState<AssessmentDetail | null>(null);
-  const [error, setError] = useState<ApiError | null>(null);
-
-  useEffect(() => {
-    let current = true;
-    clinicianApi
-      .assessment(clinicianId, resultId)
-      .then((body) => current && setAssessment(body))
-      .catch((caught: ApiError) => current && setError(caught));
-    return () => {
-      current = false;
-    };
-  }, [clinicianId, resultId]);
-
   const patientValues = useMemo(
     () =>
       Object.fromEntries(
-        Object.entries(assessment?.input_features ?? {}).map(([key, value]) => [key, formatFeatureValue(key, value)]),
+        Object.entries(assessment.input_features ?? {}).map(([key, value]) => [key, formatFeatureValue(key, value)]),
       ),
     [assessment],
   );
 
-  if (error) {
-    return <ErrorBanner message={error.message} details={error.details} />;
-  }
-  if (!assessment) {
-    return <LoadingCard label="Loading assessment…" />;
-  }
-
-  const patient = assessment.patient;
   const drivers = sortedByMagnitude(assessment.xai?.shap.contributions ?? []).slice(0, 6);
+  const scoreCard = assessment.xai?.score_card ?? null;
   const xaiAgreement = assessment.xai ? deriveAgreement(assessment.xai) : null;
   const outOf100 = Math.round(assessment.risk_score * 100);
 
@@ -70,55 +53,35 @@ export function ClinicalReview({
       <div className="hidden print:block">
         <p className="text-lg font-bold">CardioXAI · 10-year coronary heart disease risk report</p>
         <p className="text-xs text-slate-500">
-          Printed {formatDate(new Date().toISOString())}. Model estimate to support clinical judgement, not a diagnosis.
+          {assessment.patient ? `${assessment.patient.display_name || assessment.patient.patient_reference_id} · ` : ""}
+          Assessed {formatDate(assessment.assessed_at)} · {modelLabels[assessment.model_name]}. Printed {formatDate(new Date().toISOString())}.
+          Model estimate to support clinical judgement, not a diagnosis.
         </p>
       </div>
-      <Card className="p-6">
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-          <div>
-            {patient ? (
-              <button
-                type="button"
-                onClick={() => onOpenPatient(patient.patient_case_id)}
-                className="text-left text-xl font-bold text-slate-950 hover:text-cyan-700"
-              >
-                {patient.display_name || patient.patient_reference_id}
-              </button>
-            ) : null}
-            <p className="mt-1 text-sm text-slate-500">
-              Assessed {formatDate(assessment.assessed_at)}
-              {assessment.visit_label ? ` · ${assessment.visit_label}` : ""} · {modelLabels[assessment.model_name]}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            {assessment.my_review?.review_status === "signed_off" ? (
-              <Badge tone="green"><Lock className="mr-1 h-3 w-3" />Signed off {formatDate(assessment.my_review.signed_off_at)}</Badge>
-            ) : null}
-            <Button variant="secondary" className="print:hidden" onClick={() => window.print()}>
-              <Printer className="h-4 w-4" />
-              Print report
-            </Button>
-          </div>
-        </div>
-      </Card>
 
       <div className="grid gap-6 xl:grid-cols-[380px_minmax(0,1fr)]">
         <Card className="p-6">
-          <RiskGauge riskScore={assessment.risk_score} riskLevel={assessment.risk_level} />
-          <p className="mt-5 text-center text-sm leading-6 text-slate-600">
-            Of 100 people with these values, about <strong className="text-slate-900">{outOf100}</strong> would be expected to develop
-            coronary heart disease within 10 years.
-          </p>
-          <div className="mt-5"><RiskBandLegend /></div>
-          {agreement?.available ? <AgreementCard agreement={agreement} /> : null}
+          {scoreCard ? (
+            <ScoreResult result={scoreCard} card={card} />
+          ) : (
+            <>
+              <RiskGauge riskScore={assessment.risk_score} riskLevel={assessment.risk_level} />
+              <p className="mt-5 text-center text-sm leading-6 text-slate-600">
+                Model probability {outOf100}% (10-year CHD)
+              </p>
+              <div className="mt-5"><RiskBandLegend /></div>
+            </>
+          )}
+          {agreement?.available ? <ModelCheck agreement={agreement} /> : null}
         </Card>
 
         <Card className="p-6">
           <CardHeader
             title="What's driving this estimate"
-            subtitle="The values that moved this patient's risk most, compared with an average patient (SHAP)."
           />
-          {drivers.length ? (
+          {scoreCard ? (
+            <ScoreCardBreakdown card={scoreCard} />
+          ) : drivers.length ? (
             <ul className="mt-5 space-y-3">
               {drivers.map((driver) => {
                 const meta = featureMeta[driver.feature as FeatureKey];
@@ -151,7 +114,7 @@ export function ClinicalReview({
               {assessment.explanation.map((line) => <li key={line}>• {line}</li>)}
             </ul>
           ) : null}
-          {xaiAgreement && xaiAgreement.level === "Low" ? (
+          {!scoreCard && xaiAgreement && xaiAgreement.level === "Low" ? (
             <p className="mt-4 flex items-start gap-2 text-sm text-amber-700">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               SHAP and LIME disagree on many drivers for this patient. Treat the explanation with caution.
@@ -160,18 +123,10 @@ export function ClinicalReview({
         </Card>
       </div>
 
-      {assessment.input_features && Object.keys(assessment.input_features).length === Object.keys(featureMeta).length ? (
-        <WhatIfPanel
-          clinicianId={clinicianId}
-          resultId={resultId}
-          baseline={assessment.input_features}
-          baselineRisk={assessment.risk_score}
-          baselineLevel={assessment.risk_level}
-        />
-      ) : null}
+      {assessment.xai ? <ExplanationComparison clinicianId={clinicianId} assessment={assessment} patientValues={patientValues} /> : null}
 
       <Card className="p-6">
-        <CardHeader title="Inputs used" subtitle="The exact values sent to the model, and where each came from." />
+        <CardHeader title="Inputs used" />
         <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {(Object.keys(featureMeta) as FeatureKey[]).map((key) => {
             const source = assessment.input_sources?.[key];
@@ -188,42 +143,46 @@ export function ClinicalReview({
 
       <VerdictForm
         clinicianId={clinicianId}
-        resultId={resultId}
+        resultId={assessment.result_id}
         modelRisk={assessment.risk_level}
         existing={assessment.my_review}
-        onSaved={(review) => setAssessment((current) => (current ? { ...current, my_review: review } : current))}
+        onSaved={(review) => onAssessmentChange({ ...assessment, my_review: review })}
       />
-
-      {assessment.xai ? (
-        <details className="rounded-[22px] border border-slate-200 bg-white p-6 shadow-soft print:hidden">
-          <summary className="cursor-pointer text-base font-bold text-slate-950">Technical details: SHAP, LIME and their agreement</summary>
-          <div className="mt-5">
-            <TechnicalXai xai={assessment.xai} riskScore={assessment.risk_score} patientFeatureValues={patientValues} />
-          </div>
-        </details>
-      ) : null}
     </div>
   );
 }
 
-function AgreementCard({ agreement }: { agreement: ModelAgreement }) {
+/** The ML classifiers' verdicts next to the score: high risk yes/no and each model's probability. */
+function ModelCheck({ agreement }: { agreement: ModelAgreement }) {
+  const classifiers = agreement.scores.filter((score) => score.total_points === null || score.total_points === undefined);
+  const yes = classifiers.filter((score) => score.risk_level === "high").length;
   return (
-    <div className={`mt-5 rounded-2xl border p-4 ${agreement.agrees ? "border-emerald-100 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
-      <p className={`flex items-center gap-2 text-sm font-bold ${agreement.agrees ? "text-emerald-800" : "text-amber-800"}`}>
-        <Scale className="h-4 w-4" />
-        {agreement.agrees ? "All models agree" : "Models disagree"}
+    <div className="mt-6 border-t border-slate-100 pt-5">
+      <p className="flex items-center justify-between text-sm font-bold text-slate-900">
+        <span className="flex items-center gap-2"><Scale className="h-4 w-4" />Model check</span>
+        <span className="text-xs font-semibold text-slate-500">{yes} of {classifiers.length} flag high risk</span>
       </p>
-      {agreement.message ? <p className="mt-1 text-xs leading-5 text-amber-800">{agreement.message}</p> : null}
-      <ul className="mt-3 space-y-1 text-xs text-slate-700">
-        {agreement.scores.map((score) => (
-          <li key={score.model_name} className="flex justify-between">
-            <span className={score.is_selected ? "font-bold" : ""}>
-              {modelLabels[score.model_name]}{score.is_selected ? " (used)" : ""}
-            </span>
-            <span>{percent(score.risk_score)} · {riskLabel(score.risk_level)}</span>
-          </li>
-        ))}
-      </ul>
+      <table className="mt-3 w-full text-sm">
+        <thead className="text-left text-xs uppercase text-slate-500">
+          <tr>
+            <th className="pb-2 font-bold">Model</th>
+            <th className="pb-2 font-bold">High risk</th>
+            <th className="pb-2 text-right font-bold">Probability</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {classifiers.map((score) => (
+            <tr key={score.model_name}>
+              <td className="py-2 text-slate-700">{modelLabels[score.model_name]}</td>
+              <td className="py-2">
+                <Badge tone={score.risk_level === "high" ? "red" : "green"}>{score.risk_level === "high" ? "Yes" : "No"}</Badge>
+              </td>
+              <td className="py-2 text-right tabular-nums text-slate-700">{percent(score.risk_score)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-2 text-xs text-slate-500">High risk = probability ≥ 20%</p>
     </div>
   );
 }
@@ -247,6 +206,7 @@ function VerdictForm({
   const [confidence, setConfidence] = useState(String(existing?.confidence_level ?? ""));
   const [comment, setComment] = useState(existing?.feedback_comment ?? "");
   const [forRetraining, setForRetraining] = useState(existing?.use_for_future_retraining ?? false);
+  const [followUp, setFollowUp] = useState(existing?.follow_up_on ?? "");
   const [error, setError] = useState<ApiError | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [savedDraft, setSavedDraft] = useState(false);
@@ -254,8 +214,8 @@ function VerdictForm({
   if (existing?.review_status === "signed_off") {
     return (
       <Card className="p-6">
-        <CardHeader title="Your verdict" subtitle="Signed off. Signed reviews are locked so they stay a reliable record." />
-        <dl className="mt-5 grid gap-4 text-sm md:grid-cols-3">
+        <CardHeader title="Your review" subtitle="Signed off" />
+        <dl className="mt-5 grid gap-4 text-sm md:grid-cols-4">
           <div>
             <dt className="text-xs font-bold uppercase text-slate-500">Your risk judgement</dt>
             <dd className="mt-1 font-semibold text-slate-900">
@@ -266,6 +226,10 @@ function VerdictForm({
           <div>
             <dt className="text-xs font-bold uppercase text-slate-500">Action taken</dt>
             <dd className="mt-1 font-semibold text-slate-900">{existing.clinical_action ? clinicalActionLabels[existing.clinical_action] : "–"}</dd>
+          </div>
+          <div>
+            <dt className="text-xs font-bold uppercase text-slate-500">Follow-up</dt>
+            <dd className="mt-1 font-semibold text-slate-900">{existing.follow_up_on ? formatDate(existing.follow_up_on) : "None set"}</dd>
           </div>
           <div>
             <dt className="text-xs font-bold uppercase text-slate-500">Drivers flagged as clinically wrong</dt>
@@ -290,6 +254,7 @@ function VerdictForm({
       clinical_action: action || null,
       feedback_comment: comment.trim() || null,
       use_for_future_retraining: forRetraining,
+      follow_up_on: followUp || null,
       sign_off: signOff,
     };
     try {
@@ -309,8 +274,7 @@ function VerdictForm({
   return (
     <Card className="p-6 print:hidden">
       <CardHeader
-        title="Your verdict"
-        subtitle="Your judgement is the final decision. Overrides and flagged drivers are reported to the model team to improve the model."
+        title="Your review"
       />
       <div className="mt-6 grid gap-4 md:grid-cols-3">
         <SelectField
@@ -330,7 +294,7 @@ function VerdictForm({
           placeholder="Choose before signing off"
         />
         <SelectField
-          label="Confidence in your judgement"
+          label="Confidence"
           value={confidence}
           onChange={setConfidence}
           options={[["1", "1 · Very unsure"], ["2", "2"], ["3", "3 · Moderate"], ["4", "4"], ["5", "5 · Very confident"]]}
@@ -338,7 +302,44 @@ function VerdictForm({
         />
       </div>
 
-      <p className="mt-6 text-sm font-semibold text-slate-700">Flag any driver that doesn't make clinical sense for this patient</p>
+      <div className="mt-6">
+        <p className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+          <CalendarClock className="h-4 w-4" />
+          Follow up
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {[1, 3, 6, 12].map((months) => {
+            const date = monthsFromNow(months);
+            return (
+              <button
+                key={months}
+                type="button"
+                onClick={() => setFollowUp(date)}
+                className={`rounded-full px-3 py-1.5 text-xs font-semibold ring-1 transition ${
+                  followUp === date ? "bg-cyan-50 text-cyan-700 ring-cyan-200" : "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                In {months} month{months === 1 ? "" : "s"}
+              </button>
+            );
+          })}
+          <input
+            type="date"
+            className="min-h-9 rounded-xl border border-slate-200 px-3 text-sm"
+            value={followUp}
+            min={new Date().toISOString().slice(0, 10)}
+            onChange={(event) => setFollowUp(event.target.value)}
+            aria-label="Follow-up date"
+          />
+          {followUp ? (
+            <button type="button" onClick={() => setFollowUp("")} className="text-xs font-semibold text-slate-500 hover:text-slate-800">
+              Clear
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      <p className="mt-6 text-sm font-semibold text-slate-700">Flag drivers that don't make clinical sense</p>
       <div className="mt-3 flex flex-wrap gap-2">
         {(Object.keys(featureMeta) as FeatureKey[]).map((key) => (
           <button
@@ -360,12 +361,12 @@ function VerdictForm({
           className="mt-2 min-h-24 w-full rounded-2xl border border-slate-200 p-4 text-sm outline-none focus:border-cyan-400 focus:ring-4 focus:ring-cyan-100"
           value={comment}
           onChange={(event) => setComment(event.target.value)}
-          placeholder="Why you agree or disagree, and anything the model can't see"
+          placeholder="Notes"
         />
       </label>
       <label className="mt-4 flex items-center gap-3 text-sm text-slate-700">
         <input type="checkbox" className="h-4 w-4 accent-cyan-600" checked={forRetraining} onChange={(event) => setForRetraining(event.target.checked)} />
-        This case can be used to evaluate or retrain the model
+        Allow use for model evaluation
       </label>
 
       {error ? <div className="mt-5"><ErrorBanner message={error.message} details={error.details} /></div> : null}
@@ -380,4 +381,10 @@ function VerdictForm({
       </div>
     </Card>
   );
+}
+
+function monthsFromNow(months: number) {
+  const date = new Date();
+  date.setMonth(date.getMonth() + months);
+  return date.toISOString().slice(0, 10);
 }

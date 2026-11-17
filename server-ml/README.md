@@ -2,7 +2,7 @@
 
 FastAPI machine learning service that estimates **10-year coronary heart disease (CHD) risk** using the Framingham Heart Study teaching dataset.
 
-The dataset ships with the service at `app/resources/framingham.csv` (4,240 rows), so no download is needed. Models are trained on demand and cached as `.pkl` artifacts.
+The dataset ships with the service at `app/resources/framingham.csv` (4,240 rows; the 489 rows with any missing value are dropped, leaving 3,751), so no download is needed. Models are trained on demand and cached as `.pkl` artifacts.
 
 ## Requirements
 
@@ -16,7 +16,11 @@ cd server-ml
 python -m venv .venv
 .\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+pip install -r requirements-fasterrisk.txt
+pip install --no-deps fasterrisk==0.1.10
 ```
+
+`fasterrisk` is installed without its dependencies because it pins old pandas and scikit-learn versions (see `requirements-fasterrisk.txt`).
 
 If you already installed the dependencies before the XGBoost compatibility fix, run:
 
@@ -71,20 +75,25 @@ The model uses 14 input features (API name ← source column):
 
 `education` is dropped: it is not a clinical risk factor and should not be collected by a clinical tool.
 
-Missing values (glucose 388, BPMeds 53, totChol 50, cigsPerDay 29, BMI 19, heartRate 1) are kept and median-imputed inside each model pipeline. LIME and SHAP background samples use complete rows only.
+Rows with any missing value (glucose 388, BPMeds 53, totChol 50, cigsPerDay 29, BMI 19, heartRate 1; 489 rows in total) are dropped, so every model trains and is tested on the same 3,751 complete records. The pipelines' median imputers are kept but have nothing to fill in.
 
 Known limitations: a mid-20th-century US cohort that is predominantly white, ages 32–70, a CHD-only outcome, and no HDL cholesterol.
 
 ## Models
 
-The prediction endpoint supports four model names:
+The prediction endpoint supports five model names:
 
+- `fasterrisk`: points-based score card (FasterRisk, Liu et al., NeurIPS 2022), the default model clinicians are given
 - `xgboost`
 - `random_forest`
 - `neural_network`
 - `logistic_regression`
 
 Use `model_name` in the prediction request body to choose the model. If omitted, the service uses `logistic_regression`.
+
+### FasterRisk score card
+
+`app/services/score_card.py` turns each input into readable yes/no rules (28 candidates such as "Systolic BP ≥ 140") and lets FasterRisk pick 6 of them, each worth −5 to +5 points. Risk = `1 / (1 + exp(-(intercept + points) / multiplier))`. A `fasterrisk` prediction also returns `xai.score_card`: every rule, its points and whether the patient meets it. That is the exact explanation, so SHAP and LIME on the card can be checked against it. `GET /models/fasterrisk/score-card` returns the whole card and its points-to-risk table.
 
 ## Pretrained Model Artifacts
 
@@ -114,7 +123,7 @@ The service trains a supervised binary classifier on the 14 features above:
 
 1. Load `app/resources/framingham.csv` and rename columns to API names.
 2. Split 80/20 train/test, stratified on the target (`random_state=42`).
-3. Train the selected model on the training split (median imputation inside the pipeline).
+3. Train the selected model on the training split (complete rows only).
 4. Evaluate on the untouched test split, and run 5-fold stratified cross-validation on the training split.
 5. Save the model as a `.pkl` artifact.
 

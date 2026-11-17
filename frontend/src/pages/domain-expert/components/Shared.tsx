@@ -185,14 +185,16 @@ export function RiskBandLegend() {
   );
 }
 
-export function RiskPill({ level, score }: { level?: RiskLevel | null; score?: number | null }) {
+/** Risk band with the score card's points, or a model probability for results from an ML model. */
+export function RiskPill({ level, score, points }: { level?: RiskLevel | null; score?: number | null; points?: number | null }) {
   if (!level) {
     return <Badge tone="slate">No assessment</Badge>;
   }
+  const detail = points !== null && points !== undefined ? `${points} pts` : score !== null && score !== undefined ? percent(score) : null;
   return (
-    <Badge tone={riskTone(level)}>
+    <Badge tone={riskTone(level)} className="whitespace-nowrap">
       {riskLabel(level)}
-      {score !== null && score !== undefined ? ` · ${percent(score)}` : ""}
+      {detail ? ` · ${detail}` : ""}
     </Badge>
   );
 }
@@ -304,18 +306,18 @@ export function ModelPerformancePanel({
   const confusion = performance.confusion_matrix;
   const cv = performance.cross_validation;
   const metrics: [string, string, string][] = [
-    ["AUC-ROC", performance.auc_roc.toFixed(2), cv ? `5-fold CV ${cv.auc_roc_mean.toFixed(2)} ± ${cv.auc_roc_std.toFixed(2)}` : "Held-out test set"],
-    ["Brier score", performance.brier_score?.toFixed(3) ?? "–", "Calibration error, lower is better"],
-    ["Sensitivity", percent(performance.sensitivity_recall), "High-risk patients correctly flagged"],
-    ["Specificity", percent(performance.specificity), "Lower-risk patients correctly not flagged"],
-    ["Precision", percent(performance.precision), "Flagged patients who went on to develop CHD"],
+    ["AUC-ROC", performance.auc_roc.toFixed(2), cv ? `CV ${cv.auc_roc_mean.toFixed(2)} ± ${cv.auc_roc_std.toFixed(2)}` : "Test set"],
+    ["Brier score", performance.brier_score?.toFixed(3) ?? "–", "Lower is better"],
+    ["Sensitivity", percent(performance.sensitivity_recall), ""],
+    ["Specificity", percent(performance.specificity), ""],
+    ["Precision", percent(performance.precision), ""],
   ];
 
   return (
     <Card className="p-6">
       <CardHeader
-        title="How well the model performs"
-        subtitle={`Framingham Heart Study held-out test set. "Flagged" means predicted risk ≥ ${percent(performance.decision_threshold ?? 0.2)}.`}
+        title="Performance"
+        subtitle={`Test set · flagged = risk ≥ ${percent(performance.decision_threshold ?? 0.2)}`}
         action={<Badge tone="purple">{modelLabel}</Badge>}
       />
       <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-5">
@@ -323,11 +325,11 @@ export function ModelPerformancePanel({
           <div key={label} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
             <p className="text-xs font-bold uppercase tracking-wide text-slate-500">{label}</p>
             <p className="mt-2 text-2xl font-bold text-slate-950">{value}</p>
-            <p className="mt-1 text-xs leading-5 text-slate-500">{detail}</p>
+            {detail ? <p className="mt-1 text-xs leading-5 text-slate-500">{detail}</p> : null}
           </div>
         ))}
       </div>
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+      <div className="mt-6 max-w-xl">
         <div className="rounded-[20px] border border-slate-200 p-4">
           <h3 className="text-sm font-bold text-slate-950">Confusion matrix (test set)</h3>
           <div className="mt-4 grid grid-cols-[110px_1fr_1fr] overflow-hidden rounded-2xl border border-slate-200 text-center text-sm">
@@ -341,18 +343,6 @@ export function ModelPerformancePanel({
             <div className="bg-red-50 p-4 font-bold text-red-700">{confusion.false_negative}</div>
             <div className="bg-emerald-50 p-4 font-bold text-emerald-700">{confusion.true_positive}</div>
           </div>
-        </div>
-        <div className="space-y-3 rounded-[20px] border border-slate-200 p-4 text-sm leading-6 text-slate-600">
-          <h3 className="text-sm font-bold text-slate-950">Reading these numbers</h3>
-          <p>
-            An AUC around 0.70 means the model ranks a patient who develops CHD above one who doesn't about 70% of the time,
-            which is typical for 10-year risk scores built on routine clinical data.
-          </p>
-          <p>
-            The score is a probability. A Brier score near 0.12 against a 15% event rate means the predicted percentages are
-            reasonably calibrated, but individual estimates still carry wide uncertainty.
-          </p>
-          <p>Use the score to support, not replace, clinical judgement.</p>
         </div>
       </div>
     </Card>

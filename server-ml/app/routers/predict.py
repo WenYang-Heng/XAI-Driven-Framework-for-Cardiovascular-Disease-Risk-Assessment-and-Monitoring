@@ -10,11 +10,13 @@ from app.schemas import (
     ModelScoresResponse,
     RiskPredictionRequest,
     RiskPredictionResponse,
+    ScoreCardResponse,
 )
 from app.services.risk_model import (
     all_model_metrics,
     compute_global_shap,
     get_model_metrics,
+    get_score_card,
     list_models,
     predict_risk,
     score_all_models,
@@ -42,6 +44,11 @@ def global_shap(request: GlobalShapRequest) -> GlobalShapResponse:
 @router.get("/models", response_model=ModelListResponse)
 def models() -> ModelListResponse:
     return list_models()
+
+
+@router.get("/models/fasterrisk/score-card", response_model=ScoreCardResponse)
+def score_card() -> ScoreCardResponse:
+    return get_score_card()
 
 
 @router.get("/models/metrics", response_model=ModelMetricsListResponse)

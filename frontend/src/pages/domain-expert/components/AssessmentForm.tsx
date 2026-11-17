@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { AlertTriangle, CheckCircle2, Play } from 'lucide-react';
-import type { AssessmentRunResponse, FeatureKey, HistoryKey, MeasurementInput, Prefill } from '../types';
+import type { AssessmentRunResponse, FeatureKey, HistoryKey, MeasurementInput, Prefill, ScoreCard } from '../types';
 import { featureMeta, historyKeys } from '../constants';
 import { ApiError, clinicianApi } from '../api';
 import { formatFeatureValue } from '../utils';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardHeader } from '../../../components/ui/Card';
 import { ErrorBanner, LoadingCard, SelectField, SourceTag, TextField } from './Shared';
+import { LabUnitToggle, LiveScoreCard } from './ScoreCard';
+import { fromMgdl, isLabKey, toMgdl, type LabUnit } from '../labUnits';
 
 type ReadingKey = "sys_bp" | "dia_bp" | "heart_rate" | "height_cm" | "weight_kg" | "tot_chol" | "glucose";
 
@@ -34,11 +36,13 @@ const readingRanges: Record<ReadingKey, [number, number]> = {
 export function AssessmentForm({
   clinicianId,
   patientCaseId,
+  scoreCard,
   onCompleted,
   onCancel,
 }: {
   clinicianId: string;
   patientCaseId: string;
+  scoreCard: ScoreCard | null;
   onCompleted: (result: AssessmentRunResponse) => void;
   onCancel: () => void;
 }) {
@@ -48,6 +52,7 @@ export function AssessmentForm({
   const [history, setHistory] = useState<Partial<Record<HistoryKey, string>>>({});
   const [historyConfirmed, setHistoryConfirmed] = useState(false);
   const [visitLabel, setVisitLabel] = useState("");
+  const [labUnit, setLabUnit] = useState<LabUnit>("mg/dL");
   const [submitError, setSubmitError] = useState<ApiError | null>(null);
   const [isRunning, setIsRunning] = useState(false);
 
@@ -90,8 +95,9 @@ export function AssessmentForm({
       .filter(([, value]) => value !== "")
       .map(([key, value]) => {
         const [low, high] = readingRanges[key];
-        const number = Number(value);
-        return [key, Number.isFinite(number) && number >= low && number <= high ? null : `Enter a value between ${low} and ${high}.`];
+        const number = toMgdl(key, value, labUnit);
+        const shown = (limit: number) => fromMgdl(key, limit, labUnit);
+        return [key, Number.isFinite(number) && number >= low && number <= high ? null : `Enter a value between ${shown(low)} and ${shown(high)}.`];
       })
       .filter(([, message]) => message),
   ) as Partial<Record<ReadingKey, string>>;
@@ -109,6 +115,24 @@ export function AssessmentForm({
     (key) => history[key] !== "" && String(prefill.fields[key].value ?? "") !== history[key],
   );
 
+  // What the model would receive right now, for the live score card.
+  const liveValues = Object.fromEntries(
+    (Object.keys(featureMeta) as FeatureKey[]).map((key) => {
+      if ((historyKeys as FeatureKey[]).includes(key)) {
+        const typed = history[key as HistoryKey];
+        return [key, typed ? Number(typed) : null];
+      }
+      if (key === "bmi") {
+        return [key, bmiPreview ?? prefill.fields.bmi.value];
+      }
+      const typed = readings[key as ReadingKey];
+      if (typed && !readingErrors[key as ReadingKey]) {
+        return [key, toMgdl(key, typed, labUnit)];
+      }
+      return [key, prefill.fields[key].value];
+    }),
+  ) as Partial<Record<FeatureKey, number | null>>;
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (stillMissing.length || Object.keys(readingErrors).length) {
@@ -120,7 +144,7 @@ export function AssessmentForm({
     const measurement: MeasurementInput = Object.fromEntries(
       (Object.entries(readings) as [ReadingKey, string][])
         .filter(([, value]) => value !== "")
-        .map(([key, value]) => [key, Number(value)]),
+        .map(([key, value]) => [key, toMgdl(key, value, labUnit)]),
     );
     const sendHistory = historyConfirmed || historyChanged;
     try {
@@ -142,20 +166,24 @@ export function AssessmentForm({
 
   const readingField = (field: { key: ReadingKey; label: string; unit: string; feature?: FeatureKey }) => {
     const previous = field.feature ? prefill.fields[field.feature] : null;
+    const lab = isLabKey(field.key);
+    const lastShown = previous?.value !== null && previous?.value !== undefined ? fromMgdl(field.key, previous.value, labUnit) : null;
     return (
       <TextField
         key={field.key}
         label={field.label}
         type="number"
-        unit={field.unit}
+        unit={lab ? labUnit : field.unit}
         value={readings[field.key] ?? ""}
         onChange={(value) => setReadings((current) => ({ ...current, [field.key]: value }))}
-        placeholder={previous?.value !== null && previous?.value !== undefined ? `Last: ${previous.value}` : "Required"}
+        placeholder={lastShown !== null ? `Last: ${lastShown}` : "Required"}
         validationMessage={readingErrors[field.key] ?? undefined}
         validationTone={readingErrors[field.key] ? "error" : previous?.stale && !readings[field.key] ? "warning" : undefined}
         helperText={
           readings[field.key]
-            ? <span className="text-xs font-semibold text-emerald-700">New reading today</span>
+            ? <span className="text-xs font-semibold text-emerald-700">
+                New reading today{lab && labUnit === "mmol/L" && !readingErrors[field.key] ? ` (= ${toMgdl(field.key, readings[field.key] as string, labUnit)} mg/dL)` : ""}
+              </span>
             : previous ? <SourceTag source={previous.source} daysOld={previous.days_old} stale={previous.stale} /> : undefined
         }
       />
@@ -163,13 +191,14 @@ export function AssessmentForm({
   };
 
   return (
-    <form onSubmit={submit} className="space-y-6">
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+    <form onSubmit={submit} className="min-w-0 space-y-6">
       <Card className="p-6">
         <CardHeader
           title="Today's readings"
-          subtitle="Leave a field blank to reuse the last recorded value shown underneath it."
+          subtitle="Blank fields reuse the last value"
         />
-        <div className="mt-6 grid gap-4 md:grid-cols-3 xl:grid-cols-5">{vitalFields.map(readingField)}</div>
+        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{vitalFields.map(readingField)}</div>
         <p className="mt-3 text-xs text-slate-500">
           BMI:{" "}
           {bmiPreview
@@ -178,16 +207,19 @@ export function AssessmentForm({
               ? <span className="font-semibold text-red-600">not recorded. Enter height and weight.</span>
               : <>{formatFeatureValue("bmi", prefill.fields.bmi.value)} <SourceTag source={prefill.fields.bmi.source} daysOld={prefill.fields.bmi.days_old} stale={prefill.fields.bmi.stale} /></>}
         </p>
-        <h3 className="mt-6 text-sm font-bold text-slate-900">Lab results</h3>
-        <div className="mt-3 grid gap-4 md:grid-cols-3 xl:grid-cols-5">{labFields.map(readingField)}</div>
+        <div className="mt-6 flex items-center justify-between gap-3">
+          <h3 className="text-sm font-bold text-slate-900">Lab results</h3>
+          <LabUnitToggle unit={labUnit} onChange={setLabUnit} />
+        </div>
+        <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{labFields.map(readingField)}</div>
       </Card>
 
       <Card className="p-6">
         <CardHeader
           title="Confirm medical history"
-          subtitle="Check these with the patient. Changing a value, or ticking the box below, records it as verified by you."
+          subtitle="Confirm with the patient"
         />
-        <div className="mt-6 grid gap-4 md:grid-cols-3 xl:grid-cols-4">
+        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {historyKeys.map((key) =>
             key === "cigs_per_day" ? (
               <TextField
@@ -230,7 +262,7 @@ export function AssessmentForm({
 
       <Card className="p-6">
         <div className="grid gap-4 md:grid-cols-[1fr_auto] md:items-end">
-          <TextField label="Visit label (optional)" value={visitLabel} onChange={setVisitLabel} placeholder="e.g. Annual review" />
+          <TextField label="Visit label (optional)" value={visitLabel} onChange={setVisitLabel} />
           <div className="flex gap-3">
             <Button type="button" variant="secondary" onClick={onCancel}>Cancel</Button>
             <Button type="submit" disabled={isRunning || stillMissing.length > 0 || Object.keys(readingErrors).length > 0}>
@@ -243,23 +275,27 @@ export function AssessmentForm({
           {stillMissing.length ? (
             <p className="flex items-center gap-2 font-semibold text-red-700">
               <AlertTriangle className="h-4 w-4" />
-              Still needed: {stillMissing.map((key) => featureMeta[key].label).join(", ")}
+              Missing: {stillMissing.map((key) => featureMeta[key].label).join(", ")}
             </p>
           ) : (
             <p className="flex items-center gap-2 font-semibold text-emerald-700">
               <CheckCircle2 className="h-4 w-4" />
-              All 14 model inputs are available.
+              Ready
             </p>
           )}
           {staleNotUpdated.length ? (
             <p className="flex items-center gap-2 text-amber-700">
               <AlertTriangle className="h-4 w-4" />
-              Using out-of-date values for {staleNotUpdated.map((key) => featureMeta[key].label).join(", ")}. Consider re-measuring.
+              Out of date: {staleNotUpdated.map((key) => featureMeta[key].label).join(", ")}
             </p>
           ) : null}
         </div>
         {submitError ? <div className="mt-4"><ErrorBanner message={submitError.message} details={submitError.details} /></div> : null}
       </Card>
     </form>
+    <aside className="xl:sticky xl:top-5 xl:self-start">
+      <LiveScoreCard card={scoreCard} values={liveValues} />
+    </aside>
+    </div>
   );
 }

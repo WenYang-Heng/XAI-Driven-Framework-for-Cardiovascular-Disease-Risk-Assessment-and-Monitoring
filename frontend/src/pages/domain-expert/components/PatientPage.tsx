@@ -1,70 +1,38 @@
-import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
 import { ClipboardPlus } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { PatientDetail } from '../types';
 import { clinicalActionLabels, featureMeta, historyKeys, measurementKeys } from '../constants';
-import { ApiError, clinicianApi } from '../api';
-import { formatDate, formatFeatureValue, percent } from '../utils';
+import { formatDate, formatFeatureValue } from '../utils';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardHeader } from '../../../components/ui/Card';
-import { ErrorBanner, LoadingCard, ReviewStatusBadge, RiskPill, SourceTag } from './Shared';
+import { ReviewStatusBadge, RiskPill, SourceTag } from './Shared';
 
 export function PatientPage({
-  clinicianId,
-  patientCaseId,
+  detail,
   onNewAssessment,
   onOpenAssessment,
+  children,
 }: {
-  clinicianId: string;
-  patientCaseId: string;
+  detail: PatientDetail;
   onNewAssessment: () => void;
   onOpenAssessment: (resultId: string) => void;
+  /** Extra panels shown under the profile (e.g. "since last visit"). */
+  children?: ReactNode;
 }) {
-  const [detail, setDetail] = useState<PatientDetail | null>(null);
-  const [error, setError] = useState<ApiError | null>(null);
-
-  useEffect(() => {
-    let current = true;
-    clinicianApi
-      .patient(clinicianId, patientCaseId)
-      .then((body) => current && setDetail(body))
-      .catch((caught: ApiError) => current && setError(caught));
-    return () => {
-      current = false;
-    };
-  }, [clinicianId, patientCaseId]);
-
-  if (error) {
-    return <ErrorBanner message={error.message} details={error.details} />;
-  }
-  if (!detail) {
-    return <LoadingCard label="Loading patient…" />;
-  }
-
   const { patient, measurements, assessments } = detail;
   const now = Date.now();
+  // Plot the score card's points when every assessment has them; otherwise the model probability.
+  const byPoints = assessments.length > 0 && assessments.every((row) => row.total_points !== null && row.total_points !== undefined);
   const trend = [...assessments]
     .reverse()
-    .map((row) => ({ date: formatDate(row.assessed_at), risk: Math.round(row.risk_score * 1000) / 10 }));
+    .map((row) => ({ date: formatDate(row.assessed_at), risk: byPoints ? (row.total_points as number) : Math.round(row.risk_score * 1000) / 10 }));
 
   return (
     <div className="space-y-6">
       <Card className="p-6">
-        <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-          <div>
-            <h2 className="text-2xl font-bold text-slate-950">{patient.display_name || patient.patient_reference_id}</h2>
-            <p className="mt-1 text-sm text-slate-500">
-              {patient.patient_reference_id}
-              {patient.date_of_birth ? ` · born ${formatDate(patient.date_of_birth)}` : ""}
-            </p>
-          </div>
-          <Button onClick={onNewAssessment}>
-            <ClipboardPlus className="h-4 w-4" />
-            New assessment
-          </Button>
-        </div>
-
-        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <CardHeader title="Medical history" />
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {historyKeys.map((key) => {
             const source = patient.history_sources?.[key];
             const days = source?.updated_at ? Math.floor((now - Date.parse(source.updated_at)) / 86_400_000) : null;
@@ -79,25 +47,32 @@ export function PatientPage({
         </div>
       </Card>
 
+      {children}
+
       <Card className="p-6">
-        <CardHeader title="Risk over time" subtitle="Each point is one assessment. Dashed lines mark the moderate (10%) and high (20%) bands." />
+        <CardHeader title="Risk over time" subtitle={byPoints ? "Risk score · dashed lines: moderate (6) and high (8)" : "Model probability · dashed lines: 10% and 20%"} />
         {trend.length > 1 ? (
           <div className="mt-5 h-64">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={trend} margin={{ left: 0, right: 16, top: 8 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="date" tick={{ fontSize: 12 }} />
-                <YAxis unit="%" tick={{ fontSize: 12 }} domain={[0, (max: number) => Math.max(30, Math.ceil(max / 10) * 10)]} />
-                <Tooltip formatter={(value) => [`${value}%`, "10-year CHD risk"]} />
-                <ReferenceLine y={10} stroke="#f59e0b" strokeDasharray="4 4" />
-                <ReferenceLine y={20} stroke="#ef4444" strokeDasharray="4 4" />
+                <YAxis
+                  unit={byPoints ? "" : "%"}
+                  tick={{ fontSize: 12 }}
+                  allowDecimals={false}
+                  domain={byPoints ? [0, 18] : [0, (max: number) => Math.max(30, Math.ceil(max / 10) * 10)]}
+                />
+                <Tooltip formatter={(value) => (byPoints ? [`${value} pts`, "Risk score"] : [`${value}%`, "Model probability"])} />
+                <ReferenceLine y={byPoints ? 6 : 10} stroke="#f59e0b" strokeDasharray="4 4" />
+                <ReferenceLine y={byPoints ? 8 : 20} stroke="#ef4444" strokeDasharray="4 4" />
                 <Line type="monotone" dataKey="risk" stroke="#0891b2" strokeWidth={3} dot={{ r: 5 }} />
               </LineChart>
             </ResponsiveContainer>
           </div>
         ) : (
           <p className="mt-5 rounded-2xl bg-slate-50 p-4 text-sm text-slate-600">
-            {trend.length ? `One assessment so far (${percent(assessments[0].risk_score)}). The trend appears after the next one.` : "No assessments yet."}
+            {trend.length ? "One assessment so far." : "No assessments yet."}
           </p>
         )}
       </Card>
@@ -113,6 +88,7 @@ export function PatientPage({
                   <th className="px-4 py-3 font-bold">Risk</th>
                   <th className="px-4 py-3 font-bold">Review</th>
                   <th className="px-4 py-3 font-bold">Action taken</th>
+                  <th className="px-4 py-3 font-bold">Follow-up</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -122,21 +98,25 @@ export function PatientPage({
                       {formatDate(row.assessed_at)}
                       {row.visit_label ? <span className="block text-xs text-slate-500">{row.visit_label}</span> : null}
                     </td>
-                    <td className="px-4 py-3"><RiskPill level={row.risk_level} score={row.risk_score} /></td>
+                    <td className="px-4 py-3"><RiskPill level={row.risk_level} score={row.risk_score} points={row.total_points} /></td>
                     <td className="px-4 py-3"><ReviewStatusBadge status={row.review_status} /></td>
                     <td className="px-4 py-3 text-slate-600">{row.clinical_action ? clinicalActionLabels[row.clinical_action] : "–"}</td>
+                    <td className="px-4 py-3 text-slate-600">{formatDate(row.follow_up_on)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         ) : (
-          <p className="mt-5 rounded-2xl bg-slate-50 p-4 text-sm text-slate-600">Run the first assessment to see this patient's risk.</p>
+          <div className="mt-5 flex items-center justify-between rounded-2xl bg-slate-50 p-4 text-sm text-slate-600">
+            No assessments yet.
+            <Button onClick={onNewAssessment}><ClipboardPlus className="h-4 w-4" />New assessment</Button>
+          </div>
         )}
       </Card>
 
       <Card className="p-6">
-        <CardHeader title="Readings" subtitle="Vitals and lab results recorded at each visit." />
+        <CardHeader title="Readings" />
         {measurements.length ? (
           <div className="mt-5 overflow-x-auto rounded-[18px] border border-slate-200">
             <table className="w-full min-w-[760px] text-left text-sm">

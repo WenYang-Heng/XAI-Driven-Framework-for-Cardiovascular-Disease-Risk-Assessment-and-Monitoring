@@ -1,34 +1,24 @@
-import { BarChart3, ClipboardList, Users } from "lucide-react";
+import { BarChart3, ClipboardList, LayoutDashboard, Users } from "lucide-react";
 import type { ClinicalAction, DataSource, FeatureKey, HistoryKey, ModelKey, NavKey } from "./types";
 
 export const API_BASE_URL = (import.meta as any).env?.VITE_API_BASE_URL ?? "http://localhost:8000";
 
-export const navMeta: Record<NavKey, { label: string; title: string; subtitle: string; icon: typeof ClipboardList }> = {
-  worklist: {
-    label: "Worklist",
-    title: "Worklist",
-    subtitle: "Assessments waiting for your review, highest risk first.",
-    icon: ClipboardList,
-  },
-  patients: {
-    label: "Patients",
-    title: "My Patients",
-    subtitle: "Open a patient to see their risk over time or start a new assessment.",
-    icon: Users,
-  },
-  models: {
-    label: "Model & Evidence",
-    title: "Model & Evidence",
-    subtitle: "Which model produces the risk scores, how well it performs, and what drives it overall.",
-    icon: BarChart3,
-  },
+export const navMeta: Record<NavKey, { label: string; path: string; icon: typeof ClipboardList }> = {
+  home: { label: "Home", path: "/home", icon: LayoutDashboard },
+  patients: { label: "Patients", path: "/patients", icon: Users },
+  assessments: { label: "Assessments", path: "/assessments", icon: ClipboardList },
+  model: { label: "Model", path: "/model", icon: BarChart3 },
 };
+
+/** Models compared side by side on an assessment, the score card (the model in use) first. */
+export const comparisonModels: ModelKey[] = ["fasterrisk", "logistic_regression", "random_forest", "xgboost", "neural_network"];
 
 export const modelLabels: Record<ModelKey, string> = {
   logistic_regression: "Logistic Regression",
   random_forest: "Random Forest",
   xgboost: "XGBoost",
   neural_network: "Neural Network",
+  fasterrisk: "FasterRisk Score Card",
 };
 
 type FeatureMeta = {

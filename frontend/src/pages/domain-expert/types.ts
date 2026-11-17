@@ -2,7 +2,8 @@ export type ModelKey =
   | "random_forest"
   | "xgboost"
   | "logistic_regression"
-  | "neural_network";
+  | "neural_network"
+  | "fasterrisk";
 
 export type RiskLevel = "low" | "moderate" | "high";
 
@@ -41,15 +42,7 @@ export type DomainExpertUser = {
 // =========================
 // Navigation
 // =========================
-export type View =
-  | { name: "worklist" }
-  | { name: "patients" }
-  | { name: "patient"; patientCaseId: string }
-  | { name: "assess"; patientCaseId: string }
-  | { name: "review"; resultId: string }
-  | { name: "models" };
-
-export type NavKey = "worklist" | "patients" | "models";
+export type NavKey = "home" | "patients" | "assessments" | "model";
 
 // =========================
 // Model output + XAI
@@ -69,6 +62,47 @@ export type XaiExplanation = {
     contributions: FeatureContribution[];
   };
   summary: string[];
+  /** Only for the FasterRisk model: the exact, points-based explanation. */
+  score_card?: ScoreCardResult | null;
+};
+
+export type ScoreCardItem = {
+  feature: string;
+  threshold: number;
+  label: string;
+  points: number;
+};
+
+export type ScoreCardResult = {
+  total_points: number;
+  lines: (ScoreCardItem & { applies: boolean })[];
+  band?: RiskLevel | null;
+  /** Score group the patient falls in, e.g. "11–13", and how many patients in it had CHD within 10 years. */
+  group_label?: string | null;
+  observed_risk?: number | null;
+  observed_ci_low?: number | null;
+  observed_ci_high?: number | null;
+  group_patients?: number | null;
+};
+
+export type ScoreGroupStats = { patients: number; events: number; rate: number; ci_low: number; ci_high: number };
+
+export type ScoreCard = {
+  model_name: ModelKey;
+  intercept: number;
+  multiplier: number;
+  items: ScoreCardItem[];
+  score_to_risk: { total_points: number; risk: number }[];
+  bands: { level: RiskLevel; min_points: number; max_points: number | null }[];
+  score_table: {
+    label: string;
+    min_points: number;
+    max_points: number | null;
+    band: RiskLevel;
+    training: ScoreGroupStats;
+    test: ScoreGroupStats;
+  }[];
+  reference: { name: string; citation: string; test_auc: number; card_test_auc: number };
 };
 
 export type PredictionResult = {
@@ -160,6 +194,7 @@ export type Patient = {
 export type PatientListItem = Patient & {
   latest_result_id?: string | null;
   latest_risk_score?: number | null;
+  latest_total_points?: number | null;
   latest_risk_level?: RiskLevel | null;
   latest_assessed_at?: string | null;
   latest_review_status?: ReviewStatus | "unreviewed" | null;
@@ -202,7 +237,7 @@ export type Prefill = {
 
 export type ModelAgreement = {
   available: boolean;
-  scores: { model_name: ModelKey; risk_score: number; risk_level: RiskLevel; is_selected?: boolean }[];
+  scores: { model_name: ModelKey; risk_score: number; risk_level: RiskLevel; total_points?: number | null; is_selected?: boolean }[];
   spread: number | null;
   agrees: boolean | null;
   message: string | null;
@@ -211,12 +246,13 @@ export type ModelAgreement = {
 export type AssessmentRunResponse = {
   result_id: string;
   request_id: string;
-  patient_case_id: string;
-  patient_reference_id: string;
+  /** Null for a quick assessment that isn't linked to a patient yet. */
+  patient_case_id: string | null;
+  patient_reference_id: string | null;
   model_name: ModelKey;
   prediction: PredictionResult;
   model_agreement: ModelAgreement;
-  inputs: Prefill;
+  inputs: Prefill | null;
 };
 
 export type ReviewStatus = "draft" | "signed_off";
@@ -235,6 +271,7 @@ export type Review = {
   clinical_action?: ClinicalAction | null;
   feedback_comment?: string | null;
   use_for_future_retraining?: boolean | null;
+  follow_up_on?: string | null;
   review_status: ReviewStatus;
   signed_off_at?: string | null;
   created_at?: string | null;
@@ -249,6 +286,7 @@ export type ReviewInput = {
   clinical_action?: ClinicalAction | null;
   feedback_comment?: string | null;
   use_for_future_retraining: boolean;
+  follow_up_on?: string | null;
   sign_off: boolean;
 };
 
@@ -263,7 +301,8 @@ export type AssessmentDetail = {
   explanation?: string[] | null;
   xai?: XaiExplanation | null;
   assessed_at: string;
-  patient_case_id: string;
+  user_id?: string | null;
+  patient_case_id: string | null;
   input_features?: Partial<Record<FeatureKey, number>> | null;
   input_sources?: Partial<Record<FeatureKey, { source: DataSource | null; recorded_at: string | null; stale: boolean }>> | null;
   visit_label?: string | null;
@@ -278,8 +317,10 @@ export type AssessmentListItem = {
   model_name: ModelKey;
   risk_score: number;
   risk_level: RiskLevel;
+  /** Score card points, when the assessment used the FasterRisk card. */
+  total_points?: number | null;
   assessed_at: string;
-  patient_case_id: string;
+  patient_case_id: string | null;
   patient_reference_id?: string | null;
   display_name?: string | null;
   visit_label?: string | null;
@@ -288,28 +329,35 @@ export type AssessmentListItem = {
   clinical_action?: ClinicalAction | null;
   clinician_risk_level?: RiskLevel | null;
   signed_off_at?: string | null;
+  follow_up_on?: string | null;
 };
 
-export type Worklist = {
-  counts: { needs_review: number; high_risk_unreviewed: number; drafts: number };
+export type AssessmentFilters = {
+  status?: ReviewStatus | "unreviewed";
+  risk_level?: RiskLevel;
+  patient_case_id?: string;
+  unlinked?: boolean;
+  q?: string;
+};
+
+export type Overview = {
+  counts: {
+    assessments_this_month: number;
+    assessments_last_month: number;
+    active_patients: number;
+    awaiting_sign_off: number;
+    high_risk_this_month: number;
+    without_patient: number;
+  };
   needs_review: AssessmentListItem[];
-  drafts: AssessmentListItem[];
-  recently_signed_off: AssessmentListItem[];
+  rising_risk: (AssessmentListItem & { previous_risk_score: number; previous_risk_level: RiskLevel; change: number })[];
+  follow_ups: (AssessmentListItem & { days_until: number; overdue: boolean })[];
+  risk_mix: Record<RiskLevel, number>;
+  recent: AssessmentListItem[];
 };
 
 export type PatientDetail = {
   patient: Patient;
   measurements: Measurement[];
   assessments: AssessmentListItem[];
-};
-
-export type WhatIfResult = {
-  result_id: string;
-  model_name: ModelKey;
-  baseline_risk: number;
-  baseline_level: RiskLevel;
-  risk_score: number;
-  risk_level: RiskLevel;
-  change: number;
-  scenario: Record<FeatureKey, number>;
 };
