@@ -65,10 +65,11 @@ from app.services.score_card import (
 
 
 MODEL_VERSION_PREFIX = "framingham-chd10"
-MODEL_TRAINING_STRATEGY = "framingham-complete-rows-v3"
+# Changing this makes the service ignore saved .pkl artifacts and retrain.
+MODEL_TRAINING_STRATEGY = "framingham-cvd10-complete-rows-v4"
 CV_FOLDS = 5
 
-# 10-year CHD risk bands. predicted_class and the classification metrics use the
+# 10-year CVD risk bands. predicted_class and the classification metrics use the
 # high-risk cut-off so that "positive" means "flag for clinical action".
 MODERATE_RISK_THRESHOLD = 0.10
 HIGH_RISK_THRESHOLD = 0.20
@@ -267,7 +268,7 @@ def predict_risk(request: RiskPredictionRequest) -> RiskPredictionResponse:
 
 @lru_cache(maxsize=1)
 def card_score_table() -> dict[str, dict]:
-    """Observed 10-year CHD rate per score group: built on training patients, checked on test patients."""
+    """Observed 10-year CVD rate per score group: built on training patients, checked on test patients."""
     X_train, X_test, y_train, y_test = get_evaluation_split()
     card = get_model("fasterrisk")
     return {"training": observed_rates(card, X_train, y_train), "test": observed_rates(card, X_test, y_test)}
@@ -471,7 +472,7 @@ def _build_explanation(request: RiskPredictionRequest) -> list[str]:
 
     if request.current_smoker == 1:
         explanation.append(
-            f"Current smoking ({request.cigs_per_day:g} cigarettes/day) is a modifiable factor that raises CHD risk."
+            f"Current smoking ({request.cigs_per_day:g} cigarettes/day) is a modifiable factor that raises cardiovascular risk."
         )
     if request.sys_bp >= 140 or request.dia_bp >= 90:
         treated = " despite BP medication" if request.bp_meds == 1 else ""
@@ -485,7 +486,10 @@ def _build_explanation(request: RiskPredictionRequest) -> list[str]:
     if request.bmi >= 30:
         explanation.append(f"BMI of {request.bmi:g} is in the obese range.")
     if request.prevalent_stroke == 1:
-        explanation.append("A previous stroke indicates established vascular disease.")
+        explanation.append(
+            "A previous stroke means this patient already has cardiovascular disease. The models were trained "
+            "on people who had not had one, so this first-event estimate does not apply."
+        )
 
     if not explanation:
         explanation.append("No strongly elevated modifiable risk factors were found in the recorded values.")
@@ -518,7 +522,7 @@ def _lime_explainer(model_name: ModelName) -> Any:
     return LimeTabularExplainer(
         training_data=background.to_numpy(dtype=float),
         feature_names=FEATURE_COLUMNS,
-        class_names=["No CHD within 10 years", "CHD within 10 years"],
+        class_names=["No CVD within 10 years", "CVD within 10 years"],
         mode="classification",
         discretize_continuous=True,
         random_state=42,
@@ -760,7 +764,7 @@ def _global_shap_summary(feature_importance: list[GlobalShapFeatureImportance]) 
 
     return (
         f"The model is most influenced by {feature_text}. "
-        "These features have the strongest average impact on the model's 10-year CHD risk prediction across the dataset."
+        "These features have the strongest average impact on the model's 10-year CVD risk prediction across the dataset."
     )
 
 

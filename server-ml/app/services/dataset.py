@@ -7,8 +7,12 @@ from app.schemas import DatasetSummary
 
 
 DATASET_NAME = "Framingham Heart Study"
-DATASET_PATH = Path(__file__).resolve().parents[1] / "resources" / "framingham.csv"
-TARGET_COLUMN = "ten_year_chd"
+# framingham.csv with the outcome rebuilt from the event dates in the NHLBI teaching dataset
+# (scripts/teaching_dataset_experiment.py --export). The original TenYearCHD column is 1 whenever
+# follow-up for CHD ended within 10 years, which counts 265 people who died or left without a CHD event.
+DATASET_PATH = Path(__file__).resolve().parents[1] / "resources" / "framingham_cvd.csv"
+# First cardiovascular event (MI, fatal CHD or stroke) within 10 years of the exam.
+TARGET_COLUMN = "ten_year_cvd"
 
 # Source CSV column -> API feature name. `education` is intentionally excluded:
 # it is not a clinical risk factor and should not be collected by a clinical tool.
@@ -27,7 +31,7 @@ SOURCE_COLUMN_MAP = {
     "BMI": "bmi",
     "heartRate": "heart_rate",
     "glucose": "glucose",
-    "TenYearCHD": TARGET_COLUMN,
+    "TenYearCVD": TARGET_COLUMN,
 }
 FEATURE_COLUMNS = [
     "sex",
@@ -64,8 +68,10 @@ def _load_raw_data() -> pd.DataFrame:
 
 @lru_cache(maxsize=1)
 def load_heart_disease_data() -> tuple[pd.DataFrame, pd.Series]:
-    # Rows with any missing value are dropped (4,240 -> 3,751), so every model trains and
-    # is tested on the same complete records and nothing is filled in with guessed values.
+    # Rows with any missing value are dropped, so every model trains and is tested on the same
+    # complete records and nothing is filled in with guessed values. The outcome is blank for the
+    # 25 people who had already had a stroke (they are not at risk of a *first* event), so they are
+    # dropped here too: 4,240 -> 3,730 rows.
     data = _load_raw_data().dropna(subset=[*FEATURE_COLUMNS, TARGET_COLUMN])
 
     X = data[FEATURE_COLUMNS].astype(float).reset_index(drop=True)

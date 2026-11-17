@@ -46,7 +46,7 @@ export function ModelEvidence() {
     <div className="space-y-6">
       <div className="grid gap-4 md:grid-cols-2">
         <MetricCard icon={ShieldCheck} label="Model in use" value={modelLabel} detail="Set by admin" tone="purple" />
-        <MetricCard icon={Database} label="Trained on" value="Framingham Heart Study" detail="3,751 adults · 10-year CHD" tone="slate" />
+        <MetricCard icon={Database} label="Trained on" value="Framingham Heart Study" detail="3,730 adults · 10-year CVD" tone="slate" />
       </div>
       <ModelPerformancePanel modelLabel={modelLabel} performance={performance} isLoading={isLoading} error={metricsError} />
       {scoreCard ? <ScoreCardPanel card={scoreCard} /> : null}
@@ -56,7 +56,7 @@ export function ModelEvidence() {
         <ul className="mt-3 list-disc space-y-1 pl-5">
           <li>Trained on a mid-20th-century US cohort that is predominantly white. Calibration may differ in other populations.</li>
           <li>Covers ages 32–70. Estimates outside that range are extrapolations and are flagged as such.</li>
-          <li>Predicts coronary heart disease only, not stroke or overall cardiovascular disease.</li>
+          <li>Predicts a first heart attack, coronary death or stroke. Angina, heart failure and other vascular disease are not counted, and the estimate does not apply to patients who have already had a stroke.</li>
           <li>Does not use HDL cholesterol, family history or ethnicity, which established risk scores include.</li>
         </ul>
       </Card>

@@ -10,8 +10,8 @@ export const navMeta: Record<NavKey, { label: string; path: string; icon: typeof
   model: { label: "Model", path: "/model", icon: BarChart3 },
 };
 
-/** Models compared side by side on an assessment, the score card (the model in use) first. */
-export const comparisonModels: ModelKey[] = ["fasterrisk", "logistic_regression", "random_forest", "xgboost", "neural_network"];
+/** Models compared side by side on an assessment, logistic regression (the default model) first. */
+export const comparisonModels: ModelKey[] = ["logistic_regression", "fasterrisk", "random_forest", "xgboost", "neural_network"];
 
 export const modelLabels: Record<ModelKey, string> = {
   logistic_regression: "Logistic Regression",

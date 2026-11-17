@@ -36,7 +36,7 @@ function ModelComparison() {
     <Card className="p-6">
       <CardHeader
         title="Model comparison"
-        subtitle="751 test patients · cut-off 20%"
+        subtitle="746 test patients · cut-off 20%"
       />
       {failed ? <p className="mt-5 text-sm text-red-700">Could not load model metrics.</p> : null}
       {!metrics && !failed ? <p className="mt-5 text-sm text-slate-500">Loading metrics…</p> : null}
@@ -56,7 +56,7 @@ function ModelComparison() {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {rows.map((row) => (
-                <tr key={row.model_name} className={row.model_name === "fasterrisk" ? "bg-cyan-50/50" : ""}>
+                <tr key={row.model_name} className={row.model_name === "logistic_regression" ? "bg-cyan-50/50" : ""}>
                   <td className="px-4 py-3 font-semibold text-slate-900">{modelLabels[row.model_name]}</td>
                   <td className="px-4 py-3 text-slate-600">{row.model_name === "fasterrisk" ? "Yes" : row.model_name === "logistic_regression" ? "Partly" : "No"}</td>
                   <td className={`px-4 py-3 ${row.auc_roc === bestAuc ? "font-bold text-slate-950" : "text-slate-700"}`}>{row.auc_roc.toFixed(3)}</td>
@@ -78,10 +78,10 @@ function ModelComparison() {
 
 function DataPreparation() {
   const steps = [
-    ["Source", "Framingham Heart Study teaching dataset: 4,240 adults, 15 inputs, outcome = coronary heart disease within 10 years."],
+    ["Source", "Framingham Heart Study teaching dataset: 4,240 adults, 15 inputs. Outcome = first heart attack, coronary death or stroke within 10 years, rebuilt from the NHLBI teaching dataset's event dates."],
     ["Inputs", "14 of the 15 inputs. Education is excluded because it is not a clinical risk factor."],
-    ["Missing values", "489 records with any missing value are removed, leaving 3,751 complete records (15.3% had the outcome)."],
-    ["Split", "80% training (3,000) / 20% held-out test (751), stratified on the outcome. Cross-validation uses the training part only."],
+    ["Missing values", "489 records with any missing value and 21 with a previous stroke are removed, leaving 3,730 records (9.0% had the outcome)."],
+    ["Split", "80% training (2,984) / 20% held-out test (746), stratified on the outcome. Cross-validation uses the training part only."],
     ["Score card", "FasterRisk picks 6 of 28 readable yes/no rules and gives each whole-number points (−5 to +5)."],
   ];
   return (

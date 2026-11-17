@@ -32,7 +32,7 @@ export function bandForPoints(card: ScoreCard, points: number): RiskLevel {
   return band?.level ?? "low";
 }
 
-/** The score-table row a total falls in, with its observed 10-year CHD rate (training patients). */
+/** The score-table row a total falls in, with its observed 10-year CVD rate (training patients). */
 export function groupForPoints(card: ScoreCard, points: number) {
   return card.score_table.find((row) => points >= row.min_points && (row.max_points === null || points <= row.max_points)) ?? null;
 }
@@ -45,7 +45,7 @@ const bandText: Record<RiskLevel, string> = { low: "text-emerald-600", moderate:
 const bandFill: Record<RiskLevel, string> = { low: "bg-emerald-200", moderate: "bg-amber-200", high: "bg-red-200" };
 const bandDot: Record<RiskLevel, string> = { low: "bg-emerald-500", moderate: "bg-amber-500", high: "bg-red-500" };
 
-/** Headline result for a score-card assessment: points, band, and how often patients with that score had CHD. */
+/** Headline result for a score-card assessment: points, band, and how often patients with that score had a CVD event. */
 export function ScoreResult({ result, card }: { result: ScoreCardResult; card: ScoreCard | null }) {
   const band = result.band ?? (card ? bandForPoints(card, result.total_points) : "low");
   const maxPoints = card ? card.items.reduce((sum, item) => sum + Math.max(0, item.points), 0) : 18;
@@ -96,7 +96,7 @@ export function ScoreResult({ result, card }: { result: ScoreCardResult; card: S
 
       {observed ? (
         <p className="mt-5 rounded-2xl bg-slate-50 p-4 text-sm leading-6 text-slate-700">
-          Patients scoring <strong>{observed.label}</strong>: <strong>{percent(observed.rate)}</strong> had CHD within 10 years
+          Patients scoring <strong>{observed.label}</strong>: <strong>{percent(observed.rate)}</strong> had a CVD event within 10 years
           <span className="text-slate-500"> (95% CI {percent(observed.ciLow)}–{percent(observed.ciHigh)}, n = {observed.patients})</span>
         </p>
       ) : null}
@@ -176,7 +176,7 @@ export function ScoreCardPanel({ card }: { card: ScoreCard }) {
         </div>
       </div>
 
-      <h3 className="mt-8 text-sm font-bold text-slate-900">Observed 10-year CHD by score</h3>
+      <h3 className="mt-8 text-sm font-bold text-slate-900">Observed 10-year CVD events by score</h3>
       <div className="mt-3 overflow-x-auto rounded-[18px] border border-slate-200">
         <table className="w-full min-w-[640px] text-left text-sm">
           <thead className="bg-slate-50 text-xs uppercase text-slate-500">
@@ -251,7 +251,7 @@ export function LiveScoreCard({ card, values }: { card: ScoreCard | null; values
           <span className={`text-sm font-bold ${tone}`}>{riskLabel(level)} risk</span>
           <span className="text-2xl font-bold text-slate-950">{result.total_points} pts</span>
         </div>
-        {group ? <p className="mt-1 text-xs text-slate-500">{percent(group.training.rate)} of patients scoring {group.label} had CHD in 10 years</p> : null}
+        {group ? <p className="mt-1 text-xs text-slate-500">{percent(group.training.rate)} of patients scoring {group.label} had a CVD event in 10 years</p> : null}
       </div>
       {!result.complete ? (
         <p className="mt-3 text-xs text-slate-500">

@@ -41,7 +41,7 @@ def test_dataset_summary_returns_metadata(monkeypatch):
         lambda: DatasetSummary(
             dataset_name="Framingham Heart Study",
             input_features=["age"],
-            target="ten_year_chd",
+            target="ten_year_cvd",
             rows=4240,
             positive_rate=0.152,
             missing_values={"glucose": 388},
@@ -361,9 +361,32 @@ def test_framingham_dataset_loads_expected_shape():
     X, y = load_heart_disease_data()
 
     assert list(X.columns) == FEATURE_COLUMNS
-    assert len(X) == 3751  # 4,240 rows minus those with any missing value
+    assert len(X) == 3730  # 4,240 rows minus missing values (489) and previous strokes (21 more)
     assert not X.isna().any().any()
     assert set(y.unique()) == {0, 1}
+    assert int(y.sum()) == 334  # first CVD events within 10 years
+    assert not X["prevalent_stroke"].any()  # people with a previous stroke are not in the training data
+
+
+def test_score_bands_match_the_cards_risk_table():
+    """Low < 10%, moderate 10-20%, high >= 20%: the point ranges must follow the trained card."""
+    from app.services.risk_model import MODERATE_RISK_THRESHOLD, HIGH_RISK_THRESHOLD, get_model
+    from app.services.score_card import score_band
+
+    card = get_model("fasterrisk")
+    for points in card.score_range():
+        risk = float(card.points_to_risk(points))
+        expected = "high" if risk >= HIGH_RISK_THRESHOLD else "moderate" if risk >= MODERATE_RISK_THRESHOLD else "low"
+        assert score_band(points) == expected, f"{points} points = {risk:.1%}"
+
+
+def test_explanation_says_the_estimate_does_not_apply_after_a_stroke():
+    from app.schemas import RiskPredictionRequest
+    from app.services.risk_model import _build_explanation
+
+    explanation = _build_explanation(RiskPredictionRequest(**{**_prediction_payload(), "prevalent_stroke": 1}))
+
+    assert any("does not apply" in line for line in explanation)
 
 
 def test_risk_bands_use_ten_year_thresholds():

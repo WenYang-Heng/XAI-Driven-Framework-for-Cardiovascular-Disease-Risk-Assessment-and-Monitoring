@@ -25,7 +25,8 @@ from app.services import ml_client, storage
 from app.services.database import database_enabled, get_connection
 
 
-DEFAULT_MODEL_FALLBACK = "fasterrisk"
+# Used when the database has no default set. Matches migration 012.
+DEFAULT_MODEL_FALLBACK = "logistic_regression"
 MODEL_DISPLAY_NAMES = {
     "logistic_regression": "Logistic Regression",
     "random_forest": "Random Forest",

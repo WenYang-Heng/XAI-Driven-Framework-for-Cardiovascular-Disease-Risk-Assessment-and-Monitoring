@@ -77,7 +77,7 @@ export type ScoreCardResult = {
   total_points: number;
   lines: (ScoreCardItem & { applies: boolean })[];
   band?: RiskLevel | null;
-  /** Score group the patient falls in, e.g. "11–13", and how many patients in it had CHD within 10 years. */
+  /** Score group the patient falls in, e.g. "11–13", and how many patients in it had a CVD event within 10 years. */
   group_label?: string | null;
   observed_risk?: number | null;
   observed_ci_low?: number | null;
