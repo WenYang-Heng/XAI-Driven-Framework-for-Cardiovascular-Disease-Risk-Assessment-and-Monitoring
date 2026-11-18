@@ -67,7 +67,7 @@ export function ClinicalReview({
             <>
               <RiskGauge riskScore={assessment.risk_score} riskLevel={assessment.risk_level} />
               <p className="mt-5 text-center text-sm leading-6 text-slate-600">
-                Model probability {outOf100}% (10-year CVD)
+                Estimated 10-year CVD risk {outOf100}% (model prediction)
               </p>
               <div className="mt-5"><RiskBandLegend /></div>
             </>
@@ -167,7 +167,7 @@ function ModelCheck({ agreement }: { agreement: ModelAgreement }) {
           <tr>
             <th className="pb-2 font-bold">Model</th>
             <th className="pb-2 font-bold">High risk</th>
-            <th className="pb-2 text-right font-bold">Probability</th>
+            <th className="pb-2 text-right font-bold">Est. risk</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -182,7 +182,7 @@ function ModelCheck({ agreement }: { agreement: ModelAgreement }) {
           ))}
         </tbody>
       </table>
-      <p className="mt-2 text-xs text-slate-500">High risk = probability ≥ 20%</p>
+      <p className="mt-2 text-xs text-slate-500">High risk = estimated risk ≥ 20%</p>
     </div>
   );
 }

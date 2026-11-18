@@ -124,9 +124,9 @@ function ComparisonView({ prediction, patientValues }: { prediction: PredictionR
     <div className="space-y-5">
       <div className="grid gap-3 md:grid-cols-4">
         {card ? (
-          <Summary label="Risk score" value={`${card.total_points} pts · ${riskLabel(prediction.risk_level)}`} />
+          <Summary label="Points score" value={`${card.total_points} pts · ${riskLabel(prediction.risk_level)}`} />
         ) : (
-          <Summary label={`High risk · probability ${percent(prediction.risk_score)}`} value={prediction.risk_level === "high" ? "Yes" : "No"} tone={prediction.risk_level === "high" ? "red" : "green"} />
+          <Summary label={`High risk · estimated risk ${percent(prediction.risk_score)}`} value={prediction.risk_level === "high" ? "Yes" : "No"} tone={prediction.risk_level === "high" ? "red" : "green"} />
         )}
         <Summary label={`Top-${TOP_N} factors shared`} value={`${overlap} of ${TOP_N}`} />
         <Summary label="Rank agreement" value={rankCorrelation.toFixed(2)} hint="Spearman correlation of importance" />
