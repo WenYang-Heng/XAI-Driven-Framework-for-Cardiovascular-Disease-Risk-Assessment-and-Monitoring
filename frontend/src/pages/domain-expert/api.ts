@@ -100,10 +100,22 @@ export const clinicianApi = {
       body: JSON.stringify({ clinician_id: clinicianId, model_name: modelName }),
     }).then((body) => body.prediction),
 
-  listPatients: (clinicianId: string, q?: string) =>
-    request<{ items: PatientListItem[] }>(`/api/clinician/patients?${query({ clinician_id: clinicianId, q })}`).then(
-      (body) => body.items,
-    ),
+  listPatients: (clinicianId: string, q?: string, archived = false) =>
+    request<{ items: PatientListItem[] }>(
+      `/api/clinician/patients?${query({ clinician_id: clinicianId, q, archived: archived ? "true" : undefined })}`,
+    ).then((body) => body.items),
+
+  archivePatient: (clinicianId: string, patientCaseId: string, reason: string) =>
+    request<{ patient: Patient }>(`/api/clinician/patients/${patientCaseId}/archive`, {
+      method: "POST",
+      body: JSON.stringify({ clinician_id: clinicianId, reason }),
+    }).then((body) => body.patient),
+
+  restorePatient: (clinicianId: string, patientCaseId: string) =>
+    request<{ patient: Patient }>(`/api/clinician/patients/${patientCaseId}/restore`, {
+      method: "POST",
+      body: JSON.stringify({ clinician_id: clinicianId }),
+    }).then((body) => body.patient),
 
   createPatient: (
     clinicianId: string,
@@ -144,6 +156,12 @@ export const clinicianApi = {
     request<{ assessment: AssessmentDetail }>(
       `/api/clinician/assessments/${resultId}?${query({ clinician_id: clinicianId })}`,
     ).then((body) => body.assessment),
+
+  markEnteredInError: (clinicianId: string, resultId: string, reason: string) =>
+    request<{ assessment: AssessmentDetail }>(`/api/clinician/assessments/${resultId}/entered-in-error`, {
+      method: "POST",
+      body: JSON.stringify({ clinician_id: clinicianId, reason }),
+    }).then((body) => body.assessment),
 
   review: (clinicianId: string, resultId: string, payload: ReviewInput) =>
     request<{ review: Review }>(`/api/clinician/assessments/${resultId}/review`, {

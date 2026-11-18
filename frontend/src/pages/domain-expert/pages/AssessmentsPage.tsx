@@ -9,6 +9,7 @@ import { formatDate, riskLabel } from '../utils';
 import { Button } from '../../../components/ui/Button';
 import { Card } from '../../../components/ui/Card';
 import { PageHeader } from '../components/Layout';
+import { Badge } from '../../../components/ui/Badge';
 import { EmptyState, ErrorBanner, LoadingCard, ReviewStatusBadge, RiskPill } from '../components/Shared';
 import { patientName } from './HomePage';
 
@@ -156,7 +157,9 @@ export function AssessmentsPage() {
                       <p className="text-xs text-slate-500">{modelLabels[row.model_name] ?? row.model_name}</p>
                     </td>
                     <td className="px-5 py-4"><RiskPill level={row.risk_level} score={row.risk_score} points={row.total_points} /></td>
-                    <td className="px-5 py-4"><ReviewStatusBadge status={row.review_status} /></td>
+                    <td className="px-5 py-4">
+                      {row.entered_in_error_at ? <Badge tone="red">Entered in error</Badge> : <ReviewStatusBadge status={row.review_status} />}
+                    </td>
                     <td className="px-5 py-4 text-slate-600">{row.clinical_action ? clinicalActionLabels[row.clinical_action] : "–"}</td>
                     <td className="px-5 py-4 text-slate-600">{formatDate(row.follow_up_on)}</td>
                   </tr>

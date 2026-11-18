@@ -84,16 +84,6 @@ def _update_database(table: str, key_name: str, key_value: str, payload: dict[st
             cursor.execute(query, _database_params({**clean_payload, "_key_value": key_value}))
 
 
-def _delete_database(table: str, key_name: str, key_value: str) -> None:
-    if not database_enabled():
-        return
-
-    query = f"delete from public.{table} where {key_name} = %(_key_value)s"
-    with get_connection() as connection:
-        with connection.cursor() as cursor:
-            cursor.execute(query, _database_params({"_key_value": key_value}))
-
-
 def _database_payload(payload: dict[str, Any]) -> dict[str, Any]:
     return {
         key: _database_value(value)
@@ -691,23 +681,6 @@ def feedback_for_result(result_id: str) -> list[dict[str, Any]]:
         )
 
     return [item for item in _feedback if item["result_id"] == result_id]
-
-
-def delete_prediction_result(result_id: str, user_id: str | None = None) -> None:
-    if database_enabled():
-        if user_id:
-            rows = _query_database(
-                "select result_id from public.prediction_results where result_id = %(result_id)s and user_id = %(user_id)s",
-                {"result_id": result_id, "user_id": user_id},
-            )
-            if not rows:
-                return
-        _delete_database("prediction_results", "result_id", result_id)
-        return
-
-    _results[:] = [item for item in _results if item["result_id"] != result_id]
-    _feedback[:] = [item for item in _feedback if item["result_id"] != result_id]
-    _xai_explanations[:] = [item for item in _xai_explanations if item["result_id"] != result_id]
 
 
 async def create_upload(

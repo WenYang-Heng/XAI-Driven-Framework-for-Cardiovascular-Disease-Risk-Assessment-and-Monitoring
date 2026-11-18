@@ -18,6 +18,7 @@ export function Patients({
   onNewPatient: () => void;
 }) {
   const [query, setQuery] = useState("");
+  const [showArchived, setShowArchived] = useState(false);
   const [patients, setPatients] = useState<PatientListItem[] | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
 
@@ -26,7 +27,7 @@ export function Patients({
     // Debounce typing so every keystroke doesn't hit the API.
     const timer = window.setTimeout(() => {
       clinicianApi
-        .listPatients(clinicianId, query.trim() || undefined)
+        .listPatients(clinicianId, query.trim() || undefined, showArchived)
         .then((items) => {
           if (current) {
             setPatients(items);
@@ -39,7 +40,7 @@ export function Patients({
       current = false;
       window.clearTimeout(timer);
     };
-  }, [clinicianId, query]);
+  }, [clinicianId, query, showArchived]);
 
   return (
     <div className="space-y-6">
@@ -54,6 +55,22 @@ export function Patients({
               onChange={(event) => setQuery(event.target.value)}
             />
           </label>
+          <div className="flex rounded-2xl border border-slate-200 p-1 text-sm font-semibold" role="group" aria-label="Patient status">
+            {([["Active", false], ["Archived", true]] as const).map(([label, archived]) => (
+              <button
+                key={label}
+                type="button"
+                aria-pressed={showArchived === archived}
+                onClick={() => {
+                  setPatients(null);
+                  setShowArchived(archived);
+                }}
+                className={`min-h-10 rounded-xl px-4 ${showArchived === archived ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <Button onClick={onNewPatient}>
             <UserPlus className="h-4 w-4" />
             New patient
@@ -66,10 +83,16 @@ export function Patients({
       {patients && !patients.length ? (
         <EmptyState
           icon={Users}
-          title={query ? "No matching patients" : "No patients yet"}
-          description={query ? "Try a different name or reference." : "Add your first patient to start assessing their 10-year CVD risk."}
-          actionLabel={query ? undefined : "New patient"}
-          onAction={query ? undefined : onNewPatient}
+          title={query ? "No matching patients" : showArchived ? "No archived patients" : "No patients yet"}
+          description={
+            query
+              ? "Try a different name or reference."
+              : showArchived
+                ? "Patients you archive are kept here and can be restored."
+                : "Add your first patient to start assessing their 10-year CVD risk."
+          }
+          actionLabel={query || showArchived ? undefined : "New patient"}
+          onAction={query || showArchived ? undefined : onNewPatient}
         />
       ) : null}
 

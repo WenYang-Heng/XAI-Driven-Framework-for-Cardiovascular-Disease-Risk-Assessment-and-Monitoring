@@ -51,7 +51,3 @@ def get_feedback(result_id: str) -> dict:
     return {"success": True, "items": storage.feedback_for_result(result_id)}
 
 
-@router.delete("/{result_id}")
-def delete_prediction(result_id: str, user_id: str | None = None) -> dict:
-    storage.delete_prediction_result(result_id, user_id)
-    return {"success": True}
