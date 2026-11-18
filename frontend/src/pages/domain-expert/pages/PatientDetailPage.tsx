@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowRight, CalendarClock, ClipboardPlus, History } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowRight, CalendarClock, ClipboardPlus, History } from 'lucide-react';
 import type { AssessmentListItem, FeatureKey, PatientDetail, ScoreCard } from '../types';
 import { featureMeta } from '../constants';
 import { ApiError, clinicianApi, modelApi } from '../api';
@@ -11,7 +11,7 @@ import { Card, CardHeader } from '../../../components/ui/Card';
 import { PageHeader } from '../components/Layout';
 import { PatientPage } from '../components/PatientPage';
 import { applyScoreCard } from '../components/ScoreCard';
-import { ErrorBanner, LoadingCard, RiskPill } from '../components/Shared';
+import { ErrorBanner, LoadingCard, ReasonPanel, RiskPill } from '../components/Shared';
 
 export function PatientDetailPage() {
   const { patientId = "" } = useParams();
@@ -20,6 +20,8 @@ export function PatientDetailPage() {
   const [detail, setDetail] = useState<PatientDetail | null>(null);
   const [card, setCard] = useState<ScoreCard | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
+  const [isArchiving, setIsArchiving] = useState(false);
+  const [restoreError, setRestoreError] = useState<ApiError | null>(null);
 
   useEffect(() => {
     let current = true;
@@ -35,7 +37,18 @@ export function PatientDetailPage() {
   }, [clinicianId, patientId]);
 
   const name = detail ? detail.patient.display_name || detail.patient.patient_reference_id : "Patient";
+  const isArchived = detail?.patient.case_status === "archived";
   const newAssessment = () => navigate(`/assessments/new?patient=${patientId}`);
+  const setPatient = (patient: PatientDetail["patient"]) => setDetail((current) => (current ? { ...current, patient } : current));
+
+  async function restore() {
+    setRestoreError(null);
+    try {
+      setPatient(await clinicianApi.restorePatient(clinicianId, patientId));
+    } catch (caught) {
+      setRestoreError(caught as ApiError);
+    }
+  }
   const header = (
     <PageHeader
       title={name}
@@ -46,10 +59,23 @@ export function PatientDetailPage() {
       }
       crumbs={[{ label: "Patients", to: "/patients" }, { label: name }]}
       actions={
-        <Button onClick={newAssessment}>
-          <ClipboardPlus className="h-4 w-4" />
-          New assessment
-        </Button>
+        !detail ? undefined : isArchived ? (
+          <Button variant="secondary" onClick={restore}>
+            <ArchiveRestore className="h-4 w-4" />
+            Restore patient
+          </Button>
+        ) : (
+          <>
+            <Button onClick={newAssessment}>
+              <ClipboardPlus className="h-4 w-4" />
+              New assessment
+            </Button>
+            <Button variant="ghost" onClick={() => setIsArchiving(true)}>
+              <Archive className="h-4 w-4" />
+              Archive
+            </Button>
+          </>
+        )
       }
     />
   );
@@ -61,12 +87,37 @@ export function PatientDetailPage() {
     return <>{header}<LoadingCard label="Loading patient…" /></>;
   }
 
-  const [latest, previous] = detail.assessments;
+  // Assessments entered in error stay in the history table but are left out of comparisons.
+  const [latest, previous] = detail.assessments.filter((row) => !row.entered_in_error_at);
   return (
     <>
       {header}
-      <PatientPage detail={detail} onNewAssessment={newAssessment} onOpenAssessment={(resultId) => navigate(`/assessments/${resultId}`)}>
-        {latest?.follow_up_on ? <FollowUpBanner latest={latest} onAssess={newAssessment} /> : null}
+      {restoreError ? <div className="mb-6"><ErrorBanner message={restoreError.message} details={restoreError.details} /></div> : null}
+      {isArchived ? (
+        <div className="mb-6 flex gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-5 py-4 text-sm leading-6 text-slate-700">
+          <Archive className="mt-0.5 h-5 w-5 shrink-0 text-slate-500" />
+          <p>
+            <span className="font-semibold">Archived{detail.patient.archived_at ? ` on ${formatDate(detail.patient.archived_at)}` : ""}</span>
+            {detail.patient.archive_reason ? `: ${detail.patient.archive_reason}` : ""}. The record is kept; restore the patient to run new
+            assessments or show them in your lists again.
+          </p>
+        </div>
+      ) : null}
+      {isArchiving ? (
+        <ReasonPanel
+          title="Archive this patient"
+          description="The patient leaves your patient list, worklist and overview. Their record and assessments are kept, and you can restore them at any time."
+          placeholder="e.g. Duplicate record, transferred to another clinic"
+          confirmLabel="Archive patient"
+          onCancel={() => setIsArchiving(false)}
+          onConfirm={async (reason) => {
+            setPatient(await clinicianApi.archivePatient(clinicianId, patientId, reason));
+            setIsArchiving(false);
+          }}
+        />
+      ) : null}
+      <PatientPage detail={detail} onNewAssessment={isArchived ? undefined : newAssessment} onOpenAssessment={(resultId) => navigate(`/assessments/${resultId}`)}>
+        {latest?.follow_up_on && !isArchived ? <FollowUpBanner latest={latest} onAssess={newAssessment} /> : null}
         {latest && previous ? <SinceLastVisit latest={latest} previous={previous} card={card} /> : null}
       </PatientPage>
     </>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
-import { Link2, Printer, Search } from 'lucide-react';
+import { Ban, Link2, Printer, Search } from 'lucide-react';
 import type { AssessmentDetail, ModelAgreement, PatientListItem, ScoreCard } from '../types';
 import { modelLabels } from '../constants';
 import { ApiError, clinicianApi, modelApi } from '../api';
@@ -11,7 +11,7 @@ import { Button } from '../../../components/ui/Button';
 import { Card, CardHeader } from '../../../components/ui/Card';
 import { PageHeader, type Crumb } from '../components/Layout';
 import { ClinicalReview } from '../components/ClinicalReview';
-import { ErrorBanner, LoadingCard, ReviewStatusBadge } from '../components/Shared';
+import { ErrorBanner, LoadingCard, ReasonPanel, ReviewStatusBadge } from '../components/Shared';
 
 /** /assessments/:assessmentId — the result, its explanations and the clinician's review. */
 export function AssessmentResultPage() {
@@ -23,6 +23,7 @@ export function AssessmentResultPage() {
   const [agreement, setAgreement] = useState<ModelAgreement | null>(passedAgreement);
   const [error, setError] = useState<ApiError | null>(null);
   const [isLinking, setIsLinking] = useState(false);
+  const [isMarking, setIsMarking] = useState(false);
   const [card, setCard] = useState<ScoreCard | null>(null);
 
   useEffect(() => {
@@ -60,7 +61,11 @@ export function AssessmentResultPage() {
               Assessed {formatDate(assessment.assessed_at)}
               {assessment.visit_label ? ` · ${assessment.visit_label}` : ""} · {modelLabels[assessment.model_name]}
             </span>
-            <ReviewStatusBadge status={assessment.my_review?.review_status ?? "unreviewed"} />
+            {assessment.entered_in_error_at ? (
+              <Badge tone="red">Entered in error</Badge>
+            ) : (
+              <ReviewStatusBadge status={assessment.my_review?.review_status ?? "unreviewed"} />
+            )}
             {!patient ? <Badge tone="amber">No patient</Badge> : null}
           </span>
         ) : undefined
@@ -79,6 +84,12 @@ export function AssessmentResultPage() {
               <Printer className="h-4 w-4" />
               Print report
             </Button>
+            {!assessment.entered_in_error_at ? (
+              <Button variant="ghost" onClick={() => setIsMarking(true)}>
+                <Ban className="h-4 w-4" />
+                Mark as entered in error
+              </Button>
+            ) : null}
           </>
         ) : undefined
       }
@@ -95,6 +106,31 @@ export function AssessmentResultPage() {
   return (
     <>
       {header}
+      {assessment.entered_in_error_at ? (
+        <div className="mb-6 flex gap-3 rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm leading-6 text-red-800">
+          <Ban className="mt-0.5 h-5 w-5 shrink-0" />
+          <div>
+            <p className="font-semibold">Entered in error on {formatDate(assessment.entered_in_error_at)}: {assessment.entered_in_error_reason}</p>
+            <p>
+              Kept in the patient record for audit. It is not used in the worklist, the risk trend or the next pre-fill,
+              and it can no longer be reviewed. Run a new assessment with the correct values.
+            </p>
+          </div>
+        </div>
+      ) : null}
+      {isMarking ? (
+        <ReasonPanel
+          title="Mark this assessment as entered in error"
+          description="Use this for a mistake, such as a wrong reading or the wrong patient. The assessment stays in the record, struck through; nothing is deleted."
+          placeholder="e.g. Systolic BP typed as 190 instead of 130"
+          confirmLabel="Mark as entered in error"
+          onCancel={() => setIsMarking(false)}
+          onConfirm={async (reason) => {
+            setAssessment(await clinicianApi.markEnteredInError(clinicianId, assessment.result_id, reason));
+            setIsMarking(false);
+          }}
+        />
+      ) : null}
       {isLinking ? (
         <LinkPatientPanel
           clinicianId={clinicianId}

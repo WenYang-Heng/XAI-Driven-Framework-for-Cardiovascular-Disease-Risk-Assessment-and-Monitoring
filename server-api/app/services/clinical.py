@@ -191,7 +191,7 @@ async def update_patient(patient_case_id: str, payload: dict[str, Any]) -> dict[
     history = {field: payload.get(field) for field in HISTORY_FIELDS if payload.get(field) is not None}
     changes: dict[str, Any] = {
         **history,
-        **{field: payload[field] for field in ("display_name", "date_of_birth", "case_status") if payload.get(field) is not None},
+        **{field: payload[field] for field in ("display_name", "date_of_birth") if payload.get(field) is not None},
     }
     if not changes:
         return patient
@@ -212,9 +212,45 @@ async def update_patient(patient_case_id: str, payload: dict[str, Any]) -> dict[
     return get_patient(patient_case_id)
 
 
-def list_patients(clinician_id: str, query: str | None = None) -> list[dict[str, Any]]:
+async def archive_patient(patient_case_id: str, clinician_id: str, reason: str) -> dict[str, Any]:
+    """Hide a patient from active lists without deleting their record."""
+    patient = get_patient(patient_case_id, clinician_id)
+    if patient.get("case_status") == "archived":
+        raise ConflictError("This patient is already archived.")
+    await storage.ensure_user_profile(clinician_id)
+    changes = {
+        "case_status": "archived",
+        "archived_at": storage._now(),
+        "archived_by": clinician_id,
+        "archive_reason": reason,
+        "updated_at": storage._now(),
+    }
+    _save_patient_changes(patient, changes)
+    await storage.log_activity(clinician_id, "ARCHIVE_PATIENT", "patient_cases", patient_case_id)
+    return get_patient(patient_case_id)
+
+
+async def restore_patient(patient_case_id: str, clinician_id: str) -> dict[str, Any]:
+    patient = get_patient(patient_case_id, clinician_id)
+    if patient.get("case_status") != "archived":
+        raise ConflictError("This patient is not archived.")
+    changes = {"case_status": "active", "archived_at": None, "archived_by": None, "archive_reason": None, "updated_at": storage._now()}
+    _save_patient_changes(patient, changes)
+    await storage.log_activity(clinician_id, "RESTORE_PATIENT", "patient_cases", patient_case_id)
+    return get_patient(patient_case_id)
+
+
+def _save_patient_changes(patient: dict[str, Any], changes: dict[str, Any]) -> None:
     if database_enabled():
-        params: dict[str, Any] = {"clinician_id": clinician_id}
+        storage._update_database("patient_cases", "patient_case_id", patient["patient_case_id"], changes)
+    else:
+        patient.update(changes)
+
+
+def list_patients(clinician_id: str, query: str | None = None, archived: bool = False) -> list[dict[str, Any]]:
+    case_status = "archived" if archived else "active"
+    if database_enabled():
+        params: dict[str, Any] = {"clinician_id": clinician_id, "case_status": case_status}
         search = ""
         if query:
             search = "and (pc.patient_reference_id ilike %(query)s or pc.display_name ilike %(query)s)"
@@ -242,11 +278,12 @@ def list_patients(clinician_id: str, query: str | None = None) -> list[dict[str,
               from public.prediction_requests req
               join public.prediction_results pr on pr.request_id = req.request_id
               where req.patient_case_id = pc.patient_case_id
+                and pr.entered_in_error_at is null
               order by pr.created_at desc
               limit 1
             ) latest on true
             where (pc.assigned_clinician_id = %(clinician_id)s or pc.created_by = %(clinician_id)s)
-              and pc.case_status = 'active'
+              and pc.case_status = %(case_status)s
               {search}
             order by coalesce(latest.created_at, pc.updated_at) desc
             limit 100
@@ -258,7 +295,7 @@ def list_patients(clinician_id: str, query: str | None = None) -> list[dict[str,
         case
         for case in storage._patient_cases
         if clinician_id in (case.get("assigned_clinician_id"), case.get("created_by"))
-        and case.get("case_status", "active") == "active"
+        and case.get("case_status", "active") == case_status
     ]
     if query:
         needle = query.strip().lower()
@@ -270,7 +307,7 @@ def list_patients(clinician_id: str, query: str | None = None) -> list[dict[str,
 
     rows = []
     for patient in patients:
-        latest = next(iter(_memory_assessments(patient["patient_case_id"])), None)
+        latest = next((row for row in _memory_assessments(patient["patient_case_id"]) if not row["entered_in_error_at"]), None)
         rows.append(
             {
                 **patient,
@@ -362,7 +399,8 @@ def prefill(patient_case_id: str, clinician_id: str | None = None) -> dict[str, 
             "stale": False,
         }
 
-    measurements = list_measurements(patient_case_id)
+    # Readings recorded with an assessment that was entered in error are kept but never reused.
+    measurements = [row for row in list_measurements(patient_case_id) if not row.get("entered_in_error_at")]
     for field in MEASUREMENT_FIELDS:
         latest = next((row for row in measurements if row.get(field) is not None), None)
         days_old = days_since(latest["measured_at"], now) if latest else None
@@ -391,6 +429,8 @@ def prefill(patient_case_id: str, clinician_id: str | None = None) -> dict[str, 
 async def run_assessment(patient_case_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     clinician_id = payload["clinician_id"]
     patient = get_patient(patient_case_id, clinician_id)
+    if patient.get("case_status") == "archived":
+        raise ConflictError("Restore this patient before running a new assessment.")
 
     history = {field: value for field, value in (payload.get("history") or {}).items() if value is not None}
     if history:
@@ -483,6 +523,7 @@ def get_assessment(result_id: str, clinician_id: str | None = None) -> dict[str,
             select
               pr.result_id, pr.request_id, pr.user_id, pr.model_name, pr.model_version, pr.risk_score,
               pr.predicted_class, pr.risk_level, pr.explanation, pr.xai, pr.created_at as assessed_at,
+              pr.entered_in_error_at, pr.entered_in_error_by, pr.entered_in_error_reason,
               req.patient_case_id, req.input_features, req.input_sources, req.visit_label, req.feature_set,
               req.measurement_id
             from public.prediction_results pr
@@ -581,7 +622,8 @@ async def explain_with_model(result_id: str, clinician_id: str, model_name: str)
 # =========================
 async def review_assessment(result_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     clinician_id = payload["clinician_id"]
-    get_assessment(result_id, clinician_id)
+    if get_assessment(result_id, clinician_id).get("entered_in_error_at"):
+        raise ConflictError("This assessment was marked as entered in error and can no longer be reviewed.")
 
     unknown = [feature for feature in payload.get("flagged_features", []) if feature not in FEATURE_COLUMNS]
     if unknown:
@@ -632,6 +674,28 @@ async def review_assessment(result_id: str, payload: dict[str, Any]) -> dict[str
     return review
 
 
+async def mark_entered_in_error(result_id: str, clinician_id: str, reason: str) -> dict[str, Any]:
+    """Flag a wrong assessment instead of deleting it: it stays in the record, struck through,
+    and leaves the worklist, overview and risk trend."""
+    assessment = get_assessment(result_id, clinician_id)
+    if assessment.get("entered_in_error_at"):
+        raise ConflictError("This assessment is already marked as entered in error.")
+    await storage.ensure_user_profile(clinician_id)
+    changes = {"entered_in_error_at": storage._now(), "entered_in_error_by": clinician_id, "entered_in_error_reason": reason}
+    measurement_id = assessment.get("measurement_id")  # set only when this assessment recorded new readings
+    if database_enabled():
+        storage._update_database("prediction_results", "result_id", result_id, changes)
+        if measurement_id:
+            storage._update_database("patient_measurements", "measurement_id", measurement_id, changes)
+    else:
+        next(result for result in storage._results if result["result_id"] == result_id).update(changes)
+        for measurement in _measurements:
+            if measurement["measurement_id"] == measurement_id:
+                measurement.update(changes)
+    await storage.log_activity(clinician_id, "MARK_ASSESSMENT_ENTERED_IN_ERROR", "prediction_results", result_id)
+    return get_assessment(result_id, clinician_id)
+
+
 # =========================
 # TIMELINE + WORKLIST
 # =========================
@@ -641,7 +705,8 @@ _ASSESSMENT_LIST_COLUMNS = """
   req.patient_case_id, req.visit_label, req.input_features,
   pc.patient_reference_id, pc.display_name,
   coalesce(def.review_status, 'unreviewed') as review_status,
-  def.clinical_action, def.clinician_risk_level, def.signed_off_at, def.follow_up_on
+  def.clinical_action, def.clinician_risk_level, def.signed_off_at, def.follow_up_on,
+  pr.entered_in_error_at, pr.entered_in_error_reason, pc.case_status
 """
 
 
@@ -681,6 +746,8 @@ def worklist(clinician_id: str) -> dict[str, Any]:
             ) def on true
             where req.feature_set = 'framingham'
               and (pc.assigned_clinician_id = %(clinician_id)s or pr.user_id = %(clinician_id)s)
+              and pr.entered_in_error_at is null
+              and pc.case_status = 'active'
         """
         params = {"clinician_id": clinician_id}
         needs_review = storage._query_database(
@@ -696,7 +763,7 @@ def worklist(clinician_id: str) -> dict[str, Any]:
         rows = [
             row
             for row in _memory_assessment_rows(clinician_id)
-            if clinician_id in (row.get("assigned_clinician_id"), row.get("user_id"))
+            if clinician_id in (row.get("assigned_clinician_id"), row.get("user_id")) and _is_current(row)
         ]
         needs_review = sorted(
             [row for row in rows if row["review_status"] == "unreviewed"],
@@ -763,9 +830,18 @@ def _memory_assessment_rows(clinician_id: str | None = None) -> list[dict[str, A
                 "clinician_risk_level": review.get("clinician_risk_level"),
                 "signed_off_at": review.get("signed_off_at"),
                 "follow_up_on": review.get("follow_up_on"),
+                "entered_in_error_at": result.get("entered_in_error_at"),
+                "entered_in_error_by": result.get("entered_in_error_by"),
+                "entered_in_error_reason": result.get("entered_in_error_reason"),
+                "case_status": patient.get("case_status"),
             }
         )
     return rows
+
+
+def _is_current(row: dict[str, Any]) -> bool:
+    """Counts towards worklists and overviews: not entered in error, and not for an archived patient."""
+    return not row.get("entered_in_error_at") and row.get("case_status") != "archived"
 
 
 def _memory_assessments(patient_case_id: str) -> list[dict[str, Any]]:
@@ -840,7 +916,7 @@ def list_assessments(
 
 def overview(clinician_id: str, today: date | None = None) -> dict[str, Any]:
     today = today or datetime.now(UTC).date()
-    rows = _clinician_assessments(clinician_id)
+    rows = [row for row in _clinician_assessments(clinician_id) if _is_current(row)]
     month_start = today.replace(day=1)
     last_month_start = (month_start - timedelta(days=1)).replace(day=1)
 

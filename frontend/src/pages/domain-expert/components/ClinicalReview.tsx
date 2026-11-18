@@ -141,13 +141,16 @@ export function ClinicalReview({
         </div>
       </Card>
 
-      <VerdictForm
-        clinicianId={clinicianId}
-        resultId={assessment.result_id}
-        modelRisk={assessment.risk_level}
-        existing={assessment.my_review}
-        onSaved={(review) => onAssessmentChange({ ...assessment, my_review: review })}
-      />
+      {/* An assessment entered in error can no longer be reviewed. */}
+      {assessment.entered_in_error_at ? null : (
+        <VerdictForm
+          clinicianId={clinicianId}
+          resultId={assessment.result_id}
+          modelRisk={assessment.risk_level}
+          existing={assessment.my_review}
+          onSaved={(review) => onAssessmentChange({ ...assessment, my_review: review })}
+        />
+      )}
     </div>
   );
 }

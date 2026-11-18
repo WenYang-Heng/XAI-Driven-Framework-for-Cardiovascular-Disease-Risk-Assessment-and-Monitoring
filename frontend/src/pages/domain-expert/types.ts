@@ -185,6 +185,8 @@ export type Patient = {
   display_name?: string | null;
   date_of_birth?: string | null;
   case_status: "active" | "archived";
+  archived_at?: string | null;
+  archive_reason?: string | null;
   assigned_clinician_id?: string | null;
   history_sources?: Partial<Record<HistoryKey, { source: DataSource; updated_at: string }>>;
   created_at?: string | null;
@@ -213,6 +215,8 @@ export type Measurement = {
   tot_chol?: number | null;
   glucose?: number | null;
   notes?: string | null;
+  /** Set when the assessment this reading was taken for was marked as entered in error. */
+  entered_in_error_at?: string | null;
 };
 
 export type MeasurementInput = Partial<
@@ -310,6 +314,8 @@ export type AssessmentDetail = {
   patient: Patient | null;
   reviews: Review[];
   my_review: Review | null;
+  entered_in_error_at?: string | null;
+  entered_in_error_reason?: string | null;
 };
 
 export type AssessmentListItem = {
@@ -330,6 +336,9 @@ export type AssessmentListItem = {
   clinician_risk_level?: RiskLevel | null;
   signed_off_at?: string | null;
   follow_up_on?: string | null;
+  /** Kept in the record, but left out of trends, worklists and pre-fill. */
+  entered_in_error_at?: string | null;
+  entered_in_error_reason?: string | null;
 };
 
 export type AssessmentFilters = {

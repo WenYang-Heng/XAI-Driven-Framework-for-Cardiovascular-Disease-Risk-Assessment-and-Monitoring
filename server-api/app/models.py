@@ -1,8 +1,8 @@
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 
 ModelName = Literal["xgboost", "random_forest", "neural_network", "logistic_regression", "fasterrisk"]
@@ -466,7 +466,6 @@ class PatientProfileUpdate(PatientHistory):
     clinician_id: UUID
     display_name: str | None = Field(None, max_length=120)
     date_of_birth: date | None = None
-    case_status: PatientCaseStatus | None = None
     history_source: DataSource = "clinician"
 
 
@@ -526,6 +525,24 @@ class LinkAssessmentRequest(BaseModel):
 class ExplainRequest(BaseModel):
     clinician_id: UUID
     model_name: ModelName
+
+
+# Records are corrected, never deleted, so every correction must say why.
+CorrectionReason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=500)]
+
+
+class ArchivePatientRequest(BaseModel):
+    clinician_id: UUID
+    reason: CorrectionReason
+
+
+class RestorePatientRequest(BaseModel):
+    clinician_id: UUID
+
+
+class EnteredInErrorRequest(BaseModel):
+    clinician_id: UUID
+    reason: CorrectionReason
 
 
 class DefaultModelRequest(BaseModel):

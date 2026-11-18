@@ -5,14 +5,17 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query
 
 from app.models import (
+    ArchivePatientRequest,
     AssessmentCreate,
     ClinicalReviewRequest,
+    EnteredInErrorRequest,
     ExplainRequest,
     LinkAssessmentRequest,
     MeasurementCreate,
     PatientProfileCreate,
     PatientProfileUpdate,
     QuickAssessmentCreate,
+    RestorePatientRequest,
     ReviewStatus,
     RiskLevel,
 )
@@ -49,8 +52,12 @@ async def get_worklist(clinician_id: str = Query(...)) -> dict:
 
 
 @router.get("/patients")
-async def list_patients(clinician_id: str = Query(...), q: str | None = Query(None, max_length=100)) -> dict:
-    return {"success": True, "items": await _handle(lambda: clinical.list_patients(clinician_id, q))}
+async def list_patients(
+    clinician_id: str = Query(...),
+    q: str | None = Query(None, max_length=100),
+    archived: bool = False,
+) -> dict:
+    return {"success": True, "items": await _handle(lambda: clinical.list_patients(clinician_id, q, archived))}
 
 
 @router.post("/patients", status_code=201)
@@ -74,6 +81,18 @@ async def get_patient(patient_case_id: str, clinician_id: str = Query(...)) -> d
 @router.patch("/patients/{patient_case_id}")
 async def update_patient(patient_case_id: str, request: PatientProfileUpdate) -> dict:
     patient = await _handle(lambda: clinical.update_patient(patient_case_id, request.model_dump(mode="json")))
+    return {"success": True, "patient": patient}
+
+
+@router.post("/patients/{patient_case_id}/archive")
+async def archive_patient(patient_case_id: str, request: ArchivePatientRequest) -> dict:
+    patient = await _handle(lambda: clinical.archive_patient(patient_case_id, str(request.clinician_id), request.reason))
+    return {"success": True, "patient": patient}
+
+
+@router.post("/patients/{patient_case_id}/restore")
+async def restore_patient(patient_case_id: str, request: RestorePatientRequest) -> dict:
+    patient = await _handle(lambda: clinical.restore_patient(patient_case_id, str(request.clinician_id)))
     return {"success": True, "patient": patient}
 
 
@@ -130,6 +149,14 @@ async def get_assessment(result_id: str, clinician_id: str = Query(...)) -> dict
 async def review_assessment(result_id: str, request: ClinicalReviewRequest) -> dict:
     review = await _handle(lambda: clinical.review_assessment(result_id, request.model_dump(mode="json")))
     return {"success": True, "review": review}
+
+
+@router.post("/assessments/{result_id}/entered-in-error")
+async def mark_entered_in_error(result_id: str, request: EnteredInErrorRequest) -> dict:
+    assessment = await _handle(
+        lambda: clinical.mark_entered_in_error(result_id, str(request.clinician_id), request.reason)
+    )
+    return {"success": True, "assessment": assessment}
 
 
 @router.post("/assessments/{result_id}/link")

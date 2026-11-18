@@ -4,6 +4,7 @@ import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Too
 import type { PatientDetail } from '../types';
 import { clinicalActionLabels, featureMeta, historyKeys, measurementKeys } from '../constants';
 import { formatDate, formatFeatureValue } from '../utils';
+import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardHeader } from '../../../components/ui/Card';
 import { ReviewStatusBadge, RiskPill, SourceTag } from './Shared';
@@ -15,16 +16,19 @@ export function PatientPage({
   children,
 }: {
   detail: PatientDetail;
-  onNewAssessment: () => void;
+  /** Left out for an archived patient, who can't be assessed until restored. */
+  onNewAssessment?: () => void;
   onOpenAssessment: (resultId: string) => void;
   /** Extra panels shown under the profile (e.g. "since last visit"). */
   children?: ReactNode;
 }) {
   const { patient, measurements, assessments } = detail;
   const now = Date.now();
-  // Plot the score card's points when every assessment has them; otherwise the model probability.
-  const byPoints = assessments.length > 0 && assessments.every((row) => row.total_points !== null && row.total_points !== undefined);
-  const trend = [...assessments]
+  // Assessments entered in error are listed below but never plotted.
+  const current = assessments.filter((row) => !row.entered_in_error_at);
+  // Plot the score card's points when every assessment has them; otherwise the estimated risk.
+  const byPoints = current.length > 0 && current.every((row) => row.total_points !== null && row.total_points !== undefined);
+  const trend = [...current]
     .reverse()
     .map((row) => ({ date: formatDate(row.assessed_at), risk: byPoints ? (row.total_points as number) : Math.round(row.risk_score * 1000) / 10 }));
 
@@ -93,13 +97,20 @@ export function PatientPage({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {assessments.map((row) => (
-                  <tr key={row.result_id} onClick={() => onOpenAssessment(row.result_id)} className="cursor-pointer hover:bg-cyan-50/50">
+                  <tr
+                    key={row.result_id}
+                    onClick={() => onOpenAssessment(row.result_id)}
+                    title={row.entered_in_error_reason ? `Entered in error: ${row.entered_in_error_reason}` : undefined}
+                    className={`cursor-pointer hover:bg-cyan-50/50 ${row.entered_in_error_at ? "opacity-60 [&>td:not(.keep)]:line-through" : ""}`}
+                  >
                     <td className="px-4 py-3 text-slate-700">
                       {formatDate(row.assessed_at)}
                       {row.visit_label ? <span className="block text-xs text-slate-500">{row.visit_label}</span> : null}
                     </td>
                     <td className="px-4 py-3"><RiskPill level={row.risk_level} score={row.risk_score} points={row.total_points} /></td>
-                    <td className="px-4 py-3"><ReviewStatusBadge status={row.review_status} /></td>
+                    <td className="keep px-4 py-3">
+                      {row.entered_in_error_at ? <Badge tone="red">Entered in error</Badge> : <ReviewStatusBadge status={row.review_status} />}
+                    </td>
                     <td className="px-4 py-3 text-slate-600">{row.clinical_action ? clinicalActionLabels[row.clinical_action] : "–"}</td>
                     <td className="px-4 py-3 text-slate-600">{formatDate(row.follow_up_on)}</td>
                   </tr>
@@ -110,7 +121,7 @@ export function PatientPage({
         ) : (
           <div className="mt-5 flex items-center justify-between rounded-2xl bg-slate-50 p-4 text-sm text-slate-600">
             No assessments yet.
-            <Button onClick={onNewAssessment}><ClipboardPlus className="h-4 w-4" />New assessment</Button>
+            {onNewAssessment ? <Button onClick={onNewAssessment}><ClipboardPlus className="h-4 w-4" />New assessment</Button> : null}
           </div>
         )}
       </Card>
@@ -131,7 +142,11 @@ export function PatientPage({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {measurements.map((row) => (
-                  <tr key={row.measurement_id}>
+                  <tr
+                    key={row.measurement_id}
+                    title={row.entered_in_error_at ? "Taken for an assessment entered in error; not used for pre-fill" : undefined}
+                    className={row.entered_in_error_at ? "opacity-60 [&>td]:line-through" : ""}
+                  >
                     <td className="px-4 py-3 text-slate-700">{formatDate(row.measured_at)}</td>
                     {measurementKeys.map((key) => (
                       <td key={key} className="px-4 py-3 text-slate-600">{row[key] ?? "–"}</td>

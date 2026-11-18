@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { AlertCircle, ClipboardList, Loader2 } from 'lucide-react';
 import type { DataSource, ModelPerformance, RiskLevel } from '../types';
 import { riskBands, sourceLabels } from '../constants';
@@ -285,6 +285,60 @@ export function ErrorBanner({ message, details = [] }: { message: string; detail
         ) : null}
       </div>
     </div>
+  );
+}
+
+/**
+ * Asks why before a record is archived or marked as entered in error. Records are never deleted,
+ * so the reason is what explains the change later (it is also written to the activity log).
+ */
+export function ReasonPanel({
+  title,
+  description,
+  placeholder,
+  confirmLabel,
+  onConfirm,
+  onCancel,
+}: {
+  title: string;
+  description: string;
+  placeholder: string;
+  confirmLabel: string;
+  onConfirm: (reason: string) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<{ message: string; details?: string[] } | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const tooShort = reason.trim().length < 3;
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (tooShort) return;
+    setIsSaving(true);
+    setError(null);
+    try {
+      await onConfirm(reason.trim());
+    } catch (caught) {
+      setError(caught as { message: string; details?: string[] });
+      setIsSaving(false);
+    }
+  }
+
+  return (
+    <Card className="mb-6 border-amber-200 p-6 print:hidden">
+      <form onSubmit={submit}>
+        <CardHeader title={title} subtitle={description} />
+        <div className="mt-5">
+          <TextField label="Reason" value={reason} onChange={setReason} placeholder={placeholder} />
+        </div>
+        {error ? <div className="mt-4"><ErrorBanner message={error.message} details={error.details} /></div> : null}
+        <div className="mt-5 flex flex-wrap gap-3">
+          <Button type="submit" disabled={tooShort || isSaving}>{isSaving ? "Saving…" : confirmLabel}</Button>
+          <Button type="button" variant="ghost" onClick={onCancel} disabled={isSaving}>Cancel</Button>
+        </div>
+      </form>
+    </Card>
   );
 }
 

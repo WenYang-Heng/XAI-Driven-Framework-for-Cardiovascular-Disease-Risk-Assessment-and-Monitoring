@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -432,3 +433,139 @@ def test_overview_counts_rising_risk_and_follow_ups(monkeypatch):
     assert body["rising_risk"][0]["change"] == 0.16
     assert body["follow_ups"][0]["days_until"] == 3
     assert body["follow_ups"][0]["overdue"] is False
+
+
+# =========================
+# CORRECTING RECORDS WITHOUT DELETING THEM
+# =========================
+def _mark_in_error(result_id: str, reason: str | None = "Wrong blood pressure entered") -> "httpx.Response":
+    body = {"clinician_id": CLINICIAN}
+    if reason is not None:
+        body["reason"] = reason
+    return client.post(f"/api/clinician/assessments/{result_id}/entered-in-error", json=body)
+
+
+def test_entered_in_error_needs_a_reason():
+    result_id = _assess(_create_patient()["patient_case_id"])["result_id"]
+
+    assert _mark_in_error(result_id, reason=None).status_code == 422
+    assert _mark_in_error(result_id, reason="  ").status_code == 422
+
+
+def test_entered_in_error_keeps_the_record_but_drops_it_from_worklist_and_overview():
+    patient = _create_patient()
+    result_id = _assess(patient["patient_case_id"])["result_id"]
+
+    marked = _mark_in_error(result_id)
+
+    assert marked.status_code == 200, marked.text
+    assessment = client.get(f"/api/clinician/assessments/{result_id}", params={"clinician_id": CLINICIAN}).json()["assessment"]
+    assert assessment["entered_in_error_reason"] == "Wrong blood pressure entered"
+    assert assessment["entered_in_error_at"]
+    timeline = client.get(f"/api/clinician/patients/{patient['patient_case_id']}", params={"clinician_id": CLINICIAN}).json()["assessments"]
+    assert [row["result_id"] for row in timeline] == [result_id]
+    assert timeline[0]["entered_in_error_at"]
+    assert client.get("/api/clinician/worklist", params={"clinician_id": CLINICIAN}).json()["counts"]["needs_review"] == 0
+    overview = client.get("/api/clinician/overview", params={"clinician_id": CLINICIAN}).json()
+    assert overview["counts"]["assessments_this_month"] == 0
+    listing = client.get("/api/clinician/patients", params={"clinician_id": CLINICIAN}).json()["items"]
+    assert listing[0]["latest_result_id"] is None
+    assert any(log["action"] == "MARK_ASSESSMENT_ENTERED_IN_ERROR" for log in storage._activity_logs)
+
+
+def test_entered_in_error_assessment_cannot_be_reviewed_or_marked_again():
+    result_id = _assess(_create_patient()["patient_case_id"])["result_id"]
+    _mark_in_error(result_id)
+
+    review = client.put(
+        f"/api/clinician/assessments/{result_id}/review",
+        json={"clinician_id": CLINICIAN, "clinical_action": "lifestyle", "sign_off": True},
+    )
+
+    assert review.status_code == 409
+    assert _mark_in_error(result_id).status_code == 409
+
+
+def test_other_clinician_cannot_mark_assessment_in_error():
+    result_id = _assess(_create_patient()["patient_case_id"])["result_id"]
+
+    response = client.post(
+        f"/api/clinician/assessments/{result_id}/entered-in-error",
+        json={"clinician_id": OTHER_CLINICIAN, "reason": "Not mine"},
+    )
+
+    assert response.status_code == 404
+
+
+def test_archive_hides_patient_until_restored():
+    patient = _create_patient()
+    patient_id = patient["patient_case_id"]
+    _assess(patient_id)
+
+    assert client.post(f"/api/clinician/patients/{patient_id}/archive", json={"clinician_id": CLINICIAN}).status_code == 422
+    archived = client.post(
+        f"/api/clinician/patients/{patient_id}/archive",
+        json={"clinician_id": CLINICIAN, "reason": "Duplicate record"},
+    )
+
+    assert archived.status_code == 200, archived.text
+    assert archived.json()["patient"]["case_status"] == "archived"
+    assert archived.json()["patient"]["archive_reason"] == "Duplicate record"
+    assert client.get("/api/clinician/patients", params={"clinician_id": CLINICIAN}).json()["items"] == []
+    archived_list = client.get("/api/clinician/patients", params={"clinician_id": CLINICIAN, "archived": True}).json()["items"]
+    assert [row["patient_case_id"] for row in archived_list] == [patient_id]
+    assert client.get("/api/clinician/worklist", params={"clinician_id": CLINICIAN}).json()["counts"]["needs_review"] == 0
+
+    restored = client.post(f"/api/clinician/patients/{patient_id}/restore", json={"clinician_id": CLINICIAN})
+
+    assert restored.status_code == 200
+    assert restored.json()["patient"]["case_status"] == "active"
+    assert len(client.get("/api/clinician/patients", params={"clinician_id": CLINICIAN}).json()["items"]) == 1
+    actions = [log["action"] for log in storage._activity_logs]
+    assert "ARCHIVE_PATIENT" in actions and "RESTORE_PATIENT" in actions
+
+
+def test_profile_update_cannot_archive_without_a_reason():
+    patient = _create_patient()
+
+    client.patch(
+        f"/api/clinician/patients/{patient['patient_case_id']}",
+        json={"clinician_id": CLINICIAN, "case_status": "archived"},
+    )
+
+    assert len(client.get("/api/clinician/patients", params={"clinician_id": CLINICIAN}).json()["items"]) == 1
+
+
+def test_prediction_results_cannot_be_deleted():
+    result_id = _assess(_create_patient()["patient_case_id"])["result_id"]
+
+    response = client.delete(f"/api/predictions/{result_id}")
+
+    assert response.status_code in (404, 405)
+    assert client.get(f"/api/clinician/assessments/{result_id}", params={"clinician_id": CLINICIAN}).status_code == 200
+
+
+def test_archived_patient_cannot_be_assessed():
+    patient_id = _create_patient()["patient_case_id"]
+    client.post(f"/api/clinician/patients/{patient_id}/archive", json={"clinician_id": CLINICIAN, "reason": "Transferred"})
+
+    response = client.post(
+        f"/api/clinician/patients/{patient_id}/assessments",
+        json={"clinician_id": CLINICIAN, "measurement": TODAY_READINGS},
+    )
+
+    assert response.status_code == 409
+
+
+def test_readings_from_an_assessment_in_error_are_not_reused_by_prefill():
+    patient_id = _create_patient()["patient_case_id"]
+    result_id = _assess(patient_id)["result_id"]
+
+    _mark_in_error(result_id)
+
+    prefill = client.get(f"/api/clinician/patients/{patient_id}/prefill", params={"clinician_id": CLINICIAN}).json()
+    assert prefill["fields"]["sys_bp"]["value"] is None
+    assert "sys_bp" in prefill["missing"]
+    readings = client.get(f"/api/clinician/patients/{patient_id}", params={"clinician_id": CLINICIAN}).json()["measurements"]
+    assert len(readings) == 1
+    assert readings[0]["entered_in_error_at"]
