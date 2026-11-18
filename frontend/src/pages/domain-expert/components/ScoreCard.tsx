@@ -61,7 +61,7 @@ export function ScoreResult({ result, card }: { result: ScoreCardResult; card: S
 
   return (
     <div>
-      <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Risk score</p>
+      <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Points score</p>
       <div className="mt-2 flex items-baseline gap-3">
         <span className="text-6xl font-bold text-slate-950">{result.total_points}</span>
         <span className="text-lg text-slate-500">/ {maxPoints} points</span>

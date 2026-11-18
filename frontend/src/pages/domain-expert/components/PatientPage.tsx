@@ -50,7 +50,7 @@ export function PatientPage({
       {children}
 
       <Card className="p-6">
-        <CardHeader title="Risk over time" subtitle={byPoints ? "Risk score · dashed lines: moderate (6) and high (8)" : "Model probability · dashed lines: 10% and 20%"} />
+        <CardHeader title="Risk over time" subtitle={byPoints ? "Points score · dashed lines: moderate (7+) and high (10+)" : "Estimated 10-year CVD risk · dashed lines: 10% and 20%"} />
         {trend.length > 1 ? (
           <div className="mt-5 h-64">
             <ResponsiveContainer width="100%" height="100%">
@@ -63,9 +63,9 @@ export function PatientPage({
                   allowDecimals={false}
                   domain={byPoints ? [0, 18] : [0, (max: number) => Math.max(30, Math.ceil(max / 10) * 10)]}
                 />
-                <Tooltip formatter={(value) => (byPoints ? [`${value} pts`, "Risk score"] : [`${value}%`, "Model probability"])} />
-                <ReferenceLine y={byPoints ? 6 : 10} stroke="#f59e0b" strokeDasharray="4 4" />
-                <ReferenceLine y={byPoints ? 8 : 20} stroke="#ef4444" strokeDasharray="4 4" />
+                <Tooltip formatter={(value) => (byPoints ? [`${value} pts`, "Points score"] : [`${value}%`, "Estimated 10-year risk"])} />
+                <ReferenceLine y={byPoints ? 7 : 10} stroke="#f59e0b" strokeDasharray="4 4" />
+                <ReferenceLine y={byPoints ? 10 : 20} stroke="#ef4444" strokeDasharray="4 4" />
                 <Line type="monotone" dataKey="risk" stroke="#0891b2" strokeWidth={3} dot={{ r: 5 }} />
               </LineChart>
             </ResponsiveContainer>
