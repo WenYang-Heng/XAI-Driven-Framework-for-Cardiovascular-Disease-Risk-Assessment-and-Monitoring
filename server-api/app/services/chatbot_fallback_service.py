@@ -29,6 +29,13 @@ def guided_questions_for_context(page_context: dict[str, Any]) -> list[str]:
             "What reminders are due soon?",
             "Can I change or cancel a reminder?",
         ]
+    elif page == "what_if_simulator":
+        questions = [
+            "Why did my projected risk change?",
+            "Which change should I start with?",
+            "Is this scenario realistic for me?",
+            "Why is this only an estimate?",
+        ]
     elif page == "assessment_form":
         questions = [
             "What if I don't know my blood pressure?",

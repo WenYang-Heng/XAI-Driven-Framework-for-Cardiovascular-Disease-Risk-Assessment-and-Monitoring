@@ -106,8 +106,12 @@ export function VirtualCareChatbot() {
   }
 
   return (
-    <section className="fixed bottom-4 right-4 z-50 flex max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-[400px] flex-col overflow-hidden rounded-[18px] border border-slate-200 bg-white shadow-2xl shadow-slate-900/15">
-      <header className="flex items-center justify-between gap-4 border-b border-slate-100 bg-white px-5 py-4">
+    <section
+      role="dialog"
+      aria-label="Virtual Care Navigator"
+      className="fixed inset-y-0 right-0 z-50 flex h-dvh w-full flex-col overflow-hidden border-l border-slate-200 bg-white shadow-2xl shadow-slate-900/15 sm:max-w-[560px]"
+    >
+      <header className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-100 bg-white px-5 py-4">
         <div className="flex items-center gap-3">
           <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-cyan-100 bg-cyan-50 text-cyan-700">
             <Bot className="h-5 w-5" />
@@ -128,7 +132,7 @@ export function VirtualCareChatbot() {
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="grid max-h-[460px] min-h-[330px] content-start gap-3 overflow-y-auto bg-slate-50 px-5 py-5">
+        <div className="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto bg-slate-50 px-5 py-5">
           {messages.map((message, index) => (
             <ChatBubble
               key={message.id}
@@ -160,10 +164,10 @@ export function VirtualCareChatbot() {
           ) : null}
         </div>
 
-        <div className="border-t border-slate-100 bg-white p-5">
+        <div className="shrink-0 border-t border-slate-100 bg-white p-5">
           <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
             <input
-              className="min-h-11 rounded-lg border border-slate-200 px-3 text-sm outline-none transition placeholder:text-slate-400 focus:border-cyan-300 focus:ring-4 focus:ring-cyan-100"
+              className="min-h-11 rounded-lg border border-slate-200 px-3 text-sm outline-none transition placeholder:text-slate-400"
               value={input}
               maxLength={500}
               placeholder="Type your message..."

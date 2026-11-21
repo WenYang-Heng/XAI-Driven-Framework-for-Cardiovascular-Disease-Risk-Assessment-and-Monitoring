@@ -86,6 +86,49 @@ def retrieve_guidelines(message: str, previous_user_message: str | None = None) 
     return [_public_guideline(chunk, score, match) for score, chunk in hits]
 
 
+def search_guidelines(queries: dict[str, str], per_query: int = 2) -> dict[str, list[dict[str, Any]]]:
+    """Top guideline excerpts for several labelled queries, embedded in one call. Never raises.
+
+    Returns {label: [excerpt, ...]}; labels with no relevant excerpt map to an empty list.
+    """
+    index = _load_guideline_index()
+    if index is None or not queries:
+        return {label: [] for label in queries}
+    chunks, matrix = index
+    labels = list(queries)
+
+    try:
+        query_matrix = _embed_queries([queries[label] for label in labels])
+        results = {}
+        for row, label in enumerate(labels):
+            scores = matrix @ query_matrix[row]
+            ranked = [(float(scores[i]), chunks[i]) for i in scores.argsort()[::-1][:per_query]]
+            results[label] = [
+                _public_guideline(chunk, score, "semantic")
+                for score, chunk in ranked
+                if score >= MIN_GUIDELINE_SIMILARITY
+            ]
+        return results
+    except Exception as error:
+        _log(f"guideline_semantic_unavailable reason={type(error).__name__}")
+        return {
+            label: [
+                _public_guideline(chunk, score, "lexical")
+                for score, chunk in _lexical_guideline_hits(queries[label], chunks)[:per_query]
+            ]
+            for label in labels
+        }
+
+
+def corpus_texts() -> list[str]:
+    """Every indexed guideline passage (plus hand-written table renderings), for corpus-wide checks."""
+    from app.services.guideline_sources import GUIDELINE_SOURCES
+
+    index = _load_guideline_index()
+    texts = [str(chunk.get("text", "")) for chunk in index[0]] if index else []
+    return texts + [text for source in GUIDELINE_SOURCES for _, _, text in source.table_passages]
+
+
 def has_relevant_guideline(retrieved_knowledge: list[dict[str, Any]]) -> bool:
     # Only cosine similarities are comparable to the threshold; lexical scores are word-overlap counts.
     return any(
@@ -165,15 +208,19 @@ def _guideline_query(message: str, previous_user_message: str | None) -> str:
 
 
 def _embed_query(query: str) -> Any:
+    return _embed_queries([query])[0]
+
+
+def _embed_queries(queries: list[str]) -> Any:
     import numpy as np
     from openai import OpenAI
 
     if not os.getenv("OPENAI_API_KEY"):
         raise RuntimeError("OPENAI_API_KEY is not configured")
     client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"), timeout=EMBEDDING_TIMEOUT_SECONDS)
-    response = client.embeddings.create(model=embedding_model(), input=[query])
-    vector = np.asarray(response.data[0].embedding, dtype=np.float32)
-    return vector / np.linalg.norm(vector)
+    response = client.embeddings.create(model=embedding_model(), input=queries)
+    matrix = np.asarray([item.embedding for item in response.data], dtype=np.float32)
+    return matrix / np.linalg.norm(matrix, axis=1, keepdims=True)
 
 
 def _lexical_guideline_hits(query: str, chunks: list[dict[str, Any]]) -> list[tuple[float, dict[str, Any]]]:
