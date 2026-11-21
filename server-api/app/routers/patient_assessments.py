@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException, Query
 
-from app.models import PatientAssessmentRequest, PatientSimulationRequest
-from app.services import ml_client, patient_risk, storage
+from app.models import PatientAssessmentRequest, PatientSimulationRequest, PatientSimulationResponse
+from app.services import ml_client, patient_risk, simulation_safety, storage
 
 
 router = APIRouter(prefix="/api/patient-assessments", tags=["patient assessments"])
@@ -47,10 +47,12 @@ async def delete_patient_assessment(assessment_id: str, user_id: str = Query(...
     return {"success": True}
 
 
-@router.post("/simulate")
-def simulate_patient_assessment(request: PatientSimulationRequest) -> dict:
-    prediction = patient_risk.simulate_patient_risk(request)
-    return {
-        "success": True,
-        "prediction": prediction.model_dump(),
-    }
+@router.post("/simulate", response_model=PatientSimulationResponse)
+async def simulate_patient_assessment(request: PatientSimulationRequest) -> PatientSimulationResponse:
+    """Score a what-if scenario against the patient's current inputs. Nothing is saved."""
+    try:
+        result = await ml_client.simulate_non_domain_patient_risk(request)
+    except Exception as error:
+        result = patient_risk.simulate_patient_risk(request, fallback_reason=str(error))
+    result.safety_warnings = simulation_safety.assess_scenario(request.baseline, request.scenario, result)
+    return result

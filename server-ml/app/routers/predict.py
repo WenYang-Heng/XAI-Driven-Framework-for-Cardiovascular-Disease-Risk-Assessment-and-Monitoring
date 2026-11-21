@@ -9,10 +9,12 @@ from app.schemas import (
     ModelName,
     NonDomainPredictionRequest,
     NonDomainPredictionResponse,
+    NonDomainSimulationRequest,
+    NonDomainSimulationResponse,
     RiskPredictionRequest,
     RiskPredictionResponse,
 )
-from app.services.non_domain_model import comparison_table, predict_non_domain_risk
+from app.services.non_domain_model import comparison_table, predict_non_domain_risk, simulate_non_domain_risk
 from app.services.risk_model import all_model_metrics, compute_global_shap, get_model_metrics, list_models, predict_risk
 
 
@@ -27,6 +29,11 @@ def predict(request: RiskPredictionRequest) -> RiskPredictionResponse:
 @router.post("/predict/non-domain", response_model=NonDomainPredictionResponse)
 def predict_non_domain(request: NonDomainPredictionRequest) -> NonDomainPredictionResponse:
     return predict_non_domain_risk(request)
+
+
+@router.post("/predict/non-domain/simulate", response_model=NonDomainSimulationResponse)
+def simulate_non_domain(request: NonDomainSimulationRequest) -> NonDomainSimulationResponse:
+    return simulate_non_domain_risk(request)
 
 
 @router.post("/explanations/global-shap", response_model=GlobalShapResponse)

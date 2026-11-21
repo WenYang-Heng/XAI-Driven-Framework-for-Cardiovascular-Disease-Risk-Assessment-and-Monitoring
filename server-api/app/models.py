@@ -446,12 +446,80 @@ class PatientAssessmentRequest(BaseModel):
         return self
 
 
-class PatientSimulationRequest(PatientAssessmentRequest):
-    activity_minutes: float | None = Field(None, ge=0, le=2000)
-    nicotine_exposure: float | None = Field(None, ge=0, le=100)
-    target_bp: float | None = Field(None, ge=70, le=260)
-    target_cholesterol: float | None = Field(None, ge=80, le=500)
-    weight_change: float | None = Field(None, ge=-80, le=80)
+class PatientSimulationRequest(BaseModel):
+    """What-if simulation: the patient's current inputs and a modified scenario.
+
+    Nothing is persisted; both are scored by the same model so the change is comparable.
+    """
+
+    baseline: PatientAssessmentRequest
+    scenario: PatientAssessmentRequest
+
+    @model_validator(mode="after")
+    def validate_fixed_inputs(self) -> "PatientSimulationRequest":
+        for field in ("user_id", "age", "sex", "height_cm"):
+            if getattr(self.baseline, field) != getattr(self.scenario, field):
+                raise ValueError(f"{field} cannot change between baseline and scenario")
+        return self
+
+
+class PatientSimulationPoint(BaseModel):
+    risk_score: float = Field(..., ge=0, le=1)
+    risk_percentage: float = Field(..., ge=0, le=100)
+    risk_category: PatientRiskLevel
+
+
+class PatientSimulationChange(BaseModel):
+    lever: str
+    label: str
+    from_value: str
+    to_value: str
+    risk_score_alone: float = Field(..., ge=0, le=1)
+    risk_change_alone: float
+
+
+class PatientSimulationPathwayStep(BaseModel):
+    lever: str
+    label: str
+    risk_score: float = Field(..., ge=0, le=1)
+    risk_percentage: float = Field(..., ge=0, le=100)
+    risk_change: float
+
+
+class PatientSimulationContribution(BaseModel):
+    label: str
+    baseline: float
+    scenario: float
+
+
+class PatientSimulationWarning(BaseModel):
+    """Safety/realism flag on a what-if scenario. `lever` is None for whole-scenario warnings."""
+
+    code: str
+    lever: str | None = None
+    severity: Literal["danger", "caution", "info"]
+    title: str
+    message: str
+
+
+class PatientSimulationResponse(BaseModel):
+    success: bool = True
+    prediction_source: Literal["ml_model", "screening_fallback"]
+    fallback_reason: str | None = None
+    baseline: PatientSimulationPoint
+    scenario: PatientSimulationPoint
+    risk_change: float
+    changes: list[PatientSimulationChange]
+    pathway: list[PatientSimulationPathwayStep] = Field(default_factory=list)
+    contributions: list[PatientSimulationContribution] = Field(default_factory=list)
+    contribution_method: str | None = None
+    risk_thresholds: dict[str, float] = Field(default_factory=dict)
+    model_name: str | None = None
+    safety_warnings: list[PatientSimulationWarning] = Field(default_factory=list)
+    scenario_top_factors: list[dict[str, Any]] = Field(default_factory=list)
+    confidence_level: PatientConfidenceLevel
+    missing_inputs: list[str]
+    disclaimer: str
 
 
 class PatientAssessmentPrediction(BaseModel):
@@ -492,10 +560,66 @@ ReminderCustomMode = Literal["interval", "selected_days"]
 ReminderCustomUnit = Literal["minutes", "hours", "days", "weeks"]
 
 
+ActionPlanBarrier = Literal["busy", "low_energy", "cost", "forgetful", "motivation"]
+ActionPlanDiet = Literal["halal", "vegetarian"]
+
+
+class ActionPlanScreening(BaseModel):
+    """Pre-exercise safety questions (yes = True). Any "yes" keeps exercise light and shows a see-a-doctor banner."""
+
+    chest_pain: bool = False  # chest pain or pressure on exertion
+    fainting: bool = False  # fainting or near-fainting
+    breathlessness: bool = False  # unexplained breathlessness
+    palpitations: bool = False
+    heart_disease_or_stroke: bool = False  # known heart disease or stroke
+    advised_no_exercise: bool = False  # a doctor has advised avoiding exercise
+
+
+class ActionPlanPreferences(BaseModel):
+    """Answers from the 'Tailor your plan' questionnaire shown before generating.
+
+    Barriers and diets are multi-select; an empty `diets` list means no dietary preference.
+    """
+
+    time_per_day: Literal["5-10", "15-20", "30+"] = "15-20"
+    main_barriers: list[ActionPlanBarrier] = Field(default_factory=lambda: ["busy"], min_length=1, max_length=5)
+    readiness: Literal["start_small", "somewhat_ready", "very_ready"] = "somewhat_ready"
+    diets: list[ActionPlanDiet] = Field(default_factory=list, max_length=2)
+    # None for plans saved before the safety questions were added.
+    screening: ActionPlanScreening | None = None
+    # Optional: "Do you take medicine your doctor prescribed for blood pressure, cholesterol or diabetes?"
+    takes_prescribed_medicine: bool | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def accept_single_choice_answers(cls, data: Any) -> Any:
+        """Older clients and saved plans sent one `main_barrier` and one `diet`."""
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        if "main_barriers" not in data and "main_barrier" in data:
+            data["main_barriers"] = [data.pop("main_barrier")]
+        if "diets" not in data and "diet" in data:
+            diet = data.pop("diet")
+            data["diets"] = [] if diet in (None, "no_preference") else [diet]
+        for key in ("main_barriers", "diets"):
+            if isinstance(data.get(key), list):
+                data[key] = list(dict.fromkeys(data[key]))  # drop duplicates, keep order
+        return data
+
+
 class ActionPlanGenerateRequest(BaseModel):
     assessment_id: str
     user_id: str
     regenerate: bool = False
+    preferences: ActionPlanPreferences | None = None
+
+
+class ActionPlanItemRequest(BaseModel):
+    user_id: str
+
+
+Weekday = Literal["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
 
 class ActionPlanItemPayload(BaseModel):
@@ -510,12 +634,29 @@ class ActionPlanItemPayload(BaseModel):
     barrier_plan: str
     measure: str
     status: str = "not_started"
+    # Which flagged risk factor the item addresses (e.g. "blood_pressure"), or "general". Used to order
+    # items by the model's SHAP drivers and to swap an item for another one about the same factor.
+    factor_key: str = "general"
+    # Exercise / Diet / Habits. None means "derive from factor_key" (see action_plan_pillars).
+    pillar: Literal["exercise", "diet", "habits"] | None = None
+    # The action's one goal: what, how often and on which days (no days for a one-off task). Stored as `goal`
+    # with the other per-item extras in generation_metadata; the user can step it up later.
+    target: str = ""
+    sessions_per_week: int = Field(3, ge=1, le=7)
+    suggested_days: list[Weekday] = Field(default_factory=list, max_length=7)
+    # Barriers from the questionnaire this action's barrier plan addresses ("Helps with" on the card).
+    helps_with: list[ActionPlanBarrier] = Field(default_factory=list, max_length=5)
+    # Set only on fixed, hand-written templates the AI must never write (e.g. "medicine_adherence").
+    template_id: str | None = None
+    # Guideline passages the item is based on: {source_name, page, section}. Kept in the plan's
+    # generation_metadata (action_items has no column for it) and re-attached when the plan is read.
+    guideline_sources: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class ActionPlanPayload(BaseModel):
     title: str
     summary: str
-    items: list[ActionPlanItemPayload] = Field(..., min_length=2, max_length=5)
+    items: list[ActionPlanItemPayload] = Field(..., min_length=2, max_length=6)
     disclaimer: str
 
 

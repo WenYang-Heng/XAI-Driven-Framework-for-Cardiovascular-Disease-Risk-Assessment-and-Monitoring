@@ -1,4 +1,12 @@
-from app.models import PatientAssessmentPrediction, PatientAssessmentRequest, PatientSimulationRequest
+from app.models import (
+    PatientAssessmentPrediction,
+    PatientAssessmentRequest,
+    PatientSimulationChange,
+    PatientSimulationPathwayStep,
+    PatientSimulationPoint,
+    PatientSimulationRequest,
+    PatientSimulationResponse,
+)
 
 
 BP_CATEGORY_VALUES = {
@@ -65,43 +73,104 @@ def predict_patient_risk(request: PatientAssessmentRequest) -> PatientAssessment
     )
 
 
-def simulate_patient_risk(request: PatientSimulationRequest) -> PatientAssessmentPrediction:
-    payload = request.model_dump()
+# Fields each what-if lever controls (mirrors the levers in server-ml's simulator).
+SIMULATION_LEVERS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "blood_pressure": ("Blood pressure", ("bp_input_type", "systolic_bp", "diastolic_bp", "bp_category")),
+    "weight": ("Weight / BMI", ("weight", "weight_category")),
+    "cholesterol": ("Cholesterol level", ("cholesterol_input_type", "total_cholesterol", "cholesterol_category")),
+    "glucose": ("Blood sugar level", ("glucose_category", "diabetes_history")),
+    "smoking": ("Smoking status", ("smoking_status",)),
+    "activity": ("Physical activity", ("activity_level",)),
+    "alcohol": ("Alcohol intake", ("alcohol_intake",)),
+}
 
-    if request.target_bp is not None:
-        payload["bp_input_type"] = "exact"
-        payload["systolic_bp"] = request.target_bp
-        payload["bp_category"] = None
 
-    if request.target_cholesterol is not None:
-        payload["cholesterol_input_type"] = "exact"
-        payload["total_cholesterol"] = request.target_cholesterol
-        payload["cholesterol_category"] = None
+def simulate_patient_risk(request: PatientSimulationRequest, fallback_reason: str | None = None) -> PatientSimulationResponse:
+    """Screening-formula what-if simulation, used when server-ml is unavailable."""
+    baseline = predict_patient_risk(request.baseline)
+    scenario = predict_patient_risk(request.scenario)
 
-    if request.nicotine_exposure is not None and request.nicotine_exposure <= 5:
-        payload["smoking_status"] = "no"
+    changes = []
+    for lever, (label, fields) in SIMULATION_LEVERS.items():
+        if all(getattr(request.baseline, field) == getattr(request.scenario, field) for field in fields):
+            continue
+        single = request.baseline.model_copy(update={field: getattr(request.scenario, field) for field in fields})
+        single_score = predict_patient_risk(single).risk_score
+        changes.append(
+            PatientSimulationChange(
+                lever=lever,
+                label=label,
+                from_value=_describe_lever(lever, request.baseline),
+                to_value=_describe_lever(lever, request.scenario),
+                risk_score_alone=single_score,
+                risk_change_alone=round(single_score - baseline.risk_score, 4),
+            )
+        )
+    changes.sort(key=lambda change: change.risk_change_alone)
 
-    if request.activity_minutes is not None:
-        if request.activity_minutes >= 150:
-            payload["activity_level"] = "high"
-        elif request.activity_minutes >= 60:
-            payload["activity_level"] = "medium"
-        else:
-            payload["activity_level"] = "low"
+    # Best-first pathway: apply changes cumulatively in the order above, re-scoring each step.
+    pathway = []
+    previous = baseline.risk_score
+    applied_fields: dict = {}
+    for change in changes:
+        applied_fields.update({field: getattr(request.scenario, field) for field in SIMULATION_LEVERS[change.lever][1]})
+        score = predict_patient_risk(request.baseline.model_copy(update=applied_fields)).risk_score
+        pathway.append(
+            PatientSimulationPathwayStep(
+                lever=change.lever,
+                label=change.label,
+                risk_score=score,
+                risk_percentage=round(score * 100, 1),
+                risk_change=round(score - previous, 4),
+            )
+        )
+        previous = score
 
-    if request.weight_change is not None and request.weight_category != "healthy":
-        if request.weight_change <= -7:
-            payload["weight_category"] = "healthy"
-        elif request.weight_change <= -3:
-            payload["weight_category"] = "overweight"
+    return PatientSimulationResponse(
+        prediction_source="screening_fallback",
+        fallback_reason=fallback_reason,
+        baseline=_simulation_point(baseline),
+        scenario=_simulation_point(scenario),
+        risk_change=round(scenario.risk_score - baseline.risk_score, 4),
+        changes=changes,
+        pathway=pathway,
+        risk_thresholds=dict(RISK_THRESHOLDS),
+        model_name="Screening formula (fallback)",
+        confidence_level=scenario.confidence_level,
+        missing_inputs=scenario.missing_inputs,
+        disclaimer="Projected scenarios are screening estimates, not guaranteed outcomes or a medical diagnosis.",
+    )
 
-    prediction = predict_patient_risk(PatientAssessmentRequest(**payload))
-    prediction.prediction_method = "framingham_ascvd_inspired_lifestyle_simulation_v1"
-    prediction.explanation = [
-        "This is a projected scenario based on changed lifestyle or target values, not a new clinical measurement.",
-        *prediction.explanation,
-    ]
-    return prediction
+
+def _simulation_point(prediction: PatientAssessmentPrediction) -> PatientSimulationPoint:
+    return PatientSimulationPoint(
+        risk_score=prediction.risk_score,
+        risk_percentage=round(prediction.risk_score * 100, 1),
+        risk_category=prediction.risk_level,
+    )
+
+
+def _describe_lever(lever: str, request: PatientAssessmentRequest) -> str:
+    if lever == "blood_pressure":
+        if request.systolic_bp is None:
+            return (request.bp_category or "unknown").replace("_", " ")
+        diastolic = f"/{request.diastolic_bp:g}" if request.diastolic_bp is not None else ""
+        return f"{request.systolic_bp:g}{diastolic} mmHg"
+    if lever == "weight":
+        return f"{request.weight:g} kg" if request.weight is not None else request.weight_category
+    if lever == "cholesterol":
+        if request.cholesterol_input_type == "exact" and request.total_cholesterol is not None:
+            return f"{request.total_cholesterol:g} mg/dL"
+        return (request.cholesterol_category or "unknown").replace("_", " ")
+    if lever == "glucose":
+        return request.glucose_category.replace("_", " ")
+    if lever == "smoking":
+        return "smoker" if request.smoking_status == "yes" else "non-smoker"
+    if lever == "activity":
+        return "not active" if request.activity_level == "low" else "active"
+    if lever == "alcohol":
+        return "drinks alcohol" if request.alcohol_intake == "yes" else "no alcohol"
+    return ""
 
 
 def _resolve_bp(request: PatientAssessmentRequest) -> tuple[float, bool, bool]:
@@ -156,10 +225,13 @@ def _weight_points(category: str, weight: float | None) -> float:
     return 0.3
 
 
+RISK_THRESHOLDS = {"moderate": 0.25, "high": 0.55}
+
+
 def _risk_level(score: float) -> str:
-    if score >= 0.55:
+    if score >= RISK_THRESHOLDS["high"]:
         return "high"
-    if score >= 0.25:
+    if score >= RISK_THRESHOLDS["moderate"]:
         return "moderate"
     return "low"
 

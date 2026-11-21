@@ -134,6 +134,72 @@ class NonDomainPredictionResponse(BaseModel):
     disclaimer: str
 
 
+class NonDomainSimulationRequest(BaseModel):
+    baseline: NonDomainPredictionRequest
+    scenario: NonDomainPredictionRequest
+
+    @model_validator(mode="after")
+    def validate_fixed_inputs(self) -> "NonDomainSimulationRequest":
+        for field in ("age", "sex", "height_cm"):
+            if getattr(self.baseline, field) != getattr(self.scenario, field):
+                raise ValueError(f"{field} cannot change between baseline and scenario")
+        return self
+
+
+class NonDomainSimulationPoint(BaseModel):
+    risk_score: float = Field(..., ge=0, le=1)
+    risk_percentage: float = Field(..., ge=0, le=100)
+    risk_category: Literal["low", "moderate", "high"]
+
+
+class NonDomainSimulationChange(BaseModel):
+    lever: str
+    label: str
+    from_value: str
+    to_value: str
+    risk_score_alone: float = Field(..., ge=0, le=1)
+    risk_change_alone: float
+
+
+class NonDomainPathwayStep(BaseModel):
+    """Risk after applying this change on top of all earlier steps (best-first order)."""
+
+    lever: str
+    label: str
+    risk_score: float = Field(..., ge=0, le=1)
+    risk_percentage: float = Field(..., ge=0, le=100)
+    risk_change: float
+
+
+class NonDomainContribution(BaseModel):
+    """Signed contribution of one factor group to the model output.
+
+    Units follow the explainer (probability for random forests, log-odds for boosted and
+    linear models), so compare values within one response, not across models.
+    """
+
+    label: str
+    baseline: float
+    scenario: float
+
+
+class NonDomainSimulationResponse(BaseModel):
+    baseline: NonDomainSimulationPoint
+    scenario: NonDomainSimulationPoint
+    risk_change: float
+    changes: list[NonDomainSimulationChange]
+    pathway: list[NonDomainPathwayStep] = Field(default_factory=list)
+    contributions: list[NonDomainContribution] = Field(default_factory=list)
+    contribution_method: str | None = None
+    risk_thresholds: dict[str, float] = Field(default_factory=dict)
+    model_name: str | None = None
+    scenario_explanation: NonDomainExplanation
+    confidence_level: Literal["low", "medium", "high"]
+    missing_inputs: list[str]
+    model_used: str
+    disclaimer: str
+
+
 class BatchPredictionRowResult(BaseModel):
     row_number: int
     risk_score: float | None = None
