@@ -1,0 +1,97 @@
+"""Shared fixtures: in-memory persistence, a fictional patient, and no real OpenAI calls.
+
+Tests never touch the database or the OpenAI API. `OPENAI_API_KEY` is cleared before the app is imported so the
+AI generator fails fast and the rule-based path runs, unless a test stubs the AI functions.
+"""
+
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+os.environ["OPENAI_API_KEY"] = ""
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.main import app  # noqa: E402
+from app.services import storage  # noqa: E402
+
+USER = "00000000-0000-0000-0000-00000000abcd"
+
+
+def shap_factor(feature: str, label: str, importance: float) -> dict:
+    return {
+        "feature": feature,
+        "user_friendly_label": label,
+        "direction": "increased_risk",
+        "importance": importance,
+        "importance_percentage": round(importance * 100, 1),
+    }
+
+
+def make_assessment(risk_category: str = "moderate", top_factors: list[dict] | None = None, missing: list[str] | None = None) -> dict:
+    return {
+        "assessment_id": "a-1",
+        "risk_score": 0.62,
+        "risk_category": risk_category,
+        "confidence_level": "high",
+        "missing_inputs": missing or [],
+        "explanation": {"xai": {"method": "SHAP", "top_factors": top_factors or []}} if top_factors is not None else None,
+    }
+
+
+# Fictional patient: smoker, BP 145/92, BMI ~31.8; SHAP ranks smoking > weight > BP.
+DEFAULT_TOP_FACTORS = [
+    shap_factor("smoke", "Smoking status", 0.4),
+    shap_factor("age_years", "Age", 0.3),
+    shap_factor("bmi", "Weight category / BMI", 0.2),
+    shap_factor("ap_hi", "Blood Pressure", 0.1),
+]
+DEFAULT_INPUT = {"systolic_bp": 145, "diastolic_bp": 92, "smoking_status": "yes", "weight": 92, "height_cm": 170, "activity_level": "high"}
+
+
+@pytest.fixture(autouse=True)
+def in_memory_storage(monkeypatch):
+    monkeypatch.setattr(storage, "database_enabled", lambda: False)
+    monkeypatch.setattr(storage, "_supabase_enabled", lambda: False)
+    for rows in (storage._action_plans, storage._action_items):
+        rows.clear()
+    yield
+
+
+@pytest.fixture
+def patient(monkeypatch):
+    """Sets the assessment returned for assessment "a-1"; returns a setter to change it per test."""
+    state = {"assessment": make_assessment(top_factors=DEFAULT_TOP_FACTORS), "input": dict(DEFAULT_INPUT)}
+    monkeypatch.setattr(
+        storage,
+        "get_patient_assessment_with_input",
+        lambda assessment_id, user_id: (state["assessment"], state["input"]) if assessment_id == "a-1" else None,
+    )
+
+    def set_patient(assessment: dict | None = None, assessment_input: dict | None = None):
+        if assessment is not None:
+            state["assessment"] = assessment
+        if assessment_input is not None:
+            state["input"] = assessment_input
+
+    return set_patient
+
+
+@pytest.fixture
+def client():
+    return TestClient(app)
+
+
+PREFS = {"time_per_day": "15-20", "main_barriers": ["busy"], "readiness": "somewhat_ready", "diets": []}
+
+
+def generate(client, preferences: dict | None = None, regenerate: bool = True) -> dict:
+    response = client.post(
+        "/api/action-plans/generate",
+        json={"assessment_id": "a-1", "user_id": USER, "regenerate": regenerate, "preferences": preferences or PREFS},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()["action_plan"]

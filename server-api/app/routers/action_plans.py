@@ -1,7 +1,8 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
-from app.models import ActionPlanGenerateRequest
+from app.models import ActionPlanGenerateRequest, ActionPlanItemRequest
 from app.services import action_plan_service
+from app.services.action_plan_service import ActionPlanConflict, ActionPlanNotFound
 
 
 router = APIRouter(prefix="/api/action-plans", tags=["action plans"])
@@ -25,10 +26,36 @@ async def generate_action_plan(request: ActionPlanGenerateRequest) -> dict:
             assessment_id=request.assessment_id,
             user_id=request.user_id,
             regenerate=request.regenerate,
+            preferences=request.preferences.model_dump() if request.preferences else None,
         )
     except ValueError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except Exception as error:
         raise HTTPException(status_code=500, detail=f"Unable to generate action plan: {error}") from error
 
+    return {"action_plan": action_plan}
+
+
+@router.post("/{action_plan_id}/items/{action_item_id}/swap")
+async def swap_action_item(action_plan_id: str, action_item_id: str, request: ActionPlanItemRequest) -> dict:
+    """Replace one action with an AI-written alternative for the same risk factor."""
+    try:
+        action_plan = await action_plan_service.swap_action_item(action_plan_id, action_item_id, request.user_id)
+    except ActionPlanNotFound as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except ActionPlanConflict as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except RuntimeError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    return {"action_plan": action_plan}
+
+
+@router.delete("/{action_plan_id}/items/{action_item_id}")
+def remove_action_item(action_plan_id: str, action_item_id: str, user_id: str = Query(...)) -> dict:
+    try:
+        action_plan = action_plan_service.remove_action_item(action_plan_id, action_item_id, user_id)
+    except ActionPlanNotFound as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except ActionPlanConflict as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
     return {"action_plan": action_plan}

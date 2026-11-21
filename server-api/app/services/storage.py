@@ -106,9 +106,15 @@ def _database_payload(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+class PgArray(list):
+    """A list bound for a Postgres array column (e.g. text[]) rather than a jsonb column."""
+
+
 def _database_value(value: Any) -> Any:
     if isinstance(value, UUID):
         return str(value)
+    if isinstance(value, PgArray):
+        return list(value)  # psycopg2 adapts a plain list to ARRAY[...]
     if isinstance(value, (dict, list)):
         return Json(value)
     return value
@@ -1209,7 +1215,9 @@ def _reminder_email_body(reminder: dict[str, Any]) -> str:
     details = []
     if description:
         details.append(description)
-    if linked_item:
+    # Appointment and action-plan reminders link by internal id ("appointment:<id>", "action_item:<id>");
+    # their title and description already say what they are for, so the id is not shown to the patient.
+    if linked_item and not str(linked_item).startswith(("appointment:", "action_item:")):
         details.append(f"Linked item: {linked_item}")
 
     details_text = "\n".join(details) if details else "No extra details were added."
@@ -1327,10 +1335,15 @@ def get_action_plan_for_assessment(assessment_id: str, user_id: str) -> dict[str
         rows = _query_database(
             """
             select *
-            from public.action_plans
-            where assessment_id = %(assessment_id)s
-              and user_id = %(user_id)s
-            order by created_at desc
+            from public.action_plans plan
+            where plan.assessment_id = %(assessment_id)s
+              and plan.user_id = %(user_id)s
+              -- skip plans whose items never saved (left by earlier failed generations)
+              and exists (
+                select 1 from public.action_items item
+                where item.action_plan_id = plan.action_plan_id
+              )
+            order by plan.created_at desc
             limit 1
             """,
             {"assessment_id": assessment_id, "user_id": user_id},
@@ -1339,15 +1352,12 @@ def get_action_plan_for_assessment(assessment_id: str, user_id: str) -> dict[str
             return None
         return _with_action_items(rows[0])
 
-    plan = next(
-        (
-            item
-            for item in sorted(_action_plans, key=lambda row: row.get("created_at", ""), reverse=True)
-            if item.get("assessment_id") == assessment_id and item.get("user_id") == user_id
-        ),
-        None,
-    )
-    return _with_action_items(plan) if plan else None
+    for plan in sorted(_action_plans, key=lambda row: row.get("created_at", ""), reverse=True):
+        if plan.get("assessment_id") == assessment_id and plan.get("user_id") == user_id:
+            with_items = _with_action_items(plan)
+            if with_items["items"]:
+                return with_items
+    return None
 
 
 async def save_action_plan(
@@ -1383,33 +1393,144 @@ async def save_action_plan(
     plan_record = {**plan_record, **inserted_plan, "action_plan_id": action_plan_id}
 
     saved_items = []
-    for item in plan_payload["items"]:
-        item_record = {
-            "action_item_id": str(uuid4()),
-            "action_plan_id": action_plan_id,
-            "title": item["title"],
-            "priority": item["priority"],
-            "factor": item["factor"],
-            "difficulty": item["difficulty"],
-            "reason": item["reason"],
-            "timeframe": item["timeframe"],
-            "specific_examples": item.get("specific_examples", []),
-            "next_step": item["next_step"],
-            "barrier_plan": item["barrier_plan"],
-            "measure": item["measure"],
-            "status": item.get("status", "not_started"),
-            "created_at": _now(),
-            "updated_at": _now(),
-        }
-        _action_items.append(item_record)
-        inserted_item = await _insert(
-            "action_items",
-            {key: value for key, value in item_record.items() if key != "action_item_id"},
-        )
-        saved_items.append({**item_record, **inserted_item})
+    try:
+        for item in plan_payload["items"]:
+            item_record = {
+                "action_item_id": str(uuid4()),
+                "action_plan_id": action_plan_id,
+                "title": item["title"],
+                "priority": item["priority"],
+                "factor": item["factor"],
+                "difficulty": item["difficulty"],
+                "reason": item["reason"],
+                "timeframe": item["timeframe"],
+                "specific_examples": PgArray(item.get("specific_examples", [])),
+                "next_step": item["next_step"],
+                "barrier_plan": item["barrier_plan"],
+                "measure": item["measure"],
+                "status": item.get("status", "not_started"),
+                "created_at": _now(),
+                "updated_at": _now(),
+            }
+            _action_items.append(item_record)
+            inserted_item = await _insert(
+                "action_items",
+                {key: value for key, value in item_record.items() if key != "action_item_id"},
+            )
+            saved_items.append({**item_record, **inserted_item})
+    except Exception:
+        # Don't leave a plan with no items behind: it would be returned as "the" plan for this assessment.
+        _delete_action_plan(action_plan_id)
+        raise
 
     await log_activity(user_id, "GENERATE_ACTION_PLAN", "action_plans", action_plan_id)
     return {**plan_record, "items": saved_items}
+
+
+def _delete_action_plan(action_plan_id: str) -> None:
+    _action_plans[:] = [plan for plan in _action_plans if plan.get("action_plan_id") != action_plan_id]
+    _action_items[:] = [item for item in _action_items if item.get("action_plan_id") != action_plan_id]
+    if database_enabled():
+        try:
+            _query_database(
+                "delete from public.action_plans where action_plan_id = %(action_plan_id)s returning action_plan_id",
+                {"action_plan_id": action_plan_id},
+            )
+        except Exception:
+            pass  # best effort; the caller re-raises the original error
+
+
+def get_action_plan(action_plan_id: str, user_id: str) -> dict[str, Any] | None:
+    """One plan with its items, only if it belongs to `user_id`."""
+    if database_enabled():
+        rows = _query_database(
+            """
+            select * from public.action_plans
+            where action_plan_id = %(action_plan_id)s and user_id = %(user_id)s
+            """,
+            {"action_plan_id": action_plan_id, "user_id": user_id},
+        )
+        return _with_action_items(rows[0]) if rows else None
+
+    plan = next(
+        (row for row in _action_plans if row.get("action_plan_id") == action_plan_id and row.get("user_id") == user_id),
+        None,
+    )
+    return _with_action_items(plan) if plan else None
+
+
+def update_action_plan_metadata(action_plan_id: str, generation_metadata: dict[str, Any]) -> None:
+    for plan in _action_plans:
+        if plan.get("action_plan_id") == action_plan_id:
+            plan["generation_metadata"] = generation_metadata
+            plan["updated_at"] = _now()
+    _update_database(
+        "action_plans",
+        "action_plan_id",
+        action_plan_id,
+        {"generation_metadata": generation_metadata, "updated_at": _now()},
+    )
+
+
+ACTION_ITEM_EDITABLE_FIELDS = (
+    "title",
+    "priority",
+    "factor",
+    "difficulty",
+    "reason",
+    "timeframe",
+    "specific_examples",
+    "next_step",
+    "barrier_plan",
+    "measure",
+    "status",
+)
+
+
+def update_action_item(action_plan_id: str, action_item_id: str, fields: dict[str, Any]) -> dict[str, Any] | None:
+    """Replace an item's content in place, keeping its id and position. Caller checks plan ownership."""
+    changes = {key: fields[key] for key in ACTION_ITEM_EDITABLE_FIELDS if key in fields}
+    changes["updated_at"] = _now()
+    for item in _action_items:
+        if item.get("action_item_id") == action_item_id and item.get("action_plan_id") == action_plan_id:
+            item.update(changes)
+
+    if database_enabled():
+        if "specific_examples" in changes:
+            changes["specific_examples"] = PgArray(changes["specific_examples"])
+        assignments = ", ".join(f"{key} = %({key})s" for key in changes)
+        rows = _query_database(
+            f"""
+            update public.action_items set {assignments}
+            where action_item_id = %(action_item_id)s and action_plan_id = %(action_plan_id)s
+            returning *
+            """,
+            {**changes, "action_item_id": action_item_id, "action_plan_id": action_plan_id},
+        )
+        return rows[0] if rows else None
+
+    return next((item for item in _action_items if item.get("action_item_id") == action_item_id), None)
+
+
+def delete_action_item(action_plan_id: str, action_item_id: str) -> bool:
+    """Caller checks plan ownership and that at least one item remains."""
+    before = len(_action_items)
+    _action_items[:] = [
+        item
+        for item in _action_items
+        if not (item.get("action_item_id") == action_item_id and item.get("action_plan_id") == action_plan_id)
+    ]
+    if database_enabled():
+        rows = _query_database(
+            """
+            delete from public.action_items
+            where action_item_id = %(action_item_id)s and action_plan_id = %(action_plan_id)s
+            returning action_item_id
+            """,
+            {"action_item_id": action_item_id, "action_plan_id": action_plan_id},
+        )
+        return bool(rows)
+    return len(_action_items) < before
 
 
 def _with_action_items(plan: dict[str, Any]) -> dict[str, Any]:

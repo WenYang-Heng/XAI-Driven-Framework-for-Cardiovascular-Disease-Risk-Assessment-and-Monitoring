@@ -1,0 +1,253 @@
+"""Which modifiable risk factors an assessment flags, shared by the AI and rule-based plan generators.
+
+Thresholds follow the Malaysian Hypertension CPG 2018 where it gives one (Table 1-A: "at risk" BP from
+130/85 mmHg; Table 3-E: follow-up timing). Cholesterol and glucose use the app's own input categories.
+"""
+
+from dataclasses import dataclass
+from typing import Any
+
+# Order = default priority when a plan has to be cut down to five items.
+FACTOR_ORDER = (
+    "high_risk",
+    "blood_pressure",
+    "smoking",
+    "cholesterol",
+    "glucose",
+    "activity",
+    "weight",
+    "alcohol",
+    "missing_inputs",
+)
+
+
+@dataclass(frozen=True)
+class RiskFactor:
+    key: str
+    label: str
+    detail: str
+    # Question used to retrieve guideline excerpts for this factor.
+    guideline_query: str
+
+
+def flagged_factors(assessment: dict[str, Any], assessment_input: dict[str, Any]) -> list[RiskFactor]:
+    found: dict[str, RiskFactor] = {}
+
+    if assessment.get("risk_category") == "high":
+        found["high_risk"] = RiskFactor(
+            "high_risk",
+            "High estimated risk",
+            "The screening model estimated a high cardiovascular risk.",
+            "assess global cardiovascular risk and arrange follow-up with a healthcare provider",
+        )
+
+    bp_detail = _blood_pressure_detail(assessment_input)
+    if bp_detail:
+        found["blood_pressure"] = RiskFactor(
+            "blood_pressure",
+            "Blood pressure",
+            bp_detail,
+            "lifestyle changes to lower blood pressure: reduce salt, healthy eating, home blood pressure monitoring",
+        )
+
+    if assessment_input.get("smoking_status") == "yes":
+        found["smoking"] = RiskFactor(
+            "smoking", "Smoking", "Currently smokes.", "cessation of smoking and cardiovascular risk"
+        )
+
+    cholesterol = _number(assessment_input.get("total_cholesterol"))
+    if assessment_input.get("cholesterol_category") in {"above_normal", "well_above_normal"} or (
+        cholesterol is not None and cholesterol >= 200
+    ):
+        value = f"{cholesterol:g} mg/dL" if cholesterol is not None else _words(assessment_input.get("cholesterol_category"))
+        found["cholesterol"] = RiskFactor(
+            "cholesterol",
+            "Cholesterol",
+            f"Total cholesterol reported as {value}.",
+            "healthy eating pattern rich in fruit, vegetables, whole grains and legumes, reduced saturated fat",
+        )
+
+    glucose = assessment_input.get("glucose_category")
+    diabetes = assessment_input.get("diabetes_history")
+    if glucose in {"above_normal", "well_above_normal"} or diabetes in {"yes", "prediabetes"}:
+        parts = []
+        if glucose in {"above_normal", "well_above_normal"}:
+            parts.append(f"blood sugar reported as {_words(glucose)}")
+        if diabetes in {"yes", "prediabetes"}:
+            parts.append("history of diabetes" if diabetes == "yes" else "history of prediabetes")
+        found["glucose"] = RiskFactor(
+            "glucose",
+            "Blood sugar",
+            f"{'; '.join(parts).capitalize()}.",
+            "hypertension and diabetes mellitus lifestyle management",
+        )
+
+    if assessment_input.get("activity_level") == "low":
+        found["activity"] = RiskFactor(
+            "activity",
+            "Physical activity",
+            "Reported low physical activity.",
+            "regular physical activity: moderate intensity aerobic exercise minutes per week",
+        )
+
+    weight_detail = _weight_detail(assessment_input)
+    if weight_detail:
+        found["weight"] = RiskFactor(
+            "weight", "Body weight", weight_detail, "weight reduction effect on blood pressure"
+        )
+
+    if assessment_input.get("alcohol_intake") == "yes":
+        found["alcohol"] = RiskFactor(
+            "alcohol", "Alcohol", "Drinks alcohol.", "alcohol consumption limit drinks per day"
+        )
+
+    missing = assessment.get("missing_inputs") or []
+    if missing:
+        found["missing_inputs"] = RiskFactor(
+            "missing_inputs",
+            "Missing health values",
+            f"Unknown at assessment time: {', '.join(_words(item) for item in missing[:6])}.",
+            "home blood pressure measurement technique and recording readings",
+        )
+
+    return [found[key] for key in FACTOR_ORDER if key in found]
+
+
+# Model features (as named in the SHAP explanation) -> the plan factor they belong to.
+SHAP_FEATURE_TO_FACTOR = {
+    "ap_hi": "blood_pressure",
+    "ap_lo": "blood_pressure",
+    "smoke": "smoking",
+    "cholesterol": "cholesterol",
+    "gluc": "glucose",
+    "bmi": "weight",
+    "active": "activity",
+    "alco": "alcohol",
+}
+
+
+@dataclass(frozen=True)
+class RiskDriver:
+    """A modifiable factor the model's SHAP explanation says raises this user's estimate."""
+
+    rank: int
+    label: str
+    importance_percentage: float | None
+
+
+def shap_drivers(assessment: dict[str, Any]) -> dict[str, RiskDriver]:
+    """Plan factor key -> its rank among the factors SHAP says *raise* the estimate (1 = strongest).
+
+    Reads the assessment's stored explanation. Non-modifiable factors (age, sex) and factors that lower
+    the estimate are skipped. Returns {} when the assessment has no SHAP explanation (e.g. the
+    screening-formula fallback), so callers keep the guideline order.
+    """
+    explanation = assessment.get("explanation")
+    xai = explanation.get("xai") if isinstance(explanation, dict) else None
+    if not isinstance(xai, dict) or xai.get("method") != "SHAP":
+        return {}
+
+    drivers: dict[str, RiskDriver] = {}
+    factors = [factor for factor in xai.get("top_factors") or [] if isinstance(factor, dict)]
+    factors.sort(key=lambda factor: float(factor.get("importance") or 0), reverse=True)
+    for factor in factors:
+        key = SHAP_FEATURE_TO_FACTOR.get(str(factor.get("feature")))
+        if not key or key in drivers or factor.get("direction") != "increased_risk":
+            continue
+        drivers[key] = RiskDriver(
+            rank=len(drivers) + 1,
+            label=str(factor.get("user_friendly_label") or key.replace("_", " ")),
+            importance_percentage=factor.get("importance_percentage"),
+        )
+    return drivers
+
+
+def ordered_factors(assessment: dict[str, Any], assessment_input: dict[str, Any]) -> list[RiskFactor]:
+    """Flagged factors in plan order.
+
+    1. "High estimated risk" (follow-up with a provider) stays first for safety.
+    2. Then factors the SHAP explanation ranks as raising the estimate, strongest first.
+    3. Then any other flagged factors in the guideline default order, with missing values last.
+    """
+    factors = flagged_factors(assessment, assessment_input)
+    drivers = shap_drivers(assessment)
+
+    def sort_key(factor: RiskFactor) -> tuple[int, int, int]:
+        if factor.key == "high_risk":
+            return (0, 0, 0)
+        driver = drivers.get(factor.key)
+        if driver:
+            return (1, driver.rank, 0)
+        return (2, 0, FACTOR_ORDER.index(factor.key))
+
+    return sorted(factors, key=sort_key)
+
+
+def bp_follow_up(assessment_input: dict[str, Any]) -> str | None:
+    """Follow-up timing from Table 3-E of the Malaysian Hypertension CPG 2018, for an exact reading."""
+    systolic = _number(assessment_input.get("systolic_bp"))
+    diastolic = _number(assessment_input.get("diastolic_bp"))
+    if systolic is None:
+        return None
+    dia = diastolic if diastolic is not None else 0
+
+    if systolic >= 180 or dia >= 110:
+        return "within one week"
+    if systolic >= 160 or dia >= 100:
+        return "within one month"
+    if systolic >= 140 or dia >= 90:
+        return "within two months"
+    if systolic >= 120 or dia >= 80:
+        return "within 3 to 6 months"
+    return None
+
+
+def bp_reading(assessment_input: dict[str, Any]) -> str | None:
+    systolic = _number(assessment_input.get("systolic_bp"))
+    if systolic is None:
+        return None
+    diastolic = _number(assessment_input.get("diastolic_bp"))
+    return f"{systolic:g}/{diastolic:g} mmHg" if diastolic is not None else f"{systolic:g} mmHg systolic"
+
+
+def _blood_pressure_detail(assessment_input: dict[str, Any]) -> str | None:
+    systolic = _number(assessment_input.get("systolic_bp"))
+    diastolic = _number(assessment_input.get("diastolic_bp"))
+    if systolic is not None:
+        if systolic >= 130 or (diastolic is not None and diastolic >= 85):
+            band = (
+                "at or above the 140/90 mmHg level the Malaysian CPG uses to define hypertension "
+                "(a single reading does not confirm it)"
+                if systolic >= 140 or (diastolic or 0) >= 90
+                else "in the 'at risk' band of the Malaysian CPG classification"
+            )
+            return f"Reported reading {bp_reading(assessment_input)}, {band}."
+        return None
+    category = assessment_input.get("bp_category")
+    if category in {"above_normal", "well_above_normal"}:
+        return f"Blood pressure reported as {_words(category)} (no exact reading)."
+    return None
+
+
+def _weight_detail(assessment_input: dict[str, Any]) -> str | None:
+    category = assessment_input.get("weight_category")
+    if category in {"overweight", "obese"}:
+        return f"Weight category reported as {category}."
+    weight = _number(assessment_input.get("weight"))
+    height = _number(assessment_input.get("height_cm"))
+    if weight and height:
+        bmi = weight / (height / 100) ** 2
+        if bmi >= 25:
+            return f"Estimated BMI about {bmi:.1f} kg/m2 from reported height and weight."
+    return None
+
+
+def _number(value: Any) -> float | None:
+    try:
+        return float(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _words(value: Any) -> str:
+    return str(value or "unknown").replace("_", " ")

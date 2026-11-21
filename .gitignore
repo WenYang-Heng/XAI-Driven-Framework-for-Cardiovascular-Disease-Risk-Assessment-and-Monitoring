@@ -53,3 +53,8 @@ Thumbs.db
 
 # Chatbot guideline index: built locally from copyrighted CPG PDFs (server-api/scripts/build_guideline_index.py)
 server-api/app/knowledge/index/
+server-api/app/knowledge/guidelines/*.pdf
+# Action-plan evaluation results (scripts/eval_action_plans.py)
+server-api/scripts/output/
+# Curated app data (the generic data/ rule above is for ML datasets)
+!server-api/app/data/
