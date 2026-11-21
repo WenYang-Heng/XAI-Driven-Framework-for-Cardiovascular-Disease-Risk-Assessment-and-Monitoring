@@ -19,6 +19,7 @@ class GuidelineSource:
     title: str
     short_name: str
     page_offset: int
+    # Empty until someone has read the PDF and chosen the patient-relevant pages; the builder skips it until then.
     include_pages: tuple[tuple[int, int], ...]
     # Hand-written renderings of tables that PDF text extraction garbles: (printed page, section, text).
     table_passages: tuple[tuple[int, str, str], ...] = ()
@@ -88,10 +89,37 @@ ALL_GUIDELINE_SOURCES: tuple[GuidelineSource, ...] = (
             (65, 89),  # Prevention, specific conditions and groups, adherence, FAQs (drug passages filtered)
         ),
     ),
+    # Not in the repo yet: put the PDF in app/knowledge/guidelines/ (see its README), read it, set include_pages
+    # to the patient-relevant printed pages and page_offset, then rebuild the index. Until then they are skipped.
+    GuidelineSource(
+        id="t2dm_2020",
+        filename="CPG_Management_of_T2DM_2020_6th_Ed.pdf",
+        title="Malaysian CPG: Management of Type 2 Diabetes Mellitus, 6th Edition (2020)",
+        short_name="Malaysian T2DM CPG 2020",
+        page_offset=0,
+        include_pages=(),
+    ),
+    GuidelineSource(
+        id="tobacco_2016",
+        filename="CPG_Treatment_of_Tobacco_Use_Disorder_2016.pdf",
+        title="Malaysian CPG: Treatment of Tobacco Use Disorder (2016)",
+        short_name="Malaysian Tobacco Use Disorder CPG 2016",
+        page_offset=0,
+        include_pages=(),
+    ),
+    GuidelineSource(
+        id="mdg_2020",
+        filename="Malaysian_Dietary_Guidelines_2020.pdf",
+        title="Malaysian Dietary Guidelines 2020",
+        short_name="Malaysian Dietary Guidelines 2020",
+        page_offset=0,
+        include_pages=(),
+    ),
 )
 
-# Guidelines currently indexed. Add an id here and rebuild the index to enable another guideline.
-ACTIVE_SOURCE_IDS = ("msh_hypertension_2018",)
+# Guidelines in the retrieval corpus (chatbot and action plans). Sources whose PDF is missing, or whose
+# include_pages are not set yet, are skipped by the index builder.
+ACTIVE_SOURCE_IDS = ("msh_hypertension_2018", "cvd_prevention_2017", "dyslipidaemia_2023", "t2dm_2020", "tobacco_2016", "mdg_2020")
 
 GUIDELINE_SOURCES = tuple(source for source in ALL_GUIDELINE_SOURCES if source.id in ACTIVE_SOURCE_IDS)
 SOURCES_BY_ID = {source.id: source for source in ALL_GUIDELINE_SOURCES}

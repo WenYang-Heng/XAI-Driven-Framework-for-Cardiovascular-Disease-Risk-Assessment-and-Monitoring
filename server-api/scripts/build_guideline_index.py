@@ -1,6 +1,7 @@
 """Build the chatbot's guideline knowledge index from the clinical practice guideline PDFs.
 
 Usage (from server-api/):
+    .venv/Scripts/python -m scripts.build_guideline_index                       # PDFs in app/knowledge/guidelines/
     .venv/Scripts/python -m scripts.build_guideline_index --pdf-dir "<folder with the PDFs>"
     .venv/Scripts/python -m scripts.build_guideline_index --pdf-dir "<folder>" --dry-run
 
@@ -23,18 +24,23 @@ from app.services.guideline_sources import GUIDELINE_SOURCES
 from app.services.guideline_text import extract_chunks
 from app.services.chatbot_rag_service import INDEX_DIR, embedding_model
 
+DEFAULT_PDF_DIR = Path(__file__).resolve().parent.parent / "app" / "knowledge" / "guidelines"
+
 EMBED_BATCH_SIZE = 96
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--pdf-dir", required=True, type=Path, help="Folder containing the guideline PDFs")
+    parser.add_argument("--pdf-dir", default=DEFAULT_PDF_DIR, type=Path, help="Folder containing the guideline PDFs")
     parser.add_argument("--dry-run", action="store_true", help="Extract and report chunks without embedding")
     args = parser.parse_args()
     load_dotenv()
 
     chunks = []
     for source in GUIDELINE_SOURCES:
+        if not source.include_pages and not source.table_passages:
+            print(f"[todo] {source.short_name}: page ranges not set yet (app/services/guideline_sources.py)")
+            continue
         pdf_path = args.pdf_dir / source.filename
         if not pdf_path.exists():
             print(f"[skip] {source.filename} not found in {args.pdf_dir}")
