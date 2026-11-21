@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { addDays, startOfMonth } from "date-fns";
+import { addDays, format, startOfMonth } from "date-fns";
 import { LiveRegion } from "../../../../components/scheduling/LiveRegion";
 import {
   bookAppointment,
@@ -10,6 +10,12 @@ import {
   type MyDoctor,
   type Slot,
 } from "../../../../lib/appointments/appointmentsService";
+import {
+  createAppointmentReminders,
+  DEFAULT_REMINDER_PREFS,
+  moveAppointmentReminders,
+  type ReminderPrefs,
+} from "../appointmentReminders";
 import { useAvailability } from "../hooks/useAvailability";
 import { BookingSuccess } from "./BookingSuccess";
 import { ConfirmStep } from "./ConfirmStep";
@@ -18,23 +24,45 @@ import { MobileContinueBar } from "./MobileContinueBar";
 import { StepHeader } from "./StepHeader";
 import { DEFAULT_REASON, STEP_TITLES, type VisitDetails, type WizardStep } from "./visitDetails";
 
+export type FollowUpRequest = {
+  /** Stored as the visit reason so the doctor can see why it was booked. */
+  reason: string;
+  /** Suggested latest date for the visit. */
+  suggestBefore: Date;
+};
+
 type BookingWizardProps = {
   userId: string;
   fullName?: string;
   myDoctor: MyDoctor;
   /** When set, the wizard reschedules this appointment instead of booking a new one. */
   original?: Appointment;
+  /** When set, a follow-up suggested from the latest risk assessment. */
+  followUp?: FollowUpRequest;
   onExit: () => void;
   onFinished: () => void;
+  /** Called after reminders were created, moved or removed, so the Reminders page refreshes. */
+  onRemindersChanged?: () => void;
 };
 
-export function BookingWizard({ userId, fullName, myDoctor, original, onExit, onFinished }: BookingWizardProps) {
+export function BookingWizard({
+  userId,
+  fullName,
+  myDoctor,
+  original,
+  followUp,
+  onExit,
+  onFinished,
+  onRemindersChanged,
+}: BookingWizardProps) {
   const [step, setStep] = useState<WizardStep>(1);
   const details: VisitDetails = {
-    mode: original?.mode ?? myDoctor.doctor.modes[0],
-    reason: original?.reason ?? DEFAULT_REASON,
+    reason: original?.reason ?? followUp?.reason ?? DEFAULT_REASON,
     patient_notes: original?.patient_notes ?? "",
   };
+  const [reminderPrefs, setReminderPrefs] = useState<ReminderPrefs>(DEFAULT_REMINDER_PREFS);
+  const [reminderNote, setReminderNote] = useState<string | null>(null);
+  const [reminderWarning, setReminderWarning] = useState<string | null>(null);
   const [visibleMonth, setVisibleMonth] = useState(() => startOfMonth(new Date()));
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [slot, setSlot] = useState<Slot | null>(null);
@@ -50,9 +78,54 @@ export function BookingWizard({ userId, fullName, myDoctor, original, onExit, on
     headingRef.current?.focus();
   }, [step]);
 
+  // Follow-up: open on the first free day, if it falls inside the suggested window.
+  const firstAvailable = availability.firstAvailable;
+  const [autoSelected, setAutoSelected] = useState(false);
+  useEffect(() => {
+    if (!followUp || autoSelected || !firstAvailable) return;
+    setAutoSelected(true);
+    const start = new Date(firstAvailable.starts_at);
+    if (start > followUp.suggestBefore) return;
+    setVisibleMonth(startOfMonth(start));
+    setSelectedDate(format(start, "yyyy-MM-dd"));
+  }, [followUp, autoSelected, firstAvailable]);
+
   if (result) {
-    return <BookingSuccess appointment={result} doctor={myDoctor.doctor} durationMinutes={myDoctor.policy.slot_minutes} rescheduled={Boolean(original)} onDone={onFinished} />;
+    return (
+      <BookingSuccess
+        appointment={result}
+        doctor={myDoctor.doctor}
+        durationMinutes={myDoctor.policy.slot_minutes}
+        rescheduled={Boolean(original)}
+        reminderNote={reminderNote}
+        reminderWarning={reminderWarning}
+        onDone={onFinished}
+      />
+    );
   }
+
+  const syncReminders = async (appointment: Appointment) => {
+    try {
+      const labels = original
+        ? await moveAppointmentReminders(userId, original, appointment, myDoctor.doctor)
+        : await createAppointmentReminders(userId, appointment, myDoctor.doctor, reminderPrefs);
+      if (labels.length) {
+        const list = labels.join(" and ");
+        setReminderNote(
+          original
+            ? `Your reminders moved to the new time (${list}).`
+            : `Reminders set: ${list}${reminderPrefs.email ? ", also by email" : ""}.`,
+        );
+      }
+      onRemindersChanged?.();
+    } catch {
+      setReminderWarning(
+        original
+          ? "Your appointment was moved, but we couldn't update its reminders. Please check your Reminders page."
+          : "Your appointment is booked, but we couldn't set its reminders. You can add one on your Reminders page.",
+      );
+    }
+  };
 
   const goBack = () => {
     if (step === 1) onExit();
@@ -78,11 +151,12 @@ export function BookingWizard({ userId, fullName, myDoctor, original, onExit, on
         ? await rescheduleAppointment(userId, original.appointment_id, slot.starts_at)
         : await bookAppointment(userId, {
             starts_at: slot.starts_at,
-            mode: details.mode,
             reason: details.reason,
             patient_notes: details.patient_notes,
             patient_name: fullName,
           });
+      // The booking itself has succeeded; reminder problems are reported but never undo it.
+      await syncReminders(appointment);
       setResult(appointment);
     } catch (reason) {
       if (isAppointmentError(reason, "SLOT_TAKEN")) {
@@ -125,6 +199,11 @@ export function BookingWizard({ userId, fullName, myDoctor, original, onExit, on
             slot={slot}
             onSelectSlot={selectSlot}
             conflict={conflict}
+            suggestion={
+              followUp
+                ? `Suggested: book a time on or before ${format(followUp.suggestBefore, "EEEE d MMMM")}. Any time that suits you is fine.`
+                : null
+            }
             onContinue={() => setStep(2)}
           />
         ) : null}
@@ -134,6 +213,8 @@ export function BookingWizard({ userId, fullName, myDoctor, original, onExit, on
             details={details}
             slot={slot}
             original={original}
+            reminderPrefs={reminderPrefs}
+            onReminderPrefsChange={setReminderPrefs}
             submitting={submitting}
             error={error}
             onBack={() => setStep(1)}

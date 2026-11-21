@@ -1,25 +1,15 @@
-import { useState } from "react";
-import { addDays, isToday } from "date-fns";
-import { DemoDataControls } from "../../../components/scheduling/DemoDataControls";
+import { useEffect, useState } from "react";
+import { addDays, isSameDay } from "date-fns";
+import { CalendarX2 } from "lucide-react";
 import { Notice } from "../../../components/ui/Notice";
 import { updateAppointment, type AppointmentUpdate, type ScheduleAppointment } from "../../../lib/appointments/appointmentsService";
 import { AppointmentDrawer } from "./components/AppointmentDrawer";
-import { AvailabilityEditor } from "./components/AvailabilityEditor";
 import { DayView } from "./components/DayView";
 import { ScheduleToolbar } from "./components/ScheduleToolbar";
-import { TimeOffManager } from "./components/TimeOffManager";
-import { TodayAgenda } from "./components/TodayAgenda";
+import { UpNextPanel } from "./components/UpNextPanel";
 import { WeekView } from "./components/WeekView";
 import { useDoctorSchedule } from "./hooks/useDoctorSchedule";
-import { rangeLabel, visibleDays, workingRangesForDay, type ScheduleView } from "./timeGrid";
-
-type Section = "calendar" | "hours" | "timeoff";
-
-const SECTIONS: { id: Section; label: string }[] = [
-  { id: "calendar", label: "Calendar" },
-  { id: "hours", label: "Weekly hours" },
-  { id: "timeoff", label: "Time off" },
-];
+import { visibleDays, workingRangesForDay, type ScheduleView } from "./timeGrid";
 
 const initialView = (): ScheduleView =>
   typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches ? "week" : "day";
@@ -29,16 +19,23 @@ export function SchedulePage({ doctorUserId }: { doctorUserId?: string }) {
   return <ScheduleWorkspace doctorUserId={doctorUserId} />;
 }
 
+/** Current time, refreshed every minute so the now-line and countdowns stay accurate. */
+function useNow(intervalMs = 60_000) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), intervalMs);
+    return () => window.clearInterval(timer);
+  }, [intervalMs]);
+  return now;
+}
+
 function ScheduleWorkspace({ doctorUserId }: { doctorUserId: string }) {
-  const [section, setSection] = useState<Section>("calendar");
   const [view, setView] = useState<ScheduleView>(initialView);
   const [anchor, setAnchor] = useState(() => new Date());
-  const [showCancelled, setShowCancelled] = useState(false);
   const [selected, setSelected] = useState<ScheduleAppointment | null>(null);
-  const [editorKey, setEditorKey] = useState(0);
   const days = visibleDays(view, anchor);
   const { data, error, loading, refresh } = useDoctorSchedule(doctorUserId, days);
-  const now = new Date();
+  const now = useNow();
 
   const step = (direction: 1 | -1) => setAnchor((current) => addDays(current, direction * (view === "week" ? 7 : 1)));
 
@@ -47,7 +44,10 @@ function ScheduleWorkspace({ doctorUserId }: { doctorUserId: string }) {
     refresh();
   };
 
-  const visible = (data?.appointments ?? []).filter((item) => showCancelled || item.status !== "cancelled");
+  // Cancelled sessions are hidden; their freed slots can be rebooked and would otherwise overlap.
+  const visible = (data?.appointments ?? []).filter((item) => item.status !== "cancelled");
+  // The loaded range always includes today (for the Up next panel), so count only the visible days.
+  const hasVisibleSessions = visible.some((item) => days.some((day) => isSameDay(new Date(item.starts_at), day)));
   const gridProps = data
     ? {
         days,
@@ -61,74 +61,44 @@ function ScheduleWorkspace({ doctorUserId }: { doctorUserId: string }) {
     : null;
 
   return (
-    <section className="grid gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div role="group" aria-label="Schedule sections" className="flex flex-wrap gap-1 rounded-2xl bg-slate-100 p-1">
-          {SECTIONS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              aria-pressed={section === item.id}
-              onClick={() => setSection(item.id)}
-              className={`min-h-11 rounded-xl px-4 text-sm font-semibold transition focus:outline-none focus:ring-4 focus:ring-cyan-100 ${
-                section === item.id ? "bg-white text-cyan-700 shadow-sm" : "text-slate-600 hover:text-slate-950"
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-        <DemoDataControls
-          onReset={() => {
-            setSelected(null);
-            setEditorKey((value) => value + 1);
-            refresh();
-          }}
-        />
-      </div>
+    <section className="flex min-w-0 flex-col gap-3">
+      <ScheduleToolbar
+        view={view}
+        onViewChange={setView}
+        days={days}
+        onPick={setAnchor}
+        onToday={() => setAnchor(new Date())}
+        onPrevious={() => step(-1)}
+        onNext={() => step(1)}
+      />
 
       {error ? <Notice tone="danger">{error}</Notice> : null}
-      {loading ? <div aria-hidden="true" className="h-96 animate-pulse rounded-[22px] bg-slate-100" /> : null}
 
-      {data && gridProps && section === "calendar" ? (
-        <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
-          <div className="grid min-w-0 gap-4">
-            <ScheduleToolbar
-              view={view}
-              onViewChange={setView}
-              label={rangeLabel(view, days)}
-              onToday={() => setAnchor(new Date())}
-              onPrevious={() => step(-1)}
-              onNext={() => step(1)}
-            />
-            <label className="flex min-h-11 items-center gap-3 text-sm text-slate-600">
-              <input type="checkbox" checked={showCancelled} onChange={(event) => setShowCancelled(event.target.checked)} className="h-5 w-5 accent-cyan-600" />
-              Show cancelled sessions
-            </label>
-            {view === "week" ? <WeekView {...gridProps} /> : <DayView {...gridProps} />}
-            <p className="text-xs text-slate-500">Shaded areas are your working hours. Times are shown in your device's time zone.</p>
-          </div>
-          <TodayAgenda
-            appointments={data.appointments.filter((item) => isToday(new Date(item.starts_at)) && item.status !== "cancelled")}
-            now={now}
-            onSelect={setSelected}
-          />
+      {data && !hasVisibleSessions ? (
+        <p className="flex items-center gap-2 rounded-xl border border-dashed border-slate-200 bg-white px-3 py-2 text-sm text-muted motion-safe:animate-fade-in">
+          <CalendarX2 aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-400" />
+          No sessions booked {view === "week" ? "this week" : "on this day"}. Patients book from their Appointments page.
+        </p>
+      ) : null}
+
+      {/* Fills the rest of the window; the grid scrolls inside it. The Up next panel joins it on wide screens. */}
+      <div className="grid h-[calc(100vh-14rem)] min-h-[520px] gap-3 xl:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="min-h-0 min-w-0">
+          {gridProps ? (
+            view === "week" ? <WeekView {...gridProps} /> : <DayView {...gridProps} />
+          ) : loading ? (
+            <div aria-hidden="true" className="h-full animate-pulse rounded-2xl bg-slate-100" />
+          ) : null}
         </div>
-      ) : null}
-
-      {data && section === "hours" ? (
-        <AvailabilityEditor
-          key={editorKey}
-          doctorUserId={doctorUserId}
-          initial={data.availability}
-          timeZone={data.doctor.timezone}
-          onSaved={refresh}
-        />
-      ) : null}
-
-      {data && section === "timeoff" ? (
-        <TimeOffManager doctorUserId={doctorUserId} exceptions={data.exceptions} timeZone={data.doctor.timezone} onChanged={refresh} />
-      ) : null}
+        <div className="hidden min-h-0 xl:block">
+          {data ? (
+            <UpNextPanel appointments={data.appointments} now={now} onSelect={setSelected} />
+          ) : loading ? (
+            <div aria-hidden="true" className="h-full animate-pulse rounded-2xl bg-slate-100" />
+          ) : null}
+        </div>
+      </div>
+      <p className="text-xs text-muted">Times are shown in your device's time zone.</p>
 
       <AppointmentDrawer appointment={selected} onClose={() => setSelected(null)} onUpdate={update} />
     </section>

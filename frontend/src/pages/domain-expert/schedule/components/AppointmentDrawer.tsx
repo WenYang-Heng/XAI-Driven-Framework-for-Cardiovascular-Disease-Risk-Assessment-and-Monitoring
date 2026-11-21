@@ -4,7 +4,7 @@ import { Button } from "../../../../components/ui/Button";
 import { Dialog } from "../../../../components/ui/Dialog";
 import { Notice } from "../../../../components/ui/Notice";
 import { formatLongDate, formatTimeRange } from "../../../../components/scheduling/format";
-import { MODE_META, RISK_META, STATUS_META } from "../../../../components/scheduling/labels";
+import { RISK_META, STATUS_META } from "../../../../components/scheduling/labels";
 import {
   errorMessage,
   type AppointmentUpdate,
@@ -20,7 +20,7 @@ type AppointmentDrawerProps = {
 function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid gap-1">
-      <dt className="text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</dt>
+      <dt className="text-xs font-semibold uppercase tracking-wide text-muted">{label}</dt>
       <dd className="break-words text-sm text-slate-800">{children}</dd>
     </div>
   );
@@ -73,7 +73,6 @@ function DrawerBody({ appointment, onUpdate }: { appointment: ScheduleAppointmen
       </div>
 
       <dl className="grid gap-4">
-        <Detail label="Visit type">{MODE_META[appointment.mode].label}</Detail>
         <Detail label="Reason">{appointment.reason}</Detail>
         {appointment.patient_notes ? <Detail label="Patient notes">{appointment.patient_notes}</Detail> : null}
         {appointment.cancel_reason ? <Detail label="Cancellation note">{appointment.cancel_reason}</Detail> : null}

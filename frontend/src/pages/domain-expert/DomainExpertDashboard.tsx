@@ -8,7 +8,6 @@ import { AssessmentResult, BatchAssessmentResult } from './components/Results';
 import { BatchXaiWorkspace, XaiWorkspace } from './components/Xai';
 import { AssessmentHistory } from './components/History';
 import { SchedulePage } from './schedule/SchedulePage';
-import { MyPatientsPage } from './schedule/patients/MyPatientsPage';
 import { getValidationSummary } from './validation';
 
 export function DomainExpertDashboard({
@@ -307,150 +306,150 @@ export function DomainExpertDashboard({
         <Sidebar activeTab={activeTab} onChange={setActiveTab} />
 
         <section className="min-w-0 flex-1 px-5 py-5 lg:px-8">
-          <TopHeader
-            title={current.title}
-            subtitle={current.subtitle}
-            currentUser={currentUser}
-            onLogout={onLogout}
-          />
+          <div className={`mx-auto w-full ${activeTab === "schedule" ? "" : "max-w-6xl"}`}>
+            <TopHeader
+              title={current.title}
+              subtitle={current.subtitle}
+              currentUser={currentUser}
+              onLogout={onLogout}
+            />
 
-          <div className="mt-7">
-            {activeTab === "new" ? (
-              <NewAssessment
-                form={form}
-                selectedModel={selectedModel}
-                assessmentMode={assessmentMode}
-                onAssessmentModeChange={setAssessmentMode}
-                onModelChange={setSelectedModel}
-                updateField={updateField}
-                batchFile={batchFile}
-                batchPreview={batchPreview}
-                patientReferenceMode={patientReferenceMode}
-                singleBatchPatientReference={singleBatchPatientReference}
-                isAssessmentLoading={isAssessmentLoading}
-                assessmentError={assessmentError}
-                onBatchFileSelected={(file) => {
-                  setBatchFile(file);
-                  setBatchUploadId(null);
-                  setBatchPreview(null);
-                  setBatchResult(null);
-                }}
-                onPatientReferenceModeChange={(mode) => {
-                  setPatientReferenceMode(mode);
-                  setBatchUploadId(null);
-                  setBatchPreview(null);
-                }}
-                onSingleBatchPatientReferenceChange={setSingleBatchPatientReference}
-                onRun={runSingleAssessment}
-                onRunBatch={runBatchAssessment}
-                onClear={() => {
-                  setForm(defaultForm);
-                  setSelectedModel("");
-                  setPrediction(null);
-                  setBatchResult(null);
-                  setBatchFile(null);
-                  setBatchUploadId(null);
-                  setBatchPreview(null);
-                  setPredictionFeatureValues(null);
-                  setAssessmentError(null);
-                }}
-              />
-            ) : null}
-            {activeTab === "result" ? (
-              assessmentMode === "batch" ? (
-                <BatchAssessmentResult
-                  selectedModel={selectedModelForDisplay}
-                  batchResult={batchResult}
-                  selectedRow={selectedBatchRow}
-                  onSelectRow={setSelectedBatchRow}
-                  onGoToBatchUpload={() => {
-                    setAssessmentMode("batch");
-                    setActiveTab("new");
+            <div className="mt-7">
+              {activeTab === "new" ? (
+                <NewAssessment
+                  form={form}
+                  selectedModel={selectedModel}
+                  assessmentMode={assessmentMode}
+                  onAssessmentModeChange={setAssessmentMode}
+                  onModelChange={setSelectedModel}
+                  updateField={updateField}
+                  batchFile={batchFile}
+                  batchPreview={batchPreview}
+                  patientReferenceMode={patientReferenceMode}
+                  singleBatchPatientReference={singleBatchPatientReference}
+                  isAssessmentLoading={isAssessmentLoading}
+                  assessmentError={assessmentError}
+                  onBatchFileSelected={(file) => {
+                    setBatchFile(file);
+                    setBatchUploadId(null);
+                    setBatchPreview(null);
+                    setBatchResult(null);
                   }}
-                  onViewXai={(row) => {
-                    setSelectedBatchRow(row);
-                    setActiveTab("xai");
+                  onPatientReferenceModeChange={(mode) => {
+                    setPatientReferenceMode(mode);
+                    setBatchUploadId(null);
+                    setBatchPreview(null);
+                  }}
+                  onSingleBatchPatientReferenceChange={setSingleBatchPatientReference}
+                  onRun={runSingleAssessment}
+                  onRunBatch={runBatchAssessment}
+                  onClear={() => {
+                    setForm(defaultForm);
+                    setSelectedModel("");
+                    setPrediction(null);
+                    setBatchResult(null);
+                    setBatchFile(null);
+                    setBatchUploadId(null);
+                    setBatchPreview(null);
+                    setPredictionFeatureValues(null);
+                    setAssessmentError(null);
                   }}
                 />
-              ) : (
-                <AssessmentResult
-                  patientSummary={patientSummary}
-                  prediction={prediction}
-                  selectedModel={selectedModelForDisplay}
-                  modelPerformance={modelPerformance}
-                  isPerformanceLoading={isPerformanceLoading}
-                  performanceError={performanceError}
-                  currentUser={currentUser}
-                  onGoToNewAssessment={() => {
+              ) : null}
+              {activeTab === "result" ? (
+                assessmentMode === "batch" ? (
+                  <BatchAssessmentResult
+                    selectedModel={selectedModelForDisplay}
+                    batchResult={batchResult}
+                    selectedRow={selectedBatchRow}
+                    onSelectRow={setSelectedBatchRow}
+                    onGoToBatchUpload={() => {
+                      setAssessmentMode("batch");
+                      setActiveTab("new");
+                    }}
+                    onViewXai={(row) => {
+                      setSelectedBatchRow(row);
+                      setActiveTab("xai");
+                    }}
+                  />
+                ) : (
+                  <AssessmentResult
+                    patientSummary={patientSummary}
+                    prediction={prediction}
+                    selectedModel={selectedModelForDisplay}
+                    modelPerformance={modelPerformance}
+                    isPerformanceLoading={isPerformanceLoading}
+                    performanceError={performanceError}
+                    currentUser={currentUser}
+                    onGoToNewAssessment={() => {
+                      setAssessmentMode("single");
+                      setActiveTab("new");
+                    }}
+                    onViewXai={() => setActiveTab("xai")}
+                  />
+                )
+              ) : null}
+              {activeTab === "xai" ? (
+                assessmentMode === "batch" ? (
+                  <BatchXaiWorkspace
+                    selectedModel={selectedModelForDisplay}
+                    selectedRow={selectedBatchRow}
+                    batchResult={batchResult}
+                    onGoToBatchUpload={() => {
+                      setAssessmentMode("batch");
+                      setActiveTab("new");
+                    }}
+                  />
+                ) : (
+                  <XaiWorkspace
+                    activeXaiTab={activeXaiTab}
+                    setActiveXaiTab={setActiveXaiTab}
+                    prediction={prediction}
+                    selectedModel={selectedModelForDisplay}
+                    globalShap={globalShap}
+                    isGlobalShapLoading={isGlobalShapLoading}
+                    globalShapError={globalShapError}
+                    patientFeatureValues={predictionFeatureValues}
+                    onBackToResult={() => setActiveTab("result")}
+                    onGoToNewAssessment={() => {
+                      setAssessmentMode("single");
+                      setActiveTab("new");
+                    }}
+                  />
+                )
+              ) : null}
+              {activeTab === "history" ? (
+                <AssessmentHistory
+                  userId={userId}
+                  onViewReport={(item) => {
+                    setPrediction({
+                      request_id: item.request_id,
+                      result_id: item.result_id,
+                      patient_case_id: item.patient_case_id,
+                      patient_reference_id: item.patient_reference_id,
+                      model_name: item.model_name,
+                      risk_score: item.risk_score,
+                      predicted_class: item.predicted_class === 1 ? 1 : 0,
+                      risk_level: item.risk_level as PredictionResult["risk_level"],
+                      explanation: item.explanation ?? [],
+                      xai: item.xai ?? fallbackXai(item.risk_score, item.explanation ?? []),
+                      model_version: item.model_version ?? item.model_name,
+                      created_at: item.created_at,
+                    });
+                    const savedFeatures = item.input_features ?? null;
+                    setPredictionFeatureValues(savedFeatures ? featureValuesFromInputFeatures(savedFeatures) : null);
+                    if (savedFeatures) {
+                      setForm(formFromInputFeatures(savedFeatures, item.patient_reference_id ?? ""));
+                    } else {
+                      setForm({ ...defaultForm, patientId: item.patient_reference_id ?? "" });
+                    }
+                    setSelectedModel(modelSelectionFromKey(item.model_name));
                     setAssessmentMode("single");
-                    setActiveTab("new");
-                  }}
-                  onViewXai={() => setActiveTab("xai")}
-                />
-              )
-            ) : null}
-            {activeTab === "xai" ? (
-              assessmentMode === "batch" ? (
-                <BatchXaiWorkspace
-                  selectedModel={selectedModelForDisplay}
-                  selectedRow={selectedBatchRow}
-                  batchResult={batchResult}
-                  onGoToBatchUpload={() => {
-                    setAssessmentMode("batch");
-                    setActiveTab("new");
+                    setActiveTab("result");
                   }}
                 />
-              ) : (
-                <XaiWorkspace
-                  activeXaiTab={activeXaiTab}
-                  setActiveXaiTab={setActiveXaiTab}
-                  prediction={prediction}
-                  selectedModel={selectedModelForDisplay}
-                  globalShap={globalShap}
-                  isGlobalShapLoading={isGlobalShapLoading}
-                  globalShapError={globalShapError}
-                  patientFeatureValues={predictionFeatureValues}
-                  onBackToResult={() => setActiveTab("result")}
-                  onGoToNewAssessment={() => {
-                    setAssessmentMode("single");
-                    setActiveTab("new");
-                  }}
-                />
-              )
-            ) : null}
-            {activeTab === "history" ? (
-              <AssessmentHistory
-                userId={userId}
-                onViewReport={(item) => {
-                  setPrediction({
-                    request_id: item.request_id,
-                    result_id: item.result_id,
-                    patient_case_id: item.patient_case_id,
-                    patient_reference_id: item.patient_reference_id,
-                    model_name: item.model_name,
-                    risk_score: item.risk_score,
-                    predicted_class: item.predicted_class === 1 ? 1 : 0,
-                    risk_level: item.risk_level as PredictionResult["risk_level"],
-                    explanation: item.explanation ?? [],
-                    xai: item.xai ?? fallbackXai(item.risk_score, item.explanation ?? []),
-                    model_version: item.model_version ?? item.model_name,
-                    created_at: item.created_at,
-                  });
-                  const savedFeatures = item.input_features ?? null;
-                  setPredictionFeatureValues(savedFeatures ? featureValuesFromInputFeatures(savedFeatures) : null);
-                  if (savedFeatures) {
-                    setForm(formFromInputFeatures(savedFeatures, item.patient_reference_id ?? ""));
-                  } else {
-                    setForm({ ...defaultForm, patientId: item.patient_reference_id ?? "" });
-                  }
-                  setSelectedModel(modelSelectionFromKey(item.model_name));
-                  setAssessmentMode("single");
-                  setActiveTab("result");
-                }}
-              />
-            ) : null}
-            {activeTab === "schedule" ? <SchedulePage doctorUserId={userId} /> : null}
-            {activeTab === "patients" ? <MyPatientsPage doctorUserId={userId} /> : null}
+              ) : null}
+              {activeTab === "schedule" ? <SchedulePage doctorUserId={userId} /> : null}            </div>
           </div>
         </section>
       </div>

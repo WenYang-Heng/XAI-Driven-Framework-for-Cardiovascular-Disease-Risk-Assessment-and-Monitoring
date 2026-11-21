@@ -1,12 +1,9 @@
 import type { ReactNode } from "react";
-import { Badge } from "../../../../components/ui/Badge";
 import { formatLongDate, formatTimeRange, initials } from "../../../../components/scheduling/format";
-import { MODE_META } from "../../../../components/scheduling/labels";
-import type { AppointmentMode, Doctor } from "../../../../lib/appointments/appointmentsService";
+import type { Doctor } from "../../../../lib/appointments/appointmentsService";
 
 type AppointmentSummaryProps = {
   doctor: Doctor;
-  mode: AppointmentMode;
   startsAt: string;
   endsAt: string;
   durationMinutes: number;
@@ -31,7 +28,6 @@ function Field({ label, value, hint }: { label: string; value: ReactNode; hint?:
 /** Doctor header plus date/time/location grid (centred: date | time | doctor), shared by the review and success cards. */
 export function AppointmentSummary({
   doctor,
-  mode,
   startsAt,
   endsAt,
   durationMinutes,
@@ -40,7 +36,6 @@ export function AppointmentSummary({
   showLocation = true,
   children,
 }: AppointmentSummaryProps) {
-  const inPerson = mode === "in_person";
   // Centred (success) layout drops the header and puts the doctor in the grid's last column.
   const columns = 2 + (showLocation ? 1 : 0) + (centered ? 1 : 0);
 
@@ -60,7 +55,6 @@ export function AppointmentSummary({
               {doctor.specialty} · {doctor.clinic_name}
             </p>
           </div>
-          <Badge tone="cyan">{MODE_META[mode].label} visit</Badge>
         </div>
       )}
 
@@ -80,8 +74,8 @@ export function AppointmentSummary({
           {showLocation ? (
             <Field
               label="Location"
-              value={inPerson ? doctor.clinic_name : "Video call"}
-              hint={inPerson ? doctor.clinic_address : "A link will be shared before the session"}
+              value={doctor.clinic_name}
+              hint={doctor.clinic_address}
             />
           ) : null}
           {centered ? <Field label="Doctor" value={doctor.full_name} hint={doctor.specialty} /> : null}

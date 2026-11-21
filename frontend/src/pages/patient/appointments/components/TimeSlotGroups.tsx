@@ -35,10 +35,10 @@ export function TimeSlotGroups({ slots, selected, onSelect }: TimeSlotGroupsProp
                     type="button"
                     aria-pressed={isSelected}
                     onClick={() => onSelect(slot)}
-                    className={`min-h-11 rounded-full px-3 text-sm font-semibold transition focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100 ${
+                    className={`min-h-11 rounded-full px-3 text-sm font-semibold transition focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100 motion-safe:active:scale-95 ${
                       isSelected
-                        ? "border border-cyan-600 bg-cyan-600 text-white"
-                        : "border border-slate-200 bg-white text-slate-700 hover:border-cyan-300 hover:text-cyan-700"
+                        ? "border border-cyan-600 bg-cyan-600 text-white shadow-md shadow-cyan-600/25"
+                        : "border border-slate-200 bg-white text-slate-700 hover:border-cyan-300 hover:bg-cyan-50/60 hover:text-cyan-700"
                     }`}
                   >
                     {formatTime(slot.starts_at)}

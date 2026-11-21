@@ -1,4 +1,5 @@
 import { ArrowRight, Eye, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Badge } from "../../../components/ui/Badge";
 import { Button } from "../../../components/ui/Button";
@@ -8,6 +9,16 @@ import { TopRiskFactors } from "../risk-explorer/TopRiskFactors";
 import type { RiskCategory, RiskFactor } from "../risk-explorer/types";
 
 type StatusTone = "green" | "amber" | "red";
+
+type TrendRange = "7d" | "30d" | "90d" | "1y" | "all";
+
+const TREND_RANGES: { value: TrendRange; label: string; days: number | null }[] = [
+  { value: "7d", label: "7D", days: 7 },
+  { value: "30d", label: "30D", days: 30 },
+  { value: "90d", label: "90D", days: 90 },
+  { value: "1y", label: "1Y", days: 365 },
+  { value: "all", label: "All", days: null },
+];
 
 export type AssessmentHistoryItem = {
   assessment_id: string;
@@ -28,6 +39,7 @@ export type AssessmentHistoryItem = {
   missing_inputs?: string[];
   bp_input_type?: string;
   systolic_bp?: number | null;
+  diastolic_bp?: number | null;
   bp_category?: string | null;
   cholesterol_input_type?: string;
   total_cholesterol?: number | null;
@@ -39,6 +51,7 @@ export type AssessmentHistoryItem = {
   smoking_status?: string | null;
   activity_level?: string | null;
   alcohol_intake?: string | null;
+  weight_category?: string | null;
   explanation?: PatientExplanation;
 };
 
@@ -93,18 +106,24 @@ export function AssessmentHistoryPage({
   onViewAssessment,
   onDeleteAssessment,
 }: AssessmentHistoryPageProps) {
+  const [trendRange, setTrendRange] = useState<TrendRange>("all");
   const currentAssessment = items.find((item) => item.assessment_id === selectedAssessmentId) ?? items[0];
   const sortedItems = [...items].sort(
     (a, b) =>
       new Date(a.assessed_at ?? a.created_at ?? 0).getTime() -
       new Date(b.assessed_at ?? b.created_at ?? 0).getTime(),
   );
-  const chartData = sortedItems.map((item, index) => ({
-    label: formatShortDate(item.assessed_at ?? item.created_at),
-    risk: Math.round(Number(item.risk_score ?? 0) * 1000) / 10,
-    category: riskLevelLabel(item.risk_category),
-    index: index + 1,
-  }));
+  const rangeDays = TREND_RANGES.find((range) => range.value === trendRange)?.days ?? null;
+  const rangeStart = rangeDays === null ? null : Date.now() - rangeDays * 24 * 60 * 60 * 1000;
+  const chartData = sortedItems
+    .map((item, index) => ({
+      timestamp: new Date(item.assessed_at ?? item.created_at ?? 0).getTime(),
+      label: formatShortDate(item.assessed_at ?? item.created_at),
+      risk: Math.round(Number(item.risk_score ?? 0) * 1000) / 10,
+      category: riskLevelLabel(item.risk_category),
+      index: index + 1,
+    }))
+    .filter((point) => rangeStart === null || point.timestamp >= rangeStart);
 
   if (isAssessmentHistoryLoading) {
     return (
@@ -166,15 +185,51 @@ export function AssessmentHistoryPage({
           </div>
 
           <Card className="p-6">
-            <CardHeader
-              title="Risk score trend"
-              subtitle="Track how the estimated risk percentage changes across saved assessments."
-            />
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+              <CardHeader
+                title="Risk score trend"
+                subtitle="Track how the estimated risk percentage changes across saved assessments."
+              />
+              <div
+                role="group"
+                aria-label="Trend time range"
+                className="inline-flex shrink-0 self-start rounded-2xl border border-slate-200 bg-slate-50 p-1"
+              >
+                {TREND_RANGES.map((range) => {
+                  const isActive = range.value === trendRange;
+                  return (
+                    <button
+                      key={range.value}
+                      type="button"
+                      aria-pressed={isActive}
+                      onClick={() => setTrendRange(range.value)}
+                      className={`h-8 rounded-xl px-3 text-xs font-semibold transition ${
+                        isActive
+                          ? "bg-white text-cyan-700 shadow-sm"
+                          : "text-slate-500 hover:text-slate-800"
+                      }`}
+                    >
+                      {range.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             <div className="mt-5 h-72">
+              {chartData.length === 0 ? (
+                <div className="flex h-full items-center justify-center rounded-[20px] border border-dashed border-slate-200 text-sm text-slate-500">
+                  No assessments in this time range.
+                </div>
+              ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={chartData} margin={{ left: 0, right: 18, top: 12, bottom: 8 }}>
                   <CartesianGrid stroke="#e2e8f0" strokeDasharray="4 4" />
-                  <XAxis dataKey="label" tick={{ fill: "#64748b", fontSize: 12 }} />
+                  <XAxis
+                    dataKey="label"
+                    interval="preserveStartEnd"
+                    minTickGap={24}
+                    tick={{ fill: "#64748b", fontSize: 12 }}
+                  />
                   <YAxis
                     domain={[0, 100]}
                     tickFormatter={(value) => `${value}%`}
@@ -188,7 +243,9 @@ export function AssessmentHistoryPage({
                         : [value, name]
                     }
                     labelFormatter={(_, payload) =>
-                      payload?.[0]?.payload ? `Assessment ${payload[0].payload.index}` : "Assessment"
+                      payload?.[0]?.payload
+                        ? `Assessment ${payload[0].payload.index} · ${payload[0].payload.label}`
+                        : "Assessment"
                     }
                   />
                   <Line
@@ -201,6 +258,7 @@ export function AssessmentHistoryPage({
                   />
                 </LineChart>
               </ResponsiveContainer>
+              )}
             </div>
           </Card>
 

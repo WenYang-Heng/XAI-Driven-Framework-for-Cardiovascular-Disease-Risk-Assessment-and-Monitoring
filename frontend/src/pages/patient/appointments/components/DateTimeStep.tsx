@@ -1,8 +1,9 @@
 import { addMonths, format, isAfter, isBefore, startOfMonth } from "date-fns";
-import { CalendarX2, ChevronLeft, ChevronRight } from "lucide-react";
+import { CalendarDays, CalendarX2, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "../../../../components/ui/Button";
 import { Card } from "../../../../components/ui/Card";
 import { Notice } from "../../../../components/ui/Notice";
+import { EmptyState } from "../../../../components/scheduling/EmptyState";
 import { MonthCalendar } from "../../../../components/scheduling/MonthCalendar";
 import {
   formatDateKeyLong,
@@ -30,6 +31,8 @@ type DateTimeStepProps = {
   slot: Slot | null;
   onSelectSlot: (slot: Slot) => void;
   conflict: string | null;
+  /** Optional hint shown above the calendar, e.g. a suggested follow-up window. */
+  suggestion?: string | null;
   onContinue: () => void;
 };
 
@@ -50,6 +53,7 @@ export function DateTimeStep({
   slot,
   onSelectSlot,
   conflict,
+  suggestion,
   onContinue,
 }: DateTimeStepProps) {
   const firstMonth = startOfMonth(new Date());
@@ -64,6 +68,7 @@ export function DateTimeStep({
 
   return (
     <Card className="grid gap-6 p-4 sm:p-6">
+      {suggestion ? <Notice>{suggestion}</Notice> : null}
       {conflict ? <Notice tone="warning">{conflict}</Notice> : null}
       {availability.error ? (
         <Notice tone="danger">
@@ -88,19 +93,9 @@ export function DateTimeStep({
 
         <div className="min-w-0 border-t border-slate-100 pt-6 md:border-l md:border-t-0 md:pl-8 md:pt-0">
           {noAvailability ? (
-            <div className="grid h-full content-center justify-items-center gap-2 rounded-2xl border border-dashed border-slate-200 px-4 py-10 text-center">
-              <CalendarX2
-                aria-hidden="true"
-                className="h-8 w-8 text-slate-400"
-              />
-              <p className="font-semibold text-slate-950">
-                No availability in the next{" "}
-                {myDoctor.policy.booking_window_days} days
-              </p>
-              <p className="max-w-sm text-sm text-slate-500">
-                Please check back later or contact the clinic directly.
-              </p>
-            </div>
+            <EmptyState icon={CalendarX2} title={`No availability in the next ${myDoctor.policy.booking_window_days} days`}>
+              Please check back later or contact the clinic directly.
+            </EmptyState>
           ) : (
             <div className="mx-auto w-full max-w-sm">
               <div className="flex items-center justify-between gap-2">
@@ -166,9 +161,13 @@ export function DateTimeStep({
                 </div>
               </>
             ) : (
-              <p className="flex flex-1 items-center justify-center py-10 text-center font-semibold text-slate-950">
-                Select a date to see time slots
-              </p>
+              <div className="flex flex-1 items-center">
+                <div className="w-full">
+                  <EmptyState icon={CalendarDays} title="Pick a date" compact>
+                    Days with open times are highlighted on the calendar.
+                  </EmptyState>
+                </div>
+              </div>
             )}
 
             {/* Desktop only; below `lg` the fixed MobileContinueBar takes over. */}

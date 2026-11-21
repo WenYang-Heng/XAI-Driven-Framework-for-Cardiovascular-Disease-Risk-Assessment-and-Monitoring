@@ -1,9 +1,10 @@
-import { CalendarCheck } from "lucide-react";
+import { BellRing, CalendarCheck } from "lucide-react";
 import { Button } from "../../../../components/ui/Button";
 import { Card } from "../../../../components/ui/Card";
 import { Notice } from "../../../../components/ui/Notice";
 import { formatLongDate, formatTime } from "../../../../components/scheduling/format";
 import type { Appointment, MyDoctor, Slot } from "../../../../lib/appointments/appointmentsService";
+import { offsetFitsBefore, REMINDER_OFFSETS, type ReminderOffset, type ReminderPrefs } from "../appointmentReminders";
 import { AppointmentSummary } from "./AppointmentSummary";
 import type { VisitDetails } from "./visitDetails";
 
@@ -12,6 +13,8 @@ type ConfirmStepProps = {
   details: VisitDetails;
   slot: Slot;
   original?: Appointment;
+  reminderPrefs: ReminderPrefs;
+  onReminderPrefsChange: (prefs: ReminderPrefs) => void;
   submitting: boolean;
   error: string | null;
   onBack: () => void;
@@ -25,6 +28,8 @@ export function ConfirmStep({
   details,
   slot,
   original,
+  reminderPrefs,
+  onReminderPrefsChange,
   submitting,
   error,
   onBack,
@@ -32,12 +37,21 @@ export function ConfirmStep({
   onConfirm,
 }: ConfirmStepProps) {
   const { doctor, policy } = myDoctor;
+  const toggleOffset = (offset: ReminderOffset) =>
+    onReminderPrefsChange({
+      ...reminderPrefs,
+      offsets: reminderPrefs.offsets.includes(offset)
+        ? reminderPrefs.offsets.filter((item) => item !== offset)
+        : [...reminderPrefs.offsets, offset],
+    });
+  const anyOffsetChosen = REMINDER_OFFSETS.some(
+    (offset) => reminderPrefs.offsets.includes(offset.id) && offsetFitsBefore(slot.starts_at, offset.id),
+  );
 
   return (
     <Card className="w-full overflow-hidden">
       <AppointmentSummary
         doctor={doctor}
-        mode={details.mode}
         startsAt={slot.starts_at}
         endsAt={slot.ends_at}
         durationMinutes={policy.slot_minutes}
@@ -55,6 +69,47 @@ export function ConfirmStep({
           <p className="mt-5 text-sm text-slate-500">
             You can reschedule or cancel online up to {policy.cancel_cutoff_hours} hours before the session.
           </p>
+        )}
+
+        {original ? (
+          <p className="mt-3 flex items-start gap-2 text-sm text-slate-500">
+            <BellRing aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-cyan-700" />
+            Any reminders you set for this appointment move to the new time.
+          </p>
+        ) : (
+          <fieldset className="mt-5 grid gap-2 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+            <legend className="flex items-center gap-2 px-1 text-sm font-semibold text-slate-900">
+              <BellRing aria-hidden="true" className="h-4 w-4 text-cyan-700" />
+              Reminders
+            </legend>
+            {REMINDER_OFFSETS.map((offset) => {
+              const fits = offsetFitsBefore(slot.starts_at, offset.id);
+              return (
+                <label key={offset.id} className={`flex items-center gap-3 text-sm ${fits ? "text-slate-700" : "text-slate-400"}`}>
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-cyan-700"
+                    checked={fits && reminderPrefs.offsets.includes(offset.id)}
+                    disabled={!fits || submitting}
+                    onChange={() => toggleOffset(offset.id)}
+                  />
+                  Remind me {offset.label}
+                  {fits ? null : <span className="text-xs">(that time has already passed)</span>}
+                </label>
+              );
+            })}
+            <label className={`flex items-center gap-3 border-t border-slate-200 pt-2 text-sm ${anyOffsetChosen ? "text-slate-700" : "text-slate-400"}`}>
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-cyan-700"
+                checked={anyOffsetChosen && reminderPrefs.email}
+                disabled={!anyOffsetChosen || submitting}
+                onChange={() => onReminderPrefsChange({ ...reminderPrefs, email: !reminderPrefs.email })}
+              />
+              Also email me (to the email on your account)
+            </label>
+            <p className="text-xs text-slate-500">Reminders appear on your Reminders page, where you can change or delete them.</p>
+          </fieldset>
         )}
 
         <div aria-live="assertive">{error ? <Notice tone="danger" className="mt-4">{error}</Notice> : null}</div>

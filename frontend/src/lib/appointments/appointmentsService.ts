@@ -199,7 +199,6 @@ export async function bookAppointment(userId: string, input: BookingInput): Prom
     const doctor = doctorForPatient(state, userId);
     const reason = input.reason.trim();
     if (!reason) throw new AppointmentError("INVALID_INPUT", "Add a short reason for the visit.");
-    if (!doctor.modes.includes(input.mode)) throw new AppointmentError("INVALID_INPUT", "This visit type isn't offered by your doctor.");
     const slot = assertSlotOpen(state, doctor, input.starts_at);
 
     const timestamp = nowIso();
@@ -210,7 +209,6 @@ export async function bookAppointment(userId: string, input: BookingInput): Prom
       starts_at: slot.starts_at,
       ends_at: slot.ends_at,
       status: "scheduled",
-      mode: input.mode,
       reason,
       patient_notes: input.patient_notes?.trim() || null,
       doctor_notes: null,

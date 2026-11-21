@@ -1,12 +1,13 @@
-import { format, isSameDay, isToday } from "date-fns";
+import { useEffect, useRef } from "react";
+import { format, isSameDay, isToday, isWeekend } from "date-fns";
 import type { ScheduleAppointment } from "../../../../lib/appointments/appointmentsService";
-import { hourBounds, hourLabels, offsetFor, PX_PER_MINUTE, SLOT_MINUTES, type Range } from "../timeGrid";
+import { hourBounds, hourLabels, offsetFor, PX_PER_MINUTE, type Range } from "../timeGrid";
 import { AppointmentBlock } from "./AppointmentBlock";
 
 type TimeGridProps = {
   days: Date[];
   appointments: ScheduleAppointment[];
-  /** Working ranges per entry in `days`, drawn as a light background. */
+  /** Working ranges per entry in `days`; drawn white on the grey grid. */
   workingRanges: Range[][];
   now: Date;
   onSelect: (appointment: ScheduleAppointment) => void;
@@ -14,67 +15,108 @@ type TimeGridProps = {
 };
 
 const HOUR_HEIGHT = 60 * PX_PER_MINUTE;
-const ROW_HEIGHT = SLOT_MINUTES * PX_PER_MINUTE;
+const GUTTER = 64;
+const MIN_BLOCK_HEIGHT = 44;
 
-/** Time grid with 30-minute rows, working-hours shading, a current-time line and positioned sessions. */
+/** Full-height week/day grid: hourly lines, working hours in white, a current-time line, positioned sessions. */
 export function TimeGrid({ days, appointments, workingRanges, now, onSelect, minColumnWidth = 0 }: TimeGridProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
   const { startHour, endHour } = hourBounds(days, workingRanges, appointments);
   const height = (endHour - startHour) * HOUR_HEIGHT;
-  const columns = `3.5rem repeat(${days.length}, minmax(${minColumnWidth}px, 1fr))`;
+  const columns = `${GUTTER}px repeat(${days.length}, minmax(${minColumnWidth}px, 1fr))`;
+  const todayIndex = days.findIndex((day) => isToday(day));
+  const nowOffset = todayIndex >= 0 ? offsetFor(days[todayIndex], now.getTime(), startHour) : -1;
+  const showNow = nowOffset >= 0 && nowOffset <= height;
+  const daysKey = days.map((day) => day.toDateString()).join();
+
+  // On opening a range, scroll to the current time (today) or the first working hour.
+  useEffect(() => {
+    const container = scrollRef.current;
+    if (!container) return;
+    const workStarts = workingRanges.flatMap((ranges, index) => ranges.map((range) => offsetFor(days[index], range.start, startHour)));
+    const target = showNow ? nowOffset : Math.min(...workStarts, height);
+    container.scrollTop = Math.max(0, target - HOUR_HEIGHT);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the visible range changes
+  }, [daysKey]);
 
   return (
-    <div className="max-h-[70vh] overflow-auto rounded-2xl border border-slate-200 bg-white">
-      <div style={{ minWidth: minColumnWidth ? days.length * minColumnWidth + 56 : undefined }}>
-        <div className="sticky top-0 z-20 grid border-b border-slate-200 bg-white" style={{ gridTemplateColumns: columns }}>
-          <span />
-          {days.map((day) => (
-            <div key={day.toISOString()} className="px-2 py-2 text-center">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{format(day, "EEE")}</p>
-              <p
-                className={`mx-auto mt-0.5 grid h-8 w-8 place-items-center rounded-full text-sm font-bold ${
-                  isToday(day) ? "bg-cyan-600 text-white" : "text-slate-900"
-                }`}
+    <div ref={scrollRef} className="h-full overflow-auto rounded-2xl border border-slate-200 bg-slate-50">
+      <div style={{ minWidth: minColumnWidth ? days.length * minColumnWidth + GUTTER : undefined }}>
+        <div className="sticky top-0 z-30 grid border-b border-slate-200 bg-slate-50/95 backdrop-blur" style={{ gridTemplateColumns: columns }}>
+          <span className="sticky left-0 bg-slate-50/95" />
+          {days.map((day) => {
+            const today = isToday(day);
+            return (
+              <div
+                key={day.toISOString()}
+                aria-current={today ? "date" : undefined}
+                className={`flex items-center justify-center gap-1.5 py-3 text-sm ${today ? "border-b-2 border-cyan-600 bg-cyan-50" : ""}`}
               >
-                {format(day, "d")}
-              </p>
-            </div>
-          ))}
+                <span className={today ? "font-semibold text-cyan-700" : "text-muted"}>{format(day, "EEE")}</span>
+                <span
+                  className={
+                    today
+                      ? "grid h-6 min-w-6 place-items-center rounded-md bg-cyan-600 px-1 text-xs font-bold text-white shadow-sm shadow-cyan-600/30"
+                      : "text-muted"
+                  }
+                >
+                  {format(day, "d")}
+                </span>
+              </div>
+            );
+          })}
         </div>
 
-        <div className="grid" style={{ gridTemplateColumns: columns }}>
-          <div className="relative" style={{ height }} aria-hidden="true">
-            {hourLabels(startHour, endHour).map((label, index) => (
-              <span key={label} className="absolute right-2 -translate-y-1/2 text-[11px] text-slate-400" style={{ top: index * HOUR_HEIGHT }}>
-                {index === 0 ? "" : label}
+        <div className="relative grid" style={{ gridTemplateColumns: columns }}>
+          <div className="sticky left-0 z-20 bg-slate-50" style={{ height }} aria-hidden="true">
+            {hourLabels(startHour, endHour).map((label, index) =>
+              // Skip the first label and any label the current-time marker would overlap.
+              index === 0 || (showNow && Math.abs(index * HOUR_HEIGHT - nowOffset) < 14) ? null : (
+                <span key={label} className="absolute right-3 -translate-y-1/2 text-xs text-muted" style={{ top: index * HOUR_HEIGHT }}>
+                  {label}
+                </span>
+              ),
+            )}
+            {showNow ? (
+              <span className="absolute right-1 z-10 -translate-y-1/2 whitespace-nowrap bg-slate-50 px-1 text-[11px] font-semibold text-red-500" style={{ top: nowOffset }}>
+                {format(now, "h:mm a").toLowerCase()}
               </span>
-            ))}
+            ) : null}
           </div>
 
           {days.map((day, index) => {
             const dayAppointments = appointments.filter((item) => isSameDay(new Date(item.starts_at), day));
-            const nowOffset = offsetFor(day, now.getTime(), startHour);
+            const weekend = isWeekend(day);
+            const today = isToday(day);
             return (
               <div
                 key={day.toISOString()}
                 role="group"
-                aria-label={`${format(day, "EEEE d MMMM")}: ${dayAppointments.length} session${dayAppointments.length === 1 ? "" : "s"}`}
-                className="relative border-l border-slate-100"
-                style={{
-                  height,
-                  backgroundImage: `repeating-linear-gradient(to bottom, transparent 0, transparent ${ROW_HEIGHT - 1}px, rgb(241 245 249) ${ROW_HEIGHT - 1}px, rgb(241 245 249) ${ROW_HEIGHT}px)`,
-                }}
+                aria-label={`${today ? "Today, " : ""}${format(day, "EEEE d MMMM")}: ${dayAppointments.length} session${dayAppointments.length === 1 ? "" : "s"}`}
+                className={`relative border-l border-slate-200 ${weekend ? "bg-slate-100" : "bg-white"}`}
+                style={{ height }}
               >
-                {workingRanges[index].map((range) => (
+                {/* Light cyan wash over today's whole column, under the hour lines and sessions. */}
+                {today ? <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-cyan-50/60" /> : null}
+                {/* Weekdays are white throughout; on weekends, lighten only the working hours. */}
+                {(weekend ? workingRanges[index] : []).map((range) => (
                   <div
                     key={range.start}
                     aria-hidden="true"
-                    className="absolute inset-x-0 bg-cyan-50/70"
+                    className="absolute inset-x-0 bg-slate-50"
                     style={{
                       top: offsetFor(day, range.start, startHour),
                       height: ((range.end - range.start) / 60_000) * PX_PER_MINUTE,
                     }}
                   />
                 ))}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0"
+                  style={{
+                    backgroundImage: `repeating-linear-gradient(to bottom, rgb(226 232 240) 0, rgb(226 232 240) 1px, transparent 1px, transparent ${HOUR_HEIGHT}px)`,
+                  }}
+                />
 
                 {dayAppointments.map((appointment) => {
                   const start = new Date(appointment.starts_at).getTime();
@@ -83,22 +125,33 @@ export function TimeGrid({ days, appointments, workingRanges, now, onSelect, min
                     <AppointmentBlock
                       key={appointment.appointment_id}
                       appointment={appointment}
-                      top={offsetFor(day, start, startHour)}
-                      height={Math.max(((end - start) / 60_000) * PX_PER_MINUTE - 2, 44)}
+                      top={offsetFor(day, start, startHour) + 1}
+                      height={Math.max(((end - start) / 60_000) * PX_PER_MINUTE - 3, MIN_BLOCK_HEIGHT)}
+                      past={end <= now.getTime()}
                       onSelect={onSelect}
                     />
                   );
                 })}
-
-                {isToday(day) && nowOffset >= 0 && nowOffset <= height ? (
-                  <div aria-hidden="true" className="absolute inset-x-0 z-10 flex items-center" style={{ top: nowOffset }}>
-                    <span className="-ml-1 h-2 w-2 rounded-full bg-red-500" />
-                    <span className="h-px flex-1 bg-red-500" />
-                  </div>
-                ) : null}
               </div>
             );
           })}
+
+          {showNow ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute right-0 z-10 h-px bg-red-400/70"
+              style={{ top: nowOffset, left: GUTTER }}
+            >
+              <span
+                className="absolute -top-px h-[2px] bg-red-500"
+                style={{ left: `${(todayIndex / days.length) * 100}%`, width: `${100 / days.length}%` }}
+              />
+              <span
+                className="absolute -top-[5px] h-[11px] w-[3px] rounded-full bg-red-500"
+                style={{ left: `${(todayIndex / days.length) * 100}%` }}
+              />
+            </div>
+          ) : null}
         </div>
       </div>
     </div>

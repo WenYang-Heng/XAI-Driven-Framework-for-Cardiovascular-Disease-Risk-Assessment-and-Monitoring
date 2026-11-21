@@ -1,5 +1,4 @@
 export type AppointmentStatus = "scheduled" | "completed" | "cancelled" | "no_show";
-export type AppointmentMode = "in_person" | "video";
 export type RiskLevel = "low" | "moderate" | "high";
 
 /** 0 = Sunday … 6 = Saturday, matching Date#getDay. */
@@ -11,7 +10,6 @@ export type Doctor = {
   specialty: string;
   clinic_name: string;
   clinic_address: string;
-  modes: AppointmentMode[];
   timezone: string;
 };
 
@@ -66,7 +64,6 @@ export type Appointment = {
   starts_at: string;
   ends_at: string;
   status: AppointmentStatus;
-  mode: AppointmentMode;
   reason: string;
   patient_notes: string | null;
   doctor_notes: string | null;
@@ -104,7 +101,6 @@ export type Availability = {
 
 export type BookingInput = {
   starts_at: string;
-  mode: AppointmentMode;
   reason: string;
   patient_notes?: string;
   /** Mock mode only: the real API will take the name from the signed-in profile. */

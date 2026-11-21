@@ -12,23 +12,27 @@ import {
 export type ScheduleView = "day" | "week";
 export type Range = { start: number; end: number };
 
+/** Calendar weeks run Sunday to Saturday. */
+export const WEEK_STARTS_ON = 0;
+
 export const SLOT_MINUTES = 30;
-export const PX_PER_MINUTE = 1.6; // 48px per 30-minute row, which keeps blocks at least 44px tall
-const DEFAULT_START_HOUR = 8;
-const DEFAULT_END_HOUR = 18;
+export const PX_PER_MINUTE = 2; // 120px per hour; a 30-minute session is 60px tall
+const DEFAULT_START_HOUR = 7;
+const DEFAULT_END_HOUR = 20;
 
 export function visibleDays(view: ScheduleView, anchor: Date) {
-  const start = view === "week" ? startOfWeek(anchor, { weekStartsOn: 1 }) : startOfDay(anchor);
+  const start = view === "week" ? startOfWeek(anchor, { weekStartsOn: WEEK_STARTS_ON }) : startOfDay(anchor);
   return eachDayOfInterval({ start, end: addDays(start, view === "week" ? 6 : 0) });
 }
 
+/** Full date label: "Friday, 6 November 2026" (day) or "1 – 7 November 2026" (week). */
 export function rangeLabel(view: ScheduleView, days: Date[]) {
-  if (view === "day") return format(days[0], "EEEE, d MMMM yyyy");
   const first = days[0];
+  if (view === "day") return format(first, "EEEE, d MMMM yyyy");
   const last = days[days.length - 1];
-  return first.getMonth() === last.getMonth()
-    ? `${format(first, "d")} – ${format(last, "d MMMM yyyy")}`
-    : `${format(first, "d MMM")} – ${format(last, "d MMM yyyy")}`;
+  if (first.getFullYear() !== last.getFullYear()) return `${format(first, "d MMMM yyyy")} – ${format(last, "d MMMM yyyy")}`;
+  if (first.getMonth() !== last.getMonth()) return `${format(first, "d MMMM")} – ${format(last, "d MMMM yyyy")}`;
+  return `${format(first, "d")} – ${format(last, "d MMMM yyyy")}`;
 }
 
 /** Working ranges that fall on one local (browser) day, clipped to that day. */
@@ -74,6 +78,6 @@ export function offsetFor(day: Date, instant: number, startHour: number) {
 
 export function hourLabels(startHour: number, endHour: number) {
   return Array.from({ length: endHour - startHour }, (_, index) =>
-    format(addMinutes(startOfDay(new Date()), (startHour + index) * 60), "h a"),
+    startHour + index === 12 ? "Noon" : format(addMinutes(startOfDay(new Date()), (startHour + index) * 60), "h a").toLowerCase(),
   );
 }
