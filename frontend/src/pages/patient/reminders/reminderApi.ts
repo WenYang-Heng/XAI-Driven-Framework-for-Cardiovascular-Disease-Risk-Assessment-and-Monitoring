@@ -45,6 +45,8 @@ export type ReminderInput = {
   custom_interval?: number;
   custom_unit?: ReminderCustomUnit;
   selected_days?: ReminderRepeat[];
+  /** Server default is true; appointment reminders let the patient opt in. */
+  email_enabled?: boolean;
 };
 
 export async function fetchReminders(userId: string) {

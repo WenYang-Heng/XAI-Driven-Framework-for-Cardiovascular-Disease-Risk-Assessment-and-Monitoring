@@ -1,15 +1,23 @@
 import { API_BASE_URL } from "../../domain-expert/constants";
+import type { ActionPlanPreferences } from "./types";
 
 export type GenerateActionPlanRequest = {
   assessmentId: string;
   userId: string;
   regenerate?: boolean;
+  preferences?: ActionPlanPreferences;
 };
+
+async function errorFrom(response: Response, fallback: string) {
+  const body = await response.json().catch(() => null);
+  return new Error(typeof body?.detail === "string" ? body.detail : fallback);
+}
 
 export async function generateActionPlan({
   assessmentId,
   userId,
   regenerate = false,
+  preferences,
 }: GenerateActionPlanRequest) {
   const response = await fetch(`${API_BASE_URL}/api/action-plans/generate`, {
     method: "POST",
@@ -18,11 +26,14 @@ export async function generateActionPlan({
       assessment_id: assessmentId,
       user_id: userId,
       regenerate,
+      preferences: preferences ?? null,
     }),
   });
 
   if (!response.ok) {
-    throw new Error("Unable to generate action plan.");
+    const body = await response.json().catch(() => null);
+    const detail = typeof body?.detail === "string" ? ` ${body.detail}` : "";
+    throw new Error(`Unable to generate action plan.${detail}`);
   }
 
   return response.json();
@@ -47,5 +58,29 @@ export async function fetchActionPlan({
     throw new Error("Unable to load action plan.");
   }
 
+  return response.json();
+}
+
+/** Replace one action with an AI-written alternative for the same risk factor. Returns the updated plan. */
+export async function swapActionItem(planId: string, itemId: string, userId: string) {
+  const response = await fetch(
+    `${API_BASE_URL}/api/action-plans/${encodeURIComponent(planId)}/items/${encodeURIComponent(itemId)}/swap`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ user_id: userId }),
+    },
+  );
+  if (!response.ok) throw await errorFrom(response, "Unable to swap this action.");
+  return response.json();
+}
+
+/** Remove one action from the plan (a plan keeps at least one). Returns the updated plan. */
+export async function removeActionItem(planId: string, itemId: string, userId: string) {
+  const response = await fetch(
+    `${API_BASE_URL}/api/action-plans/${encodeURIComponent(planId)}/items/${encodeURIComponent(itemId)}?user_id=${encodeURIComponent(userId)}`,
+    { method: "DELETE" },
+  );
+  if (!response.ok) throw await errorFrom(response, "Unable to remove this action.");
   return response.json();
 }
