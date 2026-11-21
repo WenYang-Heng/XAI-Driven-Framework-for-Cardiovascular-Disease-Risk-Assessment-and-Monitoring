@@ -366,20 +366,22 @@ export function AdminAIMonitoringPanel({
         <Sidebar activeTab={activeTab} onChange={setActiveTab} />
 
         <section className="min-w-0 flex-1 px-5 py-5 lg:px-8">
-          <TopHeader
-            title={current.title}
-            subtitle={current.subtitle}
-            onLogout={onLogout}
-            isLoading={isLoading}
-            fetchError={fetchError}
-            lastUpdated={dashboard.last_updated}
-          />
+          <div className="mx-auto w-full max-w-6xl">
+            <TopHeader
+              title={current.title}
+              subtitle={current.subtitle}
+              onLogout={onLogout}
+              isLoading={isLoading}
+              fetchError={fetchError}
+              lastUpdated={dashboard.last_updated}
+            />
 
-          <div className="mt-7">
-            {activeTab === "performance" ? <PerformanceMonitoring data={dashboard.performance} /> : null}
-            {activeTab === "fairness" ? <FairnessMonitoring data={dashboard.fairness} /> : null}
-            {activeTab === "drift" ? <DriftMonitoring data={dashboard.drift} /> : null}
-            {activeTab === "activity" ? <ActivityLog /> : null}
+            <div className="mt-7">
+              {activeTab === "performance" ? <PerformanceMonitoring data={dashboard.performance} /> : null}
+              {activeTab === "fairness" ? <FairnessMonitoring data={dashboard.fairness} /> : null}
+              {activeTab === "drift" ? <DriftMonitoring data={dashboard.drift} /> : null}
+              {activeTab === "activity" ? <ActivityLog /> : null}
+            </div>
           </div>
         </section>
       </div>

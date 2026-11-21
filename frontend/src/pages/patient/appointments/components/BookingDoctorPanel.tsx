@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { Building2, Clock, MapPin } from "lucide-react";
 import { formatLongDate, formatTime } from "../../../../components/scheduling/format";
-import { MODE_META } from "../../../../components/scheduling/labels";
 import type { Appointment, MyDoctor } from "../../../../lib/appointments/appointmentsService";
 import type { VisitDetails } from "./visitDetails";
 
@@ -26,7 +25,6 @@ const iconClass = "mt-0.5 h-4 w-4 shrink-0 text-slate-400";
 /** Left column of the booking container: who the session is with and where. */
 export function BookingDoctorPanel({ myDoctor, details, original }: BookingDoctorPanelProps) {
   const { doctor, policy } = myDoctor;
-  const ModeIcon = MODE_META[details.mode].icon;
 
   return (
     <div className="grid content-start gap-5">
@@ -36,9 +34,6 @@ export function BookingDoctorPanel({ myDoctor, details, original }: BookingDocto
       </div>
 
       <dl className="grid gap-3 text-sm text-slate-600">
-        <Detail label="Visit type" icon={<ModeIcon aria-hidden="true" className={iconClass} />}>
-          <span className="font-medium text-slate-700">{MODE_META[details.mode].label}</span>
-        </Detail>
         <Detail label="Duration" icon={<Clock aria-hidden="true" className={iconClass} />}>
           {policy.slot_minutes} minutes
         </Detail>

@@ -187,7 +187,7 @@ export function AuthPage({
                   <AuthField
                     label="Full name"
                     type="text"
-                    placeholder="Dr. Amina Rahman"
+                    placeholder="Dr. Jane Doe"
                     icon={User}
                     value={fullName}
                     onChange={setFullName}

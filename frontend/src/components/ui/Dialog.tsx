@@ -13,10 +13,12 @@ type DialogProps = {
   children: ReactNode;
   /** "right" renders a full-height side drawer. */
   placement?: "center" | "right";
+  /** Width of a centred dialog. */
+  size?: "md" | "lg";
 };
 
 /** Modal dialog: traps focus, closes on Escape or backdrop click, and returns focus to the opener. */
-export function Dialog({ open, onClose, title, description, children, placement = "center" }: DialogProps) {
+export function Dialog({ open, onClose, title, description, children, placement = "center", size = "md" }: DialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -73,12 +75,14 @@ export function Dialog({ open, onClose, title, description, children, placement 
 
   const panelClass =
     placement === "right"
-      ? "ml-auto flex h-full w-full max-w-md flex-col overflow-y-auto bg-white p-6 shadow-2xl"
-      : "m-auto w-full max-w-lg rounded-[22px] bg-white p-6 shadow-2xl";
+      ? "ml-auto flex h-full w-full max-w-md flex-col overflow-y-auto bg-white p-6 shadow-2xl motion-safe:animate-slide-in-right sm:rounded-[22px]"
+      : `m-auto max-h-[calc(100dvh-2rem)] w-full overflow-y-auto rounded-[22px] bg-white p-6 shadow-2xl motion-safe:animate-pop-in ${
+          size === "lg" ? "max-w-2xl sm:p-8" : "max-w-lg"
+        }`;
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex bg-slate-950/40 p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex bg-slate-950/40 p-0 backdrop-blur-[2px] motion-safe:animate-fade-in sm:p-4"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}

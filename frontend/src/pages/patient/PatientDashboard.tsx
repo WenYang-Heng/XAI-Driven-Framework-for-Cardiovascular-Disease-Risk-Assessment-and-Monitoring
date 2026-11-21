@@ -23,7 +23,7 @@ import { ChatbotContextProvider, useChatbotContext, type ChatbotPageContext } fr
 import { VirtualCareChatbot } from "./chatbot/VirtualCareChatbot";
 import { RemindersPage } from "./reminders/RemindersPage";
 import { fetchReminders, type ReminderRecord } from "./reminders/reminderApi";
-import { SimulatorPage } from "./simulator/SimulatorPage";
+import { SimulatorPage, type SimulatorSummary } from "./simulator/SimulatorPage";
 
 type PatientTab =
   | "assessment"
@@ -516,6 +516,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
   const [assessmentError, setAssessmentError] = useState<string | null>(null);
   const [isAssessmentLoading, setIsAssessmentLoading] = useState(false);
   const [isAssessmentHistoryLoading, setIsAssessmentHistoryLoading] = useState(Boolean(currentUser?.id));
+  const [simulatorSummary, setSimulatorSummary] = useState<SimulatorSummary | null>(null);
   const userId = currentUser?.id;
 
   const previewRisk = useMemo(() => calculateDemoRisk(assessment), [assessment]);
@@ -576,6 +577,14 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
       };
     }
 
+    if (activePage === "simulator") {
+      return {
+        page: "what_if_simulator",
+        note: "Hypothetical scenario scored by the risk model; not a new measurement or a guaranteed outcome.",
+        ...(simulatorSummary ?? { scenario: "not built yet" }),
+      };
+    }
+
     if (activePage === "reminders") {
       return {
         page: "reminders",
@@ -607,6 +616,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
     latestPrediction,
     personalizedRiskFactors,
     reminders,
+    simulatorSummary,
   ]);
 
   useEffect(() => {
@@ -754,7 +764,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
         <PatientSidebar activePage={activePage} onChange={changePage} />
 
         <section className="min-w-0 px-5 py-5 lg:px-8">
-          <div className="mx-auto w-full max-w-[1440px]">
+          <div className="mx-auto w-full max-w-6xl">
             <TopBar onLogout={onLogout} />
 
             <div className="mt-7">
@@ -797,16 +807,29 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
                 riskFactors={personalizedRiskFactors}
                 userId={userId}
                 assessmentId={latestAssessmentId ?? assessmentHistory[0]?.assessment_id ?? null}
+                reminders={reminders}
+                onRemindersChanged={refreshReminders}
               />
             ) : null}
             {activePage === "simulator" ? (
-              <SimulatorPage currentRisk={currentRisk} currentCategory={currentCategory} />
+              <SimulatorPage
+                assessment={assessmentHistory.find((item) => item.assessment_id === latestAssessmentId) ?? assessmentHistory[0] ?? null}
+                userId={userId}
+                isLoading={isAssessmentHistoryLoading}
+                onStartAssessment={startNewAssessment}
+                onSummaryChange={setSimulatorSummary}
+              />
             ) : null}
             {activePage === "reminders" ? (
               <RemindersPage userId={userId} reminders={reminders} onRefresh={refreshReminders} />
             ) : null}
             {activePage === "appointments" ? (
-              <AppointmentsPage userId={userId} fullName={currentUser?.fullName} />
+              <AppointmentsPage
+                userId={userId}
+                fullName={currentUser?.fullName}
+                assessments={assessmentHistory}
+                onRemindersChanged={refreshReminders}
+              />
             ) : null}
             {activePage === "navigator" ? <CareNavigator /> : null}
             </div>

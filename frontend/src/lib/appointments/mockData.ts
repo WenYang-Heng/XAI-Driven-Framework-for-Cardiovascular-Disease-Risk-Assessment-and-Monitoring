@@ -2,7 +2,6 @@ import { addDays, format, parseISO, subDays } from "date-fns";
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import type {
   Appointment,
-  AppointmentMode,
   AppointmentStatus,
   Assignment,
   AvailabilityException,
@@ -28,38 +27,49 @@ export type MockState = {
 };
 
 const TIMEZONE = "Asia/Kuala_Lumpur";
-const DR_TAN = "demo-doctor-001";
-const DR_NAIR = "demo-doctor-002";
+const DOCTOR_PRIMARY = "demo-doctor-001";
+const DOCTOR_SECONDARY = "demo-doctor-002";
 
 const doctors: Doctor[] = [
   {
-    doctor_id: DR_TAN,
-    full_name: "Dr. Mei Ling Tan",
+    doctor_id: DOCTOR_PRIMARY,
+    full_name: "Dr. Jane Smith",
     specialty: "Cardiologist",
     clinic_name: "Universiti Malaya Medical Centre",
     clinic_address: "Jalan Profesor Diraja Ungku Aziz, Lembah Pantai, 59100 Kuala Lumpur",
-    modes: ["in_person", "video"],
     timezone: TIMEZONE,
   },
   {
-    doctor_id: DR_NAIR,
-    full_name: "Dr. Arjun Nair",
+    doctor_id: DOCTOR_SECONDARY,
+    full_name: "Dr. Demo Physician",
     specialty: "Preventive Cardiology",
     clinic_name: "CardioXAI Demo Wellness Centre",
     clinic_address: "Unit 5-2, 8 Jalan Sampel, 47800 Petaling Jaya",
-    modes: ["in_person"],
     timezone: TIMEZONE,
   },
 ];
 
 const patients: Patient[] = [
-  { patient_id: "demo-patient-001", full_name: "Alex Lim", risk_level: "high" },
-  { patient_id: "demo-patient-002", full_name: "Priya Kumar", risk_level: "moderate" },
-  { patient_id: "demo-patient-003", full_name: "Daniel Wong", risk_level: "low" },
-  { patient_id: "demo-patient-004", full_name: "Nur Aina Hassan", risk_level: "moderate" },
-  { patient_id: "demo-patient-005", full_name: "Kevin Ong", risk_level: "high" },
-  { patient_id: "demo-patient-006", full_name: "Siti Mariam Yusof", risk_level: "low" },
+  { patient_id: "demo-patient-001", full_name: "John Doe", risk_level: "high" },
+  { patient_id: "demo-patient-002", full_name: "Jane Smith", risk_level: "moderate" },
+  { patient_id: "demo-patient-003", full_name: "Michael Brown", risk_level: "low" },
+  { patient_id: "demo-patient-004", full_name: "Emily Davis", risk_level: "moderate" },
+  { patient_id: "demo-patient-005", full_name: "Ahmad Rahman", risk_level: "high" },
+  { patient_id: "demo-patient-006", full_name: "Siti Aminah", risk_level: "low" },
+  { patient_id: "demo-patient-007", full_name: "Wei Jie Lim", risk_level: "moderate" },
+  { patient_id: "demo-patient-008", full_name: "Priya Raj", risk_level: "low" },
+  { patient_id: "demo-patient-009", full_name: "David Wilson", risk_level: "high" },
+  { patient_id: "demo-patient-010", full_name: "Sarah Johnson", risk_level: "moderate" },
+  { patient_id: "demo-patient-011", full_name: "Hafiz Ismail", risk_level: "low" },
+  { patient_id: "demo-patient-012", full_name: "Mei Chen", risk_level: "moderate" },
+  { patient_id: "demo-patient-013", full_name: "Ravi Kumar", risk_level: "high" },
+  { patient_id: "demo-patient-014", full_name: "Olivia Martin", risk_level: "low" },
+  { patient_id: "demo-patient-015", full_name: "Daniel Lee", risk_level: "moderate" },
+  { patient_id: "demo-patient-016", full_name: "Nurul Huda", risk_level: "low" },
 ];
+
+/** Patients assigned to the primary demo doctor; the rest belong to the secondary demo doctor. */
+const PRIMARY_DOCTOR_PATIENTS = patients.slice(0, 14).map((patient) => patient.patient_id);
 
 const WEEKDAYS: Weekday[] = [1, 2, 3, 4, 5];
 
@@ -111,30 +121,74 @@ type SeedAppointment = {
   day: string;
   time: string;
   status: AppointmentStatus;
-  mode: AppointmentMode;
   reason: string;
   doctor_notes?: string;
   cancel_reason?: string;
 };
+
+const REASONS = [
+  "Follow-up on risk assessment",
+  "Blood pressure review",
+  "Cholesterol results discussion",
+  "Discuss action plan progress",
+  "Annual heart check",
+  "Exercise plan check-in",
+  "Diet and lifestyle review",
+  "General consultation",
+];
+
+// Start times per weekday pattern, inside the primary demo doctor's 09:00-12:00 and 14:00-17:00 hours, leaving free slots to book.
+const WEEKDAY_TIMES = [
+  ["09:00", "10:30", "14:00", "15:30"],
+  ["09:30", "11:00", "14:30", "16:00"],
+  ["10:00", "11:30", "15:00"],
+  ["09:00", "10:00", "14:30", "16:30"],
+  ["09:30", "11:30", "14:00", "15:00"],
+];
+const EVENING_TIMES = ["17:30", "18:30"];
+const SCHEDULE_DAYS_BEFORE = 10;
+const SCHEDULE_DAYS_AFTER = 12;
+
+/** A busy, deterministic schedule for the primary demo doctor around `today`: past sessions completed, future ones scheduled. */
+function tanSchedule(now: Date, today: string, dayOff: string, eveningClinic: string): SeedAppointment[] {
+  const seeds: SeedAppointment[] = [];
+  for (let offset = -SCHEDULE_DAYS_BEFORE; offset <= SCHEDULE_DAYS_AFTER; offset += 1) {
+    const day = shiftDate(today, offset);
+    const weekday = weekdayOf(day);
+    // Weekdays only: no sessions on Saturday or Sunday.
+    if (weekday === 0 || weekday === 6 || day === dayOff) continue;
+    const times = [...WEEKDAY_TIMES[(offset + SCHEDULE_DAYS_BEFORE) % WEEKDAY_TIMES.length], ...(day === eveningClinic ? EVENING_TIMES : [])];
+
+    times.forEach((time, slot) => {
+      const n = seeds.length;
+      const isPast = new Date(at(day, time)).getTime() < now.getTime();
+      const status: AppointmentStatus = isPast ? (n % 9 === 4 ? "no_show" : "completed") : n % 11 === 7 ? "cancelled" : "scheduled";
+      seeds.push({
+        doctor: DOCTOR_PRIMARY,
+        patient: PRIMARY_DOCTOR_PATIENTS[(n * 5) % PRIMARY_DOCTOR_PATIENTS.length], // 5 is coprime with 14, so every patient comes round evenly
+        day,
+        time,
+        status,
+        reason: REASONS[n % REASONS.length],
+        doctor_notes: status === "completed" && n % 4 === 0 ? "Reviewed progress. Continue the current plan and home monitoring." : undefined,
+        cancel_reason: status === "cancelled" ? "Patient unable to attend" : undefined,
+      });
+    });
+  }
+  return seeds;
+}
 
 export function createSeedData(now: Date): MockState {
   const today = formatInTimeZone(now, TIMEZONE, "yyyy-MM-dd");
   const nextMonday = shiftDate(today, (8 - weekdayOf(today)) % 7 || 7);
   const dayOff = shiftDate(nextMonday, 2);
   const eveningClinic = shiftDate(nextMonday, 3);
-  const skipDayOff = new Set([dayOff]);
   const createdAt = subDays(now, 14).toISOString();
 
   const seeds: SeedAppointment[] = [
-    { doctor: DR_TAN, patient: "demo-patient-001", day: businessDay(today, -5), time: "09:30", status: "completed", mode: "in_person", reason: "Blood pressure review", doctor_notes: "BP trending down. Continue home monitoring." },
-    { doctor: DR_TAN, patient: "demo-patient-002", day: businessDay(today, -3), time: "14:00", status: "no_show", mode: "video", reason: "Cholesterol results discussion" },
-    { doctor: DR_TAN, patient: "demo-patient-003", day: businessDay(today, -1), time: "10:00", status: "completed", mode: "in_person", reason: "Annual heart check" },
-    { doctor: DR_TAN, patient: "demo-patient-001", day: businessDay(today, 1, skipDayOff), time: "09:00", status: "scheduled", mode: "in_person", reason: "Follow-up on risk assessment" },
-    { doctor: DR_TAN, patient: "demo-patient-004", day: businessDay(today, 2, skipDayOff), time: "15:00", status: "scheduled", mode: "video", reason: "Discuss action plan progress" },
-    { doctor: DR_TAN, patient: "demo-patient-003", day: businessDay(today, 3, skipDayOff), time: "11:00", status: "cancelled", mode: "in_person", reason: "Exercise plan check-in", cancel_reason: "Travelling for work" },
-    { doctor: DR_TAN, patient: "demo-patient-002", day: businessDay(today, 6, skipDayOff), time: "10:30", status: "scheduled", mode: "in_person", reason: "Repeat cholesterol review" },
-    { doctor: DR_NAIR, patient: "demo-patient-006", day: businessDay(today, -2), time: "14:30", status: "completed", mode: "in_person", reason: "Lifestyle consultation" },
-    { doctor: DR_NAIR, patient: "demo-patient-005", day: businessDay(today, 2), time: "09:00", status: "scheduled", mode: "in_person", reason: "Chest discomfort follow-up" },
+    ...tanSchedule(now, today, dayOff, eveningClinic),
+    { doctor: DOCTOR_SECONDARY, patient: "demo-patient-016", day: businessDay(today, -2), time: "14:30", status: "completed", reason: "Lifestyle consultation" },
+    { doctor: DOCTOR_SECONDARY, patient: "demo-patient-015", day: businessDay(today, 2), time: "09:00", status: "scheduled", reason: "Chest discomfort follow-up" },
   ];
 
   const appointments: Appointment[] = seeds.map((seed, index) => ({
@@ -144,7 +198,6 @@ export function createSeedData(now: Date): MockState {
     starts_at: at(seed.day, seed.time),
     ends_at: new Date(new Date(at(seed.day, seed.time)).getTime() + 30 * 60_000).toISOString(),
     status: seed.status,
-    mode: seed.mode,
     reason: seed.reason,
     patient_notes: null,
     doctor_notes: seed.doctor_notes ?? null,
@@ -161,17 +214,17 @@ export function createSeedData(now: Date): MockState {
     patients,
     assignments: patients.map((patient, index) => ({
       patient_id: patient.patient_id,
-      doctor_id: index < 4 ? DR_TAN : DR_NAIR,
+      doctor_id: index < PRIMARY_DOCTOR_PATIENTS.length ? DOCTOR_PRIMARY : DOCTOR_SECONDARY,
       assigned_at: createdAt,
     })),
-    settings: [settingsFor(DR_TAN), settingsFor(DR_NAIR)],
+    settings: [settingsFor(DOCTOR_PRIMARY), settingsFor(DOCTOR_SECONDARY)],
     rules: [
-      ...weeklyRules(DR_TAN, [["09:00", "12:00"], ["14:00", "17:00"]], ["09:00", "12:00"]),
-      ...weeklyRules(DR_NAIR, [["08:30", "12:30"], ["14:00", "16:30"]], ["09:30", "12:30"]),
+      ...weeklyRules(DOCTOR_PRIMARY, [["09:00", "12:00"], ["14:00", "17:00"]], ["09:00", "12:00"]),
+      ...weeklyRules(DOCTOR_SECONDARY, [["08:30", "12:30"], ["14:00", "16:30"]], ["09:30", "12:30"]),
     ],
     exceptions: [
-      { exception_id: "demo-exception-001", doctor_id: DR_TAN, date: dayOff, kind: "unavailable", start_time: null, end_time: null, note: "Conference day" },
-      { exception_id: "demo-exception-002", doctor_id: DR_TAN, date: eveningClinic, kind: "extra", start_time: "17:00", end_time: "20:00", note: "Evening clinic" },
+      { exception_id: "demo-exception-001", doctor_id: DOCTOR_PRIMARY, date: dayOff, kind: "unavailable", start_time: null, end_time: null, note: "Conference day" },
+      { exception_id: "demo-exception-002", doctor_id: DOCTOR_PRIMARY, date: eveningClinic, kind: "extra", start_time: "17:00", end_time: "20:00", note: "Evening clinic" },
     ],
     appointments,
   };
