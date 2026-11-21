@@ -38,7 +38,16 @@ try:
 except Exception:  # pragma: no cover - optional dependency guard
     shap = None  # type: ignore[assignment]
 
-from app.schemas import NonDomainPredictionRequest, NonDomainPredictionResponse
+from app.schemas import (
+    NonDomainPredictionRequest,
+    NonDomainPredictionResponse,
+    NonDomainContribution,
+    NonDomainPathwayStep,
+    NonDomainSimulationChange,
+    NonDomainSimulationPoint,
+    NonDomainSimulationRequest,
+    NonDomainSimulationResponse,
+)
 from app.services.non_domain_dataset import DATASET_NAME, load_cardio_dataset
 
 
@@ -325,6 +334,206 @@ def predict_non_domain_risk(request: NonDomainPredictionRequest) -> NonDomainPre
     )
 
 
+# Modifiable inputs the what-if simulator may change. Blood pressure is treated as
+# one lever so systolic/diastolic stay consistent when applied on their own.
+SIMULATION_LEVERS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "blood_pressure": ("Blood pressure", ("systolic_bp", "diastolic_bp")),
+    "weight": ("Weight / BMI", ("weight_kg",)),
+    "cholesterol": ("Cholesterol level", ("cholesterol_category",)),
+    "glucose": ("Blood sugar level", ("glucose_category",)),
+    "smoking": ("Smoking status", ("smoking_status",)),
+    "activity": ("Physical activity", ("physical_activity",)),
+    "alcohol": ("Alcohol intake", ("alcohol_intake",)),
+}
+
+
+def simulate_non_domain_risk(request: NonDomainSimulationRequest) -> NonDomainSimulationResponse:
+    """Score a baseline and a what-if scenario with the same model.
+
+    Also scores each changed lever on its own (all other inputs kept at baseline)
+    so the UI can show which change moves the estimate most. Only SHAP is computed
+    for the scenario; LIME is skipped to keep interactive simulation fast.
+    """
+    model, metadata = _load_artifacts()
+    baseline_row, _, _ = _map_request_to_features(request.baseline, metadata)
+    scenario_row, _, scenario_missing = _map_request_to_features(request.scenario, metadata)
+
+    changed_levers = [
+        lever
+        for lever, (_, fields) in SIMULATION_LEVERS.items()
+        if any(getattr(request.baseline, field) != getattr(request.scenario, field) for field in fields)
+    ]
+    single_change_rows = []
+    for lever in changed_levers:
+        single = _apply_levers(request.baseline, request.scenario, [lever])
+        single_change_rows.append(_map_request_to_features(single, metadata)[0])
+
+    rows = pd.concat([baseline_row, scenario_row, *single_change_rows], ignore_index=True)
+    baseline_score, scenario_score, *single_scores = _scores(model, rows)
+
+    changes = [
+        NonDomainSimulationChange(
+            lever=lever,
+            label=SIMULATION_LEVERS[lever][0],
+            from_value=_describe_lever(lever, request.baseline),
+            to_value=_describe_lever(lever, request.scenario),
+            risk_score_alone=score,
+            risk_change_alone=round(score - baseline_score, 4),
+        )
+        for lever, score in zip(changed_levers, single_scores)
+    ]
+    changes.sort(key=lambda change: change.risk_change_alone)
+
+    pathway = _best_first_pathway(model, metadata, request, [change.lever for change in changes], baseline_score)
+    contributions, contribution_method = _signed_contributions(model, pd.concat([baseline_row, scenario_row], ignore_index=True), metadata)
+
+    try:
+        scenario_explanation = _shap_explanation(model, scenario_row, metadata)
+    except Exception as error:
+        scenario_explanation = _fallback_explanation(model, scenario_row, metadata)
+        scenario_explanation["fallback_reason"] = str(error)
+
+    return NonDomainSimulationResponse(
+        baseline=_simulation_point(baseline_score),
+        scenario=_simulation_point(scenario_score),
+        risk_change=round(scenario_score - baseline_score, 4),
+        changes=changes,
+        pathway=pathway,
+        contributions=contributions,
+        contribution_method=contribution_method,
+        risk_thresholds=dict(RISK_THRESHOLDS),
+        model_name=metadata.get("selected_model_name"),
+        scenario_explanation=scenario_explanation,
+        confidence_level=_confidence_level(scenario_missing),
+        missing_inputs=scenario_missing,
+        model_used="non_domain_cvd_model",
+        disclaimer="Projected scenarios are model estimates, not guaranteed outcomes or a medical diagnosis.",
+    )
+
+
+def _scores(model: Pipeline, rows: pd.DataFrame) -> list[float]:
+    return [round(max(0.0, min(1.0, float(p))), 4) for p in model.predict_proba(rows)[:, 1]]
+
+
+def _apply_levers(
+    baseline: NonDomainPredictionRequest,
+    scenario: NonDomainPredictionRequest,
+    levers: list[str],
+) -> NonDomainPredictionRequest:
+    update = {field: getattr(scenario, field) for lever in levers for field in SIMULATION_LEVERS[lever][1]}
+    return baseline.model_copy(update=update)
+
+
+def _best_first_pathway(
+    model: Pipeline,
+    metadata: dict[str, Any],
+    request: NonDomainSimulationRequest,
+    ordered_levers: list[str],
+    baseline_score: float,
+) -> list[NonDomainPathwayStep]:
+    """Apply changes one at a time, largest single-change reduction first, re-scoring after each.
+
+    Each step is scored by the model rather than summing single-change effects, because
+    the model weighs factors together and individual effects are not additive.
+    """
+    if not ordered_levers:
+        return []
+    rows = [
+        _map_request_to_features(_apply_levers(request.baseline, request.scenario, ordered_levers[: index + 1]), metadata)[0]
+        for index in range(len(ordered_levers))
+    ]
+    scores = _scores(model, pd.concat(rows, ignore_index=True))
+    steps = []
+    previous = baseline_score
+    for lever, score in zip(ordered_levers, scores):
+        steps.append(
+            NonDomainPathwayStep(
+                lever=lever,
+                label=SIMULATION_LEVERS[lever][0],
+                risk_score=score,
+                risk_percentage=round(score * 100, 1),
+                risk_change=round(score - previous, 4),
+            )
+        )
+        previous = score
+    return steps
+
+
+def _signed_contributions(
+    model: Pipeline,
+    rows: pd.DataFrame,
+    metadata: dict[str, Any],
+) -> tuple[list[NonDomainContribution], str | None]:
+    """Signed per-factor contributions for the baseline (row 0) and scenario (row 1).
+
+    Tree models use SHAP TreeExplainer. Linear models use coefficient x standardised input,
+    which equals linear SHAP against the training mean. Other models return no contributions.
+    """
+    feature_columns = list(metadata["feature_columns"])
+    classifier = model.named_steps["classifier"]
+    method: str | None = None
+    try:
+        if shap is not None and not hasattr(classifier, "coef_"):
+            transformed = model.named_steps["imputer"].transform(rows)
+            values = np.asarray(shap.TreeExplainer(classifier)(transformed).values)
+            if values.ndim == 3:
+                values = values[:, :, -1]
+            method = "SHAP"
+        elif hasattr(classifier, "coef_"):
+            transformed = model[:-1].transform(rows)
+            values = np.asarray(transformed) * np.asarray(classifier.coef_[0])
+            # Standardised inputs are centred on the training mean, so coef x input is linear SHAP.
+            method = "LINEAR_SHAP" if "scaler" in model.named_steps else "COEFFICIENT"
+        else:
+            return [], None
+    except Exception:
+        return [], None
+
+    baseline = _group_signed(feature_columns, values[0])
+    scenario = _group_signed(feature_columns, values[1])
+    contributions = [
+        NonDomainContribution(label=label, baseline=round(baseline[label], 4), scenario=round(scenario[label], 4))
+        for label in baseline
+    ]
+    contributions.sort(key=lambda item: max(abs(item.baseline), abs(item.scenario)), reverse=True)
+    return contributions, method
+
+
+def _group_signed(feature_columns: list[str], values: np.ndarray) -> dict[str, float]:
+    grouped: dict[str, float] = {}
+    for feature, value in zip(feature_columns, values, strict=False):
+        label = FACTOR_GROUP_LABELS.get(feature, FEATURE_LABELS.get(feature, feature))
+        grouped[label] = grouped.get(label, 0.0) + float(value)
+    return grouped
+
+
+def _simulation_point(score: float) -> NonDomainSimulationPoint:
+    return NonDomainSimulationPoint(
+        risk_score=score,
+        risk_percentage=round(score * 100, 1),
+        risk_category=_risk_category(score),
+    )
+
+
+def _describe_lever(lever: str, request: NonDomainPredictionRequest) -> str:
+    if lever == "blood_pressure":
+        return f"{request.systolic_bp:g}/{request.diastolic_bp:g} mmHg"
+    if lever == "weight":
+        bmi = request.weight_kg / ((request.height_cm / 100.0) ** 2)
+        return f"{request.weight_kg:g} kg (BMI {bmi:.1f})"
+    if lever == "cholesterol":
+        return request.cholesterol_category.replace("_", " ")
+    if lever == "glucose":
+        return request.glucose_category.replace("_", " ")
+    if lever == "smoking":
+        return "smoker" if request.smoking_status == "yes" else "non-smoker"
+    if lever == "activity":
+        return "active" if request.physical_activity == "yes" else "not active"
+    if lever == "alcohol":
+        return "drinks alcohol" if request.alcohol_intake == "yes" else "no alcohol"
+    return ""
+
+
 def _map_request_to_features(
     request: NonDomainPredictionRequest,
     metadata: dict[str, Any],
@@ -376,10 +585,13 @@ def _confidence_level(missing_inputs: list[str]) -> str:
     return "high"
 
 
+RISK_THRESHOLDS = {"moderate": 0.31, "high": 0.71}
+
+
 def _risk_category(score: float) -> str:
-    if score >= 0.71:
+    if score >= RISK_THRESHOLDS["high"]:
         return "high"
-    if score >= 0.31:
+    if score >= RISK_THRESHOLDS["moderate"]:
         return "moderate"
     return "low"
 

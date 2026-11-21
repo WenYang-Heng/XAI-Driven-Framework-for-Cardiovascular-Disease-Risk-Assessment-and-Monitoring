@@ -4,7 +4,16 @@ from typing import Any
 import httpx
 from fastapi import UploadFile
 
-from app.models import BatchPredictionResponse, ModelMetricsListResponse, ModelMetricsResponse, PatientAssessmentPrediction, PatientAssessmentRequest, PredictionResponse
+from app.models import (
+    BatchPredictionResponse,
+    ModelMetricsListResponse,
+    ModelMetricsResponse,
+    PatientAssessmentPrediction,
+    PatientAssessmentRequest,
+    PatientSimulationRequest,
+    PatientSimulationResponse,
+    PredictionResponse,
+)
 
 
 SERVER_ML_BASE_URL = os.getenv("SERVER_ML_BASE_URL", "http://localhost:8001").rstrip("/")
@@ -79,6 +88,42 @@ async def predict_non_domain_patient_risk(request: PatientAssessmentRequest) -> 
         estimated_inputs=estimated_inputs,
         missing_inputs=missing_inputs,
         explanation=structured_explanation,
+    )
+
+
+async def simulate_non_domain_patient_risk(request: PatientSimulationRequest) -> PatientSimulationResponse:
+    baseline_payload, _, _ = _non_domain_payload(request.baseline)
+    scenario_payload, _, locally_missing = _non_domain_payload(request.scenario)
+    async with httpx.AsyncClient(timeout=60) as client:
+        response = await client.post(
+            f"{SERVER_ML_BASE_URL}/predict/non-domain/simulate",
+            json={"baseline": baseline_payload, "scenario": scenario_payload},
+        )
+        response.raise_for_status()
+        data = response.json()
+
+    missing_inputs = sorted(set(data.get("missing_inputs", []) + locally_missing))
+    confidence_level = data.get("confidence_level", "medium")
+    if len(missing_inputs) >= 3:
+        confidence_level = "low"
+    elif missing_inputs and confidence_level == "high":
+        confidence_level = "medium"
+
+    return PatientSimulationResponse(
+        prediction_source="ml_model",
+        baseline=data["baseline"],
+        scenario=data["scenario"],
+        risk_change=data["risk_change"],
+        changes=data.get("changes", []),
+        pathway=data.get("pathway", []),
+        contributions=data.get("contributions", []),
+        contribution_method=data.get("contribution_method"),
+        risk_thresholds=data.get("risk_thresholds", {}),
+        model_name=data.get("model_name"),
+        scenario_top_factors=(data.get("scenario_explanation") or {}).get("top_factors", []),
+        confidence_level=confidence_level,
+        missing_inputs=missing_inputs,
+        disclaimer=data.get("disclaimer", "Projected scenarios are estimates, not a medical diagnosis."),
     )
 
 

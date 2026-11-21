@@ -144,6 +144,107 @@ def test_non_domain_predict_returns_patient_friendly_response(monkeypatch):
     assert response.json()["explanation"]["top_factors"][0]["user_friendly_label"] == "Systolic blood pressure"
 
 
+def test_non_domain_simulation_scores_baseline_scenario_and_each_change(monkeypatch):
+    import numpy as np
+    from sklearn.impute import SimpleImputer
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import Pipeline
+
+    from app.services import non_domain_model
+
+    feature_columns = ["age_years", "gender", "bmi", "ap_hi", "ap_lo", "cholesterol", "gluc", "smoke", "active", "alco"]
+    rng = np.random.default_rng(0)
+    features = pd.DataFrame(
+        {
+            "age_years": rng.integers(30, 70, 400),
+            "gender": rng.integers(1, 3, 400),
+            "bmi": rng.uniform(18, 38, 400),
+            "ap_hi": rng.uniform(100, 180, 400),
+            "ap_lo": rng.uniform(60, 110, 400),
+            "cholesterol": rng.integers(1, 4, 400),
+            "gluc": rng.integers(1, 4, 400),
+            "smoke": rng.integers(0, 2, 400),
+            "active": rng.integers(0, 2, 400),
+            "alco": rng.integers(0, 2, 400),
+        }
+    )
+    logits = 0.06 * (features["ap_hi"] - 130) + 1.2 * features["smoke"] - 0.8 * features["active"]
+    labels = (logits + rng.normal(0, 0.5, 400) > 0).astype(int)
+    model = Pipeline([("imputer", SimpleImputer()), ("classifier", LogisticRegression(max_iter=2000))])
+    model.fit(features[feature_columns], labels)
+    monkeypatch.setattr(non_domain_model, "_load_artifacts", lambda: (model, {"feature_columns": feature_columns}))
+
+    baseline = {**_non_domain_payload(), "systolic_bp": 160, "diastolic_bp": 95, "smoking_status": "yes", "physical_activity": "no"}
+    scenario = {**baseline, "systolic_bp": 120, "diastolic_bp": 80, "smoking_status": "no"}
+
+    response = client.post("/predict/non-domain/simulate", json={"baseline": baseline, "scenario": scenario})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["scenario"]["risk_score"] < body["baseline"]["risk_score"]
+    assert body["risk_change"] < 0
+    levers = {change["lever"]: change for change in body["changes"]}
+    assert set(levers) == {"blood_pressure", "smoking"}
+    assert levers["blood_pressure"]["from_value"] == "160/95 mmHg"
+    assert all(change["risk_change_alone"] < 0 for change in body["changes"])
+    assert body["scenario_explanation"]["top_factors"]
+
+    # Best-first pathway: same order as the single-change ranking, re-scored cumulatively,
+    # ending exactly at the scenario score.
+    pathway = body["pathway"]
+    assert [step["lever"] for step in pathway] == [change["lever"] for change in body["changes"]]
+    assert pathway[0]["risk_score"] == body["changes"][0]["risk_score_alone"]
+    assert pathway[-1]["risk_score"] == body["scenario"]["risk_score"]
+    running = body["baseline"]["risk_score"]
+    for step in pathway:
+        assert abs(step["risk_change"] - (step["risk_score"] - running)) < 1e-3
+        running = step["risk_score"]
+
+    assert body["risk_thresholds"] == {"moderate": 0.31, "high": 0.71}
+    contributions = {item["label"]: item for item in body["contributions"]}
+    assert body["contribution_method"] == "COEFFICIENT"
+    assert contributions["Smoking status"]["scenario"] < contributions["Smoking status"]["baseline"]
+
+
+def test_non_domain_simulation_pathway_is_empty_without_changes(monkeypatch):
+    import numpy as np
+    from sklearn.impute import SimpleImputer
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import StandardScaler
+
+    from app.services import non_domain_model
+
+    feature_columns = ["age_years", "gender", "bmi", "ap_hi", "ap_lo", "cholesterol", "gluc", "smoke", "active", "alco"]
+    rng = np.random.default_rng(1)
+    features = pd.DataFrame({column: rng.uniform(0, 1, 200) for column in feature_columns})
+    labels = (features["smoke"] + rng.normal(0, 0.2, 200) > 0.5).astype(int)
+    model = Pipeline(
+        [("imputer", SimpleImputer()), ("scaler", StandardScaler()), ("classifier", LogisticRegression())]
+    )
+    model.fit(features[feature_columns], labels)
+    monkeypatch.setattr(non_domain_model, "_load_artifacts", lambda: (model, {"feature_columns": feature_columns}))
+
+    payload = _non_domain_payload()
+    response = client.post("/predict/non-domain/simulate", json={"baseline": payload, "scenario": payload})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["changes"] == []
+    assert body["pathway"] == []
+    assert body["contribution_method"] == "LINEAR_SHAP"
+    assert all(item["baseline"] == item["scenario"] for item in body["contributions"])
+
+
+def test_non_domain_simulation_rejects_changing_fixed_inputs():
+    baseline = _non_domain_payload()
+    scenario = {**baseline, "age": 30}
+
+    response = client.post("/predict/non-domain/simulate", json={"baseline": baseline, "scenario": scenario})
+
+    assert response.status_code == 422
+
+
 def test_model_metrics_returns_metrics(monkeypatch):
     from app.routers import predict
 
