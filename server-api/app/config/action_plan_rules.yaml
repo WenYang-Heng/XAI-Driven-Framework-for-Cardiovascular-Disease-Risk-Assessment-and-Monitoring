@@ -1,0 +1,160 @@
+# Deterministic limits for action plans. The AI only personalises inside these limits, and
+# services/action_plan_quality.py rejects any item that breaks them.
+#
+# Every number lives here (not in Python) with its source. "Prototype design choice" means the value is a
+# product decision, not a clinical threshold; "TODO(cpg)" means the indexed Malaysian Hypertension CPG 2018
+# does not state it and it must be confirmed before production use.
+
+exercise:
+  # Weekly volume the plan builds towards.
+  weekly_target_minutes: 150
+  weekly_target_source: "Malaysian Hypertension CPG 2018, p.40, 4.4 Regular Physical Activity"
+
+  # Maximum sessions per week, by readiness.  # verify
+  max_sessions_per_week:
+    start_small: 3
+    somewhat_ready: 5
+    very_ready: 6
+  max_sessions_source: "Prototype design choice: fewer sessions for people starting small"
+
+  # Maximum minutes per session, by the time the user said they have each day.  # verify
+  max_minutes_per_session:
+    "5-10": 10
+    "15-20": 20
+    "30+": 45
+  max_minutes_source: "Prototype design choice: sessions fit the daily time the user chose"
+
+  # Intensity by readiness, described with the talk test. Heart-rate numbers are never used.  # verify
+  intensity_by_readiness:
+    start_small: light_to_moderate
+    somewhat_ready: moderate
+    very_ready: moderate
+  intensity_descriptions:
+    light: "an easy pace: you can talk and sing comfortably"
+    light_to_moderate: "a comfortable pace that builds to brisk: you can still talk in full sentences"
+    moderate: "a brisk pace: you can talk, but not sing"
+  intensity_source: "General talk-test guidance; not in the indexed CPG"  # TODO(cpg)
+
+  # Restricted exercise: light activity only, plus a habits item to discuss activity with a doctor.
+  restricted:
+    risk_categories: [high]
+    source: "Prototype design choice: light activity only at a high estimated risk"  # verify
+  restricted_description: "Your overall estimate is high, so activity stays light until a doctor advises otherwise."
+
+  # Very high blood pressure: NO exercise actions; a high-priority "see your doctor soon" habit instead.
+  # PROXY: Table 3-E gives 180/110 as the band needing evaluation "within one week". The indexed CPG has no
+  # exercise-specific threshold.  # TODO(cpg) confirm an exercise-specific BP threshold  # verify
+  no_exercise:
+    systolic_at_or_above: 180
+    diastolic_at_or_above: 110
+    source: "Malaysian Hypertension CPG 2018, p.38, Table 3-E (proxy, see TODO)"
+  no_exercise_description: "Your blood pressure reading is very high, so there are no exercise actions for now. See a doctor soon; they can tell you when it is safe to start."
+  # Activity instructions not allowed in any action's target or first step when exercise is off.
+  no_exercise_disallowed_terms: [walk, walks, walking, jog, jogging, run, running, cycle, cycling, swim, swimming, stairs, workout, workouts, stretch, stretching, aerobics, dance, dancing, gym, exercise, exercises]
+
+  # Pre-exercise safety questions in the questionnaire (yes/no). Any "yes" -> restricted (light activity only)
+  # and a banner asking the user to see a doctor before starting new exercise.
+  screening:
+    questions: [chest_pain, fainting, breathlessness, palpitations, heart_disease_or_stroke, advised_no_exercise]
+    source: "Prototype pre-exercise screening (questions in the style of the PAR-Q+); not in the indexed CPG"  # verify
+  screening_description: "You answered yes to a health question, so activity stays light. Please see a doctor before starting new exercise."
+  # Words that mean more than light activity; not allowed in exercise items when restricted.
+  restricted_disallowed_terms: [brisk, jog, jogging, run, running, vigorous, hiit, sprint, sprinting, intense, high-intensity, uphill, skipping, hiking]
+
+  # Heart-rate targets are never allowed (we have no clinical basis to set them).
+  heart_rate_patterns: ['\bbpm\b', 'beats per minute', 'heart rate', 'max(?:imum)? heart', '% of (?:your )?max']
+
+diet:
+  # Terms that must not appear in diet items for each diet (English + Malay, matched as whole words).  # verify
+  forbidden_terms:
+    halal: [pork, lard, babi, bacon, ham, char siew, char siu, alcohol, arak, wine, beer, rum, mirin, liquor, sake, khinzir]
+    vegetarian: [meat, chicken, ayam, beef, daging, mutton, lamb, kambing, pork, fish, ikan, prawn, prawns, udang, shrimp, anchovy, anchovies, ikan bilis, belacan, budu, fish sauce, cincalok, oyster sauce, sotong, squid, crab, ketam, cockles, kerang]
+  # What diet items should focus on, by flagged factor.
+  focus_by_factor:
+    blood_pressure: sodium
+    cholesterol: saturated fat
+    glucose: added sugar
+    weight: portion size
+  focus_source: "Malaysian Hypertension CPG 2018, p.40-41, 4.5 Healthy Eating and 4.9 Healthy living"
+
+habits:
+  # Habits items the plan must contain when the factor is flagged (factor key -> requirement name).
+  required:
+    high_risk: follow_up_visit
+    activity_safety: discuss_activity_with_doctor
+    bp_urgent: urgent_bp_review
+    blood_pressure: home_bp_check
+    smoking: quit_smoking_support
+    # Only when the user says they take prescribed medicine for BP, cholesterol or diabetes. Fixed template
+    # (template_id medicine_adherence); the AI never writes it.
+    medicine_adherence: take_medicines_as_prescribed
+  required_source: "Malaysian Hypertension CPG 2018, p.32 (home BP), p.38 (follow-up), p.40 (smoking)"
+
+plan:
+  max_items: 6
+  items_per_pillar_min: 1
+  start_small_items_per_pillar: 1
+
+alcohol:
+  # "People who drink are advised to limit alcohol consumption to < two drinks per day."  # verify
+  limit_drinks_per_day: 2
+  source: "Malaysian Hypertension CPG 2018, p.40, 4.3 Alcohol Consumption"
+  # Alcohol is never recommended for heart benefit (the CVD Prevention CPG's J-curve passage is not advice).
+
+lifestyle:
+  # Everyday topics offered after the flagged risk factors, in this order, when a plan has room.
+  # They are not risk drivers. Each fallback template cites the page given in its source.
+  order: [healthy_plate, strength, sleep, stress, sitting, fish]
+  healthy_plate:
+    source: "Malaysian CVD Prevention CPG 2017, p.69, 8.1.3.5 #QuarterQuarterHalf; p.62, 8.1.2.1 Whole Grains"
+  strength:
+    days_per_week: 2  # verify ("strength training 2 to 3 times per week")
+    # Contraindication listed for strength training: uncontrolled BP >= 160/100.  # verify
+    not_if_systolic_at_or_above: 160
+    not_if_diastolic_at_or_above: 100
+    source: "Malaysian CVD Prevention CPG 2017, p.73 (8.2 Physical activity) and p.80 (8.4.1.1)"
+  sleep:
+    hours_min: 7  # verify
+    hours_max: 9  # verify
+    source: "Malaysian CVD Prevention CPG 2017, p.45-46, 6.5 Sleep Disorders"
+  stress:
+    minutes_per_day: 5  # verify (prototype design choice; the CPG gives no duration)
+    source: "Malaysian CVD Prevention CPG 2017, p.47, 6.6 Psychosocial Factors; Hypertension CPG 2018, p.40, 4.7"
+  sitting:
+    break_every_minutes: 30  # verify (prototype design choice; the CPG gives no interval)
+    source: "Malaysian CVD Prevention CPG 2017, p.37, 5.2.3 Physical Inactivity; p.74"
+  fish:
+    servings_per_week: 2  # verify ("at least 2-4 servings a week")
+    source: "Malaysian CVD Prevention CPG 2017, p.65, 8.1.2.6 Fish"
+
+barriers:
+  # Every barrier the user picks must be addressed by at least one action: the action is tagged "Helps with"
+  # that barrier and its barrier plan must contain the tactic (one of `keywords`, checked by
+  # action_plan_quality). `tactic` is the hand-written sentence added when no action covers the barrier.
+  busy:
+    tactic: "Short on time? Do the smallest version and attach it to something you already do, like after lunch."
+    keywords: [routine, smallest, short, quick, after, before, while, already do, minutes]
+  low_energy:
+    tactic: "Low on energy? Pick the easiest example and do it at the time of day you usually feel best."
+    keywords: [easiest, easy, gentle, feel best, energy, rest, slowly]
+  cost:
+    tactic: "Watching costs? Walking, home cooking and the free BP machines at pharmacies cost little or nothing."
+    keywords: [free, low-cost, cheap, cheaper, cost, costs, budget, little or nothing, at home]
+  forgetful:
+    tactic: "Tend to forget? Use Remind me on this action to get a reminder at a set time."
+    keywords: [remind, reminder, reminders, alarm, phone, calendar, note, routine]
+    # The app sets a reminder for each repeating action right after the plan is made (user can remove it).
+    reminders_on_by_default: true
+  motivation:
+    tactic: "Losing motivation? Track it each day and tell a friend or family member your goal."
+    keywords: [track, friend, family, partner, reward, buddy, together, progress, goal]
+  source: "Prototype design choice: one practical tactic per barrier"
+
+
+reassessment:
+  # Months until the next risk assessment, by risk tier (shown on the plan, with a "Remind me").  # verify
+  interval_months:
+    low: 12
+    moderate: 6
+    high: 3
+  source: "Prototype design choice: the CVD Prevention CPG 2017 (p.30) advises review 'at regular intervals' without a fixed interval"  # verify
