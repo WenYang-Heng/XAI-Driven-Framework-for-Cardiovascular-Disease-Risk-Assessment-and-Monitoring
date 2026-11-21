@@ -7,17 +7,16 @@ import {
   ClipboardList,
   HeartPulse,
   LogOut,
-  MessageCircle,
   TrendingDown,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Card, CardHeader } from "../../components/ui/Card";
 import { API_BASE_URL } from "../domain-expert/constants";
 import { ActionPlanPage } from "./action-plan/ActionPlanPage";
 import { AppointmentsPage } from "./appointments/AppointmentsPage";
 import { AssessmentHistoryPage, type AssessmentHistoryItem, type PatientExplanation, type XaiTopFactor } from "./assessment-history/AssessmentHistoryPage";
+import type { AssessmentForm } from "./assessment/assessmentModel";
 import { RiskAssessment as PatientRiskAssessment } from "./assessment/RiskAssessment";
 import { ChatbotContextProvider, useChatbotContext, type ChatbotPageContext } from "./chatbot/ChatbotContext";
 import { VirtualCareChatbot } from "./chatbot/VirtualCareChatbot";
@@ -35,7 +34,6 @@ type PatientTab =
   | "navigator";
 
 type StatusTone = "green" | "amber" | "red";
-type BadgeTone = "green" | "amber" | "red" | "slate" | "cyan" | "purple";
 
 type RiskCategory = {
   label: string;
@@ -59,26 +57,6 @@ type RiskFactor = {
   supportingMethod?: string;
   consistencyNote?: string;
   direction?: "increased_risk" | "decreased_risk";
-};
-
-type AssessmentForm = {
-  age: number;
-  sex: "female" | "male";
-  heightCm: number;
-  bpInputType: "exact" | "category" | "unknown";
-  systolicBp: number;
-  diastolicBp: number;
-  bpCategory: "normal" | "above_normal" | "well_above_normal";
-  cholesterolInputType: "exact" | "category" | "unknown";
-  cholesterol: number;
-  cholesterolCategory: "normal" | "above_normal" | "well_above_normal";
-  glucoseInputType: "exact" | "category" | "unknown";
-  glucose: number;
-  glucoseCategory: "normal" | "above_normal" | "well_above_normal";
-  smoking: "no" | "yes";
-  activity: "no" | "yes";
-  weightKg: number;
-  alcoholIntake: "yes" | "no";
 };
 
 type PatientPrediction = {
@@ -139,6 +117,13 @@ function riskCategory(score: number): RiskCategory {
   if (score <= 30) return { label: "Low Risk", tone: "green" };
   if (score <= 70) return { label: "Moderate Risk", tone: "amber" };
   return { label: "High Risk", tone: "red" };
+}
+
+/** The model decides the band (the FasterRisk score and the older models use different cut-offs). */
+function categoryFromLevel(level: "low" | "moderate" | "high"): RiskCategory {
+  if (level === "high") return { label: "High Risk", tone: "red" };
+  if (level === "moderate") return { label: "Moderate Risk", tone: "amber" };
+  return { label: "Low Risk", tone: "green" };
 }
 
 function calculateDemoRisk(form: AssessmentForm) {
@@ -265,7 +250,7 @@ function buildSavedRiskFactors(explanation: PatientExplanation | undefined, fall
   }
 
   const mappedFactors: RiskFactor[] = usableMessages
-    .map((message) => {
+    .map((message): RiskFactor => {
       const name = factorNameFromPlainLanguage(message);
       return {
         name,
@@ -302,11 +287,11 @@ function xaiFactorToRiskFactor(
   const displayMethod = method ? methodLabelForXai(method) : "XAI";
   return {
     name,
-    type: factor.feature === "age_years" ? "Non-modifiable" : "Modifiable",
+    type: factor.modifiable === false || factor.feature === "age_years" ? "Non-modifiable" : "Modifiable",
     impact: `${displayMethod} factor`,
     description: factor.plain_language,
     action: actionFromFactorName(name),
-    importance: importancePercent(factor),
+    importance: method === "SCORE_CARD" ? undefined : importancePercent(factor),
     method: displayMethod,
     supportingMethod,
     consistencyNote,
@@ -329,6 +314,7 @@ function methodLabelForXai(method: string) {
   if (method === "FEATURE_IMPORTANCE") return "Feature importance";
   if (method === "COEFFICIENT") return "Model coefficient";
   if (method === "FALLBACK") return "Model fallback";
+  if (method === "SCORE_CARD") return "Risk score";
   return method;
 }
 
@@ -394,6 +380,8 @@ function formToPatientAssessmentPayload(form: AssessmentForm, userId: string) {
     glucose_category: form.glucoseCategory,
     diabetes_history: "unsure",
     smoking_status: form.smoking,
+    cigarettes_per_day: form.smoking === "yes" ? form.cigarettesPerDay : null,
+    diagnosed_hypertension: form.diagnosedHypertension,
     activity_level: form.activity === "yes" ? "high" : "low",
     weight: form.weightKg,
     weight_category: "unsure",
@@ -410,6 +398,7 @@ function createAssessmentDraft(): AssessmentForm {
     systolicBp: 120,
     diastolicBp: 80,
     bpCategory: "normal",
+    diagnosedHypertension: "no",
     cholesterolInputType: "category",
     cholesterol: 180,
     cholesterolCategory: "normal",
@@ -417,6 +406,7 @@ function createAssessmentDraft(): AssessmentForm {
     glucose: 95,
     glucoseCategory: "normal",
     smoking: "no",
+    cigarettesPerDay: "under_10",
     activity: "yes",
     weightKg: 70,
     alcoholIntake: "no",
@@ -479,6 +469,9 @@ function historyItemToAssessmentForm(item: AssessmentHistoryItem): AssessmentFor
     glucose: Number(item.glucose ?? draft.glucose),
     glucoseCategory: normalizeCategory(item.glucose_category, draft.glucoseCategory),
     smoking: normalizeYesNo(item.smoking_status, draft.smoking),
+    cigarettesPerDay: item.cigarettes_per_day === "10_or_more" ? "10_or_more" : "under_10",
+    diagnosedHypertension:
+      item.diagnosed_hypertension === "yes" || item.diagnosed_hypertension === "no" ? item.diagnosed_hypertension : "unsure",
     activity: normalizeYesNo(item.activity_level, draft.activity),
     alcoholIntake: normalizeYesNo(item.alcohol_intake, draft.alcoholIntake),
   };
@@ -527,7 +520,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
     [formRiskFactors, latestPrediction],
   );
 
-  const currentCategory = riskCategory(currentRisk);
+  const currentCategory = latestPrediction ? categoryFromLevel(latestPrediction.risk_level) : riskCategory(currentRisk);
   const chatbotPageContext = useMemo<ChatbotPageContext>(() => {
     const topFactors = personalizedRiskFactors.map((factor) => factor.name);
 
@@ -790,8 +783,6 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
             {activePage === "risk" ? (
               <AssessmentHistoryPage
                 items={assessmentHistory}
-                currentRisk={currentRisk}
-                currentCategory={currentCategory}
                 selectedAssessmentId={latestAssessmentId}
                 hasAssessment={hasAssessment}
                 isAssessmentHistoryLoading={isAssessmentHistoryLoading}
@@ -803,8 +794,6 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
             ) : null}
             {activePage === "action" ? (
               <ActionPlanPage
-                currentCategory={currentCategory}
-                riskFactors={personalizedRiskFactors}
                 userId={userId}
                 assessmentId={latestAssessmentId ?? assessmentHistory[0]?.assessment_id ?? null}
                 reminders={reminders}
@@ -930,162 +919,6 @@ function TopBar({
   );
 }
 
-function RiskExplorer({
-  currentRisk,
-  currentCategory,
-  hasAssessment,
-  isAssessmentHistoryLoading,
-  riskFactors,
-  onStartAssessment,
-}: {
-  currentRisk: number;
-  currentCategory: RiskCategory;
-  hasAssessment: boolean;
-  isAssessmentHistoryLoading: boolean;
-  riskFactors: RiskFactor[];
-  onStartAssessment: () => void;
-}) {
-  if (isAssessmentHistoryLoading) {
-    return (
-      <section className="grid gap-6">
-        <Card className="p-6">
-          <div className="grid gap-4 md:grid-cols-[1fr_auto] md:items-center">
-            <div>
-              <p className="text-sm font-semibold text-cyan-700">Risk Explorer</p>
-              <h2 className="mt-2 text-2xl font-bold tracking-tight text-slate-950">
-                Loading your latest assessment
-              </h2>
-              <p className="mt-3 leading-7 text-slate-600">
-                Checking your saved assessment history before showing your result.
-              </p>
-            </div>
-            <div className="h-10 w-10 animate-spin rounded-full border-4 border-cyan-100 border-t-cyan-600" />
-          </div>
-        </Card>
-      </section>
-    );
-  }
-
-  if (!hasAssessment) {
-    return (
-      <section className="grid gap-6">
-        <SectionTitle
-          label="Risk Explorer"
-          title="Start with your CVD risk assessment"
-          description="Complete the guided assessment first. Your estimated risk result and explanation will appear here after submission."
-        />
-        <Card className="grid gap-4 p-6 md:grid-cols-[1fr_auto] md:items-center">
-          <div>
-            <h3 className="text-xl font-bold tracking-tight text-slate-950">No risk result yet</h3>
-            <p className="mt-2 leading-7 text-slate-600">
-              Complete the guided intake so the platform can estimate risk and explain the top contributing factors in simple language.
-            </p>
-          </div>
-          <Button onClick={onStartAssessment}>
-            Start assessment
-            <ArrowRight className="h-4 w-4" />
-          </Button>
-        </Card>
-      </section>
-    );
-  }
-
-  return (
-    <section className="grid gap-6">
-      <SectionTitle
-        label="Risk Explorer"
-        title="Understand your risk result"
-        description="This page explains the risk score, risk category, and top contributing factors using non-technical language."
-      />
-
-      <div className="grid gap-6 xl:grid-cols-[0.85fr_1.4fr]">
-        <Card className="grid justify-items-center gap-4 p-6 text-center">
-          <RiskGauge value={currentRisk} label={currentCategory.label} size="large" />
-          <StatusBadge tone={currentCategory.tone}>{currentCategory.label}</StatusBadge>
-          <p className="leading-7 text-slate-600">
-            A moderate score means your estimated risk is not the lowest category, but several contributing factors may be improved through lifestyle changes and regular monitoring.
-          </p>
-          <Notice tone="warning">
-            Consult a healthcare professional if you are worried about your result or experience symptoms.
-          </Notice>
-        </Card>
-
-        <TopRiskFactors factors={riskFactors} />
-      </div>
-    </section>
-  );
-}
-
-function TopRiskFactors({
-  compact = false,
-  factors = riskFactors,
-}: {
-  compact?: boolean;
-  factors?: RiskFactor[];
-}) {
-  return (
-    <Card className="p-6">
-      <div className="mb-5 flex items-start justify-between gap-4">
-        <CardHeader
-          title="Top contributing factors"
-          subtitle="Model explanation from the latest saved assessment"
-        />
-        {compact ? <Button variant="ghost">Details</Button> : null}
-      </div>
-
-      <div className="grid gap-4">
-        {factors.map((factor) => (
-          <article key={factor.name} className="rounded-[20px] border border-slate-200 bg-white p-4">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h3 className="font-bold tracking-tight text-slate-900">{factor.name}</h3>
-                <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-slate-400">
-                  {factor.impact}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {factor.direction ? (
-                  <Tag tone={factor.direction === "increased_risk" ? "amber" : "green"}>
-                    {factor.direction === "increased_risk" ? "Increased risk" : "Lowered risk"}
-                  </Tag>
-                ) : null}
-                <Tag tone={factor.type === "Modifiable" ? "green" : "slate"}>{factor.type}</Tag>
-              </div>
-            </div>
-            {typeof factor.importance === "number" ? (
-              <div className="mt-3">
-                <div className="mb-1 flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-slate-400">
-                  <span>
-                    {factor.method ?? "XAI"}
-                    {factor.supportingMethod ? ` + ${factor.supportingMethod}` : ""} importance
-                  </span>
-                  <span>{factor.importance}%</span>
-                </div>
-                <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-                  <div className="h-full rounded-full bg-cyan-600" style={{ width: `${Math.min(100, Math.max(0, factor.importance))}%` }} />
-                </div>
-              </div>
-            ) : null}
-            <p className="mt-3 leading-7 text-slate-600">
-              {compact ? `${factor.description.slice(0, 92)}...` : factor.description}
-            </p>
-            {factor.consistencyNote && !compact ? (
-              <p className="mt-3 rounded-2xl border border-cyan-100 bg-cyan-50 px-4 py-3 text-sm leading-6 text-cyan-800">
-                {factor.consistencyNote}
-              </p>
-            ) : null}
-            {!compact ? (
-              <div className="mt-4 rounded-2xl bg-slate-50 p-4 text-sm leading-6 text-slate-600">
-                <strong className="text-slate-900">Suggested action:</strong> {factor.action}
-              </div>
-            ) : null}
-          </article>
-        ))}
-      </div>
-    </Card>
-  );
-}
-
 function CareNavigator() {
   return (
     <section className="grid gap-6">
@@ -1134,64 +967,6 @@ function CareNavigator() {
       </div>
     </section>
   );
-}
-
-function RiskGauge({
-  value,
-  label,
-  size = "normal",
-}: {
-  value: number;
-  label: string;
-  size?: "normal" | "large";
-}) {
-  const radius = size === "large" ? 88 : 68;
-  const strokeWidth = size === "large" ? 18 : 15;
-  const normalizedRadius = radius - strokeWidth / 2;
-  const circumference = 2 * Math.PI * normalizedRadius;
-  const progress = Math.min(100, Math.max(0, value));
-  const dashOffset = circumference - (progress / 100) * circumference;
-  const dimension = radius * 2;
-
-  return (
-    <div className="relative grid place-items-center" style={{ width: dimension, height: dimension }}>
-      <svg width={dimension} height={dimension} className="-rotate-90">
-        <circle
-          className="stroke-slate-200"
-          cx={radius}
-          cy={radius}
-          r={normalizedRadius}
-          fill="transparent"
-          strokeWidth={strokeWidth}
-        />
-        <circle
-          className="stroke-amber-500 transition-all duration-500"
-          cx={radius}
-          cy={radius}
-          r={normalizedRadius}
-          fill="transparent"
-          strokeWidth={strokeWidth}
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={dashOffset}
-        />
-      </svg>
-      <div className="absolute inset-0 grid place-items-center text-center">
-        <div>
-          <strong className="block text-4xl font-bold tracking-tight text-slate-950">{value}%</strong>
-          <span className="mt-1 block text-xs font-bold text-slate-500">{label}</span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function StatusBadge({ tone, children }: { tone: StatusTone; children: React.ReactNode }) {
-  return <Badge tone={tone}>{children}</Badge>;
-}
-
-function Tag({ tone, children }: { tone: BadgeTone; children: React.ReactNode }) {
-  return <Badge tone={tone}>{children}</Badge>;
 }
 
 function Notice({

@@ -1,22 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReminderRecord } from "../reminders/reminderApi";
 
-export type RiskCategory = {
-  label: string;
-  tone: "green" | "amber" | "red";
-};
-
-export type RiskFactor = {
-  name: string;
-  type: "Modifiable" | "Non-modifiable";
-  impact: string;
-  description: string;
-  action: string;
-};
-
 export type ActionPlanPageProps = {
-  currentCategory: RiskCategory;
-  riskFactors: RiskFactor[];
   userId?: string;
   assessmentId?: string | null;
   /** The user's reminders, to show which actions already have one. */

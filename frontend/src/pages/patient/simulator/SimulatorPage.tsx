@@ -21,6 +21,7 @@ import { Badge } from "../../../components/ui/Badge";
 import { Button } from "../../../components/ui/Button";
 import { Card, CardHeader } from "../../../components/ui/Card";
 import type { AssessmentHistoryItem } from "../assessment-history/AssessmentHistoryPage";
+import { SCORE_CARD_METHOD } from "../risk-explorer/scoreCard";
 import { CompareView } from "./components/CompareView";
 import { Headline, ThingsToCheck, WhereToStart } from "./components/PlainView";
 import { RiskBand, RiskIconArray, thresholdsOf } from "./components/RiskVisuals";
@@ -473,9 +474,11 @@ function Simulator({
                     ) : null}
                     <p>
                       {result.disclaimer} Talk to a healthcare professional before changing any treatment or medication.
-                      {Math.abs(savedPercentage - result.baseline.risk_percentage) >= 1
-                        ? ` Your saved assessment showed ${savedPercentage}%; the simulator re-scores your current values so both numbers are comparable.`
-                        : ""}{" "}
+                      {assessment.prediction_method === SCORE_CARD_METHOD
+                        ? " The simulator uses a more detailed model than your Risk Explorer estimate (it includes weight, cholesterol and activity), so the two numbers can differ."
+                        : Math.abs(savedPercentage - result.baseline.risk_percentage) >= 1
+                          ? ` Your saved assessment showed ${savedPercentage}%; the simulator re-scores your current values so both numbers are comparable.`
+                          : ""}{" "}
                       Questions? Ask the virtual assistant, which can see this scenario.
                     </p>
                   </div>

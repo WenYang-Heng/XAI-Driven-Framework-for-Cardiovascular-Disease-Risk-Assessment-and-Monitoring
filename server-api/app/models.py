@@ -409,6 +409,8 @@ PatientRiskLevel = Literal["low", "moderate", "high"]
 PatientConfidenceLevel = Literal["low", "medium", "high"]
 GlucoseCategory = Literal["normal", "above_normal", "well_above_normal", "unknown"]
 YesNo = Literal["yes", "no"]
+CigarettesPerDay = Literal["under_10", "10_or_more"]
+HypertensionDiagnosis = Literal["yes", "no", "unsure"]
 
 
 class PatientAssessmentRequest(BaseModel):
@@ -430,9 +432,14 @@ class PatientAssessmentRequest(BaseModel):
     weight: float | None = Field(None, ge=20, le=350)
     weight_category: WeightCategory = "unsure"
     alcohol_intake: YesNo = "no"
+    # Asked only when smoking_status is "yes"; cleared otherwise. Optional so older clients still work.
+    cigarettes_per_day: CigarettesPerDay | None = None
+    diagnosed_hypertension: HypertensionDiagnosis | None = None
 
     @model_validator(mode="after")
     def validate_input_modes(self) -> "PatientAssessmentRequest":
+        if self.smoking_status != "yes":
+            self.cigarettes_per_day = None
         if self.bp_input_type == "exact" and self.systolic_bp is None:
             raise ValueError("systolic_bp is required when bp_input_type is exact")
         if self.bp_input_type == "category" and self.bp_category is None:

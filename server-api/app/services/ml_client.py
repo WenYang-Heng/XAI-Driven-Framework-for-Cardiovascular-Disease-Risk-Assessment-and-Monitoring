@@ -14,6 +14,7 @@ from app.models import (
     PatientSimulationResponse,
     PredictionResponse,
 )
+from app.services import score_card
 
 
 SERVER_ML_BASE_URL = os.getenv("SERVER_ML_BASE_URL", "http://localhost:8001").rstrip("/")
@@ -48,47 +49,14 @@ async def predict(payload: dict[str, Any]) -> PredictionResponse:
         return PredictionResponse(**response.json())
 
 
-async def predict_non_domain_patient_risk(request: PatientAssessmentRequest) -> PatientAssessmentPrediction:
-    payload, locally_estimated, locally_missing = _non_domain_payload(request)
-    async with httpx.AsyncClient(timeout=90) as client:
-        response = await client.post(f"{SERVER_ML_BASE_URL}/predict/non-domain", json=payload)
+async def predict_score_card_patient_risk(request: PatientAssessmentRequest) -> PatientAssessmentPrediction:
+    """Score a patient assessment with the Framingham FasterRisk card."""
+    payload, missing = score_card.card_inputs(request)
+    async with httpx.AsyncClient(timeout=30) as client:
+        response = await client.post(f"{SERVER_ML_BASE_URL}/framingham/predict", json=payload)
         response.raise_for_status()
-        data = response.json()
-
-    explanation = data.get("explanation", {})
-    top_factors = explanation.get("top_factors", []) if isinstance(explanation, dict) else []
-    explanation_messages = [
-        factor.get("plain_language")
-        for factor in top_factors
-        if isinstance(factor, dict) and factor.get("plain_language")
-    ]
-    if not explanation_messages:
-        explanation_messages = ["The non-domain ML model estimated your CVD risk from patient-friendly inputs."]
-    disclaimer = data.get("disclaimer", "This result is an estimate and is not a medical diagnosis.")
-    explanation_messages.append(disclaimer)
-    structured_explanation = {
-        "summary": explanation_messages,
-        "xai": explanation if isinstance(explanation, dict) else {"method": "UNKNOWN", "top_factors": []},
-        "disclaimer": disclaimer,
-    }
-
-    estimated_inputs = {**data.get("estimated_inputs", {}), **locally_estimated}
-    missing_inputs = sorted(set(data.get("missing_inputs", []) + locally_missing))
-    confidence_level = data.get("confidence_level", "medium")
-    if len(missing_inputs) >= 3:
-        confidence_level = "low"
-    elif missing_inputs and confidence_level == "high":
-        confidence_level = "medium"
-
-    return PatientAssessmentPrediction(
-        risk_score=data["risk_score"],
-        risk_level=data["risk_category"],
-        confidence_level=confidence_level,
-        prediction_method="non_domain_ml_model",
-        estimated_inputs=estimated_inputs,
-        missing_inputs=missing_inputs,
-        explanation=structured_explanation,
-    )
+        card_result = response.json()
+    return score_card.build_prediction(request, card_result, missing)
 
 
 async def simulate_non_domain_patient_risk(request: PatientSimulationRequest) -> PatientSimulationResponse:

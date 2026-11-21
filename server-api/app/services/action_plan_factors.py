@@ -144,6 +144,8 @@ def shap_drivers(assessment: dict[str, Any]) -> dict[str, RiskDriver]:
     """
     explanation = assessment.get("explanation")
     xai = explanation.get("xai") if isinstance(explanation, dict) else None
+    if isinstance(xai, dict) and xai.get("method") == "SCORE_CARD":
+        return _score_card_drivers(explanation)
     if not isinstance(xai, dict) or xai.get("method") != "SHAP":
         return {}
 
@@ -160,6 +162,23 @@ def shap_drivers(assessment: dict[str, Any]) -> dict[str, RiskDriver]:
             importance_percentage=factor.get("importance_percentage"),
         )
     return drivers
+
+
+def _score_card_drivers(explanation: dict[str, Any]) -> dict[str, RiskDriver]:
+    """Drivers for an assessment scored by the FasterRisk card: the plan factors its lines raised, heaviest first.
+
+    Age and sex are not plan factors, so they are skipped like non-modifiable SHAP features.
+    """
+    card = explanation.get("score_card") if isinstance(explanation.get("score_card"), dict) else {}
+    factors = [
+        factor for factor in card.get("factors") or []
+        if isinstance(factor, dict) and factor.get("applies") and factor.get("key") in FACTOR_ORDER
+    ]
+    factors.sort(key=lambda factor: float(factor.get("weight") or 0), reverse=True)
+    return {
+        factor["key"]: RiskDriver(rank=rank, label=str(factor.get("label") or factor["key"]), importance_percentage=None)
+        for rank, factor in enumerate(factors, start=1)
+    }
 
 
 def ordered_factors(assessment: dict[str, Any], assessment_input: dict[str, Any]) -> list[RiskFactor]:
@@ -222,10 +241,11 @@ def _blood_pressure_detail(assessment_input: dict[str, Any]) -> str | None:
                 else "in the 'at risk' band of the Malaysian CPG classification"
             )
             return f"Reported reading {bp_reading(assessment_input)}, {band}."
-        return None
     category = assessment_input.get("bp_category")
-    if category in {"above_normal", "well_above_normal"}:
+    if systolic is None and category in {"above_normal", "well_above_normal"}:
         return f"Blood pressure reported as {_words(category)} (no exact reading)."
+    if assessment_input.get("diagnosed_hypertension") == "yes":
+        return "Reports a previous diagnosis of high blood pressure."
     return None
 
 

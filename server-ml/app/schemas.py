@@ -262,3 +262,63 @@ class DatasetSummary(BaseModel):
     input_features: list[str]
     target: str
     rows_after_cleaning: int
+
+
+# --- Framingham FasterRisk score card (from feature/framingham-fasterrisk) ---
+
+
+class FraminghamRiskRequest(BaseModel):
+    """Patient inputs for the Framingham score card. Only fields used by the card are required."""
+
+    male: Literal[0, 1] | None = Field(None, description="1 = male; 0 = female", examples=[1])
+    age: float | None = Field(None, ge=0, le=120, examples=[52])
+    currentSmoker: Literal[0, 1] | None = Field(None, examples=[1])
+    cigsPerDay: float | None = Field(None, ge=0, description="Cigarettes smoked per day", examples=[15])
+    BPMeds: Literal[0, 1] | None = Field(None, description="Takes blood pressure medication", examples=[0])
+    prevalentStroke: Literal[0, 1] | None = Field(None, description="Has had a stroke", examples=[0])
+    prevalentHyp: Literal[0, 1] | None = Field(None, description="Diagnosed with hypertension", examples=[1])
+    diabetes: Literal[0, 1] | None = Field(None, examples=[0])
+    totChol: float | None = Field(None, gt=0, description="Total cholesterol in mg/dL", examples=[230])
+    sysBP: float | None = Field(None, gt=0, description="Systolic blood pressure in mmHg", examples=[145])
+    diaBP: float | None = Field(None, gt=0, description="Diastolic blood pressure in mmHg", examples=[90])
+    BMI: float | None = Field(None, gt=0, examples=[27.5])
+    heartRate: float | None = Field(None, gt=0, description="Resting heart rate in bpm", examples=[75])
+    glucose: float | None = Field(None, gt=0, description="Glucose in mg/dL", examples=[85])
+
+
+class ScoreCardItem(BaseModel):
+    label: str
+    field: str
+    threshold: float
+    points: int
+
+
+class ScoreCardLine(ScoreCardItem):
+    applies: bool = Field(..., description="Whether the patient meets this rule and gets its points")
+    risk_if_not_applied: float | None = Field(
+        None, ge=0, le=1, description="Estimated risk if only this line did not apply (None when it does not apply)"
+    )
+
+
+class ScoreToRisk(BaseModel):
+    total_points: int
+    risk: float
+
+
+class FraminghamScoreCardResponse(BaseModel):
+    name: str
+    description: str
+    dataset: str
+    outcome: str
+    intercept: float
+    multiplier: float
+    items: list[ScoreCardItem]
+    score_to_risk: list[ScoreToRisk]
+    metrics: dict[str, float]
+
+
+class FraminghamRiskResponse(BaseModel):
+    total_points: int
+    risk: float = Field(..., ge=0, le=1, description="Estimated 10-year CHD risk")
+    risk_level: Literal["low", "moderate", "high"]
+    breakdown: list[ScoreCardLine]

@@ -3,11 +3,6 @@ import { Button } from "../../../components/ui/Button";
 import { Card, CardHeader } from "../../../components/ui/Card";
 import type { AssessmentForm } from "./assessmentModel";
 
-type RiskCategory = {
-  label: string;
-  tone: "green" | "amber" | "red";
-};
-
 type AssessmentStep = {
   id: string;
   title: string;
@@ -236,6 +231,17 @@ function NumbersStep({ form, updateField, readOnly = false }: { form: Assessment
         </div>
       </fieldset>
       <ChoiceGroup
+        label="Has a doctor ever told you that you have high blood pressure?"
+        value={form.diagnosedHypertension}
+        options={[
+          ["no", "No"],
+          ["yes", "Yes"],
+          ["unsure", "Not sure"],
+        ]}
+        readOnly={readOnly}
+        onChange={(value) => updateField("diagnosedHypertension", value as AssessmentForm["diagnosedHypertension"])}
+      />
+      <ChoiceGroup
         label="What is your cholesterol level?"
         value={form.cholesterolCategory}
         options={[
@@ -272,6 +278,16 @@ function HabitsStep({ form, updateField, readOnly = false }: { form: AssessmentF
   return (
     <div className="grid gap-5">
       <ChoiceGroup label="Do you currently smoke?" value={form.smoking} options={[["no", "No"], ["yes", "Yes"]]} readOnly={readOnly} onChange={(value) => updateField("smoking", value as AssessmentForm["smoking"])} />
+      {form.smoking === "yes" ? (
+        <ChoiceGroup
+          label="About how many cigarettes a day?"
+          value={form.cigarettesPerDay}
+          columns="two"
+          options={[["under_10", "Fewer than 10"], ["10_or_more", "10 or more"]]}
+          readOnly={readOnly}
+          onChange={(value) => updateField("cigarettesPerDay", value as AssessmentForm["cigarettesPerDay"])}
+        />
+      ) : null}
       <ChoiceGroup label="Do you do regular physical activity?" value={form.activity} options={[["no", "No"], ["yes", "Yes"]]} helper="Choose yes if you do at least some regular walking, exercise, sport, or active daily movement." readOnly={readOnly} onChange={(value) => updateField("activity", value as AssessmentForm["activity"])} />
       <ChoiceGroup label="Do you consume alcohol?" value={form.alcoholIntake} options={[["no", "No"], ["yes", "Yes"]]} helper="Choose yes if you regularly drink alcohol." readOnly={readOnly} onChange={(value) => updateField("alcoholIntake", value as AssessmentForm["alcoholIntake"])} />
     </div>
@@ -347,9 +363,10 @@ function AssessmentReview({ form }: { form: AssessmentForm }) {
     ["Height", `${form.heightCm} cm`],
     ["Weight", `${form.weightKg} kg`],
     ["Blood pressure", `${form.systolicBp}/${form.diastolicBp} mmHg`],
+    ["Diagnosed high blood pressure", { yes: "Yes", no: "No", unsure: "Not sure" }[form.diagnosedHypertension]],
     ["Total cholesterol", labelize(form.cholesterolCategory)],
     ["Blood glucose", labelize(form.glucoseCategory)],
-    ["Smoking status", labelize(form.smoking)],
+    ["Smoking status", form.smoking === "yes" ? `Yes, ${form.cigarettesPerDay === "10_or_more" ? "10 or more" : "fewer than 10"} a day` : "No"],
     ["Regular physical activity", labelize(form.activity)],
     ["Alcohol intake", labelize(form.alcoholIntake)],
   ];
