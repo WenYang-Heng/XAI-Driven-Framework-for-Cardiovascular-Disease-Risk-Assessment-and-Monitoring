@@ -11,7 +11,7 @@ router = APIRouter(prefix="/api/patient-assessments", tags=["patient assessments
 async def create_patient_assessment(request: PatientAssessmentRequest) -> dict:
     fallback_reason = None
     try:
-        prediction = await ml_client.predict_non_domain_patient_risk(request)
+        prediction = await ml_client.predict_score_card_patient_risk(request)
     except Exception as error:
         fallback_reason = str(error)
         prediction = patient_risk.predict_patient_risk(request)

@@ -351,3 +351,41 @@ POST /predict/non-domain
 ```
 
 See [NON_DOMAIN_MODEL.md](NON_DOMAIN_MODEL.md) for dataset setup, cleaning rules, model comparison, XAI behavior, and limitations.
+
+## Framingham Risk Score Card (FasterRisk)
+
+Patient (general-user) assessments are scored by an **interpretable points-based score** for 10-year coronary heart disease (CHD), trained on the Framingham Heart Study with [FasterRisk](https://github.com/jiachangliu/FasterRisk) (Liu et al., NeurIPS 2022). The card was built by Yen Hua Shen on `feature/framingham-fasterrisk`; only the card was brought over (not that branch's Framingham ML models or admin monitoring).
+
+```text
+ 1. Male                                          +2 points
+ 2. Age 45 or older                               +3 points
+ 3. Age 55 or older                               +3 points
+ 4. Smokes 10+ cigarettes a day                   +2 points
+ 5. Diagnosed with hypertension                   +3 points
+ 6. Glucose 126 mg/dL or higher                   +5 points
+
+risk = 1 / (1 + exp(-(intercept + total_points) / multiplier))
+```
+
+The card is the whole model, so the explanation is exact. Test AUC 0.687 (logistic regression on 14 raw inputs: 0.700); 3,751 rows, 80/20 stratified split.
+
+| File | Purpose |
+| --- | --- |
+| `app/score_cards/framingham.json` | The trained card (committed, human-readable) |
+| `app/services/framingham_score.py` | Scores a patient from the JSON card (no FasterRisk needed at runtime) |
+| `app/services/framingham_dataset.py` | Training data (`data/raw/framingham.csv`, downloaded on first use) and candidate rules |
+| `scripts/train_framingham_score.py` | Retrains the card (`--sweep` compares 3-10 lines, `--k N` picks a size) |
+| `app/routers/framingham.py` | API endpoints |
+
+- `GET /framingham/score-card`: lines and points, a total-points-to-risk table, metrics
+- `POST /framingham/predict`: total points, risk, risk level (low < 10%, moderate 10-20%, high >= 20%) and a line-by-line breakdown. Each line that applies also has `risk_if_not_applied`, the exact estimate without that line (used for "what if" messages).
+
+To retrain, install FasterRisk **without** its dependencies (it pins old pandas/scikit-learn):
+
+```powershell
+pip install -r requirements-training.txt
+pip install --no-deps fasterrisk==0.1.10
+.venv\Scripts\python scripts\train_framingham_score.py
+```
+
+server-api maps intake answers to the card's inputs and turns the breakdown into patient-facing factors (no points shown); see `server-api/app/services/score_card.py`.

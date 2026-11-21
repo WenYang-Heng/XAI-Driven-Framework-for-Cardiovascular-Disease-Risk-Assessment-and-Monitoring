@@ -717,6 +717,8 @@ async def save_patient_assessment(request_payload: dict[str, Any], prediction: d
         "weight": request_payload.get("weight"),
         "weight_category": request_payload.get("weight_category"),
         "alcohol_intake": request_payload.get("alcohol_intake"),
+        "cigarettes_per_day": request_payload.get("cigarettes_per_day"),
+        "diagnosed_hypertension": request_payload.get("diagnosed_hypertension"),
         "created_at": _now(),
     }
     _assessment_inputs.append(input_record)
@@ -762,7 +764,9 @@ def patient_assessment_history(user_id: str) -> list[dict[str, Any]]:
               ai.activity_level,
               ai.weight,
               ai.weight_category,
-              ai.alcohol_intake
+              ai.alcohol_intake,
+              ai.cigarettes_per_day,
+              ai.diagnosed_hypertension
             from public.assessments a
             left join public.assessments_input ai on ai.assessment_id = a.assessment_id
             where a.user_id = %(user_id)s
