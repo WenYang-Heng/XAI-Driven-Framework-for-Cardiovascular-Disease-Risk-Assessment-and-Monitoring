@@ -1,0 +1,273 @@
+# CLAUDE.md
+
+## Project overview
+
+**CardioXAI** is a CVD risk-assessment and monitoring prototype with explainable ML. It has three deployable layers:
+
+-   `frontend/`: React/Vite UI for general users/patients, domain experts, and administrators.
+-   `server-api/`: frontend-facing FastAPI service. Validates requests, coordinates inference, manages patient cases/history, and persists application data.
+-   `server-ml/`: ML FastAPI service. Loads the UCI Heart Disease dataset, trains/caches classifiers, and returns predictions, metrics, and XAI explanations.
+-   `supabase/`: PostgreSQL schema migrations and seed data; Supabase Auth is used by the frontend.
+
+This is a **decision-support/educational prototype, not a diagnostic system**. Use wording such as "estimated risk" and "model prediction". Never present output as a confirmed diagnosis or replacement for a clinician.
+
+## Architecture
+
+``` text
+Browser
+  ├── React + Vite (frontend :5173)
+  │     └── Supabase JS client → Supabase Auth
+  │
+  └── HTTP → server-api (FastAPI :8000)
+                  ├── server-ml (FastAPI :8001)
+                  │      └── UCI Heart Disease data + cached classifiers + XAI
+                  └── storage service
+                         ├── Supabase REST
+                         ├── PostgreSQL (direct connection)
+                         └── in-memory fallback
+```
+
+Keep the boundaries intact:
+
+-   Frontend application requests go to `server-api`; the application API calls `server-ml` for inference/model operations.
+-   `server-api` owns user/profile, patient-case, assessment, batch workflow, feedback, and history operations.
+-   `server-ml` owns dataset loading, model training/evaluation, prediction, and explanation generation.
+-   Do not put model training in `server-api`, persistence logic in `server-ml`, or direct database queries in React components.
+-   `frontend/src/lib/supabase.ts` is the browser Supabase client. Never expose a Supabase secret/service-role key in Vite variables.
+
+## Repository structure
+
+``` text
+/
+├── CLAUDE.md
+├── README.md
+├── frontend/
+│   ├── package.json
+│   └── src/
+│       ├── App.jsx                 # Session restore and role-based workspace routing
+│       ├── main.jsx                # React entry point
+│       ├── index.css
+│       ├── components/ui/          # Shared Badge, Button, Card
+│       ├── lib/supabase.ts         # Browser Supabase client
+│       └── pages/
+│           ├── auth/               # Authentication UI
+│           ├── patient/            # General-user/patient workspace
+│           ├── domain-expert/      # Assessment, results, XAI, history
+│           └── admin/              # AI/model monitoring UI
+├── server-api/
+│   ├── README.md
+│   ├── requirements.txt
+│   └── app/
+│       ├── main.py                 # FastAPI app/router registration
+│       ├── models.py               # Pydantic application schemas
+│       ├── routers/                # Frontend-facing endpoints
+│       └── services/
+│           ├── ml_client.py        # HTTP client for server-ml
+│           ├── storage.py          # Persistence/application data operations
+│           └── database.py         # Direct PostgreSQL helpers
+├── server-ml/
+│   ├── README.md
+│   ├── requirements.txt
+│   ├── tests/
+│   └── app/
+│       ├── main.py                 # ML FastAPI app/router registration
+│       ├── schemas.py              # ML request/response schemas
+│       ├── routers/                # Prediction, batch, dataset, health
+│       ├── services/
+│       │   ├── dataset.py          # UCI data loading and cleaning
+│       │   ├── risk_model.py       # Models, metrics, inference, XAI
+│       │   └── batch_prediction.py # Per-row batch inference
+│       └── utils/file_parser.py    # CSV/XLS/XLSX parsing
+└── supabase/
+    ├── migrations/                 # Database schema migrations
+    └── seed/                       # ML model seed records
+```
+
+## Frontend guide
+
+-   `src/App.jsx` restores the Supabase session, requests the profile from `GET /api/profile/{user_id}`, maps the role, and renders a workspace.
+-   Role mapping: `ADMIN` → admin; `DOMAIN_EXPERT` → domain expert; other roles (including `PATIENT`) → patient/general-user.
+-   `src/pages/auth/`: authentication screens. Login/registration requires `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`; without them the auth page shows a "Supabase is not configured" error.
+-   `src/pages/patient/PatientDashboard.tsx`: patient dashboard, risk explorer, action plan, what-if simulator, goals, reminders, and care navigator.
+-   `src/pages/domain-expert/DomainExpertDashboard.tsx`: domain-expert workflow coordinator.
+    -   `components/NewAssessment.tsx`: single and batch inputs.
+    -   `components/Results.tsx`: prediction and batch results.
+    -   `components/Xai.tsx`: XAI visualisation.
+    -   `components/History.tsx`: assessment history.
+    -   `components/Layout.tsx`: sidebar and page layout.
+    -   `types.ts`: frontend API/domain types.
+    -   `constants.ts`: API URL, model profiles, form defaults, labels, tabs.
+    -   `utils.ts`: payload conversion and XAI/result helpers.
+-   `src/pages/admin/AdminAIMonitoringPanel.tsx`: performance, fairness, drift, and error-monitoring UI.
+-   `src/components/ui/`: reuse shared components before creating duplicates.
+-   `src/lib/supabase.ts`: Supabase browser client.
+
+**Mock-data warning:** the patient dashboard and admin monitoring panel currently contain hard-coded/sample UI values. Check the implementation before treating any displayed dashboard values as live database or model measurements.
+
+Frontend stack: React 19, TypeScript/TSX, Vite, Tailwind CSS v4, `lucide-react`, Recharts, and `@supabase/supabase-js`. The app entry files are JSX. The domain-expert API base URL is defined in `src/pages/domain-expert/constants.ts`; reuse it rather than introducing another base URL.
+
+## Application API (`server-api`)
+
+`app/main.py` registers routers and loads `.env` via `python-dotenv`. `app/models.py` defines Pydantic request/response contracts.
+
+| Router           | Responsibility                               |
+| ---------------- | -------------------------------------------- |
+| `health.py`      | Health check                                 |
+| `models.py`      | Model list and metrics proxy                 |
+| `predictions.py` | Single prediction, feedback, result deletion |
+| `batch.py`       | Batch upload, preview, confirmation          |
+| `history.py`     | Prediction and upload history                |
+| `profile.py`     | Profile read/upsert/update                   |
+| `patients.py`    | Patient-case list/create/search              |
+| `admin.py`       | Admin summary                                |
+
+### Single prediction flow
+
+1.  Frontend sends `POST /api/predictions`.
+2.  `routers/predictions.py` separates application metadata (`user_id`, patient reference, assessment date, visit label) from the 13 model features.
+3.  `services/ml_client.py` sends the feature payload to `server-ml`.
+4.  `services/storage.py` persists the request/result and related identifiers.
+5.  The API returns the prediction and request/result/patient-case identifiers.
+
+### Batch flow
+
+Keep the staged workflow intact:
+
+1.  `POST /api/batch/uploads` stores file content and upload metadata.
+2.  `POST /api/batch/uploads/{upload_id}/preview` validates rows and resolves patient-reference mapping.
+3.  `POST /api/batch/uploads/{upload_id}/confirm` runs inference through `server-ml`, stores row outcomes, and updates upload history/status.
+
+### Persistence modes
+
+`app/services/storage.py` selects persistence as follows:
+
+-   Direct PostgreSQL when `DATABASE_URL` or individual DB connection variables are configured.
+-   Supabase REST when `SUPABASE_URL` and a server-side secret/service-role key are configured.
+-   In-memory fallback when neither persistent option is configured (data is lost on restart).
+
+## ML API (`server-ml`)
+
+-   `app/main.py`: FastAPI application and route registration. Legacy `/api/v1` aliases are also registered; preserve them unless intentionally changing API versioning.
+-   `app/schemas.py`: Pydantic ML request/response schemas.
+-   `services/dataset.py`: loads UCI ML Heart Disease dataset ID `45` using `ucimlrepo`, selects features, cleans missing values, and creates the dataset summary. A fallback CSV path is supported if present.
+-   `services/risk_model.py`: model construction, cached training, evaluation metrics, prediction, risk-level assignment, and SHAP/LIME explanation construction.
+-   `services/batch_prediction.py`: processes rows independently and returns row-level success/failure.
+-   `utils/file_parser.py`: parses uploaded CSV, XLS, and XLSX files.
+-   `routers/`: thin HTTP handlers; keep model/data logic in services.
+
+Supported `model_name` keys: `logistic_regression` (default), `random_forest`, `xgboost`, `neural_network`. Use these keys in API calls, not UI display labels.
+
+### Shared 13-feature input contract
+
+Keep names and categorical encodings consistent across frontend forms, batch templates, `server-api`, `server-ml`, and stored input features.
+
+| Field      | Meaning / accepted values     |
+| ---------- | ----------------------------- |
+| `age`      | Age, 0–120                    |
+| `sex`      | 0 female, 1 male              |
+| `cp`       | Chest pain type, 1–4          |
+| `trestbps` | Resting blood pressure        |
+| `chol`     | Serum cholesterol             |
+| `fbs`      | Fasting blood sugar, 0/1      |
+| `restecg`  | Resting ECG result, 0–2       |
+| `thalach`  | Maximum heart rate achieved   |
+| `exang`    | Exercise-induced angina, 0/1  |
+| `oldpeak`  | ST depression                 |
+| `slope`    | ST-segment slope, 1–3         |
+| `ca`       | Major vessels, 0–3            |
+| `thal`     | Thalassemia code, 3/6/7       |
+
+Prediction response includes `risk_score` (0–1), `predicted_class` (0/1), `risk_level` (`low`/`moderate`/`high`), model version, explanation text, and XAI data. Risk thresholds live in `server-ml/app/services/risk_model.py`; read the implementation before changing/documenting them.
+
+## Supabase schema
+
+-   `migrations/001_backend_schema.sql`: profiles, ML models, prediction requests/results, uploads, batch rows, metric snapshots, activity logs.
+-   `migrations/002_core_platform_upgrade.sql`: patient cases, model/request relationships, XAI records, domain-expert feedback, fairness/drift snapshots, indexes, and update triggers.
+-   `seed/seed_ml_models.sql`: seeds the four supported ML model records.
+
+Migrations are the source of truth for database structure. Read the relevant migration before changing storage queries. Add a new migration for schema changes; do not silently edit an already-applied migration.
+
+## Environment variables and secrets
+
+Use the committed example files as the source of truth:
+
+-   `frontend/.env.example`: `VITE_API_BASE_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` (the client also accepts `VITE_SUPABASE_ANON_KEY`).
+-   `server-api/.env.example`: `SERVER_ML_BASE_URL`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY` or `SUPABASE_SERVICE_ROLE_KEY`, and `DATABASE_URL` or `DB_USER`/`DB_PASSWORD`/`DB_HOST`/`DB_PORT`/`DB_NAME`.
+
+Never commit `.env` files, credentials, patient-identifiable data, or production exports. Never place Supabase secret/service-role keys in frontend environment variables, logs, tests, or documentation.
+
+## Local development commands
+
+**Python version:** use Python 3.12 for both services. The pinned dependencies (`numpy<2`, `pandas==2.2.3`, `scikit-learn==1.6.0`, `pydantic==2.10.4`) do not have wheels for newer Python releases such as 3.15. On Windows, install it side by side with `py install 3.12` and create venvs with `py -V:3.12 -m venv .venv`.
+
+Run Python commands from the relevant service directory so `from app...` imports resolve.
+
+``` bash
+# Frontend
+cd frontend
+npm install
+npm run dev       # http://localhost:5173
+npm run lint
+npm run build
+
+# Application API (separate terminal)
+cd server-api
+py -V:3.12 -m venv .venv        # or: python3.12 -m venv .venv
+# Activate .venv for your shell, then:
+pip install -r requirements.txt
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+
+# ML API (separate terminal)
+cd server-ml
+py -V:3.12 -m venv .venv        # or: python3.12 -m venv .venv
+# Activate .venv for your shell, then:
+pip install -r requirements.txt
+pip install httpx               # required by FastAPI TestClient; not yet in requirements.txt
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8001
+pytest
+```
+
+Without activating, call the venv interpreter directly, e.g. `.venv\Scripts\python -m uvicorn app.main:app --reload --port 8001` (Windows) or `.venv/bin/python -m ...` (macOS/Linux).
+
+Useful URLs:
+
+-   Frontend: `http://localhost:5173`
+-   Application API docs: `http://localhost:8000/docs`
+-   Application API health: `http://localhost:8000/api/health`
+-   ML API docs: `http://localhost:8001/docs`
+-   ML API health: `http://localhost:8001/health`
+-   ML dataset summary: `http://localhost:8001/dataset/summary`
+
+Frontend scripts are `dev`, `build`, `lint`, and `preview`. There is no frontend test script in the current `package.json`.
+
+## Rules for changes
+
+1.  Trace the existing flow before editing: frontend component → API contract → router → service → persistence/ML client.
+2.  Keep the three layers separate and follow existing module boundaries.
+3.  When changing request/response fields, update Pydantic schemas, frontend TypeScript types, payload helpers, and batch templates together.
+4.  Treat the 13-feature contract as shared across all layers.
+5.  Use a new Supabase migration for schema changes and update storage logic in the same change.
+6.  Do not silently swap sample data for live data or present mock values as real measurements.
+7.  Use cautious medical language; do not diagnose, prescribe treatment, or imply clinician replacement.
+8.  Protect health/account data. Do not log raw patient inputs or add real identifiable health data to fixtures.
+9.  Run the narrowest relevant tests, then lint/build or service tests as appropriate. State clearly when verification is blocked by missing dependencies, credentials, or services.
+10. Keep changes focused; avoid broad refactors for small requests.
+
+## Quick file lookup
+
+| Task                             | Start here                                                                                   |
+| -------------------------------- | -------------------------------------------------------------------------------------------- |
+| Patient/general-user UI          | `frontend/src/pages/patient/PatientDashboard.tsx`                                            |
+| Expert assessment workflow       | `frontend/src/pages/domain-expert/DomainExpertDashboard.tsx`, `components/NewAssessment.tsx` |
+| Result display                   | `frontend/src/pages/domain-expert/components/Results.tsx`                                    |
+| SHAP/LIME display                | `frontend/src/pages/domain-expert/components/Xai.tsx`                                        |
+| Assessment history               | `frontend/src/pages/domain-expert/components/History.tsx`, `server-api/app/routers/history.py` |
+| Admin monitoring UI              | `frontend/src/pages/admin/AdminAIMonitoringPanel.tsx`                                        |
+| API validation                   | `server-api/app/models.py`, `server-ml/app/schemas.py`                                       |
+| Prediction orchestration/storage | `server-api/app/routers/predictions.py`, `server-api/app/services/storage.py`                |
+| Batch processing                 | `server-api/app/routers/batch.py`, `server-ml/app/services/batch_prediction.py`              |
+| Model logic                      | `server-ml/app/services/risk_model.py`                                                       |
+| Dataset loading                  | `server-ml/app/services/dataset.py`                                                          |
+| Database schema                  | `supabase/migrations/`                                                                       |
+
+When uncertain, inspect the relevant source and tests. This document is an architecture map; source code and migrations remain authoritative.
