@@ -1,212 +1,373 @@
-import { Fragment, useState } from "react";
-import { ArrowRight, ChevronDown, ChevronUp, ClipboardCheck, ShieldCheck } from "lucide-react";
-import { Badge } from "../../../components/ui/Badge";
+import { useState, type ReactNode } from "react";
+import {
+  BookOpen,
+  ChevronDown,
+  Flag,
+  LayoutGrid,
+  LifeBuoy,
+  Loader2,
+  RefreshCw,
+  Sparkles,
+  Target,
+  Trash2,
+  type LucideIcon,
+} from "lucide-react";
 import { Button } from "../../../components/ui/Button";
-import { Card, CardHeader } from "../../../components/ui/Card";
-import { priorityTone } from "./actionPlanGenerator";
-import type { PlanIcon, PlanItem } from "./types";
+import { categoryStyle, PILLAR_ORDER, PILLAR_STYLES } from "./categoryStyle";
+import { goalLabel } from "./progress";
+import { NO_EXERCISE_NOTE } from "./safetyMessages";
+import type { ActionPlanBarrier, Pillar, PlanItem, RiskDriver } from "./types";
 
-type PlanCardProps = {
-  index: number;
-  plan: PlanItem;
+const BARRIER_LABELS: Record<ActionPlanBarrier, string> = {
+  busy: "Busy",
+  low_energy: "Low energy",
+  cost: "Cost",
+  forgetful: "Forgetting",
+  motivation: "Motivation",
 };
 
-export function PlanCard({ index, plan }: PlanCardProps) {
+/** Per-item controls and context passed down from the page. */
+export type ItemActions = {
+  busyItemId: string | null;
+  canRemove: boolean;
+  onSwap: (item: PlanItem) => void;
+  onRemove: (item: PlanItem) => void;
+  renderReminder: (item: PlanItem) => ReactNode;
+};
+
+type View = "all" | Pillar;
+
+/** Pillar tabs (All · Exercise · Diet · Habits); "All" groups cards under pillar headers. */
+export function ActionPlanTable({
+  plans,
+  actions,
+  exerciseOff = false,
+}: {
+  plans: PlanItem[];
+  actions: ItemActions;
+  /** Very high blood pressure: the Exercise area is empty on purpose and says why. */
+  exerciseOff?: boolean;
+}) {
+  const [view, setView] = useState<View>("all");
+  // Sections follow the plan's priority: the pillar holding the most important action comes first.
+  const pillars = PILLAR_ORDER.filter((pillar) => plans.some((plan) => plan.pillar === pillar)).sort(
+    (a, b) => plans.findIndex((plan) => plan.pillar === a) - plans.findIndex((plan) => plan.pillar === b),
+  );
+  const cards = (items: PlanItem[]) => (
+    <div className="grid gap-4">
+      {items.map((plan, index) => (
+        <ActionCard key={plan.id} plan={plan} actions={actions} delay={index * 50} />
+      ))}
+    </div>
+  );
+
   return (
-    <article className="rounded-[20px] border border-slate-200 bg-white p-5">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="flex gap-4">
-          <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-cyan-50 font-bold text-cyan-700">
-            {index}
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="font-bold tracking-tight text-slate-900">{plan.title}</h3>
-              <Badge tone={priorityTone(plan.priority)}>{plan.priority}</Badge>
-            </div>
-            <p className="mt-3 leading-7 text-slate-600">{plan.reason}</p>
-          </div>
+    <div className="grid gap-5">
+      <PillarTabs view={view} onChange={setView} plans={plans} />
+      {view === "all" ? (
+        <>
+          {pillars.map((pillar) => (
+            <section key={pillar} aria-label={PILLAR_STYLES[pillar].label} className="grid gap-3">
+              <PillarHeading pillar={pillar} />
+              {cards(plans.filter((plan) => plan.pillar === pillar))}
+            </section>
+          ))}
+          {exerciseOff ? (
+            <section aria-label={PILLAR_STYLES.exercise.label} className="grid gap-3">
+              <PillarHeading pillar="exercise" />
+              <NoExerciseNote />
+            </section>
+          ) : null}
+        </>
+      ) : (
+        <div role="tabpanel" aria-label={PILLAR_STYLES[view].label}>
+          {view === "exercise" && exerciseOff ? <NoExerciseNote /> : cards(plans.filter((plan) => plan.pillar === view))}
         </div>
-      </div>
-
-      <div className="mt-5 grid gap-3 lg:grid-cols-3">
-        <PlanDetail icon={ArrowRight} label="Next step" text={plan.nextStep} />
-        <PlanDetail icon={ShieldCheck} label="Barrier plan" text={plan.barrier} />
-        <PlanDetail icon={ClipboardCheck} label="Measure" text={plan.measure} />
-      </div>
-
-      {plan.specificExamples?.length ? (
-        <div className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-4">
-          <span className="text-sm font-semibold text-slate-900">Specific examples</span>
-          <div className="mt-3 grid gap-2 sm:grid-cols-2">
-            {plan.specificExamples.map((example) => (
-              <div
-                key={example}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm leading-6 text-slate-700"
-              >
-                {example}
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : null}
-
-      <div className="mt-5 flex flex-col gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:items-center sm:justify-between">
-        <span className="text-sm font-semibold text-slate-500">
-          Focus: {plan.factor}
-        </span>
-      </div>
-    </article>
+      )}
+    </div>
   );
 }
 
-export function ActionPlanTable({ plans }: { plans: PlanItem[] }) {
-  const [expandedIndex, setExpandedIndex] = useState<number | null>(0);
+function NoExerciseNote() {
+  return (
+    <p className="rounded-[20px] border border-dashed border-amber-300 bg-amber-50/60 p-5 text-sm leading-6 text-amber-900">
+      {NO_EXERCISE_NOTE}
+    </p>
+  );
+}
+
+function PillarTabs({ view, onChange, plans }: { view: View; onChange: (view: View) => void; plans: PlanItem[] }) {
+  const views: View[] = ["all", ...PILLAR_ORDER];
+  const move = (direction: 1 | -1) => {
+    const next = views[(views.indexOf(view) + direction + views.length) % views.length];
+    onChange(next);
+    document.getElementById(`pillar-tab-${next}`)?.focus();
+  };
 
   return (
-    <div className="grid gap-4">
-      {plans.map((plan, index) => {
-        const expanded = expandedIndex === index;
+    <div
+      role="tablist"
+      aria-label="Filter actions by pillar"
+      onKeyDown={(event) => {
+        if (event.key === "ArrowRight") move(1);
+        if (event.key === "ArrowLeft") move(-1);
+      }}
+      className="flex w-full gap-1 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 p-1 sm:w-fit"
+    >
+      {views.map((option) => {
+        const active = option === view;
+        const style = option === "all" ? null : PILLAR_STYLES[option];
+        const Icon = style?.icon ?? LayoutGrid;
+        const count = option === "all" ? plans.length : plans.filter((plan) => plan.pillar === option).length;
         return (
-          <article
-            key={`${plan.title}-${index}`}
-            className={`overflow-hidden rounded-[20px] border border-slate-200 bg-white shadow-sm ${
-              priorityRailClass(plan.priority)
+          <button
+            key={option}
+            id={`pillar-tab-${option}`}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            tabIndex={active ? 0 : -1}
+            onClick={() => onChange(option)}
+            className={`flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl px-2.5 text-sm font-semibold transition focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100 sm:flex-none sm:px-3.5 ${
+              active ? "bg-white text-slate-950 shadow-sm" : "text-muted hover:text-slate-950"
             }`}
           >
-            <div className="grid gap-4 p-5 lg:grid-cols-[1fr_auto] lg:items-start">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-xl font-bold tracking-tight text-slate-950">
-                    {plan.title}
-                  </h3>
-                  <Badge tone={priorityTone(plan.priority)}>{plan.priority}</Badge>
-                </div>
-                <div className="mt-4 border-t border-slate-100 pt-4">
-                  <p className="line-clamp-2 leading-7 text-slate-600">{plan.reason}</p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 lg:justify-end">
-                <Button
-                  variant="secondary"
-                  className="min-h-10 px-4 py-2 text-sm"
-                  onClick={() => setExpandedIndex(expanded ? null : index)}
-                >
-                  {expanded ? "Hide details" : "View details"}
-                  {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-                </Button>
-              </div>
-            </div>
-
-            {expanded ? (
-              <div className="border-t border-slate-100 bg-slate-50 p-5">
-                <ActionPlanDetails plan={plan} />
-              </div>
-            ) : null}
-          </article>
+            <Icon aria-hidden="true" className={`h-4 w-4 ${active && style ? style.text : ""}`} />
+            <span className={option === "all" ? "" : "hidden sm:inline"}>{style?.label ?? "All"}</span>
+            <span className="text-xs font-medium text-muted">{count}</span>
+          </button>
         );
       })}
     </div>
   );
 }
 
-function ActionPlanDetails({ plan }: { plan: PlanItem }) {
+function PillarHeading({ pillar }: { pillar: Pillar }) {
+  const style = PILLAR_STYLES[pillar];
+  const Icon = style.icon;
   return (
-    <div className="grid gap-4">
-      <div className="grid gap-4 xl:grid-cols-2">
-        <section className="rounded-2xl border border-slate-200 bg-white p-4">
-          <h4 className="text-sm font-semibold text-slate-900">Action details</h4>
-          <div className="mt-3 grid gap-3">
-            <PlanDetail icon={ArrowRight} label="Next step" text={plan.nextStep} />
-            <PlanDetail icon={ShieldCheck} label="Barrier plan" text={plan.barrier} />
-            <PlanDetail icon={ClipboardCheck} label="Measure" text={plan.measure} />
-          </div>
-        </section>
-
-        <section className="rounded-2xl border border-slate-200 bg-white p-4">
-          <h4 className="text-sm font-semibold text-slate-900">Specific examples</h4>
-          {plan.specificExamples?.length ? (
-            <div className="mt-3 grid gap-2">
-              {plan.specificExamples.map((example) => (
-                <div
-                  key={example}
-                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm leading-6 text-slate-700"
-                >
-                  {example}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="mt-3 text-sm leading-6 text-slate-600">No specific examples were generated for this action.</p>
-          )}
-        </section>
-      </div>
-    </div>
-  );
-}
-
-function priorityRailClass(priority: string) {
-  if (priority.toLowerCase().includes("high")) {
-    return "border-l-4 border-l-amber-500";
-  }
-  if (priority.toLowerCase().includes("medium")) {
-    return "border-l-4 border-l-cyan-500";
-  }
-  return "border-l-4 border-l-emerald-500";
-}
-
-export function PlanDetail({
-  icon: Icon,
-  label,
-  text,
-}: {
-  icon: PlanIcon;
-  label: string;
-  text: string;
-}) {
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm">
-      <span className="flex items-center gap-2 text-xs font-semibold text-slate-400">
-        <Icon className="h-4 w-4 text-slate-400" />
-        {label}
+    <div className="flex items-center gap-3">
+      <span aria-hidden="true" className={`grid h-8 w-8 place-items-center rounded-xl ring-1 ${style.tile}`}>
+        <Icon className="h-4 w-4" />
       </span>
-      <p className="mt-3 font-semibold leading-6 text-slate-900">{text}</p>
+      <h4 className="font-bold tracking-tight text-slate-950">{style.label}</h4>
     </div>
   );
 }
 
-export function ActionPlanSummary({ plans }: { plans: PlanItem[] }) {
-  return (
-    <Card className="flex h-full flex-col p-6">
-      <div className="mb-5 flex items-start justify-between gap-4">
-        <CardHeader title="Action plan" subtitle="Recommended actions" />
-        <Button variant="ghost">View all</Button>
-      </div>
+function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemActions; delay: number }) {
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const busy = actions.busyItemId === plan.id;
+  const goal = plan.goal;
+  const category = categoryStyle(plan.factorKey);
+  const CategoryIcon = category.icon;
 
-      <div className="grid flex-1 gap-4">
-        {plans.slice(0, 3).map((plan, index) => (
-          <article
-            key={plan.title}
-            className="grid gap-4 rounded-[20px] border border-slate-200 bg-white p-4 sm:grid-cols-[40px_1fr_150px] sm:items-start"
-          >
-            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-cyan-50 font-bold text-cyan-700">
-              {index + 1}
-            </div>
-            <div className="min-w-0">
-              <h3 className="font-bold tracking-tight text-slate-900">{plan.title}</h3>
-              <p className="mt-3 leading-7 text-slate-600">
-                {plan.reason.length > 96 ? `${plan.reason.slice(0, 96)}...` : plan.reason}
-              </p>
-            </div>
-            <div className="sm:justify-self-start">
-              <Badge className="shrink-0" tone={priorityTone(plan.priority)}>{plan.priority}</Badge>
-            </div>
-          </article>
-        ))}
-      </div>
-    </Card>
+  return (
+    <article
+      style={{ animationDelay: `${delay}ms` }}
+      className={`rounded-[20px] border border-slate-200 bg-white p-5 shadow-sm motion-safe:animate-rise-in sm:p-6 ${busy ? "opacity-60" : ""}`}
+    >
+      <header className="flex items-start gap-3">
+        <span aria-hidden="true" className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl ring-1 ${category.tile}`}>
+          <CategoryIcon className="h-6 w-6" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold text-muted">{category.label}</span>
+            {plan.driver ? <DriverChip driver={plan.driver} describedBy={`why-${plan.id}`} /> : null}
+          </div>
+          <h3 className="mt-0.5 text-lg font-bold tracking-tight text-slate-950">{plan.title}</h3>
+        </div>
+        {busy ? <Loader2 aria-label="Updating this action" className="h-5 w-5 shrink-0 animate-spin text-cyan-700" /> : null}
+      </header>
+
+      {plan.reason ? (
+        <p id={`why-${plan.id}`} className="mt-3 text-sm leading-6 text-slate-700">
+          <span className="font-semibold text-slate-900">Why this matters for you: </span>
+          {plan.driver ? (
+            <span className="font-medium text-cyan-800">
+              {plan.driver.label} was your {ordinalRank(plan.driver.rank)} risk driver.{" "}
+            </span>
+          ) : null}
+          {plan.reason}
+        </p>
+      ) : null}
+
+      <section className="mt-4 rounded-2xl bg-slate-50 p-4" aria-label="Your goal">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-700">Your goal</p>
+        <p className="mt-1 font-semibold leading-6 text-slate-900">{goal?.target || plan.nextStep}</p>
+        {goal ? <p className="mt-0.5 text-sm text-muted">{goalLabel(goal)}</p> : null}
+        {plan.helpsWith.length ? (
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {plan.helpsWith.map((barrier) => (
+              <span key={barrier} className="rounded-full bg-white px-2.5 py-0.5 text-xs font-medium text-slate-700 ring-1 ring-slate-200">
+                Helps with: {BARRIER_LABELS[barrier]}
+              </span>
+            ))}
+          </div>
+        ) : null}
+
+      </section>
+
+      <footer className="mt-4 flex flex-wrap items-center gap-2">
+        {actions.renderReminder(plan)}
+        {confirmRemove ? (
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold text-slate-700">Remove?</span>
+            <Button variant="ghost" onClick={() => setConfirmRemove(false)} disabled={busy}>
+              Keep
+            </Button>
+            <Button
+              onClick={() => {
+                setConfirmRemove(false);
+                actions.onRemove(plan);
+              }}
+              disabled={busy}
+              className="bg-red-600! shadow-red-600/20! hover:bg-red-700!"
+            >
+              Remove
+            </Button>
+          </span>
+        ) : (
+          <>
+            {plan.templateId ? null : (
+              <Button variant="ghost" onClick={() => actions.onSwap(plan)} disabled={busy}>
+                <RefreshCw aria-hidden="true" className={`h-4 w-4 ${busy ? "motion-safe:animate-spin" : ""}`} />
+                {busy ? "Swapping…" : "Swap"}
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              onClick={() => setConfirmRemove(true)}
+              disabled={busy || !actions.canRemove}
+              title={actions.canRemove ? undefined : "A plan needs at least one action"}
+              className="text-red-600! hover:bg-red-50! hover:text-red-700!"
+            >
+              <Trash2 aria-hidden="true" className="h-4 w-4" />
+              Remove
+            </Button>
+          </>
+        )}
+        <button
+          type="button"
+          aria-expanded={moreOpen}
+          onClick={() => setMoreOpen((open) => !open)}
+          className="ml-auto flex min-h-11 items-center gap-1.5 rounded-2xl px-3 text-sm font-semibold text-cyan-700 transition hover:bg-cyan-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100"
+        >
+          {moreOpen ? "Less" : "More"}
+          <ChevronDown aria-hidden="true" className={`h-4 w-4 motion-safe:transition-transform ${moreOpen ? "rotate-180" : ""}`} />
+        </button>
+      </footer>
+
+      {moreOpen ? <MoreDetails plan={plan} /> : null}
+    </article>
   );
 }
 
+function MoreDetails({ plan }: { plan: PlanItem }) {
+  return (
+    <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4 motion-safe:animate-rise-in sm:grid-cols-2">
+      <Detail label="How to track" icon={Target} tone="emerald">
+        {plan.measure}
+      </Detail>
+      <Detail label="If it gets hard" icon={LifeBuoy} tone="amber">
+        {plan.barrier}
+      </Detail>
 
+      {plan.goal && plan.nextStep ? (
+        <Detail label="How to start" icon={Flag} tone="violet" wide>
+          {plan.nextStep}
+        </Detail>
+      ) : null}
+
+      {plan.guidelineSources?.length ? (
+        <p className="flex items-start gap-2 px-1 text-xs leading-5 text-muted sm:col-span-2">
+          <BookOpen aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>
+            {plan.guidelineSources
+              .map((source) => `${source.source_name}${source.page ? `, p. ${source.page}` : ""}${source.section ? ` (${source.section})` : ""}`)
+              .join("; ")}
+          </span>
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+const DETAIL_TONES = {
+  emerald: { box: "border-emerald-100 bg-emerald-50/50", icon: "bg-emerald-100 text-emerald-700" },
+  amber: { box: "border-amber-100 bg-amber-50/50", icon: "bg-amber-100 text-amber-700" },
+  violet: { box: "border-violet-100 bg-violet-50/50", icon: "bg-violet-100 text-violet-700" },
+} as const;
+
+/** One clearly separated "More" section: tinted box, small coloured icon, short heading. */
+function Detail({
+  label,
+  icon: Icon,
+  tone,
+  wide = false,
+  children,
+}: {
+  label: string;
+  icon: LucideIcon;
+  tone: keyof typeof DETAIL_TONES;
+  wide?: boolean;
+  children: ReactNode;
+}) {
+  const style = DETAIL_TONES[tone];
+  return (
+    <section className={`rounded-2xl border p-4 ${style.box} ${wide ? "sm:col-span-2" : ""}`}>
+      <h4 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+        <span aria-hidden="true" className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${style.icon}`}>
+          <Icon className="h-4 w-4" />
+        </span>
+        {label}
+      </h4>
+      <div className="mt-2 text-sm leading-6 text-slate-700">{children}</div>
+    </section>
+  );
+}
+
+function ordinalRank(rank: number) {
+  return `#${rank}`;
+}
+
+function DriverChip({ driver, describedBy }: { driver: RiskDriver; describedBy: string }) {
+  return (
+    <span
+      aria-describedby={describedBy}
+      title="From the risk model's explanation (SHAP)"
+      className="inline-flex items-center gap-1 rounded-full bg-cyan-600 px-2.5 py-1 text-xs font-semibold text-white"
+    >
+      <Sparkles aria-hidden="true" className="h-3 w-3" />#{driver.rank} driver
+    </span>
+  );
+}
+
+export function ActionPlanSkeleton({ label, count = 4 }: { label: string; count?: number }) {
+  return (
+    <div role="status" aria-live="polite" className="grid gap-4">
+      <span className="sr-only">{label}</span>
+      {Array.from({ length: count }, (_, index) => (
+        <div key={index} aria-hidden="true" className="animate-pulse rounded-[20px] border border-slate-200 bg-white p-6 shadow-sm">
+          <div className="flex items-center gap-3">
+            <div className="h-12 w-12 shrink-0 rounded-2xl bg-slate-100" />
+            <div className="grid flex-1 gap-2">
+              <div className="h-3.5 w-24 rounded-full bg-slate-100" />
+              <div className={`h-6 rounded-lg bg-slate-200 ${index % 2 === 0 ? "w-2/5" : "w-1/3"}`} />
+            </div>
+          </div>
+          <div className="mt-4 rounded-2xl bg-slate-50 p-4">
+            <div className="h-3 w-32 rounded bg-slate-200/70" />
+            <div className="mt-2.5 h-4 w-3/4 rounded bg-slate-200/70" />
+          </div>
+          <div className="mt-4 flex gap-2">
+            <div className="h-11 w-28 rounded-2xl bg-slate-100" />
+            <div className="h-11 w-20 rounded-2xl bg-slate-100" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
