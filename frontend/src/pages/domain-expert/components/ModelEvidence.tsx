@@ -1,25 +1,23 @@
 import { useEffect, useState } from 'react';
 import { Database, ShieldCheck } from 'lucide-react';
-import type { GlobalShapExplanation, ModelKey, ModelPerformance, ScoreCard } from '../types';
+import type { GlobalShapExplanation, ModelKey, ModelPerformance } from '../types';
 import { modelLabels } from '../constants';
 import { ApiError, modelApi } from '../api';
 import { Card } from '../../../components/ui/Card';
 import { MetricCard, ModelPerformancePanel } from './Shared';
 import { GlobalShapPanel } from './Xai';
-import { ScoreCardPanel } from './ScoreCard';
 
 export function ModelEvidence() {
   const [defaultModel, setDefaultModel] = useState<ModelKey | null>(null);
   const [performance, setPerformance] = useState<ModelPerformance | null>(null);
   const [globalShap, setGlobalShap] = useState<GlobalShapExplanation | null>(null);
-  const [scoreCard, setScoreCard] = useState<ScoreCard | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [metricsError, setMetricsError] = useState<string | null>(null);
 
   useEffect(() => {
     let current = true;
     async function load() {
-      const model = await modelApi.list().then((body) => body.default_model).catch(() => "fasterrisk" as ModelKey);
+      const model = await modelApi.list().then((body) => body.default_model).catch(() => "logistic_regression" as ModelKey);
       if (!current) {
         return;
       }
@@ -28,7 +26,6 @@ export function ModelEvidence() {
         modelApi.metrics(model).then(setPerformance).catch((caught: ApiError) => setMetricsError(caught.message)),
         // A 404 just means global SHAP hasn't been generated yet; the panel explains how.
         modelApi.globalShap(model).then(setGlobalShap).catch(() => setGlobalShap(null)),
-        model === "fasterrisk" ? modelApi.scoreCard().then(setScoreCard).catch(() => setScoreCard(null)) : null,
       ]);
       if (current) {
         setIsLoading(false);
@@ -49,7 +46,6 @@ export function ModelEvidence() {
         <MetricCard icon={Database} label="Trained on" value="Framingham Heart Study" detail="3,730 adults · 10-year CVD" tone="slate" />
       </div>
       <ModelPerformancePanel modelLabel={modelLabel} performance={performance} isLoading={isLoading} error={metricsError} />
-      {scoreCard ? <ScoreCardPanel card={scoreCard} /> : null}
       <GlobalShapPanel globalShap={globalShap} isLoading={isLoading} />
       <Card className="p-6 text-sm leading-6 text-slate-600">
         <h3 className="text-base font-bold text-slate-950">Known limitations</h3>

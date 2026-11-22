@@ -118,7 +118,7 @@ export function Patients({
                     <p className="font-semibold text-slate-900">{patient.display_name || patient.patient_reference_id}</p>
                     <p className="text-xs text-slate-500">{patient.patient_reference_id}</p>
                   </td>
-                  <td className="px-5 py-4"><RiskPill level={patient.latest_risk_level} score={patient.latest_risk_score} points={patient.latest_total_points} /></td>
+                  <td className="px-5 py-4"><RiskPill level={patient.latest_risk_level} score={patient.latest_risk_score} /></td>
                   <td className="px-5 py-4 text-slate-600">{formatDate(patient.latest_assessed_at)}</td>
                   <td className="px-5 py-4">
                     {patient.latest_result_id ? <ReviewStatusBadge status={patient.latest_review_status} /> : "–"}

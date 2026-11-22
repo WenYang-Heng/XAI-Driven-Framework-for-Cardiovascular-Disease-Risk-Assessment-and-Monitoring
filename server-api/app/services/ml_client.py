@@ -1,10 +1,11 @@
+import asyncio
 import os
-from typing import Any
+from typing import Any, get_args
 
 import httpx
 from fastapi import UploadFile
 
-from app.models import BatchPredictionResponse, ModelMetricsListResponse, ModelMetricsResponse, PredictionResponse
+from app.models import BatchPredictionResponse, ClinicalModelName, ModelMetricsListResponse, ModelMetricsResponse, PredictionResponse
 
 
 SERVER_ML_BASE_URL = os.getenv("SERVER_ML_BASE_URL", "http://localhost:8001").rstrip("/")
@@ -25,18 +26,10 @@ async def get_model_metrics(model_name: str) -> ModelMetricsResponse:
         return ModelMetricsResponse(**response.json())
 
 
-async def get_score_card() -> dict[str, Any]:
-    async with httpx.AsyncClient(timeout=60) as client:
-        response = await client.get(f"{SERVER_ML_BASE_URL}/models/fasterrisk/score-card")
-        response.raise_for_status()
-        return response.json()
-
-
 async def get_all_model_metrics() -> ModelMetricsListResponse:
-    async with httpx.AsyncClient(timeout=120) as client:
-        response = await client.get(f"{SERVER_ML_BASE_URL}/models/metrics")
-        response.raise_for_status()
-        return ModelMetricsListResponse(**response.json())
+    # Only the models the app runs: server-ml's own list also has the retired score card, kept there as a benchmark.
+    metrics = await asyncio.gather(*(get_model_metrics(name) for name in get_args(ClinicalModelName)))
+    return ModelMetricsListResponse(metrics=list(metrics))
 
 
 async def predict(payload: dict[str, Any]) -> PredictionResponse:

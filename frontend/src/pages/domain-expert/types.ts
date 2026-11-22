@@ -3,6 +3,7 @@ export type ModelKey =
   | "xgboost"
   | "logistic_regression"
   | "neural_network"
+  /** Retired FasterRisk score card: only older assessments name it. */
   | "fasterrisk";
 
 export type RiskLevel = "low" | "moderate" | "high";
@@ -62,47 +63,6 @@ export type XaiExplanation = {
     contributions: FeatureContribution[];
   };
   summary: string[];
-  /** Only for the FasterRisk model: the exact, points-based explanation. */
-  score_card?: ScoreCardResult | null;
-};
-
-export type ScoreCardItem = {
-  feature: string;
-  threshold: number;
-  label: string;
-  points: number;
-};
-
-export type ScoreCardResult = {
-  total_points: number;
-  lines: (ScoreCardItem & { applies: boolean })[];
-  band?: RiskLevel | null;
-  /** Score group the patient falls in, e.g. "11–13", and how many patients in it had a CVD event within 10 years. */
-  group_label?: string | null;
-  observed_risk?: number | null;
-  observed_ci_low?: number | null;
-  observed_ci_high?: number | null;
-  group_patients?: number | null;
-};
-
-export type ScoreGroupStats = { patients: number; events: number; rate: number; ci_low: number; ci_high: number };
-
-export type ScoreCard = {
-  model_name: ModelKey;
-  intercept: number;
-  multiplier: number;
-  items: ScoreCardItem[];
-  score_to_risk: { total_points: number; risk: number }[];
-  bands: { level: RiskLevel; min_points: number; max_points: number | null }[];
-  score_table: {
-    label: string;
-    min_points: number;
-    max_points: number | null;
-    band: RiskLevel;
-    training: ScoreGroupStats;
-    test: ScoreGroupStats;
-  }[];
-  reference: { name: string; citation: string; test_auc: number; card_test_auc: number };
 };
 
 export type PredictionResult = {
@@ -196,7 +156,6 @@ export type Patient = {
 export type PatientListItem = Patient & {
   latest_result_id?: string | null;
   latest_risk_score?: number | null;
-  latest_total_points?: number | null;
   latest_risk_level?: RiskLevel | null;
   latest_assessed_at?: string | null;
   latest_review_status?: ReviewStatus | "unreviewed" | null;
@@ -241,7 +200,7 @@ export type Prefill = {
 
 export type ModelAgreement = {
   available: boolean;
-  scores: { model_name: ModelKey; risk_score: number; risk_level: RiskLevel; total_points?: number | null; is_selected?: boolean }[];
+  scores: { model_name: ModelKey; risk_score: number; risk_level: RiskLevel; is_selected?: boolean }[];
   spread: number | null;
   agrees: boolean | null;
   message: string | null;
@@ -323,8 +282,6 @@ export type AssessmentListItem = {
   model_name: ModelKey;
   risk_score: number;
   risk_level: RiskLevel;
-  /** Score card points, when the assessment used the FasterRisk card. */
-  total_points?: number | null;
   assessed_at: string;
   patient_case_id: string | null;
   patient_reference_id?: string | null;

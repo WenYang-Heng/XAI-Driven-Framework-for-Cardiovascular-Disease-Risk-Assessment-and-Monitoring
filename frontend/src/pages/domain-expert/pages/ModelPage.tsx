@@ -20,7 +20,7 @@ export function ModelPage() {
   );
 }
 
-/** All five models on the same held-out test patients. */
+/** The four models on the same held-out test patients. */
 function ModelComparison() {
   const [metrics, setMetrics] = useState<ModelPerformance[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -58,7 +58,7 @@ function ModelComparison() {
               {rows.map((row) => (
                 <tr key={row.model_name} className={row.model_name === "logistic_regression" ? "bg-cyan-50/50" : ""}>
                   <td className="px-4 py-3 font-semibold text-slate-900">{modelLabels[row.model_name]}</td>
-                  <td className="px-4 py-3 text-slate-600">{row.model_name === "fasterrisk" ? "Yes" : row.model_name === "logistic_regression" ? "Partly" : "No"}</td>
+                  <td className="px-4 py-3 text-slate-600">{row.model_name === "logistic_regression" ? "Yes" : "No"}</td>
                   <td className={`px-4 py-3 ${row.auc_roc === bestAuc ? "font-bold text-slate-950" : "text-slate-700"}`}>{row.auc_roc.toFixed(3)}</td>
                   <td className="px-4 py-3 text-slate-700">
                     {row.cross_validation ? `${row.cross_validation.auc_roc_mean.toFixed(3)} ± ${row.cross_validation.auc_roc_std.toFixed(3)}` : "–"}
@@ -82,7 +82,6 @@ function DataPreparation() {
     ["Inputs", "14 of the 15 inputs. Education is excluded because it is not a clinical risk factor."],
     ["Missing values", "489 records with any missing value and 21 with a previous stroke are removed, leaving 3,730 records (9.0% had the outcome)."],
     ["Split", "80% training (2,984) / 20% held-out test (746), stratified on the outcome. Cross-validation uses the training part only."],
-    ["Score card", "FasterRisk picks 6 of 28 readable yes/no rules and gives each whole-number points (−5 to +5)."],
   ];
   return (
     <Card className="p-6">

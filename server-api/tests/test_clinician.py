@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.features import FEATURE_COLUMNS, validate_features
 from app.main import app
-from app.models import PredictionResponse
+from app.models import ModelMetricsResponse, PredictionResponse
 from app.services import clinical, ml_client, storage
 
 
@@ -569,3 +569,105 @@ def test_readings_from_an_assessment_in_error_are_not_reused_by_prefill():
     readings = client.get(f"/api/clinician/patients/{patient_id}", params={"clinician_id": CLINICIAN}).json()["measurements"]
     assert len(readings) == 1
     assert readings[0]["entered_in_error_at"]
+
+
+# FasterRisk is kept only as a benchmark in the report: clinicians no longer get score-card results.
+def _rejects_model_name(response) -> bool:
+    return response.status_code == 422 and any(error["loc"][-1] == "model_name" for error in response.json()["detail"])
+
+
+def test_assessment_cannot_use_the_retired_score_card():
+    patient = _create_patient()
+
+    response = client.post(
+        f"/api/clinician/patients/{patient['patient_case_id']}/assessments",
+        json={"clinician_id": CLINICIAN, "measurement": TODAY_READINGS, "model_name": "fasterrisk"},
+    )
+
+    assert _rejects_model_name(response), response.text
+
+
+def test_saved_assessment_cannot_be_explained_with_the_score_card():
+    body = _quick_assess()
+
+    response = client.post(
+        f"/api/clinician/assessments/{body['result_id']}/explain",
+        json={"clinician_id": CLINICIAN, "model_name": "fasterrisk"},
+    )
+
+    assert _rejects_model_name(response), response.text
+
+
+def test_prediction_api_rejects_the_score_card():
+    response = client.post("/api/predictions", json={**QUICK_FEATURES, "model_name": "fasterrisk"})
+
+    assert _rejects_model_name(response), response.text
+
+
+def test_admin_cannot_make_the_score_card_the_default_model():
+    response = client.put("/api/admin/models/default", json={"model_name": "fasterrisk"})
+
+    assert _rejects_model_name(response), response.text
+    assert clinical.default_model_name() == "logistic_regression"
+
+
+def test_score_card_is_not_offered_as_an_active_model():
+    items = client.get("/api/admin/models").json()["items"]
+
+    active = [item["model_name"] for item in items if item["is_active"]]
+    assert "fasterrisk" not in active
+    assert "logistic_regression" in active
+
+
+def test_model_agreement_leaves_out_the_score_card(monkeypatch):
+    async def scores_with_card(features: dict) -> list[dict]:
+        return [
+            {"model_name": "logistic_regression", "risk_score": 0.24, "risk_level": "high"},
+            {"model_name": "fasterrisk", "risk_score": 0.05, "risk_level": "low"},
+        ]
+
+    monkeypatch.setattr(ml_client, "predict_scores", scores_with_card)
+    patient = _create_patient()
+
+    agreement = _assess(patient["patient_case_id"])["model_agreement"]
+
+    assert [score["model_name"] for score in agreement["scores"]] == ["logistic_regression"]
+    assert agreement["agrees"] is True
+
+
+def test_score_card_endpoint_is_gone():
+    assert client.get("/api/models/fasterrisk/score-card").status_code == 404
+
+
+def test_old_score_card_assessments_still_open():
+    body = _quick_assess()
+    for row in storage._results:
+        if row["result_id"] == body["result_id"]:
+            row["model_name"] = "fasterrisk"
+
+    response = client.get(f"/api/clinician/assessments/{body['result_id']}", params={"clinician_id": CLINICIAN})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["assessment"]["model_name"] == "fasterrisk"
+    assert [row["result_id"] for row in _list(unlinked=True)] == [body["result_id"]]
+
+
+def test_model_metrics_cover_only_the_models_the_app_runs(monkeypatch):
+    asked: list[str] = []
+
+    async def fake_metrics(model_name: str) -> ModelMetricsResponse:
+        if model_name == "fasterrisk":
+            raise httpx.HTTPStatusError("score card metrics fail", request=httpx.Request("GET", "http://ml"), response=httpx.Response(500))
+        asked.append(model_name)
+        return ModelMetricsResponse(
+            model_name=model_name, accuracy=0.8, precision=0.2, sensitivity_recall=0.4, specificity=0.9, f1_score=0.3, auc_roc=0.75,
+            confusion_matrix={"true_negative": 600, "false_positive": 80, "false_negative": 40, "true_positive": 26},
+        )
+
+    monkeypatch.setattr(ml_client, "get_model_metrics", fake_metrics)
+
+    response = client.get("/api/models/metrics")
+
+    assert response.status_code == 200, response.text
+    assert sorted(metric["model_name"] for metric in response.json()["metrics"]) == sorted(clinical.CLINICAL_MODELS)
+    assert "fasterrisk" not in asked

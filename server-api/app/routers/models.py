@@ -28,14 +28,6 @@ async def get_all_model_metrics() -> ModelMetricsListResponse:
         raise HTTPException(status_code=502, detail=f"server-ml request failed: {error}") from error
 
 
-@router.get("/fasterrisk/score-card")
-async def get_score_card() -> dict:
-    try:
-        return await ml_client.get_score_card()
-    except httpx.HTTPError as error:
-        raise HTTPException(status_code=502, detail=f"server-ml request failed: {error}") from error
-
-
 @router.get("/{model_name}/metrics")
 async def get_model_metrics(model_name: ModelName) -> dict:
     try:

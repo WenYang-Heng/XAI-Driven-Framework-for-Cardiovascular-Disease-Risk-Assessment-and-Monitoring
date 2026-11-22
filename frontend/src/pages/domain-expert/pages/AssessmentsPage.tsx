@@ -156,7 +156,7 @@ export function AssessmentsPage() {
                       <p className={`font-semibold ${row.patient_case_id ? "text-slate-900" : "italic text-slate-500"}`}>{patientName(row)}</p>
                       <p className="text-xs text-slate-500">{modelLabels[row.model_name] ?? row.model_name}</p>
                     </td>
-                    <td className="px-5 py-4"><RiskPill level={row.risk_level} score={row.risk_score} points={row.total_points} /></td>
+                    <td className="px-5 py-4"><RiskPill level={row.risk_level} score={row.risk_score} /></td>
                     <td className="px-5 py-4">
                       {row.entered_in_error_at ? <Badge tone="red">Entered in error</Badge> : <ReviewStatusBadge status={row.review_status} />}
                     </td>

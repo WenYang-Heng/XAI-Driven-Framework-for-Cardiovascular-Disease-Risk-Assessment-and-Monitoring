@@ -1,13 +1,13 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { AlertTriangle, CheckCircle2, Play } from 'lucide-react';
-import type { AssessmentRunResponse, FeatureKey, ScoreCard } from '../types';
+import type { AssessmentRunResponse, FeatureKey } from '../types';
 import { featureMeta } from '../constants';
 import { ApiError, clinicianApi } from '../api';
 import { fromMgdl, isLabKey, toMgdl, type LabUnit } from '../labUnits';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardHeader } from '../../../components/ui/Card';
 import { ErrorBanner, SelectField, TextField } from './Shared';
-import { LabUnitToggle, LiveScoreCard } from './ScoreCard';
+import { LabUnitToggle } from './LabUnitToggle';
 
 type FormKey = FeatureKey | "height_cm" | "weight_kg";
 
@@ -27,12 +27,10 @@ const extraFields: Record<"height_cm" | "weight_kg", { label: string; unit: stri
 /** All 14 inputs entered by hand, for an assessment that isn't tied to a patient yet. */
 export function QuickAssessmentForm({
   clinicianId,
-  scoreCard,
   onCompleted,
   onCancel,
 }: {
   clinicianId: string;
-  scoreCard: ScoreCard | null;
   onCompleted: (result: AssessmentRunResponse) => void;
   onCancel: () => void;
 }) {
@@ -141,7 +139,7 @@ export function QuickAssessmentForm({
   };
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+    <div className="max-w-5xl">
       <form onSubmit={submit} className="min-w-0 space-y-6">
         {sections.map((section) => (
           <Card key={section.title} className="p-6">
@@ -172,9 +170,6 @@ export function QuickAssessmentForm({
           {error ? <div className="mt-4"><ErrorBanner message={error.message} details={error.details} /></div> : null}
         </Card>
       </form>
-      <aside className="xl:sticky xl:top-5 xl:self-start">
-        <LiveScoreCard card={scoreCard} values={values} />
-      </aside>
     </div>
   );
 }
