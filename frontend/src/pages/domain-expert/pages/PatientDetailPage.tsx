@@ -1,16 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Archive, ArchiveRestore, ArrowRight, CalendarClock, ClipboardPlus, History } from 'lucide-react';
-import type { AssessmentListItem, FeatureKey, PatientDetail, ScoreCard } from '../types';
+import type { AssessmentListItem, FeatureKey, PatientDetail } from '../types';
 import { featureMeta } from '../constants';
-import { ApiError, clinicianApi, modelApi } from '../api';
+import { ApiError, clinicianApi } from '../api';
 import { useClinician } from '../ClinicianContext';
 import { formatDate, formatFeatureValue } from '../utils';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardHeader } from '../../../components/ui/Card';
 import { PageHeader } from '../components/Layout';
 import { PatientPage } from '../components/PatientPage';
-import { applyScoreCard } from '../components/ScoreCard';
 import { ErrorBanner, LoadingCard, ReasonPanel, RiskPill } from '../components/Shared';
 
 export function PatientDetailPage() {
@@ -18,7 +17,6 @@ export function PatientDetailPage() {
   const { clinicianId } = useClinician();
   const navigate = useNavigate();
   const [detail, setDetail] = useState<PatientDetail | null>(null);
-  const [card, setCard] = useState<ScoreCard | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [isArchiving, setIsArchiving] = useState(false);
   const [restoreError, setRestoreError] = useState<ApiError | null>(null);
@@ -30,7 +28,6 @@ export function PatientDetailPage() {
       .patient(clinicianId, patientId)
       .then((body) => current && setDetail(body))
       .catch((caught: ApiError) => current && setError(caught));
-    modelApi.scoreCard().then((body) => current && setCard(body)).catch(() => undefined);
     return () => {
       current = false;
     };
@@ -118,7 +115,7 @@ export function PatientDetailPage() {
       ) : null}
       <PatientPage detail={detail} onNewAssessment={isArchived ? undefined : newAssessment} onOpenAssessment={(resultId) => navigate(`/assessments/${resultId}`)}>
         {latest?.follow_up_on && !isArchived ? <FollowUpBanner latest={latest} onAssess={newAssessment} /> : null}
-        {latest && previous ? <SinceLastVisit latest={latest} previous={previous} card={card} /> : null}
+        {latest && previous ? <SinceLastVisit latest={latest} previous={previous} /> : null}
       </PatientPage>
     </>
   );
@@ -139,24 +136,14 @@ function FollowUpBanner({ latest, onAssess }: { latest: AssessmentListItem; onAs
   );
 }
 
-/** What changed between the two most recent assessments, and (with the score card) exactly why the score moved. */
-function SinceLastVisit({ latest, previous, card }: { latest: AssessmentListItem; previous: AssessmentListItem; card: ScoreCard | null }) {
+/** What changed between the two most recent assessments. */
+function SinceLastVisit({ latest, previous }: { latest: AssessmentListItem; previous: AssessmentListItem }) {
   const now = latest.input_features ?? {};
   const before = previous.input_features ?? {};
   const changed = (Object.keys(featureMeta) as FeatureKey[]).filter(
     (key) => now[key] !== undefined && before[key] !== undefined && now[key] !== before[key],
   );
   const change = latest.risk_score - previous.risk_score;
-  const pointChange =
-    latest.total_points !== null && latest.total_points !== undefined && previous.total_points !== null && previous.total_points !== undefined
-      ? latest.total_points - previous.total_points
-      : null;
-
-  const cardNow = card ? applyScoreCard(card, now) : null;
-  const cardBefore = card ? applyScoreCard(card, before) : null;
-  const ruleChanges = cardNow && cardBefore
-    ? cardNow.lines.filter((line, index) => line.applies !== cardBefore.lines[index].applies)
-    : [];
 
   return (
     <Card className="p-6">
@@ -169,33 +156,15 @@ function SinceLastVisit({ latest, previous, card }: { latest: AssessmentListItem
         <div className="rounded-2xl bg-slate-50 p-5">
           <p className="text-xs font-bold uppercase text-slate-500">Risk</p>
           <div className="mt-3 flex items-center gap-3">
-            <RiskPill level={previous.risk_level} score={previous.risk_score} points={previous.total_points} />
+            <RiskPill level={previous.risk_level} score={previous.risk_score} />
             <ArrowRight className="h-4 w-4 text-slate-400" />
-            <RiskPill level={latest.risk_level} score={latest.risk_score} points={latest.total_points} />
+            <RiskPill level={latest.risk_level} score={latest.risk_score} />
           </div>
-          {pointChange !== null ? (
-            <p className={`mt-3 text-sm font-bold ${pointChange > 0 ? "text-red-600" : pointChange < 0 ? "text-emerald-600" : "text-slate-600"}`}>
-              {pointChange === 0 ? "Same score" : `${pointChange > 0 ? "+" : ""}${pointChange} points`}
-            </p>
-          ) : (
-            <p className={`mt-3 text-sm font-bold ${change > 0 ? "text-red-600" : change < 0 ? "text-emerald-600" : "text-slate-600"}`}>
-              {change > 0 ? "+" : ""}{(change * 100).toFixed(1)} percentage points
-            </p>
-          )}
+          <p className={`mt-3 text-sm font-bold ${change > 0 ? "text-red-600" : change < 0 ? "text-emerald-600" : "text-slate-600"}`}>
+            {change > 0 ? "+" : ""}{(change * 100).toFixed(1)} percentage points
+          </p>
         </div>
         <div className="space-y-4">
-          {ruleChanges.length ? (
-            <div>
-              <p className="text-sm font-semibold text-slate-700">Score card lines that changed</p>
-              <ul className="mt-2 space-y-1.5 text-sm">
-                {ruleChanges.map((line) => (
-                  <li key={`${line.feature}-${line.threshold}`} className={line.applies ? "text-red-700" : "text-emerald-700"}>
-                    {line.applies ? `+${line.points}` : `−${line.points}`} points: {line.applies ? "now" : "no longer"} {line.label.toLowerCase()}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
           <div>
             <p className="text-sm font-semibold text-slate-700">Inputs that changed</p>
             {changed.length ? (

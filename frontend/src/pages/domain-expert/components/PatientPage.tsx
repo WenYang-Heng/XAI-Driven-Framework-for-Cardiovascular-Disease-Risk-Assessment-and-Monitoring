@@ -26,11 +26,9 @@ export function PatientPage({
   const now = Date.now();
   // Assessments entered in error are listed below but never plotted.
   const current = assessments.filter((row) => !row.entered_in_error_at);
-  // Plot the score card's points when every assessment has them; otherwise the estimated risk.
-  const byPoints = current.length > 0 && current.every((row) => row.total_points !== null && row.total_points !== undefined);
   const trend = [...current]
     .reverse()
-    .map((row) => ({ date: formatDate(row.assessed_at), risk: byPoints ? (row.total_points as number) : Math.round(row.risk_score * 1000) / 10 }));
+    .map((row) => ({ date: formatDate(row.assessed_at), risk: Math.round(row.risk_score * 1000) / 10 }));
 
   return (
     <div className="space-y-6">
@@ -54,7 +52,7 @@ export function PatientPage({
       {children}
 
       <Card className="p-6">
-        <CardHeader title="Risk over time" subtitle={byPoints ? "Points score · dashed lines: moderate (7+) and high (10+)" : "Estimated 10-year CVD risk · dashed lines: 10% and 20%"} />
+        <CardHeader title="Risk over time" subtitle="Estimated 10-year CVD risk · dashed lines: 10% and 20%" />
         {trend.length > 1 ? (
           <div className="mt-5 h-64">
             <ResponsiveContainer width="100%" height="100%">
@@ -62,14 +60,14 @@ export function PatientPage({
                 <CartesianGrid strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="date" tick={{ fontSize: 12 }} />
                 <YAxis
-                  unit={byPoints ? "" : "%"}
+                  unit="%"
                   tick={{ fontSize: 12 }}
                   allowDecimals={false}
-                  domain={byPoints ? [0, 18] : [0, (max: number) => Math.max(30, Math.ceil(max / 10) * 10)]}
+                  domain={[0, (max: number) => Math.max(30, Math.ceil(max / 10) * 10)]}
                 />
-                <Tooltip formatter={(value) => (byPoints ? [`${value} pts`, "Points score"] : [`${value}%`, "Estimated 10-year risk"])} />
-                <ReferenceLine y={byPoints ? 7 : 10} stroke="#f59e0b" strokeDasharray="4 4" />
-                <ReferenceLine y={byPoints ? 10 : 20} stroke="#ef4444" strokeDasharray="4 4" />
+                <Tooltip formatter={(value) => [`${value}%`, "Estimated 10-year risk"]} />
+                <ReferenceLine y={10} stroke="#f59e0b" strokeDasharray="4 4" />
+                <ReferenceLine y={20} stroke="#ef4444" strokeDasharray="4 4" />
                 <Line type="monotone" dataKey="risk" stroke="#0891b2" strokeWidth={3} dot={{ r: 5 }} />
               </LineChart>
             </ResponsiveContainer>
@@ -107,7 +105,7 @@ export function PatientPage({
                       {formatDate(row.assessed_at)}
                       {row.visit_label ? <span className="block text-xs text-slate-500">{row.visit_label}</span> : null}
                     </td>
-                    <td className="px-4 py-3"><RiskPill level={row.risk_level} score={row.risk_score} points={row.total_points} /></td>
+                    <td className="px-4 py-3"><RiskPill level={row.risk_level} score={row.risk_score} /></td>
                     <td className="keep px-4 py-3">
                       {row.entered_in_error_at ? <Badge tone="red">Entered in error</Badge> : <ReviewStatusBadge status={row.review_status} />}
                     </td>

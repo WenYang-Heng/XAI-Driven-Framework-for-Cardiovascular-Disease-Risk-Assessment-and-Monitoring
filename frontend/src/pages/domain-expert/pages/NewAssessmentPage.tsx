@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Check, ChevronRight, Search, UserPlus, Zap } from 'lucide-react';
-import type { AssessmentRunResponse, PatientDetail, PatientListItem, ScoreCard } from '../types';
-import { ApiError, clinicianApi, modelApi } from '../api';
+import type { AssessmentRunResponse, PatientDetail, PatientListItem } from '../types';
+import { ApiError, clinicianApi } from '../api';
 import { useClinician } from '../ClinicianContext';
 import { formatDate } from '../utils';
 import { Card, CardHeader } from '../../../components/ui/Card';
@@ -23,12 +23,7 @@ export function NewAssessmentPage() {
   const [params, setParams] = useSearchParams();
   const patientId = params.get("patient");
   const quick = params.get("mode") === "quick";
-  const [scoreCard, setScoreCard] = useState<ScoreCard | null>(null);
   const [patient, setPatient] = useState<PatientDetail["patient"] | null>(null);
-
-  useEffect(() => {
-    modelApi.scoreCard().then(setScoreCard).catch(() => setScoreCard(null));
-  }, []);
 
   useEffect(() => {
     let current = true;
@@ -74,13 +69,12 @@ export function NewAssessmentPage() {
             </button>
           </div>
           {quick ? (
-            <QuickAssessmentForm clinicianId={clinicianId} scoreCard={scoreCard} onCompleted={onCompleted} onCancel={() => navigate(-1)} />
+            <QuickAssessmentForm clinicianId={clinicianId} onCompleted={onCompleted} onCancel={() => navigate(-1)} />
           ) : (
             <AssessmentForm
               key={patientId}
               clinicianId={clinicianId}
               patientCaseId={patientId as string}
-              scoreCard={scoreCard}
               onCompleted={onCompleted}
               onCancel={() => navigate(-1)}
             />
@@ -170,7 +164,7 @@ function ChoosePatient({ clinicianId, onPick, onQuick }: { clinicianId: string; 
                   {patient.latest_assessed_at ? ` · last assessed ${formatDate(patient.latest_assessed_at)}` : " · not assessed yet"}
                 </span>
               </span>
-              {patient.latest_risk_level ? <RiskPill level={patient.latest_risk_level} score={patient.latest_risk_score} points={patient.latest_total_points} /> : null}
+              {patient.latest_risk_level ? <RiskPill level={patient.latest_risk_level} score={patient.latest_risk_score} /> : null}
             </button>
           ))}
         </div>

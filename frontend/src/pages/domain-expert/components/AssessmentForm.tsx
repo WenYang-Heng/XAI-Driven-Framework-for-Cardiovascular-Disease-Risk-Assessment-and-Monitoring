@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { AlertTriangle, CheckCircle2, Play } from 'lucide-react';
-import type { AssessmentRunResponse, FeatureKey, HistoryKey, MeasurementInput, Prefill, ScoreCard } from '../types';
+import type { AssessmentRunResponse, FeatureKey, HistoryKey, MeasurementInput, Prefill } from '../types';
 import { featureMeta, historyKeys } from '../constants';
 import { ApiError, clinicianApi } from '../api';
 import { formatFeatureValue } from '../utils';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardHeader } from '../../../components/ui/Card';
 import { ErrorBanner, LoadingCard, SelectField, SourceTag, TextField } from './Shared';
-import { LabUnitToggle, LiveScoreCard } from './ScoreCard';
+import { LabUnitToggle } from './LabUnitToggle';
 import { fromMgdl, isLabKey, toMgdl, type LabUnit } from '../labUnits';
 
 type ReadingKey = "sys_bp" | "dia_bp" | "heart_rate" | "height_cm" | "weight_kg" | "tot_chol" | "glucose";
@@ -36,13 +36,11 @@ const readingRanges: Record<ReadingKey, [number, number]> = {
 export function AssessmentForm({
   clinicianId,
   patientCaseId,
-  scoreCard,
   onCompleted,
   onCancel,
 }: {
   clinicianId: string;
   patientCaseId: string;
-  scoreCard: ScoreCard | null;
   onCompleted: (result: AssessmentRunResponse) => void;
   onCancel: () => void;
 }) {
@@ -115,24 +113,6 @@ export function AssessmentForm({
     (key) => history[key] !== "" && String(prefill.fields[key].value ?? "") !== history[key],
   );
 
-  // What the model would receive right now, for the live score card.
-  const liveValues = Object.fromEntries(
-    (Object.keys(featureMeta) as FeatureKey[]).map((key) => {
-      if ((historyKeys as FeatureKey[]).includes(key)) {
-        const typed = history[key as HistoryKey];
-        return [key, typed ? Number(typed) : null];
-      }
-      if (key === "bmi") {
-        return [key, bmiPreview ?? prefill.fields.bmi.value];
-      }
-      const typed = readings[key as ReadingKey];
-      if (typed && !readingErrors[key as ReadingKey]) {
-        return [key, toMgdl(key, typed, labUnit)];
-      }
-      return [key, prefill.fields[key].value];
-    }),
-  ) as Partial<Record<FeatureKey, number | null>>;
-
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (stillMissing.length || Object.keys(readingErrors).length) {
@@ -191,7 +171,7 @@ export function AssessmentForm({
   };
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+    <div className="max-w-5xl">
     <form onSubmit={submit} className="min-w-0 space-y-6">
       <Card className="p-6">
         <CardHeader
@@ -293,9 +273,6 @@ export function AssessmentForm({
         {submitError ? <div className="mt-4"><ErrorBanner message={submitError.message} details={submitError.details} /></div> : null}
       </Card>
     </form>
-    <aside className="xl:sticky xl:top-5 xl:self-start">
-      <LiveScoreCard card={scoreCard} values={liveValues} />
-    </aside>
     </div>
   );
 }

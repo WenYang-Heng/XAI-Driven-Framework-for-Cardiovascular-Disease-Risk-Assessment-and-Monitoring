@@ -185,12 +185,12 @@ export function RiskBandLegend() {
   );
 }
 
-/** Risk band with the score card's points, or a model probability for results from an ML model. */
-export function RiskPill({ level, score, points }: { level?: RiskLevel | null; score?: number | null; points?: number | null }) {
+/** Risk band with the estimated 10-year risk. */
+export function RiskPill({ level, score }: { level?: RiskLevel | null; score?: number | null }) {
   if (!level) {
     return <Badge tone="slate">No assessment</Badge>;
   }
-  const detail = points !== null && points !== undefined ? `${points} pts` : score !== null && score !== undefined ? percent(score) : null;
+  const detail = score !== null && score !== undefined ? percent(score) : null;
   return (
     <Badge tone={riskTone(level)} className="whitespace-nowrap">
       {riskLabel(level)}

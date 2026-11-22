@@ -20,7 +20,6 @@ import type {
   Prefill,
   Review,
   ReviewInput,
-  ScoreCard,
 } from "./types";
 
 export class ApiError extends Error {
@@ -174,6 +173,5 @@ export const modelApi = {
   list: () => request<{ items: ModelSummary[]; default_model: ModelKey }>("/api/admin/models"),
   metrics: (modelName: ModelKey) => request<ModelPerformance>(`/api/models/${modelName}/metrics`),
   globalShap: (modelName: ModelKey) => request<GlobalShapExplanation>(`/api/models/${modelName}/global-shap`),
-  scoreCard: () => request<ScoreCard>("/api/models/fasterrisk/score-card"),
   allMetrics: () => request<{ metrics: ModelPerformance[] }>("/api/models/metrics").then((body) => body.metrics),
 };

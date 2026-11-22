@@ -5,7 +5,7 @@ import pandas as pd
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
 from app.features import coerce_features, validate_features
-from app.models import BatchConfirmRequest, BatchPreviewRequest, ModelName
+from app.models import BatchConfirmRequest, BatchPreviewRequest, ClinicalModelName
 from app.services import ml_client, storage
 
 
@@ -15,7 +15,7 @@ router = APIRouter(prefix="/api/batch", tags=["batch"])
 @router.post("/uploads")
 async def create_batch_upload(
     file: UploadFile = File(...),
-    model_name: ModelName = Form(...),
+    model_name: ClinicalModelName = Form(...),
     user_id: str | None = Form(None),
     patient_reference_mode: str = Form("csv_column"),
 ) -> dict:

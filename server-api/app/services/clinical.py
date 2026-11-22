@@ -5,7 +5,7 @@ Mirrors storage.py: Postgres when DATABASE_URL is set, in-memory lists otherwise
 
 from collections import Counter
 from datetime import UTC, date, datetime, timedelta
-from typing import Any
+from typing import Any, get_args
 from uuid import uuid4
 
 import httpx
@@ -21,12 +21,15 @@ from app.features import (
     days_since,
     validate_features,
 )
+from app.models import ClinicalModelName
 from app.services import ml_client, storage
 from app.services.database import database_enabled, get_connection
 
 
 # Used when the database has no default set. Matches migration 012.
 DEFAULT_MODEL_FALLBACK = "logistic_regression"
+# The FasterRisk score card is a benchmark only (migration 014 retires it), so it is never run or compared here.
+CLINICAL_MODELS = set(get_args(ClinicalModelName))
 MODEL_DISPLAY_NAMES = {
     "logistic_regression": "Logistic Regression",
     "random_forest": "Random Forest",
@@ -81,7 +84,7 @@ def list_models() -> list[dict[str, Any]]:
             "display_name": display_name,
             "model_version": f"framingham-chd10-{name}",
             "dataset_name": "Framingham Heart Study",
-            "is_active": True,
+            "is_active": name in CLINICAL_MODELS,
             "is_default": name == _memory_default_model,
         }
         for name, display_name in MODEL_DISPLAY_NAMES.items()
@@ -261,7 +264,6 @@ def list_patients(clinician_id: str, query: str | None = None, archived: bool = 
               pc.*,
               latest.result_id as latest_result_id,
               latest.risk_score as latest_risk_score,
-              latest.total_points as latest_total_points,
               latest.risk_level as latest_risk_level,
               latest.created_at as latest_assessed_at,
               latest.review_status as latest_review_status
@@ -269,7 +271,6 @@ def list_patients(clinician_id: str, query: str | None = None, archived: bool = 
             left join lateral (
               select
                 pr.result_id, pr.risk_score, pr.risk_level, pr.created_at,
-                (pr.xai -> 'score_card' ->> 'total_points')::int as total_points,
                 coalesce(
                   (select def.review_status from public.domain_expert_feedback def
                    where def.result_id = pr.result_id order by def.created_at desc limit 1),
@@ -313,7 +314,6 @@ def list_patients(clinician_id: str, query: str | None = None, archived: bool = 
                 **patient,
                 "latest_result_id": latest["result_id"] if latest else None,
                 "latest_risk_score": latest["risk_score"] if latest else None,
-                "latest_total_points": latest["total_points"] if latest else None,
                 "latest_risk_level": latest["risk_level"] if latest else None,
                 "latest_assessed_at": latest["assessed_at"] if latest else None,
                 "latest_review_status": latest["review_status"] if latest else None,
@@ -492,6 +492,7 @@ async def _model_agreement(features: dict[str, Any], model_name: str) -> dict[st
     except httpx.HTTPError:
         return {"available": False, "scores": [], "spread": None, "agrees": None, "message": None}
 
+    scores = [score for score in scores if score["model_name"] in CLINICAL_MODELS]
     if not scores:
         return {"available": False, "scores": [], "spread": None, "agrees": None, "message": None}
 
@@ -701,7 +702,6 @@ async def mark_entered_in_error(result_id: str, clinician_id: str, reason: str) 
 # =========================
 _ASSESSMENT_LIST_COLUMNS = """
   pr.result_id, pr.model_name, pr.risk_score, pr.risk_level, pr.created_at as assessed_at,
-  (pr.xai -> 'score_card' ->> 'total_points')::int as total_points,
   req.patient_case_id, req.visit_label, req.input_features,
   pc.patient_reference_id, pc.display_name,
   coalesce(def.review_status, 'unreviewed') as review_status,
@@ -811,7 +811,6 @@ def _memory_assessment_rows(clinician_id: str | None = None) -> list[dict[str, A
                 "risk_score": result["risk_score"],
                 "predicted_class": result.get("predicted_class"),
                 "risk_level": result["risk_level"],
-                "total_points": ((result.get("xai") or {}).get("score_card") or {}).get("total_points"),
                 "explanation": result.get("explanation"),
                 "xai": result.get("xai"),
                 "assessed_at": result["created_at"],

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { Ban, Link2, Printer, Search } from 'lucide-react';
-import type { AssessmentDetail, ModelAgreement, PatientListItem, ScoreCard } from '../types';
+import type { AssessmentDetail, ModelAgreement, PatientListItem } from '../types';
 import { modelLabels } from '../constants';
-import { ApiError, clinicianApi, modelApi } from '../api';
+import { ApiError, clinicianApi } from '../api';
 import { useClinician } from '../ClinicianContext';
 import { formatDate } from '../utils';
 import { Badge } from '../../../components/ui/Badge';
@@ -24,11 +24,6 @@ export function AssessmentResultPage() {
   const [error, setError] = useState<ApiError | null>(null);
   const [isLinking, setIsLinking] = useState(false);
   const [isMarking, setIsMarking] = useState(false);
-  const [card, setCard] = useState<ScoreCard | null>(null);
-
-  useEffect(() => {
-    modelApi.scoreCard().then(setCard).catch(() => setCard(null));
-  }, []);
 
   useEffect(() => {
     let current = true;
@@ -142,7 +137,7 @@ export function AssessmentResultPage() {
           }}
         />
       ) : null}
-      <ClinicalReview clinicianId={clinicianId} assessment={assessment} agreement={agreement} card={card} onAssessmentChange={setAssessment} />
+      <ClinicalReview clinicianId={clinicianId} assessment={assessment} agreement={agreement} onAssessmentChange={setAssessment} />
     </>
   );
 }

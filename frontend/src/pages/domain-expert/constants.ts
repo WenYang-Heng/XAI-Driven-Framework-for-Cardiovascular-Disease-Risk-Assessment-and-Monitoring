@@ -11,7 +11,7 @@ export const navMeta: Record<NavKey, { label: string; path: string; icon: typeof
 };
 
 /** Models compared side by side on an assessment, logistic regression (the default model) first. */
-export const comparisonModels: ModelKey[] = ["logistic_regression", "fasterrisk", "random_forest", "xgboost", "neural_network"];
+export const comparisonModels: ModelKey[] = ["logistic_regression", "random_forest", "xgboost", "neural_network"];
 
 export const modelLabels: Record<ModelKey, string> = {
   logistic_regression: "Logistic Regression",

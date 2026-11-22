@@ -5,7 +5,11 @@ from uuid import UUID
 from pydantic import BaseModel, Field, StringConstraints
 
 
+# Models a stored result or a metrics report can name. "fasterrisk" (the FasterRisk score card) is kept in
+# server-ml only as a benchmark, so older results and its metrics may still name it.
 ModelName = Literal["xgboost", "random_forest", "neural_network", "logistic_regression", "fasterrisk"]
+# Models the app can run or set as the default.
+ClinicalModelName = Literal["xgboost", "random_forest", "neural_network", "logistic_regression"]
 RiskLevel = Literal["low", "moderate", "high"]
 UserRole = Literal["ADMIN", "DOMAIN_EXPERT", "GENERAL_USER"]
 PatientCaseStatus = Literal["active", "archived"]
@@ -53,7 +57,7 @@ class PredictionRequest(FraminghamFeatures):
     patient_reference_id: str | None = Field(None, max_length=64)
     assessment_date: date | None = None
     visit_label: str | None = Field(None, max_length=120)
-    model_name: ModelName = Field("logistic_regression")
+    model_name: ClinicalModelName = Field("logistic_regression")
 
 
 class FeatureContribution(BaseModel):
@@ -71,32 +75,10 @@ class LimeExplanation(BaseModel):
     contributions: list[FeatureContribution]
 
 
-class ScoreCardLine(BaseModel):
-    feature: str
-    threshold: float
-    label: str
-    points: int
-    applies: bool
-
-
-class ScoreCardResult(BaseModel):
-    """FasterRisk card for one patient (only for the fasterrisk model): its score, band and exact explanation."""
-
-    total_points: int
-    lines: list[ScoreCardLine]
-    band: RiskLevel | None = None
-    group_label: str | None = None
-    observed_risk: float | None = None
-    observed_ci_low: float | None = None
-    observed_ci_high: float | None = None
-    group_patients: int | None = None
-
-
 class XaiExplanation(BaseModel):
     shap: ShapExplanation
     lime: LimeExplanation
     summary: list[str] = Field(default_factory=list)
-    score_card: ScoreCardResult | None = None
 
 
 class PredictionResponse(BaseModel):
@@ -257,7 +239,7 @@ class BatchUploadResponse(BaseModel):
 class BatchPreviewRequest(BaseModel):
     upload_id: UUID
     user_id: UUID | None = None
-    model_name: ModelName
+    model_name: ClinicalModelName
     patient_reference_mode: PatientReferenceMode = "csv_column"
     single_patient_reference_id: str | None = Field(None, max_length=64)
 
@@ -280,7 +262,7 @@ class BatchPreviewResponse(BaseModel):
 
 class BatchConfirmRequest(BaseModel):
     user_id: UUID | None = None
-    model_name: ModelName
+    model_name: ClinicalModelName
     patient_reference_mode: PatientReferenceMode = "csv_column"
     single_patient_reference_id: str | None = Field(None, max_length=64)
 
@@ -491,7 +473,7 @@ class AssessmentCreate(BaseModel):
     # History values the clinician confirmed or corrected during the visit.
     history: PatientHistory | None = None
     # Research mode only: otherwise the admin-selected default model is used.
-    model_name: ModelName | None = None
+    model_name: ClinicalModelName | None = None
     visit_label: str | None = Field(None, max_length=120)
 
 
@@ -524,7 +506,7 @@ class LinkAssessmentRequest(BaseModel):
 
 class ExplainRequest(BaseModel):
     clinician_id: UUID
-    model_name: ModelName
+    model_name: ClinicalModelName
 
 
 # Records are corrected, never deleted, so every correction must say why.
@@ -547,4 +529,4 @@ class EnteredInErrorRequest(BaseModel):
 
 class DefaultModelRequest(BaseModel):
     admin_id: UUID | None = None
-    model_name: ModelName
+    model_name: ClinicalModelName

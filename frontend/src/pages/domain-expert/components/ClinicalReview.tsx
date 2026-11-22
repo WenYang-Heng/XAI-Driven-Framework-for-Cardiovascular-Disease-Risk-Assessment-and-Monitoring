@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import { AlertTriangle, ArrowDown, ArrowUp, CalendarClock, CheckCircle2, Lock, Scale } from 'lucide-react';
 import type {
   AssessmentDetail,
-  ScoreCard,
   ClinicalAction,
   FeatureKey,
   ModelAgreement,
@@ -19,20 +18,16 @@ import { Card, CardHeader } from '../../../components/ui/Card';
 import { ErrorBanner, RiskBandLegend, RiskGauge, SelectField, SourceTag } from './Shared';
 import { deriveAgreement } from './Xai';
 import { ExplanationComparison } from './ExplanationComparison';
-import { ScoreCardBreakdown, ScoreResult } from './ScoreCard';
 
 export function ClinicalReview({
   clinicianId,
   assessment,
   agreement,
-  card,
   onAssessmentChange,
 }: {
   clinicianId: string;
   assessment: AssessmentDetail;
   agreement: ModelAgreement | null;
-  /** The whole FasterRisk card (bands and score table), for score-card assessments. */
-  card: ScoreCard | null;
   onAssessmentChange: (assessment: AssessmentDetail) => void;
 }) {
   const patientValues = useMemo(
@@ -44,7 +39,6 @@ export function ClinicalReview({
   );
 
   const drivers = sortedByMagnitude(assessment.xai?.shap.contributions ?? []).slice(0, 6);
-  const scoreCard = assessment.xai?.score_card ?? null;
   const xaiAgreement = assessment.xai ? deriveAgreement(assessment.xai) : null;
   const outOf100 = Math.round(assessment.risk_score * 100);
 
@@ -61,17 +55,11 @@ export function ClinicalReview({
 
       <div className="grid gap-6 xl:grid-cols-[380px_minmax(0,1fr)]">
         <Card className="p-6">
-          {scoreCard ? (
-            <ScoreResult result={scoreCard} card={card} />
-          ) : (
-            <>
-              <RiskGauge riskScore={assessment.risk_score} riskLevel={assessment.risk_level} />
-              <p className="mt-5 text-center text-sm leading-6 text-slate-600">
-                Estimated 10-year CVD risk {outOf100}% (model prediction)
-              </p>
-              <div className="mt-5"><RiskBandLegend /></div>
-            </>
-          )}
+          <RiskGauge riskScore={assessment.risk_score} riskLevel={assessment.risk_level} />
+          <p className="mt-5 text-center text-sm leading-6 text-slate-600">
+            Estimated 10-year CVD risk {outOf100}% (model prediction)
+          </p>
+          <div className="mt-5"><RiskBandLegend /></div>
           {agreement?.available ? <ModelCheck agreement={agreement} /> : null}
         </Card>
 
@@ -79,9 +67,7 @@ export function ClinicalReview({
           <CardHeader
             title="What's driving this estimate"
           />
-          {scoreCard ? (
-            <ScoreCardBreakdown card={scoreCard} />
-          ) : drivers.length ? (
+          {drivers.length ? (
             <ul className="mt-5 space-y-3">
               {drivers.map((driver) => {
                 const meta = featureMeta[driver.feature as FeatureKey];
@@ -114,7 +100,7 @@ export function ClinicalReview({
               {assessment.explanation.map((line) => <li key={line}>• {line}</li>)}
             </ul>
           ) : null}
-          {!scoreCard && xaiAgreement && xaiAgreement.level === "Low" ? (
+          {xaiAgreement && xaiAgreement.level === "Low" ? (
             <p className="mt-4 flex items-start gap-2 text-sm text-amber-700">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               SHAP and LIME disagree on many drivers for this patient. Treat the explanation with caution.
@@ -157,7 +143,7 @@ export function ClinicalReview({
 
 /** The ML classifiers' verdicts next to the score: high risk yes/no and each model's probability. */
 function ModelCheck({ agreement }: { agreement: ModelAgreement }) {
-  const classifiers = agreement.scores.filter((score) => score.total_points === null || score.total_points === undefined);
+  const classifiers = agreement.scores;
   const yes = classifiers.filter((score) => score.risk_level === "high").length;
   return (
     <div className="mt-6 border-t border-slate-100 pt-5">

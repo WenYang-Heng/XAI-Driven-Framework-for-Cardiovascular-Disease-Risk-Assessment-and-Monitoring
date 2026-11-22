@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Info, Loader2, Scale } from 'lucide-react';
+import { Loader2, Scale } from 'lucide-react';
 import type { AssessmentDetail, FeatureContribution, FeatureKey, ModelKey, PredictionResult } from '../types';
 import { comparisonModels, featureMeta, modelLabels } from '../constants';
 import { ApiError, clinicianApi } from '../api';
-import { percent, riskLabel } from '../utils';
+import { percent } from '../utils';
 import { Badge } from '../../../components/ui/Badge';
 import { Card, CardHeader } from '../../../components/ui/Card';
 
@@ -36,7 +36,8 @@ export function ExplanationComparison({
         xai: assessment.xai,
       }
     : null;
-  const [selected, setSelected] = useState<ModelKey>(assessment.model_name);
+  // Older assessments may name the retired score card, which has no tab: start on the default model instead.
+  const [selected, setSelected] = useState<ModelKey>(comparisonModels.includes(assessment.model_name) ? assessment.model_name : comparisonModels[0]);
   const [loaded, setLoaded] = useState<Partial<Record<ModelKey, Loaded>>>(own ? { [assessment.model_name]: { status: "ready", prediction: own } } : {});
 
   useEffect(() => {
@@ -106,51 +107,14 @@ function ComparisonView({ prediction, patientValues }: { prediction: PredictionR
   const maxShap = Math.max(...features.map((f) => Math.abs(shap[f] ?? 0)), 1e-9);
   const maxLime = Math.max(...features.map((f) => Math.abs(lime[f] ?? 0)), 1e-9);
 
-  const card = prediction.xai.score_card ?? null;
-  const cardPoints: Partial<Record<FeatureKey, number>> = {};
-  card?.lines.forEach((line) => {
-    const key = line.feature as FeatureKey;
-    cardPoints[key] = (cardPoints[key] ?? 0) + (line.applies ? line.points : 0);
-  });
-  const onCard = new Set(card?.lines.map((line) => line.feature) ?? []);
-  // With the score card the true reasoning is known: weight on an input the card never uses is explanation error.
-  const offCard = (top: FeatureKey[]) => (card ? top.filter((feature) => !onCard.has(feature)) : []);
-  const unfaithful = [
-    { method: "SHAP", features: offCard(shapTop) },
-    { method: "LIME", features: offCard(limeTop) },
-  ].filter((item) => item.features.length);
-
   return (
     <div className="space-y-5">
       <div className="grid gap-3 md:grid-cols-4">
-        {card ? (
-          <Summary label="Points score" value={`${card.total_points} pts · ${riskLabel(prediction.risk_level)}`} />
-        ) : (
-          <Summary label={`High risk · estimated risk ${percent(prediction.risk_score)}`} value={prediction.risk_level === "high" ? "Yes" : "No"} tone={prediction.risk_level === "high" ? "red" : "green"} />
-        )}
+        <Summary label={`High risk · estimated risk ${percent(prediction.risk_score)}`} value={prediction.risk_level === "high" ? "Yes" : "No"} tone={prediction.risk_level === "high" ? "red" : "green"} />
         <Summary label={`Top-${TOP_N} factors shared`} value={`${overlap} of ${TOP_N}`} />
         <Summary label="Rank agreement" value={rankCorrelation.toFixed(2)} hint="Spearman correlation of importance" />
         <Summary label="SHAP–LIME agreement" value={level} tone={level === "High" ? "green" : level === "Moderate" ? "amber" : "red"} />
       </div>
-
-      {card ? (
-        <p className="flex items-center gap-2 rounded-2xl bg-cyan-50 px-4 py-3 text-sm text-cyan-900">
-          <Info className="h-4 w-4 shrink-0" />
-          Card points are the true explanation.
-        </p>
-      ) : null}
-      {unfaithful.length ? (
-        <div className="flex items-start gap-2 rounded-2xl bg-amber-50 p-4 text-sm leading-6 text-amber-900">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <div>
-            {unfaithful.map((item) => (
-              <p key={item.method}>
-                <strong>{item.method}</strong>: {item.features.map((feature) => featureMeta[feature].label).join(", ")} in top {TOP_N}, not on the card.
-              </p>
-            ))}
-          </div>
-        </div>
-      ) : null}
 
       <div className="overflow-x-auto rounded-[18px] border border-slate-200">
         <table className="w-full min-w-[820px] text-left text-sm">
@@ -159,7 +123,6 @@ function ComparisonView({ prediction, patientValues }: { prediction: PredictionR
               <th className="px-4 py-3 font-bold">Input</th>
               <th className="px-4 py-3 font-bold">SHAP <span className="normal-case">(pts of risk)</span></th>
               <th className="px-4 py-3 font-bold">LIME <span className="normal-case">(local weight)</span></th>
-              {card ? <th className="px-4 py-3 font-bold">Card points</th> : null}
               <th className="px-4 py-3 font-bold">Agree?</th>
             </tr>
           </thead>
@@ -178,15 +141,6 @@ function ComparisonView({ prediction, patientValues }: { prediction: PredictionR
                   </td>
                   <td className="px-4 py-3"><DivergingBar value={s} max={maxShap} label={(s * 100).toFixed(1)} highlight={shapTop.includes(feature)} /></td>
                   <td className="px-4 py-3"><DivergingBar value={l} max={maxLime} label={(l * 100).toFixed(1)} highlight={limeTop.includes(feature)} /></td>
-                  {card ? (
-                    <td className="px-4 py-3 font-bold">
-                      {onCard.has(feature) ? (
-                        <span className={cardPoints[feature] ? "text-orange-700" : "text-slate-400"}>{cardPoints[feature] ? `+${cardPoints[feature]}` : "0"}</span>
-                      ) : (
-                        <span className="text-xs font-normal text-slate-400">not on card</span>
-                      )}
-                    </td>
-                  ) : null}
                   <td className="px-4 py-3">
                     {inTop && comparable ? (
                       <Badge tone={agree ? "green" : "red"}>{agree ? "Same direction" : "Conflict"}</Badge>
@@ -207,12 +161,8 @@ function ComparisonView({ prediction, patientValues }: { prediction: PredictionR
   );
 }
 
-/** Score card: its points. ML classifiers: high-risk yes/no with the model probability. */
+/** High-risk yes/no with the model probability. */
 function resultLabel(prediction: PredictionResult) {
-  const points = prediction.xai.score_card?.total_points;
-  if (points !== undefined && points !== null) {
-    return `${points} pts`;
-  }
   return `${prediction.risk_level === "high" ? "Yes" : "No"} · ${percent(prediction.risk_score)}`;
 }
 
