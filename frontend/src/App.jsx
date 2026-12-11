@@ -3,6 +3,7 @@ import { AdminAIMonitoringPanel } from "./pages/admin";
 import { AuthPage } from "./pages/auth";
 import { DomainExpertDashboard } from "./pages/domain-expert";
 import { PatientDashboard } from "./pages/patient";
+import { clearChatbotConversation } from "./pages/patient/chatbot/chatbotStorage";
 import { supabase } from "./lib/supabase";
 import { API_BASE_URL } from "./pages/domain-expert/constants";
 
@@ -69,6 +70,7 @@ function App() {
   }, []);
 
   async function logout() {
+    clearChatbotConversation();
     await supabase?.auth.signOut();
     setCurrentUser(null);
     setCurrentPage("login");
