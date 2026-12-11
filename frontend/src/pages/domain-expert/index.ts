@@ -1,1 +1,1 @@
-export { DomainExpertDashboard } from "./DomainExpertDashboard";
+export { ClinicianApp } from "./ClinicianApp";

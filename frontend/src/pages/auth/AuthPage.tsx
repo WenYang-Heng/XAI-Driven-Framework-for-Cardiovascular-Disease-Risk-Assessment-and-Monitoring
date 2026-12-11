@@ -1,23 +1,21 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Activity,
+  ArrowLeft,
   ArrowRight,
-  ClipboardList,
   Lock,
   Mail,
   ShieldCheck,
-  Stethoscope,
   User,
-  UserCog,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Card, CardHeader } from "../../components/ui/Card";
 import { API_BASE_URL } from "../domain-expert/constants";
-import { supabase, supabaseConfigured } from "../../lib/supabase";
+import { sessionHeaders, supabase, supabaseConfigured, workspaceRole } from "../../lib/supabase";
 
-type AuthMode = "login" | "register";
+type AuthMode = "login" | "register" | "forgot-password" | "reset-password";
 export type UserRole = "general-user" | "domain-expert" | "admin";
 export type AuthenticatedUser = {
   id: string;
@@ -26,39 +24,16 @@ export type AuthenticatedUser = {
   role: UserRole;
 };
 
-const roleOptions: {
-  id: UserRole;
-  label: string;
-  description: string;
-  icon: LucideIcon;
-}[] = [
-  {
-    id: "general-user",
-    label: "General User",
-    description: "View risk explanations, lifestyle actions, goals, and health reminders.",
-    icon: User,
-  },
-  {
-    id: "domain-expert",
-    label: "Domain Expert",
-    description: "Review CVD assessments, XAI reports, and rationale summaries.",
-    icon: Stethoscope,
-  },
-  {
-    id: "admin",
-    label: "Admin",
-    description: "Manage access, model settings, and system-level oversight.",
-    icon: UserCog,
-  },
-];
-
 export function AuthPage({
   onAuthenticated,
+  initialMode = "login",
+  onPasswordResetComplete,
 }: {
   onAuthenticated?: (role: UserRole, user: AuthenticatedUser) => void;
+  initialMode?: Extract<AuthMode, "login" | "reset-password">;
+  onPasswordResetComplete?: () => void;
 }) {
-  const [mode, setMode] = useState<AuthMode>("login");
-  const [role, setRole] = useState<UserRole>("general-user");
+  const [mode, setMode] = useState<AuthMode>(initialMode);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -68,6 +43,14 @@ export function AuthPage({
   const [isLoading, setIsLoading] = useState(false);
 
   const isRegister = mode === "register";
+  const isForgotPassword = mode === "forgot-password";
+  const isResetPassword = mode === "reset-password";
+  const isCredentialMode = mode === "login" || mode === "register";
+  const pageCopy = getAuthPageCopy(mode);
+
+  useEffect(() => {
+    setMode(initialMode);
+  }, [initialMode]);
 
   return (
     <main className="min-h-screen bg-[#F8FAFC] text-slate-950">
@@ -92,35 +75,31 @@ export function AuthPage({
         <section className="flex flex-1 items-center justify-center px-5 py-10 sm:px-8">
           <div className="w-full max-w-[760px]">
             <Card className="p-6 sm:p-8 lg:p-10">
-              <div className="flex rounded-[18px] bg-slate-100 p-1">
-                <AuthTab
-                  active={mode === "login"}
-                  label="Login"
-                  onClick={() => {
-                    setMode("login");
-                    setError(null);
-                    setNotice(null);
-                  }}
-                />
-                <AuthTab
-                  active={mode === "register"}
-                  label="Register"
-                  onClick={() => {
-                    setMode("register");
-                    setError(null);
-                    setNotice(null);
-                  }}
-                />
-              </div>
+              {isCredentialMode ? (
+                <div className="flex rounded-[18px] bg-slate-100 p-1">
+                  <AuthTab
+                    active={mode === "login"}
+                    label="Login"
+                    onClick={() => {
+                      setMode("login");
+                      resetFeedback(setError, setNotice);
+                    }}
+                  />
+                  <AuthTab
+                    active={mode === "register"}
+                    label="Register"
+                    onClick={() => {
+                      setMode("register");
+                      resetFeedback(setError, setNotice);
+                    }}
+                  />
+                </div>
+              ) : null}
 
               <CardHeader
-                className="mt-8"
-                title={isRegister ? "Create your account" : "Welcome back"}
-                subtitle={
-                  isRegister
-                    ? "Choose a role and enter your details."
-                    : "Select your role and sign in."
-                }
+                className={isCredentialMode ? "mt-8" : ""}
+                title={pageCopy.title}
+                subtitle={pageCopy.subtitle}
                 action={
                   <div className="hidden h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-cyan-50 text-cyan-700 sm:flex">
                     <ShieldCheck className="h-6 w-6" />
@@ -128,50 +107,8 @@ export function AuthPage({
                 }
               />
 
-              <div className="mt-7">
-                <p className="text-sm font-semibold text-slate-700">
-                  Workspace role
-                </p>
-                <div className="mt-3 grid gap-3 md:grid-cols-3">
-                  {roleOptions.map((option) => {
-                    const Icon = option.icon;
-                    const selected = role === option.id;
 
-                    return (
-                      <button
-                        key={option.id}
-                        type="button"
-                        onClick={() => setRole(option.id)}
-                        className={`rounded-[20px] border p-4 text-left transition focus:outline-none focus:ring-4 focus:ring-cyan-100 ${
-                          selected
-                            ? "border-cyan-300 bg-cyan-50 text-cyan-950 shadow-sm"
-                            : "border-slate-200 bg-white text-slate-700 hover:border-cyan-200 hover:bg-cyan-50/60"
-                        }`}
-                      >
-                        <div className="flex items-center gap-3">
-                          <div
-                            className={`flex h-10 w-10 items-center justify-center rounded-2xl ${
-                              selected
-                                ? "bg-cyan-600 text-white"
-                                : "bg-slate-100 text-slate-500"
-                            }`}
-                          >
-                            <Icon className="h-5 w-5" />
-                          </div>
-                          <span className="text-sm font-bold">
-                            {option.label}
-                          </span>
-                        </div>
-                        <p className="mt-3 text-sm leading-6 text-slate-500">
-                          {option.description}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <form className="mt-7 space-y-5">
+              <form className="mt-7 space-y-5" onSubmit={(event) => event.preventDefault()}>
                 {isRegister ? (
                   <AuthField
                     label="Full name"
@@ -182,50 +119,60 @@ export function AuthPage({
                     onChange={setFullName}
                   />
                 ) : null}
-                <AuthField
-                  label="Email address"
-                  type="email"
-                  placeholder="name@cardioxai.org"
-                  icon={Mail}
-                  value={email}
-                  onChange={setEmail}
-                />
-                <AuthField
-                  label="Password"
-                  type="password"
-                  placeholder="Enter your password"
-                  icon={Lock}
-                  value={password}
-                  onChange={setPassword}
-                />
-                {isRegister ? (
+                {!isResetPassword ? (
                   <AuthField
-                    label="Confirm password"
+                    label="Email address"
+                    type="email"
+                    placeholder="name@cardioxai.org"
+                    icon={Mail}
+                    value={email}
+                    onChange={setEmail}
+                  />
+                ) : null}
+                {!isForgotPassword ? (
+                  <AuthField
+                    label={isResetPassword ? "New password" : "Password"}
                     type="password"
-                    placeholder="Re-enter your password"
+                    placeholder={isResetPassword ? "Enter a new password" : "Enter your password"}
+                    icon={Lock}
+                    value={password}
+                    onChange={setPassword}
+                  />
+                ) : null}
+                {isRegister || isResetPassword ? (
+                  <AuthField
+                    label={isResetPassword ? "Confirm new password" : "Confirm password"}
+                    type="password"
+                    placeholder={isResetPassword ? "Re-enter your new password" : "Re-enter your password"}
                     icon={Lock}
                     value={confirmPassword}
                     onChange={setConfirmPassword}
                   />
                 ) : null}
 
-                <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
-                  <label className="flex items-center gap-3 text-sm font-medium text-slate-600">
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4 rounded border-slate-300 text-cyan-600 focus:ring-cyan-100"
-                    />
-                    Remember this device
-                  </label>
-                  {!isRegister ? (
+                {mode === "login" ? (
+                  <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
+                    <label className="flex items-center gap-3 text-sm font-medium text-slate-600">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded border-slate-300 text-cyan-600 focus:ring-cyan-100"
+                      />
+                      Remember this device
+                    </label>
                     <button
                       type="button"
+                      onClick={() => {
+                        setMode("forgot-password");
+                        setPassword("");
+                        setConfirmPassword("");
+                        resetFeedback(setError, setNotice);
+                      }}
                       className="text-left text-sm font-semibold text-cyan-700 hover:text-cyan-800"
                     >
                       Forgot password?
                     </button>
-                  ) : null}
-                </div>
+                  </div>
+                ) : null}
 
                 {error ? (
                   <p className="rounded-2xl border border-red-100 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
@@ -249,12 +196,23 @@ export function AuthPage({
                     try {
                       const result = await authenticate({
                         mode,
-                        role,
                         fullName,
                         email,
                         password,
                         confirmPassword,
                       });
+                      if (result.status === "reset_email_sent") {
+                        setNotice(result.message);
+                        return;
+                      }
+                      if (result.status === "password_updated") {
+                        setNotice(result.message);
+                        setPassword("");
+                        setConfirmPassword("");
+                        setMode("login");
+                        onPasswordResetComplete?.();
+                        return;
+                      }
                       if (result.status === "confirmation_required") {
                         setNotice(result.message);
                         setMode("login");
@@ -270,31 +228,75 @@ export function AuthPage({
                     }
                   }}
                 >
-                  {isLoading ? "Working..." : isRegister ? "Create Account" : "Login"}
+                  {isLoading ? "Working..." : pageCopy.buttonLabel}
                   <ArrowRight className="h-4 w-4" />
                 </Button>
+
+                {!isCredentialMode ? (
+                  <Button
+                    className="w-full"
+                    type="button"
+                    variant="secondary"
+                    disabled={isLoading}
+                    onClick={() => {
+                      setMode("login");
+                      setPassword("");
+                      setConfirmPassword("");
+                      resetFeedback(setError, setNotice);
+                    }}
+                  >
+                    <ArrowLeft className="h-4 w-4" />
+                    Back to login
+                  </Button>
+                ) : null}
               </form>
 
-              <div className="mt-7 rounded-[20px] border border-cyan-100 bg-gradient-to-br from-cyan-50/80 via-white to-white p-4">
-                <div className="flex items-start gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-cyan-100 text-cyan-700">
-                    <ClipboardList className="h-5 w-5" />
-                  </div>
-                  <p className="text-sm leading-6 text-cyan-900">
-                    {role === "general-user"
-                      ? "General users land in a personal monitoring workspace with risk explanations, action plans, goals, and reminders."
-                      : role === "domain-expert"
-                        ? "Domain experts land in the assessment and XAI review dashboard after authentication."
-                        : "Admins land in a system management workspace for users, roles, and model configuration."}
-                  </p>
-                </div>
-              </div>
             </Card>
           </div>
         </section>
       </div>
     </main>
   );
+}
+
+function getAuthPageCopy(mode: AuthMode) {
+  if (mode === "register") {
+    return {
+      title: "Create your account",
+      subtitle: "Enter your details to create an account.",
+      buttonLabel: "Create Account",
+    };
+  }
+
+  if (mode === "forgot-password") {
+    return {
+      title: "Reset your password",
+      subtitle: "Enter your email and we will send a password reset link.",
+      buttonLabel: "Send reset link",
+    };
+  }
+
+  if (mode === "reset-password") {
+    return {
+      title: "Choose a new password",
+      subtitle: "Enter a new password for your CardioXAI account.",
+      buttonLabel: "Update password",
+    };
+  }
+
+  return {
+    title: "Welcome back",
+    subtitle: "Sign in to open your workspace.",
+    buttonLabel: "Login",
+  };
+}
+
+function resetFeedback(
+  setError: (value: string | null) => void,
+  setNotice: (value: string | null) => void,
+) {
+  setError(null);
+  setNotice(null);
 }
 
 function AuthTab({
@@ -355,14 +357,12 @@ function AuthField({
 
 async function authenticate({
   mode,
-  role,
   fullName,
   email,
   password,
   confirmPassword,
 }: {
   mode: AuthMode;
-  role: UserRole;
   fullName: string;
   email: string;
   password: string;
@@ -370,9 +370,50 @@ async function authenticate({
 }): Promise<
   | { status: "authenticated"; user: AuthenticatedUser }
   | { status: "confirmation_required"; message: string }
+  | { status: "reset_email_sent"; message: string }
+  | { status: "password_updated"; message: string }
 > {
   if (!supabaseConfigured || !supabase) {
-    throw new Error("Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.");
+    throw new Error("Supabase is not configured.");
+  }
+
+  if (mode === "forgot-password") {
+    if (!email) {
+      throw new Error("Enter your email address.");
+    }
+
+    const resetResponse = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}${window.location.pathname}`,
+    });
+    if (resetResponse.error) {
+      throw resetResponse.error;
+    }
+
+    return {
+      status: "reset_email_sent",
+      message: "Password reset link sent. Check your email to continue.",
+    };
+  }
+
+  if (mode === "reset-password") {
+    if (!password || !confirmPassword) {
+      throw new Error("Enter and confirm your new password.");
+    }
+
+    if (password !== confirmPassword) {
+      throw new Error("Passwords do not match.");
+    }
+
+    const updateResponse = await supabase.auth.updateUser({ password });
+    if (updateResponse.error) {
+      throw updateResponse.error;
+    }
+
+    await supabase.auth.signOut();
+    return {
+      status: "password_updated",
+      message: "Password updated. Please log in with your new password.",
+    };
   }
 
   if (!email || !password) {
@@ -383,7 +424,6 @@ async function authenticate({
     throw new Error("Passwords do not match.");
   }
 
-  const dbRole = role === "admin" ? "ADMIN" : role === "domain-expert" ? "DOMAIN_EXPERT" : "PATIENT";
   if (mode === "register") {
     const authResponse = await supabase.auth.signUp({
       email,
@@ -391,7 +431,6 @@ async function authenticate({
       options: {
         data: {
           full_name: fullName,
-          role: dbRole,
         },
       },
     });
@@ -401,13 +440,12 @@ async function authenticate({
     }
 
     const user = authResponse.data.user;
-    if (user) {
+    if (user && authResponse.data.session) {
       try {
         await upsertProfile({
           userId: user.id,
           fullName: fullName || email,
           email: user.email ?? email,
-          role: dbRole,
         });
       } catch {
         // Registration should still show the confirmation prompt. The profile
@@ -437,17 +475,10 @@ async function authenticate({
       userId: user.id,
       fullName: user.user_metadata?.full_name ?? email,
       email: user.email ?? email,
-      role: user.user_metadata?.role ?? dbRole,
     });
     profile = await loadProfile(user.id);
   }
-  const roleFromProfile = profile?.role ?? user.user_metadata?.role ?? dbRole;
-  const appRole =
-    roleFromProfile === "ADMIN"
-      ? "admin"
-      : roleFromProfile === "DOMAIN_EXPERT"
-        ? "domain-expert"
-        : "general-user";
+  const appRole = workspaceRole(user.app_metadata?.role);
 
   return {
     status: "authenticated",
@@ -464,21 +495,18 @@ async function upsertProfile({
   userId,
   fullName,
   email,
-  role,
 }: {
   userId: string;
   fullName: string;
   email: string;
-  role: string;
 }) {
   const profileResponse = await fetch(`${API_BASE_URL}/api/profile`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...await sessionHeaders() },
     body: JSON.stringify({
       user_id: userId,
       full_name: fullName,
       email,
-      role,
     }),
   });
 
@@ -488,7 +516,7 @@ async function upsertProfile({
 }
 
 async function loadProfile(userId: string): Promise<{ role?: string; full_name?: string } | null> {
-  const response = await fetch(`${API_BASE_URL}/api/profile/${userId}`);
+  const response = await fetch(`${API_BASE_URL}/api/profile/${userId}`, { headers: await sessionHeaders() });
   if (!response.ok) {
     return null;
   }
