@@ -107,9 +107,10 @@ def test_check_in_endpoints_are_gone(client, patient):
     assert "checkins" not in plan["items"][0]
 
 
-def test_migration_014_drops_the_unused_tables_without_editing_012_013():
+def test_patient_migration_drops_the_unused_tables_and_never_creates_them():
     migrations = Path(__file__).resolve().parents[2] / "supabase" / "migrations"
-    drop = (migrations / "014_drop_unused_action_plan_tables.sql").read_text(encoding="utf-8")
-    assert "drop table if exists public.action_item_checkins" in drop
-    assert "drop table if exists public.action_plan_week_reviews" in drop
-    assert "create table if not exists public.action_item_checkins" in (migrations / "012_action_item_checkins.sql").read_text(encoding="utf-8")
+    sql = (migrations / "015_patient_engagement.sql").read_text(encoding="utf-8")
+    assert "drop table if exists public.action_item_checkins" in sql
+    assert "drop table if exists public.action_plan_week_reviews" in sql
+    assert "create table if not exists public.action_item_checkins" not in sql
+    assert "create table if not exists public.action_plan_week_reviews" not in sql
