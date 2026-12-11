@@ -77,10 +77,11 @@ def _texts(item: dict[str, Any]) -> list[str]:
 
 @lru_cache(maxsize=1)
 def corpus_numbers() -> frozenset[str]:
-    """Every number in the whole indexed guideline corpus (not only the excerpts retrieved for this plan)."""
+    """Every number in the indexed Malaysian guidelines (not only the excerpts retrieved for this plan)."""
     from app.services.chatbot_rag_service import corpus_texts
+    from app.services.guideline_sources import MALAYSIAN_SOURCE_IDS
 
-    return frozenset(allowed_numbers(*corpus_texts()))
+    return frozenset(allowed_numbers(*corpus_texts(MALAYSIAN_SOURCE_IDS)))
 
 
 def allowed_numbers(*sources: Any) -> set[str]:

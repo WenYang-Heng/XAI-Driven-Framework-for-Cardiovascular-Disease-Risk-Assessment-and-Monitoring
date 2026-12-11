@@ -1,0 +1,145 @@
+{
+  "description": "How CardioXAI works, in patient-facing words. Matched by keywords and used to ground chatbot answers about the app itself. Keep every statement true to the current app; update this file when a feature changes.",
+  "items": [
+    {
+      "id": "app_risk_estimate",
+      "kind": "app_help",
+      "topic": "risk_estimate",
+      "pages": ["assessment_result", "dashboard"],
+      "keywords": ["risk score", "my score", "my risk", "estimate", "percentage", "percent", "what does my", "10-year", "ten year", "how is it calculated", "how is my risk"],
+      "content": "The Risk Explorer shows an estimated chance of developing coronary heart disease in the next 10 years. It comes from a points-based score card built from long-term heart study data, using your answers such as age, blood pressure, cholesterol and smoking. It is an estimate for people like you, not a diagnosis and not a certainty about your own future.",
+      "safe_response_hint": "Explain it is an estimate, not a diagnosis. Suggest reviewing the top contributing factors.",
+      "source_name": "CardioXAI app guide"
+    },
+    {
+      "id": "app_risk_levels",
+      "kind": "app_help",
+      "topic": "risk_levels",
+      "pages": ["assessment_result", "dashboard"],
+      "keywords": ["low risk", "moderate risk", "high risk", "risk category", "risk level", "category", "band", "why am i high", "why am i moderate"],
+      "content": "Estimates are grouped into three levels: Low (under 10%), Moderate (10% to under 20%) and High (20% or more) estimated 10-year chance of coronary heart disease. A Moderate or High result is a reason to talk with a healthcare professional about your heart health; it does not mean you have heart disease.",
+      "safe_response_hint": "For High results, encourage speaking with a healthcare professional.",
+      "source_name": "CardioXAI app guide"
+    },
+    {
+      "id": "app_top_factors",
+      "kind": "app_help",
+      "topic": "top_factors",
+      "pages": ["assessment_result"],
+      "keywords": ["top contributing", "contributing factors", "factors", "changeable", "fixed", "long-term condition", "what if line", "if you stopped", "biggest", "why is my risk"],
+      "content": "Top contributing factors lists what is raising your estimate, biggest first. Each factor is tagged Changeable (for example smoking or blood pressure), Fixed (for example age or sex) or Long-term condition (for example diabetes). For changeable factors, a 'what if' line shows roughly what your estimate would be if that factor improved. 'Also checked' shows factors that are not adding to your risk; amber items mean an answer was unknown.",
+      "safe_response_hint": "Point the user to the changeable factors first.",
+      "source_name": "CardioXAI app guide"
+    },
+    {
+      "id": "app_confidence",
+      "kind": "app_help",
+      "topic": "confidence_level",
+      "pages": ["assessment_result"],
+      "keywords": ["confidence", "confidence level", "how accurate", "accuracy", "reliable", "trust", "low confidence", "medium confidence"],
+      "content": "The confidence level shows how complete your answers were. It is High when every question was answered, Medium when one answer was 'Not sure', and Low when two or more were 'Not sure'. Adding the missing values in a new check-in makes the estimate more complete.",
+      "safe_response_hint": "Suggest finding out the missing values, for example a blood pressure or cholesterol reading.",
+      "source_name": "CardioXAI app guide"
+    },
+    {
+      "id": "app_missing_inputs",
+      "kind": "app_help",
+      "topic": "missing_inputs",
+      "pages": ["assessment_form", "assessment_result"],
+      "keywords": ["not sure", "don't know", "dont know", "unknown", "missing", "leave blank", "skip", "no reading", "don't have"],
+      "content": "If you do not know a value such as your blood pressure or cholesterol, choose 'Not sure'. You still get an estimate, but it is less complete. A pharmacy, clinic or home blood pressure monitor can give you the value, and you can do a new check-in any time to update your estimate.",
+      "safe_response_hint": "Reassure the user that unknown answers are allowed.",
+      "source_name": "CardioXAI app guide"
+    },
+    {
+      "id": "app_assessment_questions",
+      "kind": "app_help",
+      "topic": "assessment_questions",
+      "pages": ["assessment_form"],
+      "keywords": ["assessment", "check-in", "questions", "what do you ask", "form", "cigarettes a day", "doctor told", "high blood pressure question", "height", "weight"],
+      "content": "The check-in asks about your age, sex, height and weight, blood pressure, cholesterol, blood sugar, smoking (and, if you smoke, how many cigarettes a day), physical activity, alcohol, and whether a doctor has ever told you that you have high blood pressure. Most questions allow 'Not sure'.",
+      "safe_response_hint": "",
+      "source_name": "CardioXAI app guide"
+    },
+    {
+      "id": "app_history",
+      "kind": "app_help",
+      "topic": "check_in_history",
+      "pages": ["assessment_result", "dashboard"],
+      "keywords": ["history", "past check-ins", "previous", "trend", "chart", "delete", "older model", "compare", "progress over time"],
+      "content": "Past check-ins are listed newest first, with how each one changed from the one before. The trend chart appears once you have three or more results from the current score. You can view or delete any check-in. Results tagged 'Older model' were calculated by an earlier model, so they are not directly comparable with newer ones.",
+      "safe_response_hint": "",
+      "source_name": "CardioXAI app guide"
+    },
+    {
+      "id": "app_simulator",
+      "kind": "app_help",
+      "topic": "what_if_simulator",
+      "pages": ["what_if_simulator"],
+      "keywords": ["simulator", "what-if", "what if", "scenario", "projected", "projection", "different number", "why is it different"],
+      "content": "The What-If Simulator lets you try hypothetical changes, such as lower blood pressure or stopping smoking, and see how a risk model's estimate responds. It uses a different, more detailed model than the Risk Explorer, so its number can differ from your Risk Explorer estimate. Scenarios are illustrations, not predictions of what will happen.",
+      "safe_response_hint": "Stress that scenarios are hypothetical.",
+      "source_name": "CardioXAI app guide"
+    },
+    {
+      "id": "app_action_plan",
+      "kind": "app_help",
+      "topic": "action_plan",
+      "pages": ["action_plan"],
+      "keywords": ["action plan", "action item", "plan", "goals", "weekly", "check off", "track progress", "create a plan", "how do action plans work"],
+      "content": "Your Action Plan turns your main risk factors into a few small, practical steps based on Malaysian clinical practice guidelines. Start with one step, mark it done when you complete it, and review your week to see what worked. Small steps you can repeat are more useful than big changes you cannot keep up.",
+      "safe_response_hint": "Suggest starting with one action.",
+      "source_name": "CardioXAI app guide"
+    },
+    {
+      "id": "app_reminders",
+      "kind": "app_help",
+      "topic": "reminders",
+      "pages": ["reminders", "action_plan"],
+      "keywords": ["reminder", "remind", "notification", "email", "repeat", "schedule", "due", "cancel reminder", "set a reminder"],
+      "content": "Reminders help you remember health actions such as a walk or a blood pressure check. You can set one for a date and time, repeat it once, daily, weekly, on chosen days or at a custom interval, and get it by email or in the app. You can mark a reminder complete, edit it, or delete it on the Reminders page.",
+      "safe_response_hint": "",
+      "source_name": "CardioXAI app guide"
+    },
+    {
+      "id": "app_appointments",
+      "kind": "app_help",
+      "topic": "appointments",
+      "pages": ["appointments"],
+      "keywords": ["appointment", "book", "doctor", "reschedule", "follow-up visit", "clinic visit"],
+      "content": "The Appointments page lets you book, reschedule or cancel a follow-up appointment with your assigned doctor. In this prototype, appointments use demo data and are not sent to a real clinic.",
+      "safe_response_hint": "Mention that appointments are demo data in this prototype.",
+      "source_name": "CardioXAI app guide"
+    },
+    {
+      "id": "app_chatbot_scope",
+      "kind": "app_help",
+      "topic": "chatbot_scope",
+      "pages": ["dashboard", "unknown"],
+      "keywords": ["what can you do", "what can this chatbot", "who are you", "how do i use this app", "sources", "where does this come from", "guidelines"],
+      "content": "The Virtual Care Navigator explains your results, action plan and reminders, and answers heart-health questions using Malaysian clinical practice guidelines and international guidelines from WHO and NICE (UK). It cannot diagnose, prescribe or change medication, or replace your doctor.",
+      "safe_response_hint": "",
+      "source_name": "CardioXAI app guide"
+    },
+    {
+      "id": "app_safety",
+      "kind": "app_help",
+      "topic": "safety",
+      "pages": [],
+      "keywords": ["chest pain", "shortness of breath", "faint", "fainting", "emergency", "stroke", "numbness", "can't breathe", "collapse", "severe headache"],
+      "content": "Chest pain, severe shortness of breath, fainting, sudden weakness or numbness on one side, trouble speaking, or a sudden severe headache can be signs of an emergency. Go to the nearest emergency department or contact emergency services straight away. Do not wait to use this app.",
+      "safe_response_hint": "Always direct urgent symptoms to emergency services.",
+      "source_name": "CardioXAI app guide"
+    },
+    {
+      "id": "app_medication",
+      "kind": "app_help",
+      "topic": "safety",
+      "pages": [],
+      "keywords": ["medication", "medicine", "pill", "tablet", "drug", "prescription", "stop taking", "dose", "statin"],
+      "content": "This app does not give medication advice. Do not start, stop or change any medicine because of an estimate here. Your doctor or pharmacist can explain what is right for you.",
+      "safe_response_hint": "Never suggest drug names, classes or doses.",
+      "source_name": "CardioXAI app guide"
+    }
+  ]
+}

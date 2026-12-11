@@ -8,6 +8,7 @@ from app.services.action_plan_pillars import PILLARS, allowed_pillars
 from app.services.action_plan_lifestyle import lifestyle_topics
 from app.services.action_plan_quality import allowed_numbers, corpus_numbers
 from app.services.food_swaps import select_food_swaps
+from app.services.guideline_sources import MALAYSIAN_SOURCE_IDS
 from app.services.action_plan_factors import RiskFactor, bp_follow_up, ordered_factors, shap_drivers
 
 
@@ -299,7 +300,9 @@ Replacement task:
 def _guideline_excerpts(factors: list) -> list[dict[str, Any]]:
     """Retrieve guideline passages for each flagged factor and give each a short ref (G1, G2, ...)."""
     queries = {factor.key: factor.guideline_query for factor in factors} or {"general": GENERAL_GUIDELINE_QUERY}
-    hits_by_factor = chatbot_rag_service.search_guidelines(queries, per_query=EXCERPTS_PER_FACTOR)
+    hits_by_factor = chatbot_rag_service.search_guidelines(
+        queries, per_query=EXCERPTS_PER_FACTOR, source_ids=MALAYSIAN_SOURCE_IDS
+    )
 
     excerpts: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -391,7 +394,10 @@ Content rules:
   gravy, plain water instead of sweetened drinks, brown rice, ulam, tempeh, fruit instead of kuih), short
   walks, chair exercises, stairs. Avoid vague advice such as "eat healthy" or "exercise more".
 - Each item needs a concrete next_step the user can do this week, a realistic barrier_plan, and a countable
-  measure (for example "walks completed this week", "home BP readings logged").
+  measure written as an instruction in sentence case that starts with a verb (for example "Log your walks
+  this week", "Log your home BP readings", "Log your doctor visit").
+- The plan title may only name topics that have an item in this plan (do not mention smoking, alcohol or
+  weight unless an item covers it).
 - Write reason in plain language and connect it to the user's own value from flagged_factors.
 
 Length rules (the app shows these on small cards; be brief and plain, no filler):
@@ -402,7 +408,8 @@ Length rules (the app shows these on small cards; be brief and plain, no filler)
 
 Goal rules (the app shows each action as one simple goal the user ticks off on the days they do it):
 - target: one short, concrete habit with its size, e.g. "10-minute brisk walk", "plain water instead of one
-  sweet drink", "2 home BP readings". No more than 8 words.
+  sweet drink", "2 home BP readings". No more than 8 words, in sentence case. A one-off task starts with a
+  verb, e.g. "Complete 1 doctor consultation".
 - sessions_per_week: how many times a week (1 to 7). Start small means 2 to 3; a one-off task (such as
   booking a check-up) is 1.
 - suggested_days: exactly sessions_per_week weekdays, spread out (e.g. 3 -> monday, wednesday, friday);
