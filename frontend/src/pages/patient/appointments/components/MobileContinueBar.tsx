@@ -1,5 +1,5 @@
 import { Button } from "../../../../components/ui/Button";
-import { formatShortDate, formatTime } from "../../../../components/scheduling/format";
+import { formatDayDate, formatTime } from "../../../../components/scheduling/format";
 import type { Slot } from "../../../../lib/appointments/appointmentsService";
 
 type MobileContinueBarProps = {
@@ -16,7 +16,7 @@ export function MobileContinueBar({ slot, onContinue }: MobileContinueBarProps) 
         <p className="min-w-0 text-sm">
           {slot ? (
             <>
-              <span className="block font-semibold text-slate-950">{formatShortDate(slot.starts_at)}</span>
+              <span className="block font-semibold text-slate-950">{formatDayDate(slot.starts_at)}</span>
               <span className="text-slate-500">{formatTime(slot.starts_at)}</span>
             </>
           ) : (

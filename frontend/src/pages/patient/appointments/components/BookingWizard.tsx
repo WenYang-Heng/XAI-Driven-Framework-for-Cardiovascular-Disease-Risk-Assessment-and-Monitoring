@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { addDays, format, startOfMonth } from "date-fns";
 import { LiveRegion } from "../../../../components/scheduling/LiveRegion";
+import { formatDayDate } from "../../../../components/scheduling/format";
 import {
   bookAppointment,
   errorMessage,
@@ -201,7 +202,7 @@ export function BookingWizard({
             conflict={conflict}
             suggestion={
               followUp
-                ? `Suggested: book a time on or before ${format(followUp.suggestBefore, "EEEE d MMMM")}. Any time that suits you is fine.`
+                ? `Suggested: book a time on or before ${formatDayDate(followUp.suggestBefore)}. Any time that suits you is fine.`
                 : null
             }
             onContinue={() => setStep(2)}

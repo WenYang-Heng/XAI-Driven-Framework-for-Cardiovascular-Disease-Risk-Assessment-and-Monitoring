@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { ChevronDown, History } from "lucide-react";
-import { Card } from "../../../../components/ui/Card";
 import type { Appointment } from "../../../../lib/appointments/appointmentsService";
 import { AppointmentHistoryRow } from "./AppointmentCard";
+import { SURFACE } from "../../../../components/ui/surface";
 
 /** Past and cancelled sessions, collapsed behind "Show history" so upcoming visits stay in focus. */
 export function PastAppointments({ appointments }: { appointments: Appointment[] }) {
@@ -10,7 +10,7 @@ export function PastAppointments({ appointments }: { appointments: Appointment[]
   if (appointments.length === 0) return null;
 
   return (
-    <Card className="p-2">
+    <div className={`${SURFACE} p-2`}>
       <button
         type="button"
         aria-expanded={open}
@@ -24,7 +24,7 @@ export function PastAppointments({ appointments }: { appointments: Appointment[]
           </span>
           <span>
             <span className="block font-semibold text-slate-950">History</span>
-            <span className="block text-sm text-slate-500">
+            <span className="block text-sm text-slate-600">
               {appointments.length} past or cancelled {appointments.length === 1 ? "session" : "sessions"}
             </span>
           </span>
@@ -49,6 +49,6 @@ export function PastAppointments({ appointments }: { appointments: Appointment[]
           </ul>
         </div>
       </div>
-    </Card>
+    </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { addDays, format } from "date-fns";
-import { BellPlus, BellRing, Loader2 } from "lucide-react";
+import { BellPlus, BellRing, Check, Loader2 } from "lucide-react";
+import { formatDayDate, formatTime } from "../../../components/scheduling/format";
 import { Button } from "../../../components/ui/Button";
 import { createReminder, deleteReminder, type ReminderInput, type ReminderRecord, type ReminderRepeat } from "../reminders/reminderApi";
 import { daysLabel } from "./progress";
@@ -48,7 +49,7 @@ export function remindersFor(reminders: ReminderRecord[], itemId: string) {
 }
 
 function describe(reminder: ReminderRecord) {
-  const time = format(new Date(reminder.reminder_time), "h:mm a");
+  const time = formatTime(reminder.reminder_time);
   if (reminder.repeat_interval === "daily") return `Every day at ${time}`;
   if (reminder.repeat_interval === "weekly") return `Weekly on ${format(new Date(reminder.reminder_time), "EEEE")} at ${time}`;
   if (reminder.repeat_interval === "custom" && reminder.selected_days?.length) {
@@ -57,7 +58,7 @@ function describe(reminder: ReminderRecord) {
       ? `Weekdays at ${time}`
       : `${daysLabel(days)} at ${time}`;
   }
-  return `${format(new Date(reminder.reminder_time), "EEE d MMM")} at ${time}`;
+  return `${formatDayDate(reminder.reminder_time)} at ${time}`;
 }
 
 /** "Remind me" for one action: creates a reminder from its next step, linked to the action. */
@@ -101,14 +102,19 @@ export function ItemReminder({
 
   if (existing) {
     return (
-      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-cyan-100 bg-cyan-50 px-3 py-2 text-sm text-cyan-900">
+      <div role="status" className="flex min-h-11 flex-wrap items-center gap-2 rounded-2xl bg-cyan-50 px-3 py-1.5 text-sm text-cyan-900 ring-1 ring-cyan-200">
         <BellRing aria-hidden="true" className="h-4 w-4 text-cyan-700" />
-        <span>{describe(existing)}</span>
+        <span className="inline-flex items-center gap-1 font-semibold">
+          Reminder set
+          <Check aria-hidden="true" className="h-3.5 w-3.5" />
+        </span>
+        <span className="text-cyan-800">· {describe(existing)}</span>
         <button
           type="button"
           disabled={busy}
           onClick={() => run(() => deleteReminder(existing.reminder_id, userId))}
-          className="ml-auto rounded-lg px-2 py-1 text-xs font-semibold text-cyan-800 hover:bg-cyan-100 disabled:opacity-60"
+          aria-label={`Remove reminder for ${item.title}`}
+          className="ml-auto rounded-lg px-2 py-1 text-xs font-semibold text-slate-600 transition hover:bg-red-50 hover:text-red-700 disabled:opacity-60"
         >
           {busy ? "Removing…" : "Remove"}
         </button>

@@ -1,4 +1,4 @@
-import { formatLongDate, formatTime } from "../../../components/scheduling/format";
+import { formatDayDate, formatTime } from "../../../components/scheduling/format";
 import type { Appointment, Doctor } from "../../../lib/appointments/appointmentsService";
 import {
   createReminder,
@@ -44,7 +44,7 @@ const linkFor = (appointmentId: string) => `${LINK_PREFIX}${appointmentId}`;
 function details(appointment: Appointment, doctor: Doctor, label: string) {
   return {
     title: `Appointment with ${doctor.full_name}`,
-    description: `${label}: ${formatLongDate(appointment.starts_at)} at ${formatTime(appointment.starts_at)}, ${doctor.clinic_name}.`,
+    description: `${label}: ${formatDayDate(appointment.starts_at)} at ${formatTime(appointment.starts_at)}, ${doctor.clinic_name}.`,
   };
 }
 

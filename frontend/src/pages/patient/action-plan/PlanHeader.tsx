@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { format, parseISO } from "date-fns";
-import { BellPlus, BellRing, CalendarClock, Gauge, Loader2, OctagonAlert, Phone, RefreshCw, ShieldCheck } from "lucide-react";
+import { parseISO } from "date-fns";
+import { formatDate } from "../../../components/scheduling/format";
+import { BellPlus, BellRing, CalendarClock, Check, Gauge, Loader2, OctagonAlert, RefreshCw, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { createReminder, type ReminderRecord } from "../reminders/reminderApi";
 import { Button } from "../../../components/ui/Button";
-import { Card } from "../../../components/ui/Card";
-import { RED_FLAG, SEE_DOCTOR_BANNER } from "./safetyMessages";
+import { SURFACE } from "../../../components/ui/surface";
+import { categoryStyle } from "./categoryStyle";
+import { SEE_DOCTOR_BANNER } from "./safetyMessages";
 import type { ActionPlanPreferences, GeneratedActionPlan, PlanConstraints, Reassessment } from "./types";
 
 const PREFERENCE_LABELS = {
@@ -24,7 +26,33 @@ function preferenceChips(preferences: ActionPlanPreferences) {
   ].filter(Boolean);
 }
 
-/** Title, the answers the plan was tailored to, and its exercise limits. */
+/**
+ * Topics a plan title can name, and the action categories that cover them. Used to catch an AI title that
+ * names a topic with no matching action (e.g. "…and Quit Smoking" after the smoking action was removed).
+ */
+const TITLE_TOPICS: { pattern: RegExp; factors: string[] }[] = [
+  { pattern: /smok|cigarette|tobacco|vap/i, factors: ["smoking"] },
+  { pattern: /alcohol/i, factors: ["alcohol"] },
+  { pattern: /weight/i, factors: ["weight"] },
+  { pattern: /cholesterol|saturated fat/i, factors: ["cholesterol"] },
+  { pattern: /sugar|glucose|diabet/i, factors: ["glucose"] },
+  { pattern: /blood pressure|hypertension|\bbp\b|salt/i, factors: ["blood_pressure", "bp_urgent"] },
+  { pattern: /sleep/i, factors: ["sleep"] },
+  { pattern: /stress/i, factors: ["stress"] },
+];
+
+/** The plan title, unless it names a topic the plan has no action for; then one built from the actions. */
+export function planDisplayTitle(plan: GeneratedActionPlan) {
+  const factors = new Set(plan.items.map((item) => item.factorKey));
+  const mismatched = TITLE_TOPICS.some(
+    (topic) => topic.pattern.test(plan.title) && !topic.factors.some((factor) => factors.has(factor)),
+  );
+  if (!mismatched && plan.title.trim()) return plan.title;
+  const labels = [...new Set(plan.items.map((item) => categoryStyle(item.factorKey).label))].slice(0, 3);
+  return labels.length ? `Your plan: ${labels.join(", ").replace(/, ([^,]*)$/, " and $1")}` : "Your action plan";
+}
+
+/** Title, the answers the plan was tailored to, its exercise limits, and the fixed safety line. */
 export function PlanHeader({
   plan,
   busy,
@@ -45,46 +73,58 @@ export function PlanHeader({
   const screeningFlagged = Boolean(plan.constraints?.exercise.screening_flags?.length);
 
   return (
-    <Card className="p-6 motion-safe:animate-fade-in">
-      {screeningFlagged ? (
-        <div role="alert" className="mb-5 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
-          <OctagonAlert aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
-          <p>
-            <strong className="font-semibold">{SEE_DOCTOR_BANNER.title}.</strong> {SEE_DOCTOR_BANNER.body}
-          </p>
-        </div>
-      ) : null}
-      <div className="grid gap-6 md:grid-cols-[1fr_auto] md:items-center">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="text-xs font-semibold uppercase tracking-wider text-cyan-700">Your action plan</p>
-            {checked ? (
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700" title="Checked for medication, diagnosis and unsupported figures">
-                <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />
-                Safety-checked
-              </span>
-            ) : null}
+    <section className={`${SURFACE} overflow-hidden motion-safe:animate-fade-in`} aria-labelledby="action-plan-title">
+      <div className="p-5 sm:p-6">
+        {screeningFlagged ? (
+          <div role="alert" className="mb-5 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
+            <OctagonAlert aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+            <p>
+              <strong className="font-semibold">{SEE_DOCTOR_BANNER.title}.</strong> {SEE_DOCTOR_BANNER.body}
+            </p>
           </div>
-          <h2 className="mt-1.5 text-2xl font-bold tracking-tight text-slate-950">{plan.title}</h2>
+        ) : null}
 
-          {chips.length ? (
-            <div className="mt-3 flex flex-wrap items-center gap-1.5">
-              {chips.map((chip) => (
-                <span key={chip} className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">
-                  {chip}
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-cyan-800">Your action plan</p>
+              {checked ? (
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-800" title="Checked for medication, diagnosis and unsupported figures">
+                  <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />
+                  Safety-checked
                 </span>
-              ))}
-              <button
-                type="button"
-                onClick={onEditAnswers}
-                disabled={busy}
-                className="rounded-full px-2 py-1 text-xs font-semibold text-cyan-700 hover:bg-cyan-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100 disabled:opacity-50"
-              >
-                Edit
-              </button>
+              ) : null}
             </div>
-          ) : null}
+            <h2 id="action-plan-title" className="mt-1.5 text-2xl font-bold tracking-tight text-slate-950">
+              {planDisplayTitle(plan)}
+            </h2>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {chips.length ? (
+              <Button variant="ghost" onClick={onEditAnswers} disabled={busy}>
+                <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
+                Edit preferences
+              </Button>
+            ) : null}
+            <Button onClick={onEditAnswers} disabled={busy}>
+              {busy ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <RefreshCw aria-hidden="true" className="h-4 w-4" />}
+              New plan
+            </Button>
+          </div>
+        </div>
 
+        {chips.length ? (
+          <div className="mt-4 flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-xs font-semibold text-slate-600">Tailored to</span>
+            {chips.map((chip) => (
+              <span key={chip} className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 ring-1 ring-slate-200">
+                {chip}
+              </span>
+            ))}
+          </div>
+        ) : null}
+
+        <div className="mt-3 flex flex-wrap items-start gap-x-4 gap-y-2">
           {plan.constraints ? <LimitsLine constraints={plan.constraints} /> : null}
           {plan.reassessment && userId ? (
             <ReassessmentLine
@@ -95,20 +135,9 @@ export function PlanHeader({
               onChanged={onRemindersChanged}
             />
           ) : null}
-          <p className="mt-3 flex items-start gap-1.5 text-xs font-medium leading-5 text-red-700">
-            <Phone aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            {RED_FLAG}
-          </p>
-        </div>
-
-        <div className="flex items-center">
-          <Button variant="secondary" onClick={onEditAnswers} disabled={busy}>
-            {busy ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <RefreshCw aria-hidden="true" className="h-4 w-4" />}
-            New plan
-          </Button>
         </div>
       </div>
-    </Card>
+    </section>
   );
 }
 
@@ -155,13 +184,14 @@ function ReassessmentLine({
   };
 
   return (
-    <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-slate-700">
+    <p className="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-slate-700">
       <CalendarClock aria-hidden="true" className="h-3.5 w-3.5 text-cyan-700" />
-      Check your risk again by {format(due, "d MMM yyyy")}
+      Check your risk again by {formatDate(due)}
       {hasReminder ? (
-        <span className="inline-flex items-center gap-1 text-cyan-700">
+        <span className="inline-flex items-center gap-1 rounded-full bg-cyan-50 px-2 py-0.5 font-semibold text-cyan-800 ring-1 ring-cyan-200">
           <BellRing aria-hidden="true" className="h-3.5 w-3.5" />
           Reminder set
+          <Check aria-hidden="true" className="h-3 w-3" />
         </span>
       ) : (
         <button
@@ -189,7 +219,7 @@ function LimitsLine({ constraints }: { constraints: PlanConstraints }) {
         ? `Light activity only · up to ${exercise.max_minutes_per_session} min`
         : `Exercise: up to ${exercise.max_minutes_per_session} min a session`;
   return (
-    <details className="group mt-3 text-xs">
+    <details className="group text-xs">
       <summary
         className={`inline-flex cursor-pointer list-none items-center gap-1.5 rounded-full px-2.5 py-1 font-medium ring-1 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100 ${
           exercise.restricted ? "bg-amber-50 text-amber-800 ring-amber-200" : "bg-white text-slate-700 ring-slate-200"
@@ -199,7 +229,7 @@ function LimitsLine({ constraints }: { constraints: PlanConstraints }) {
         {summary}
         <span className="font-semibold text-cyan-700">Why?</span>
       </summary>
-      <ul className="mt-2 grid max-w-xl gap-1 pl-1 leading-5 text-muted motion-safe:animate-fade-in">
+      <ul className="mt-2 grid max-w-xl gap-1 pl-1 leading-5 text-slate-600 motion-safe:animate-fade-in">
         {constraints.why.map((line) => (
           <li key={line}>• {line}</li>
         ))}

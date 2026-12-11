@@ -14,9 +14,6 @@ export const SCREENING_QUESTIONS: { key: ScreeningKey; label: string }[] = [
   { key: "advised_no_exercise", label: "Has a doctor told you to avoid exercise?" },
 ];
 
-/** Shown on every plan. */
-export const RED_FLAG = "Chest pain, fainting or sudden severe breathlessness? Call 999 or go to the nearest emergency department.";
-
 /** Shown (and not dismissible) when any screening answer is "yes". */
 export const SEE_DOCTOR_BANNER = {
   title: "See a doctor before starting new exercise",

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Building2, Clock, MapPin } from "lucide-react";
-import { formatLongDate, formatTime } from "../../../../components/scheduling/format";
+import { formatDayDate, formatTime } from "../../../../components/scheduling/format";
 import type { Appointment, MyDoctor } from "../../../../lib/appointments/appointmentsService";
 import type { VisitDetails } from "./visitDetails";
 
@@ -48,7 +48,7 @@ export function BookingDoctorPanel({ myDoctor, details, original }: BookingDocto
       {original ? (
         <p className="rounded-2xl bg-slate-50 px-4 py-3 text-sm text-slate-600 ring-1 ring-slate-100">
           <span className="block text-xs font-semibold uppercase tracking-wide text-slate-400">Current booking</span>
-          {formatLongDate(original.starts_at)}, {formatTime(original.starts_at)}
+          {formatDayDate(original.starts_at)}, {formatTime(original.starts_at)}
         </p>
       ) : null}
     </div>

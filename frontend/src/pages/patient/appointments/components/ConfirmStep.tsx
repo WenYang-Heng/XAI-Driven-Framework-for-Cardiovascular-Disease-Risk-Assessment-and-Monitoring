@@ -2,7 +2,7 @@ import { BellRing, CalendarCheck } from "lucide-react";
 import { Button } from "../../../../components/ui/Button";
 import { Card } from "../../../../components/ui/Card";
 import { Notice } from "../../../../components/ui/Notice";
-import { formatLongDate, formatTime } from "../../../../components/scheduling/format";
+import { formatDayDate, formatTime } from "../../../../components/scheduling/format";
 import type { Appointment, MyDoctor, Slot } from "../../../../lib/appointments/appointmentsService";
 import { offsetFitsBefore, REMINDER_OFFSETS, type ReminderOffset, type ReminderPrefs } from "../appointmentReminders";
 import { AppointmentSummary } from "./AppointmentSummary";
@@ -61,7 +61,7 @@ export function ConfirmStep({
           <p className="mt-5 text-sm text-slate-500">
             Replaces{" "}
             <span className="line-through">
-              {formatLongDate(original.starts_at)}, {formatTime(original.starts_at)}
+              {formatDayDate(original.starts_at)}, {formatTime(original.starts_at)}
             </span>
             . Your current booking is released once the new time is confirmed.
           </p>

@@ -1,20 +1,25 @@
 import { useState, type ReactNode } from "react";
 import {
   BookOpen,
+  CalendarPlus,
+  Check,
+  CheckCircle2,
   ChevronDown,
   Flag,
   LayoutGrid,
   LifeBuoy,
   Loader2,
   RefreshCw,
+  ShieldCheck,
   Sparkles,
   Target,
   Trash2,
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "../../../components/ui/Button";
+import { SURFACE } from "../../../components/ui/surface";
 import { categoryStyle, PILLAR_ORDER, PILLAR_STYLES } from "./categoryStyle";
-import { goalLabel } from "./progress";
+import { countThisWeek, goalLabel, isOneOff, isSafetyRequired, sentenceCase, todayKey, type ProgressLog } from "./progress";
 import { NO_EXERCISE_NOTE } from "./safetyMessages";
 import type { ActionPlanBarrier, Pillar, PlanItem, RiskDriver } from "./types";
 
@@ -33,6 +38,12 @@ export type ItemActions = {
   onSwap: (item: PlanItem) => void;
   onRemove: (item: PlanItem) => void;
   renderReminder: (item: PlanItem) => ReactNode;
+  /** Days each action was logged as done (kept in this browser; see progress.ts). */
+  progress: ProgressLog;
+  /** "Log today" / "Mark completed" toggle. */
+  onToggleProgress: (item: PlanItem) => void;
+  /** Opens appointment booking for actions that need a doctor (safety-required ones). */
+  onBookAppointment?: (item: PlanItem) => void;
 };
 
 type View = "all" | Pillar;
@@ -162,11 +173,18 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
   const goal = plan.goal;
   const category = categoryStyle(plan.factorKey);
   const CategoryIcon = category.icon;
+  const safety = isSafetyRequired(plan);
+  const oneOff = goal ? isOneOff(goal) : true;
+  const logged = actions.progress[plan.id] ?? [];
+  const doneToday = logged.includes(todayKey());
+  const completed = oneOff && logged.length > 0;
+  const weekCount = countThisWeek(logged);
+  const canBook = safety && Boolean(actions.onBookAppointment);
 
   return (
     <article
       style={{ animationDelay: `${delay}ms` }}
-      className={`rounded-[20px] border border-slate-200 bg-white p-5 shadow-sm motion-safe:animate-rise-in sm:p-6 ${busy ? "opacity-60" : ""}`}
+      className={`${SURFACE} p-5 motion-safe:animate-rise-in sm:p-6 ${busy ? "opacity-60" : ""}`}
     >
       <header className="flex items-start gap-3">
         <span aria-hidden="true" className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl ring-1 ${category.tile}`}>
@@ -174,8 +192,14 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-muted">{category.label}</span>
+            <span className="text-xs font-semibold text-slate-600">{category.label}</span>
             {plan.driver ? <DriverChip driver={plan.driver} describedBy={`why-${plan.id}`} /> : null}
+            {safety ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-800 ring-1 ring-rose-200">
+                <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />
+                Required for your safety
+              </span>
+            ) : null}
           </div>
           <h3 className="mt-0.5 text-lg font-bold tracking-tight text-slate-950">{plan.title}</h3>
         </div>
@@ -195,9 +219,21 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
       ) : null}
 
       <section className="mt-4 rounded-2xl bg-slate-50 p-4" aria-label="Your goal">
-        <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-700">Your goal</p>
-        <p className="mt-1 font-semibold leading-6 text-slate-900">{goal?.target || plan.nextStep}</p>
-        {goal ? <p className="mt-0.5 text-sm text-muted">{goalLabel(goal)}</p> : null}
+        <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-800">Your goal</p>
+        <p className="mt-1 font-semibold leading-6 text-slate-900">{sentenceCase(goal?.target || plan.nextStep)}</p>
+        {goal ? (
+          <p className="mt-0.5 text-sm text-slate-600">
+            {goalLabel(goal)}
+            {!oneOff ? (
+              <span className="font-medium text-slate-700">
+                {" · "}
+                {weekCount} of {goal.sessionsPerWeek} done this week
+              </span>
+            ) : completed ? (
+              <span className="font-medium text-emerald-700"> · Completed</span>
+            ) : null}
+          </p>
+        ) : null}
         {plan.helpsWith.length ? (
           <div className="mt-2 flex flex-wrap gap-1.5">
             {plan.helpsWith.map((barrier) => (
@@ -207,14 +243,29 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
             ))}
           </div>
         ) : null}
-
       </section>
 
       <footer className="mt-4 flex flex-wrap items-center gap-2">
+        {canBook ? (
+          <Button onClick={() => actions.onBookAppointment?.(plan)} disabled={busy}>
+            <CalendarPlus aria-hidden="true" className="h-4 w-4" />
+            Book appointment
+          </Button>
+        ) : null}
+        <Button
+          variant={canBook || doneToday || completed ? "secondary" : "primary"}
+          onClick={() => actions.onToggleProgress(plan)}
+          disabled={busy}
+          aria-pressed={oneOff ? completed : doneToday}
+          className={doneToday || completed ? "border-emerald-200! bg-emerald-50! text-emerald-800!" : ""}
+        >
+          {doneToday || completed ? <CheckCircle2 aria-hidden="true" className="h-4 w-4" /> : <Check aria-hidden="true" className="h-4 w-4" />}
+          {oneOff ? (completed ? "Completed" : "Mark completed") : doneToday ? "Logged today" : "Log today"}
+        </Button>
         {actions.renderReminder(plan)}
         {confirmRemove ? (
           <span className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold text-slate-700">Remove?</span>
+            <span className="text-sm font-semibold text-slate-700">Remove this action?</span>
             <Button variant="ghost" onClick={() => setConfirmRemove(false)} disabled={busy}>
               Keep
             </Button>
@@ -224,12 +275,12 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
                 actions.onRemove(plan);
               }}
               disabled={busy}
-              className="bg-red-600! shadow-red-600/20! hover:bg-red-700!"
+              className="bg-red-600! hover:bg-red-700!"
             >
               Remove
             </Button>
           </span>
-        ) : (
+        ) : safety ? null : (
           <>
             {plan.templateId ? null : (
               <Button variant="ghost" onClick={() => actions.onSwap(plan)} disabled={busy}>
@@ -238,11 +289,10 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
               </Button>
             )}
             <Button
-              variant="ghost"
+              variant="danger"
               onClick={() => setConfirmRemove(true)}
               disabled={busy || !actions.canRemove}
               title={actions.canRemove ? undefined : "A plan needs at least one action"}
-              className="text-red-600! hover:bg-red-50! hover:text-red-700!"
             >
               <Trash2 aria-hidden="true" className="h-4 w-4" />
               Remove
@@ -265,24 +315,26 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
   );
 }
 
+/** Coaching steps in the order you'd use them: start, then track, then what to do when it gets hard. */
 function MoreDetails({ plan }: { plan: PlanItem }) {
-  return (
-    <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4 motion-safe:animate-rise-in sm:grid-cols-2">
-      <Detail label="How to track" icon={Target} tone="emerald">
-        {plan.measure}
-      </Detail>
-      <Detail label="If it gets hard" icon={LifeBuoy} tone="amber">
-        {plan.barrier}
-      </Detail>
+  const steps = [
+    plan.goal && plan.nextStep ? { label: "How to start", icon: Flag, tone: "indigo" as const, text: plan.nextStep } : null,
+    plan.measure ? { label: "How to track", icon: Target, tone: "emerald" as const, text: plan.measure } : null,
+    plan.barrier ? { label: "If it gets hard", icon: LifeBuoy, tone: "amber" as const, text: plan.barrier } : null,
+  ].filter((step): step is NonNullable<typeof step> => step !== null);
 
-      {plan.goal && plan.nextStep ? (
-        <Detail label="How to start" icon={Flag} tone="violet" wide>
-          {plan.nextStep}
-        </Detail>
-      ) : null}
+  return (
+    <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4 motion-safe:animate-rise-in">
+      <ol className="grid gap-3 sm:grid-cols-3">
+        {steps.map((step, index) => (
+          <Detail key={step.label} number={index + 1} label={step.label} icon={step.icon} tone={step.tone}>
+            {sentenceCase(step.text)}
+          </Detail>
+        ))}
+      </ol>
 
       {plan.guidelineSources?.length ? (
-        <p className="flex items-start gap-2 px-1 text-xs leading-5 text-muted sm:col-span-2">
+        <p className="flex items-start gap-2 px-1 text-xs leading-5 text-slate-600">
           <BookOpen aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>
             {plan.guidelineSources
@@ -296,36 +348,36 @@ function MoreDetails({ plan }: { plan: PlanItem }) {
 }
 
 const DETAIL_TONES = {
-  emerald: { box: "border-emerald-100 bg-emerald-50/50", icon: "bg-emerald-100 text-emerald-700" },
-  amber: { box: "border-amber-100 bg-amber-50/50", icon: "bg-amber-100 text-amber-700" },
-  violet: { box: "border-violet-100 bg-violet-50/50", icon: "bg-violet-100 text-violet-700" },
+  indigo: { box: "bg-indigo-50/70", icon: "bg-indigo-100 text-indigo-700" },
+  emerald: { box: "bg-emerald-50/70", icon: "bg-emerald-100 text-emerald-700" },
+  amber: { box: "bg-amber-50/70", icon: "bg-amber-100 text-amber-800" },
 } as const;
 
-/** One clearly separated "More" section: tinted box, small coloured icon, short heading. */
+/** One numbered coaching step: soft tinted background (no border), small coloured icon, short heading. */
 function Detail({
+  number,
   label,
   icon: Icon,
   tone,
-  wide = false,
   children,
 }: {
+  number: number;
   label: string;
   icon: LucideIcon;
   tone: keyof typeof DETAIL_TONES;
-  wide?: boolean;
   children: ReactNode;
 }) {
   const style = DETAIL_TONES[tone];
   return (
-    <section className={`rounded-2xl border p-4 ${style.box} ${wide ? "sm:col-span-2" : ""}`}>
+    <li className={`rounded-2xl p-4 ${style.box}`}>
       <h4 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
         <span aria-hidden="true" className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${style.icon}`}>
           <Icon className="h-4 w-4" />
         </span>
-        {label}
+        {number}. {label}
       </h4>
-      <div className="mt-2 text-sm leading-6 text-slate-700">{children}</div>
-    </section>
+      <p className="mt-2 text-sm leading-6 text-slate-700">{children}</p>
+    </li>
   );
 }
 
@@ -350,7 +402,7 @@ export function ActionPlanSkeleton({ label, count = 4 }: { label: string; count?
     <div role="status" aria-live="polite" className="grid gap-4">
       <span className="sr-only">{label}</span>
       {Array.from({ length: count }, (_, index) => (
-        <div key={index} aria-hidden="true" className="animate-pulse rounded-[20px] border border-slate-200 bg-white p-6 shadow-sm">
+        <div key={index} aria-hidden="true" className={`animate-pulse ${SURFACE} p-6`}>
           <div className="flex items-center gap-3">
             <div className="h-12 w-12 shrink-0 rounded-2xl bg-slate-100" />
             <div className="grid flex-1 gap-2">
