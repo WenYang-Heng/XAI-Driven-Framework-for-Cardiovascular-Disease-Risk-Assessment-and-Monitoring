@@ -100,11 +100,10 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 - Test clinician and patient have no data yet, so patient/assessment detail pages were not exercised.
 
 ## Next actions
-1. Commit the reminder work (in-app notifications + timezone fix).
-2. Push `dev-wy`.
-3. Fix the environment (stage 1), then click through the UI.
-4. Stage 2: deploy the reminder email processor.
-5. Stage 3: simulator redesign.
+1. Push `dev-wy`.
+2. Fix the environment (stage 1), then click through the UI.
+3. Stage 2: deploy the reminder email processor.
+4. Stage 3: simulator redesign.
 
 ## Session log
 - 2026-12-12: Recovered context, committed pending chatbot/UI work, merged `main` on `merge-main`, verified with tests and a smoke run. Created this plan. Browser check of all pages: no crashes; found the issues listed above; Supabase project domain no longer resolves.
