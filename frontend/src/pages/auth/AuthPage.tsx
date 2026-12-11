@@ -3,20 +3,17 @@ import {
   Activity,
   ArrowLeft,
   ArrowRight,
-  ClipboardList,
   Lock,
   Mail,
   ShieldCheck,
-  Stethoscope,
   User,
-  UserCog,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Card, CardHeader } from "../../components/ui/Card";
 import { API_BASE_URL } from "../domain-expert/constants";
-import { supabase, supabaseConfigured } from "../../lib/supabase";
+import { sessionHeaders, supabase, supabaseConfigured, workspaceRole } from "../../lib/supabase";
 
 type AuthMode = "login" | "register" | "forgot-password" | "reset-password";
 export type UserRole = "general-user" | "domain-expert" | "admin";
@@ -26,32 +23,6 @@ export type AuthenticatedUser = {
   fullName?: string;
   role: UserRole;
 };
-
-const roleOptions: {
-  id: UserRole;
-  label: string;
-  description: string;
-  icon: LucideIcon;
-}[] = [
-  {
-    id: "general-user",
-    label: "General User",
-    description: "View risk explanations, lifestyle actions, goals, and health reminders.",
-    icon: User,
-  },
-  {
-    id: "domain-expert",
-    label: "Domain Expert",
-    description: "Review CVD assessments, XAI reports, and rationale summaries.",
-    icon: Stethoscope,
-  },
-  {
-    id: "admin",
-    label: "Admin",
-    description: "Manage access, model settings, and system-level oversight.",
-    icon: UserCog,
-  },
-];
 
 export function AuthPage({
   onAuthenticated,
@@ -63,7 +34,6 @@ export function AuthPage({
   onPasswordResetComplete?: () => void;
 }) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
-  const [role, setRole] = useState<UserRole>("general-user");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -137,50 +107,6 @@ export function AuthPage({
                 }
               />
 
-              {isCredentialMode ? (
-                <div className="mt-7">
-                  <p className="text-sm font-semibold text-slate-700">
-                    Workspace role
-                  </p>
-                  <div className="mt-3 grid gap-3 md:grid-cols-3">
-                    {roleOptions.map((option) => {
-                      const Icon = option.icon;
-                      const selected = role === option.id;
-
-                      return (
-                        <button
-                          key={option.id}
-                          type="button"
-                          onClick={() => setRole(option.id)}
-                          className={`rounded-[20px] border p-4 text-left transition focus:outline-none focus:ring-4 focus:ring-cyan-100 ${
-                            selected
-                              ? "border-cyan-300 bg-cyan-50 text-cyan-950 shadow-sm"
-                              : "border-slate-200 bg-white text-slate-700 hover:border-cyan-200 hover:bg-cyan-50/60"
-                          }`}
-                        >
-                          <div className="flex items-center gap-3">
-                            <div
-                              className={`flex h-10 w-10 items-center justify-center rounded-2xl ${
-                                selected
-                                  ? "bg-cyan-600 text-white"
-                                  : "bg-slate-100 text-slate-500"
-                              }`}
-                            >
-                              <Icon className="h-5 w-5" />
-                            </div>
-                            <span className="text-sm font-bold">
-                              {option.label}
-                            </span>
-                          </div>
-                          <p className="mt-3 text-sm leading-6 text-slate-500">
-                            {option.description}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : null}
 
               <form className="mt-7 space-y-5" onSubmit={(event) => event.preventDefault()}>
                 {isRegister ? (
@@ -270,7 +196,6 @@ export function AuthPage({
                     try {
                       const result = await authenticate({
                         mode,
-                        role,
                         fullName,
                         email,
                         password,
@@ -326,22 +251,6 @@ export function AuthPage({
                 ) : null}
               </form>
 
-              {isCredentialMode ? (
-                <div className="mt-7 rounded-[20px] border border-cyan-100 bg-gradient-to-br from-cyan-50/80 via-white to-white p-4">
-                  <div className="flex items-start gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-cyan-100 text-cyan-700">
-                      <ClipboardList className="h-5 w-5" />
-                    </div>
-                    <p className="text-sm leading-6 text-cyan-900">
-                      {role === "general-user"
-                        ? "General users land in a personal monitoring workspace with risk explanations, action plans, goals, and reminders."
-                        : role === "domain-expert"
-                          ? "Domain experts land in the assessment and XAI review dashboard after authentication."
-                          : "Admins land in a system management workspace for users, roles, and model configuration."}
-                    </p>
-                  </div>
-                </div>
-              ) : null}
             </Card>
           </div>
         </section>
@@ -354,7 +263,7 @@ function getAuthPageCopy(mode: AuthMode) {
   if (mode === "register") {
     return {
       title: "Create your account",
-      subtitle: "Choose a role and enter your details.",
+      subtitle: "Enter your details to create an account.",
       buttonLabel: "Create Account",
     };
   }
@@ -377,7 +286,7 @@ function getAuthPageCopy(mode: AuthMode) {
 
   return {
     title: "Welcome back",
-    subtitle: "Select your role and sign in.",
+    subtitle: "Sign in to open your workspace.",
     buttonLabel: "Login",
   };
 }
@@ -448,14 +357,12 @@ function AuthField({
 
 async function authenticate({
   mode,
-  role,
   fullName,
   email,
   password,
   confirmPassword,
 }: {
   mode: AuthMode;
-  role: UserRole;
   fullName: string;
   email: string;
   password: string;
@@ -517,7 +424,6 @@ async function authenticate({
     throw new Error("Passwords do not match.");
   }
 
-  const dbRole = role === "admin" ? "ADMIN" : role === "domain-expert" ? "DOMAIN_EXPERT" : "GENERAL_USER";
   if (mode === "register") {
     const authResponse = await supabase.auth.signUp({
       email,
@@ -525,7 +431,6 @@ async function authenticate({
       options: {
         data: {
           full_name: fullName,
-          role: dbRole,
         },
       },
     });
@@ -535,13 +440,12 @@ async function authenticate({
     }
 
     const user = authResponse.data.user;
-    if (user) {
+    if (user && authResponse.data.session) {
       try {
         await upsertProfile({
           userId: user.id,
           fullName: fullName || email,
           email: user.email ?? email,
-          role: dbRole,
         });
       } catch {
         // Registration should still show the confirmation prompt. The profile
@@ -571,17 +475,10 @@ async function authenticate({
       userId: user.id,
       fullName: user.user_metadata?.full_name ?? email,
       email: user.email ?? email,
-      role: user.user_metadata?.role ?? dbRole,
     });
     profile = await loadProfile(user.id);
   }
-  const roleFromProfile = profile?.role ?? user.user_metadata?.role ?? dbRole;
-  const appRole =
-    roleFromProfile === "ADMIN"
-      ? "admin"
-      : roleFromProfile === "DOMAIN_EXPERT"
-        ? "domain-expert"
-        : "general-user";
+  const appRole = workspaceRole(user.app_metadata?.role);
 
   return {
     status: "authenticated",
@@ -598,21 +495,18 @@ async function upsertProfile({
   userId,
   fullName,
   email,
-  role,
 }: {
   userId: string;
   fullName: string;
   email: string;
-  role: string;
 }) {
   const profileResponse = await fetch(`${API_BASE_URL}/api/profile`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...await sessionHeaders() },
     body: JSON.stringify({
       user_id: userId,
       full_name: fullName,
       email,
-      role,
     }),
   });
 
@@ -622,7 +516,7 @@ async function upsertProfile({
 }
 
 async function loadProfile(userId: string): Promise<{ role?: string; full_name?: string } | null> {
-  const response = await fetch(`${API_BASE_URL}/api/profile/${userId}`);
+  const response = await fetch(`${API_BASE_URL}/api/profile/${userId}`, { headers: await sessionHeaders() });
   if (!response.ok) {
     return null;
   }

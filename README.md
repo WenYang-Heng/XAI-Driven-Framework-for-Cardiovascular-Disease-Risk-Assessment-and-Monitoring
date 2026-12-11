@@ -1,1 +1,49 @@
-# XAI-Driven-Framework-for-Cardiovascular-Disease-Risk-Assessment-and-Monitoring
+# CardioXAI
+
+CardioXAI is a final-year project on explainable cardiovascular risk assessment and monitoring. Its clinician workspace estimates a patient's risk of a first cardiovascular event within ten years, shows which inputs influenced the estimate, and records the clinician's review and follow-up.
+
+## Follow one assessment
+
+1. **Sign in and choose a patient.** Sign in at `/login` with a domain-expert account. From `/home`, open **Patients** and select a record, or create a patient with their date of birth and medical history.
+2. **Start a visit.** Select **New assessment** on the patient record. The API fills in the latest available vitals and lab results and shows their sources. Vitals older than 90 days and labs older than 365 days are flagged. Confirm the history, enter any missing readings, and run the assessment. For a one-off assessment, use the quick option under `/assessments/new` and enter all 14 inputs. You can link the result to a patient record later.
+3. **Read the result.** The application API sends the inputs to the ML service. Logistic regression is the default. The result page shows the estimated probability, risk band, SHAP and LIME explanations, and model agreement when available. The API saves the input snapshot and result so the clinician can reopen the visit.
+4. **Record the decision.** Save a draft review, or select the clinical action and sign off. A review can include a follow-up date. The patient record shows the assessment timeline, and the home page surfaces pending reviews, rising risk, and follow-ups. If an assessment was recorded incorrectly, mark it as entered in error with a reason. It stays in the record for audit.
+
+## How the workspaces connect
+
+| Workspace | Entry | What happens here |
+| --- | --- | --- |
+| Clinician | `/home` | Manage patient cases, run assessments, review individual explanations, and compare model performance at `/model`. |
+| General user | `/me` | Complete a self-assessment, explore risk factors, try scenarios, and view action plans and reminders. On this branch the self-assessment uses a browser-side demo calculation. The clinician's patient case and the general user's login are separate. |
+| Admin | `/admin` | View model monitoring and activity logs from the application API. The monitoring panel labels its demo fallback when the request fails. |
+
+## Trace a request in the code
+
+| Layer | Where to start | Responsibility |
+| --- | --- | --- |
+| React frontend | [Role routing](frontend/src/App.jsx) · [Clinician API calls](frontend/src/pages/domain-expert/api.ts) | Restores the Supabase Auth session, opens the role's workspace, and submits a visit to the application API. |
+| Application API | [Clinician routes](server-api/app/routers/clinician.py) · [Assessment workflow](server-api/app/services/clinical.py) | Assembles the 14 inputs, calls the ML service, and saves results and clinical reviews. |
+| ML service | [Dataset](server-ml/app/services/dataset.py) · [Prediction and explanations](server-ml/app/services/risk_model.py) | Uses the Framingham teaching data. The four clinical models are logistic regression, random forest, XGBoost, and a neural network. FasterRisk remains a research benchmark. |
+| Postgres | [Schema migrations](supabase/migrations) | Stores patient cases, measurements, prediction requests and results, review decisions, and activity logs. The clinician workflow uses a direct database connection for persistence. |
+
+The current ML target counts a first heart attack, coronary death, or stroke within ten years of the exam. The project rebuilt this outcome from event dates and retained 3,730 complete records. The experiment explains how this differs from the original CHD label. [Dataset experiment](docs/Teaching_Dataset_Experiment.md)
+
+## Accounts and existing records
+
+New accounts open the general-user workspace. A project administrator must assign `app_metadata.role` to `DOMAIN_EXPERT` or `ADMIN` through Supabase Auth administration for privileged accounts, including existing team accounts. Sign in again after assignment. The API verifies the session with the same Supabase project on each protected request.
+
+Apply the [clinical visit migration](supabase/migrations/20261211070037_clinical_visit_receipts.sql) before starting the updated services. It adds retry receipts and records the prediction outcome. Older Framingham results share a version identifier across two outcomes, so they display as historical predictions with an unverified outcome. The CVD trend uses confirmed CVD predictions.
+
+## Run locally
+
+Use Python 3.12 for the two backend environments. Follow the [ML setup](server-ml/README.md), [API setup](server-api/README.md), and [frontend setup](frontend/README.md) to install dependencies. For a persistent development environment, use a Supabase project with the [numbered migrations](supabase/migrations) applied in order. Set `DATABASE_URL` in `server-api/.env`. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `frontend/.env.local` for sign-in. The example files list the API URL settings. [Frontend example](frontend/.env.example) · [API example](server-api/.env.example)
+
+Start each process in its own terminal. Run the Python commands in the corresponding service's virtual environment.
+
+| Working directory | Command | Open |
+| --- | --- | --- |
+| `server-ml/` | `python -m uvicorn app.main:app --reload --port 8001` | [ML health](http://localhost:8001/health) |
+| `server-api/` | `python -m uvicorn app.main:app --reload --port 8000` | [API health](http://localhost:8000/api/health) |
+| `frontend/` | `npm run dev` | [Sign in](http://localhost:5173/login) |
+
+To check a change, run `python -m pytest tests` from each Python service and `npm run build` from `frontend/`. The clinician API tests use in-memory storage and mocked predictions. A signed-in visit against your development database exercises the connection between all three processes.

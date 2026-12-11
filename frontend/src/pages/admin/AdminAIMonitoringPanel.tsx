@@ -1,3 +1,4 @@
+import { sessionHeaders } from "../../lib/supabase";
 import { useEffect, useState } from "react";
 import {
   Activity,
@@ -330,7 +331,7 @@ export function AdminAIMonitoringPanel({
     async function loadDashboard() {
       setIsLoading(true);
       try {
-        const monitoringResponse = await fetch(`${API_BASE_URL}/api/admin/monitoring`);
+        const monitoringResponse = await fetch(`${API_BASE_URL}/api/admin/monitoring`, { headers: await sessionHeaders() });
         if (!monitoringResponse.ok) {
           throw new Error(`Monitoring API returned ${monitoringResponse.status}`);
         }
@@ -756,7 +757,7 @@ function ActivityLog() {
           search: query.trim(),
           sort_order: sortOrder === "newest" ? "desc" : "asc",
         });
-        const response = await fetch(`${API_BASE_URL}/api/admin/activity-logs?${params.toString()}`);
+        const response = await fetch(`${API_BASE_URL}/api/admin/activity-logs?${params.toString()}`, { headers: await sessionHeaders() });
         if (!response.ok) {
           throw new Error(`Activity log API returned ${response.status}`);
         }

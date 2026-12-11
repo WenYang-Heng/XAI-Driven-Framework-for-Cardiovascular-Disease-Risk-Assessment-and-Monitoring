@@ -1,4 +1,6 @@
 import os
+from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from urllib.parse import quote_plus
 
 import psycopg2
@@ -28,3 +30,26 @@ def database_enabled() -> bool:
 
 def get_connection() -> connection:
     return psycopg2.connect(get_database_url())
+
+
+_visit_connection: ContextVar[connection | None] = ContextVar("visit_connection", default=None)
+
+
+@contextmanager
+def database_operation():
+    active = _visit_connection.get()
+    if active is not None:
+        yield active
+    else:
+        with closing(get_connection()) as conn, conn:
+            yield conn
+
+
+@contextmanager
+def visit_transaction():
+    with database_operation() as conn:
+        token = _visit_connection.set(conn)
+        try:
+            yield conn
+        finally:
+            _visit_connection.reset(token)
