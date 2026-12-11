@@ -1,0 +1,102 @@
+# CardioXAI work plan
+
+Single running plan for the FYP. Read this at the start of every session ("continue with PLAN.md") and update it at the end.
+Percentages are rough estimates of remaining work, not measurements.
+
+Last updated: 2026-12-12 · Branch: `merge-main` (not yet fast-forwarded into `dev-wy`; nothing pushed)
+
+## Overall progress: ~60%
+
+| Stage | Status | Progress |
+|---|---|---|
+| 0. Merge `main` (Framingham clinician revamp) | Merged on `merge-main`, tests pass | 90% |
+| 1. Fix local environment | Not started | 0% |
+| 2. Reminder notifications | Email + scheduled processor built, not deployed | 60% |
+| 3. Lifestyle simulator on Framingham | Old version works on separate patient model; redesign not started | 40% |
+| 4. Appointments backend | Frontend done on demo data; no backend | 40% |
+| 5. Action plan accuracy | Generator works; no accuracy measure yet | 60% |
+| 6. Chatbot guideline corpus | Hybrid search + eval done; 6 PDFs missing | 85% |
+| 7. Viva preparation | Slides exist (untracked `.pptx`) | ? |
+
+## General plan
+
+Finish the patient-side features on top of `main`'s Framingham model, keep every feature's evidence measurable (eval sets with before/after numbers) for the viva, and keep the three layers separate (see `CLAUDE.md`).
+
+## Stages and checklist
+
+### 0. Merge `main`
+- [x] Commit pending work on `dev-wy` (3 commits)
+- [x] Merge `origin/main` on `merge-main`, resolve 12 conflicts
+- [x] Re-add doctor Schedule page as `/schedule` in `ClinicianApp`
+- [x] Fix schema name clash in `server-ml/app/schemas.py` (renamed to `Framingham*`)
+- [x] Tests: server-api 374 passed, server-ml 34 passed, frontend lint/type check/build pass
+- [ ] Fast-forward `dev-wy` to `merge-main`
+- [x] Browser check with a test session: all patient, clinician (incl. `/schedule`) and admin pages render, no crashes or blank pages
+- [ ] Browser check with real logins and data (needs `main`'s migrations applied and `app_metadata.role` set)
+- [x] Squash the branch's 12 migrations into `015_patient_engagement.sql` (verified in a throwaway Postgres: same schema as the 12 originals, safe to re-run)
+- [ ] Apply to the live DB: `main`'s 9 migrations (007–014 + `20261211070037`), then `015_patient_engagement.sql` (back up first)
+- [ ] Set `app_metadata.role` on doctor/admin test accounts (main reads role from there now)
+
+### 1. Local environment
+- [ ] Supabase database host does not resolve: check whether the project is paused, fix `DATABASE_URL`
+- [ ] Replace expired OpenAI API key (chatbot and action plans run on fallback)
+- [ ] Download Kaggle `cardio_train.csv` to `server-ml/app/data/raw/` (patient model)
+- [ ] Add `fasterrisk==0.1.10` and `requests` to `server-ml/requirements.txt` (install fasterrisk with `--no-deps`)
+
+### 2. Reminder notifications
+- [x] Reminder CRUD, email via Resend, `POST /api/reminders/process-due`
+- [x] pg_cron functions (now in `015_patient_engagement.sql`) + Edge Function `process-reminders` (functions not yet in the live DB)
+- [ ] Deploy Edge Function, set secrets and Vault values, run `schedule_reminder_email_processor`
+- [ ] In-app / browser notifications while the app is open
+
+### 3. Lifestyle simulator (redesign)
+- [ ] Decide: reuse main's what-if endpoint (`POST /api/clinician/assessments/{id}/what-if`) for patients vs. keep the separate patient model
+- [ ] Direct levers re-scored by the model: smoking, BMI
+- [ ] Indirect levers with guideline-cited effect sizes: salt/exercise → systolic BP, diet → cholesterol (cite NICE NG136 etc.)
+- [ ] Levers with no model input (sleep, stress): qualitative only, no number
+- [ ] Tests for the simulator
+
+### 4. Appointments backend
+- [ ] Supabase migration for doctors, schedules, appointments
+- [ ] `server-api/app/routers/appointments.py` + storage functions
+- [ ] Replace the 8 `// TODO: real API` branches in `frontend/src/lib/appointments/appointmentsService.ts`
+- [ ] Slot conflict check returns `409 SLOT_TAKEN`
+- [ ] Tests
+
+### 5. Action plan accuracy
+- [ ] Write down what "inaccurate" means (wrong factors / generic advice / unsafe numbers / targets not fitting)
+- [ ] Eval set of ~15 patient profiles with expected and forbidden content
+- [ ] Baseline numbers, fixes, after numbers
+
+### 6. Chatbot guideline corpus
+- [x] Hybrid BM25 + dense retrieval, citations, app-help knowledge, streaming UI
+- [x] 38-question eval: hit rate 84.2% → 100%, MRR 0.789 → 0.904
+- [ ] Download manually (sites block automated download): Malaysian Tobacco CPG 2016, Malaysian Dietary Guidelines 2020, ESC 2021, ESC 2024, ACC/AHA 2019, AHA 2021
+- [ ] Set `include_pages`, rebuild index, re-run eval
+
+## Decisions
+- Chatbot: when Malaysian and other guidelines disagree, name both. No extra LLM calls per message. Action plans use Malaysian sources only.
+- Clinician side follows `main`'s Framingham model and routed `ClinicianApp`; patient side keeps its separate patient model until the simulator redesign (stage 3).
+- Branch-only Framingham score-card schemas renamed `FraminghamCardItem/Line/ScoreToRisk` to avoid clashing with `main`'s FasterRisk schemas.
+- Merge done on a separate `merge-main` branch, so `dev-wy` stays safe until verified.
+- Branch migrations squashed into one file after `main`'s; `main`'s migrations left untouched because teammates may have applied them. Deliberate exception to "don't edit applied migrations".
+
+## Known issues and blockers
+- Supabase project was paused; restarted 2026-12-12 (auth and DB reachable). The DB has this branch's tables but **none of `main`'s migrations** (no `patient_measurements`, `model_global_explanations`); there is no migration history table, so migrations were applied by hand. Clinician pages need `main`'s migrations applied.
+- OpenAI API key expired: chatbot and action plans run on fallback.
+- Kaggle `cardio_train.csv` missing locally: patient model falls back to the screening estimate.
+- `fasterrisk` missing from `server-ml/requirements.txt`.
+- Live DB never got the old 011 (reminder cron functions) or 014 (drop of two unused, empty tables); applying `015_patient_engagement.sql` fixes both.
+- Risk numbers disagree between pages for the same patient: Risk Explorer 30% (FasterRisk score card) vs What-If Simulator 66.7% (screening fallback, because the Kaggle data is missing).
+- Chatbot fallback (no OpenAI key) answered "How can I lower my blood pressure?" with text about the check-in questions; no sources shown.
+- Action plan "Tailor your plan" dialog looked clipped on the left at step 5 (1440px wide); not yet confirmed by hand.
+- Clinician and admin pages could not load data in the 2026-12-12 browser check (no login service); admin shows "Demo fallback".
+
+## Next actions
+1. Fast-forward `dev-wy` to `merge-main`.
+2. Fix the environment (stage 1), then click through the UI.
+3. Stage 2: deploy the reminder processor (smallest remaining feature).
+4. Stage 3: simulator redesign.
+
+## Session log
+- 2026-12-12: Recovered context, committed pending chatbot/UI work, merged `main` on `merge-main`, verified with tests and a smoke run. Created this plan. Browser check of all pages: no crashes; found the issues listed above; Supabase project domain no longer resolves.
