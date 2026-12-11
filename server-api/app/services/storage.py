@@ -639,7 +639,7 @@ async def ensure_user_profile(user_id: str | None, default_role: str = "DOMAIN_E
     }
     payload = {
         "user_id": user_id,
-        "full_name": "Patient User" if default_role == "PATIENT" else "Clinician User",
+        "full_name": "Patient User" if default_role == "GENERAL_USER" else "Clinician User",
         "email": f"{user_id}@local.cardioxai",
         "role": default_role,
         "updated_at": _now(),
@@ -658,7 +658,7 @@ def _ensure_user_profile_database(user_id: str, default_role: str = "DOMAIN_EXPE
     """
     payload = {
         "user_id": user_id,
-        "full_name": "Patient User" if default_role == "PATIENT" else "Clinician User",
+        "full_name": "Patient User" if default_role == "GENERAL_USER" else "Clinician User",
         "email": f"{user_id}@local.cardioxai",
         "role": default_role,
         "updated_at": _now(),
@@ -670,7 +670,7 @@ def _ensure_user_profile_database(user_id: str, default_role: str = "DOMAIN_EXPE
 
 async def save_patient_assessment(request_payload: dict[str, Any], prediction: dict[str, Any]) -> tuple[str, str]:
     user_id = request_payload["user_id"]
-    await ensure_user_profile(user_id, default_role="PATIENT")
+    await ensure_user_profile(user_id, default_role="GENERAL_USER")
 
     assessment_record = {
         "assessment_id": str(uuid4()),
@@ -1368,7 +1368,7 @@ async def save_action_plan(
     ai_model: str | None,
     generation_metadata: dict[str, Any],
 ) -> dict[str, Any]:
-    await ensure_user_profile(user_id, default_role="PATIENT")
+    await ensure_user_profile(user_id, default_role="GENERAL_USER")
 
     plan_record = {
         "action_plan_id": str(uuid4()),
