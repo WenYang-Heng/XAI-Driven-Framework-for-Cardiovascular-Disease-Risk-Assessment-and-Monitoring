@@ -24,6 +24,7 @@ import { RiskAssessment as PatientRiskAssessment } from "./assessment/RiskAssess
 import { ChatbotContextProvider, useChatbotContext, type ChatbotPageContext } from "./chatbot/ChatbotContext";
 import { VirtualCareChatbot } from "./chatbot/VirtualCareChatbot";
 import { RemindersPage } from "./reminders/RemindersPage";
+import { ReminderNotifier } from "./reminders/ReminderNotifier";
 import { fetchReminders, type ReminderRecord } from "./reminders/reminderApi";
 import { SimulatorPage, type SimulatorSummary } from "./simulator/SimulatorPage";
 
@@ -893,6 +894,12 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
         </section>
       </main>
       <VirtualCareChatbot userId={userId} onAction={handleChatAction} />
+      <ReminderNotifier
+        userId={userId}
+        reminders={reminders}
+        onRefresh={refreshReminders}
+        onOpenReminders={() => changePage("reminders")}
+      />
     </ChatbotContextProvider>
   );
 }

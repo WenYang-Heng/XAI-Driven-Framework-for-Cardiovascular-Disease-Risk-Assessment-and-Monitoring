@@ -39,6 +39,7 @@ import {
   splitReminders,
   suggestedRepeat,
 } from "./reminderDisplay";
+import { BrowserNotificationSetting } from "./ReminderNotifier";
 
 type RemindersPageProps = {
   userId?: string;
@@ -171,6 +172,9 @@ export function RemindersPage({ userId, reminders, onRefresh, onOpenAppointments
           <p className="mt-3 text-base leading-7 text-slate-600">
             Health actions you've scheduled, plus reminders for your booked appointments.
           </p>
+          <div className="mt-3">
+            <BrowserNotificationSetting />
+          </div>
         </div>
         <Button onClick={() => openCreateReminder()} className="shrink-0">
           <Plus aria-hidden="true" className="h-4 w-4" />

@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { formatLocalTime, nextReminderTime } from "./schedule.ts";
 
 type ReminderRecord = {
   reminder_id: string;
@@ -12,6 +13,7 @@ type ReminderRecord = {
   custom_unit?: string | null;
   selected_days?: string[] | null;
   notification_channel?: string | null;
+  timezone?: string | null;
 };
 
 type UserProfile = {
@@ -20,15 +22,8 @@ type UserProfile = {
   full_name?: string | null;
 };
 
-const WEEKDAY_INDEX: Record<string, number> = {
-  sunday: 0,
-  monday: 1,
-  tuesday: 2,
-  wednesday: 3,
-  thursday: 4,
-  friday: 5,
-  saturday: 6,
-};
+/** Timezone for reminders saved without one: daily and weekday repeats follow local days. */
+const DEFAULT_TIMEZONE = Deno.env.get("REMINDER_DEFAULT_TIMEZONE") || "Asia/Kuala_Lumpur";
 
 const jsonHeaders = { "Content-Type": "application/json" };
 
@@ -192,7 +187,7 @@ async function sendEmail(
 }
 
 async function markReminderSent(supabase: ReturnType<typeof createClient>, reminder: ReminderRecord) {
-  const nextTime = nextReminderTime(reminder);
+  const nextTime = nextReminderTime(reminder, DEFAULT_TIMEZONE);
   const payload = nextTime
     ? { reminder_time: nextTime, notified_at: null, notification_error: null, updated_at: new Date().toISOString() }
     : { notified_at: new Date().toISOString(), notification_error: null, updated_at: new Date().toISOString() };
@@ -217,61 +212,12 @@ function reminderEmailBody(reminder: ReminderRecord, profile?: UserProfile) {
     "",
     reminder.title,
     "",
-    `Scheduled time: ${reminder.reminder_time}`,
+    `Scheduled time: ${formatLocalTime(reminder, DEFAULT_TIMEZONE)}`,
     "",
     details.trim(),
     "",
     "This reminder supports your self-management plan and does not replace medical advice or prescribed treatment.",
   ].filter(Boolean).join("\n");
-}
-
-function nextReminderTime(reminder: ReminderRecord) {
-  const repeat = reminder.repeat_interval ?? "once";
-  const current = new Date(reminder.reminder_time);
-  if (repeat === "once" || repeat === "none") {
-    return null;
-  }
-  if (repeat === "daily") {
-    return addTime(current, 1, "days").toISOString();
-  }
-  if (repeat === "weekly") {
-    return addTime(current, 1, "weeks").toISOString();
-  }
-  if (repeat in WEEKDAY_INDEX) {
-    return nextWeekday(current, WEEKDAY_INDEX[repeat]).toISOString();
-  }
-  if (repeat === "custom" && reminder.custom_mode === "interval") {
-    return addTime(current, reminder.custom_interval ?? 1, reminder.custom_unit ?? "days").toISOString();
-  }
-  if (repeat === "custom" && reminder.custom_mode === "selected_days") {
-    const indexes = (reminder.selected_days ?? [])
-      .filter((day) => day in WEEKDAY_INDEX)
-      .map((day) => WEEKDAY_INDEX[day])
-      .sort((left, right) => left - right);
-    if (indexes.length) {
-      return indexes.map((index) => nextWeekday(current, index)).sort((left, right) => left.getTime() - right.getTime())[0].toISOString();
-    }
-  }
-  return null;
-}
-
-function addTime(date: Date, amount: number, unit: string) {
-  const next = new Date(date);
-  if (unit === "minutes") next.setUTCMinutes(next.getUTCMinutes() + amount);
-  else if (unit === "hours") next.setUTCHours(next.getUTCHours() + amount);
-  else if (unit === "weeks") next.setUTCDate(next.getUTCDate() + amount * 7);
-  else next.setUTCDate(next.getUTCDate() + amount);
-  return next;
-}
-
-function nextWeekday(date: Date, weekday: number) {
-  const next = new Date(date);
-  let daysAhead = (weekday - next.getUTCDay() + 7) % 7;
-  if (daysAhead === 0) {
-    daysAhead = 7;
-  }
-  next.setUTCDate(next.getUTCDate() + daysAhead);
-  return next;
 }
 
 function jsonResponse(payload: unknown, status = 200) {

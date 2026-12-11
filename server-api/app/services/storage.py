@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 from fastapi import HTTPException
@@ -913,6 +914,7 @@ async def create_reminder(payload: dict[str, Any]) -> dict[str, Any]:
         "notified_at": None,
         "email_enabled": payload.get("email_enabled", True),
         "notification_channel": payload.get("notification_channel", "email"),
+        "timezone": payload.get("timezone"),
         "notification_error": None,
         "created_at": _now(),
         "updated_at": _now(),
@@ -946,6 +948,7 @@ async def update_reminder(reminder_id: str, user_id: str, payload: dict[str, Any
             "selected_days",
             "email_enabled",
             "notification_channel",
+            "timezone",
         )
     ) or update_payload.get("status") == "scheduled"
     reset_custom = update_payload.get("repeat_interval") is not None and update_payload.get("repeat_interval") != "custom"
@@ -972,6 +975,7 @@ async def update_reminder(reminder_id: str, user_id: str, payload: dict[str, Any
               end,
               email_enabled = coalesce(%(email_enabled)s, email_enabled),
               notification_channel = coalesce(%(notification_channel)s, notification_channel),
+              timezone = coalesce(%(timezone)s, timezone),
               notified_at = case when %(reset_notification)s then null else notified_at end,
               notification_error = case when %(reset_notification)s then null else notification_error end,
               updated_at = %(updated_at)s
@@ -996,6 +1000,7 @@ async def update_reminder(reminder_id: str, user_id: str, payload: dict[str, Any
                 "completed_at": update_payload.get("completed_at"),
                 "email_enabled": update_payload.get("email_enabled"),
                 "notification_channel": update_payload.get("notification_channel"),
+                "timezone": update_payload.get("timezone"),
                 "reset_notification": reset_notification,
                 "updated_at": update_payload["updated_at"],
             },
@@ -1225,7 +1230,7 @@ def _reminder_email_body(reminder: dict[str, Any]) -> str:
         f"Hi {name},\n\n"
         "This is your CardioXAI reminder:\n\n"
         f"{reminder['title']}\n\n"
-        f"Scheduled time: {reminder['reminder_time']}\n\n"
+        f"Scheduled time: {_format_local_time(reminder)}\n\n"
         f"Repeat: {repeat_summary}\n\n"
         f"{details_text}\n\n"
         "This reminder supports your self-management plan and does not replace medical advice or prescribed treatment."
@@ -1254,24 +1259,58 @@ def _format_repeat_summary(reminder: dict[str, Any]) -> str:
     return "Custom"
 
 
+# Reminders saved before the timezone column existed (or by clients that don't send one) use this zone.
+REMINDER_DEFAULT_TIMEZONE = os.getenv("REMINDER_DEFAULT_TIMEZONE", "Asia/Kuala_Lumpur")
+
+
+def _reminder_zone(reminder: dict[str, Any]) -> ZoneInfo:
+    for name in (reminder.get("timezone"), REMINDER_DEFAULT_TIMEZONE):
+        if name:
+            try:
+                return ZoneInfo(name)
+            except (ZoneInfoNotFoundError, ValueError):
+                continue
+    return ZoneInfo("UTC")
+
+
+def _format_local_time(reminder: dict[str, Any]) -> str:
+    """The reminder time on the patient's clock, e.g. "Monday, 7 December 2026, 7:00 AM"."""
+    local = _parse_datetime(reminder["reminder_time"]).astimezone(_reminder_zone(reminder))
+    hour = local.hour % 12 or 12
+    return f"{local:%A}, {local.day} {local:%B %Y}, {hour}:{local:%M} {'AM' if local.hour < 12 else 'PM'}"
+
+
 def _next_reminder_time(reminder: dict[str, Any]) -> str | None:
+    """
+    The occurrence after the current reminder_time, in UTC. Daily, weekly and weekday repeats are worked out
+    on the patient's local clock: 07:00 on Monday in Malaysia is Sunday 23:00 UTC, so a UTC weekday would
+    move an "every Monday" reminder to Tuesday. Minute and hour intervals are plain elapsed time.
+    Mirrors nextAfter() in frontend/src/pages/patient/reminders/reminderDisplay.ts.
+    """
     repeat = reminder.get("repeat_interval", "once")
-    current_time = _parse_datetime(reminder.get("reminder_time"))
     if repeat in ("once", "none", None):
         return None
+    current_time = _parse_datetime(reminder.get("reminder_time"))
+    local_time = current_time.astimezone(_reminder_zone(reminder))
+    next_time = _next_local_time(reminder, repeat, local_time)
+    return next_time.astimezone(UTC).isoformat() if next_time else None
+
+
+def _next_local_time(reminder: dict[str, Any], repeat: str, local_time: datetime) -> datetime | None:
+    # Adding days to an aware datetime keeps its wall-clock time, so 07:00 stays 07:00 across DST changes.
     if repeat == "daily":
-        return (current_time + timedelta(days=1)).isoformat()
+        return local_time + timedelta(days=1)
     if repeat == "weekly":
-        return (current_time + timedelta(days=7)).isoformat()
+        return local_time + timedelta(days=7)
     if repeat in WEEKDAY_INDEX:
-        return _next_weekday_time(current_time, WEEKDAY_INDEX[repeat]).isoformat()
+        return _next_weekday_time(local_time, WEEKDAY_INDEX[repeat])
     if repeat == "custom":
         if reminder.get("custom_mode") == "interval":
             return _next_custom_interval_time(
-                current_time,
+                local_time,
                 int(reminder.get("custom_interval") or 1),
                 reminder.get("custom_unit") or "days",
-            ).isoformat()
+            )
         if reminder.get("custom_mode") == "selected_days":
             days = reminder.get("selected_days") or []
             if isinstance(days, str):
@@ -1283,7 +1322,7 @@ def _next_reminder_time(reminder: dict[str, Any]) -> str | None:
                     days = []
             indexes = sorted(WEEKDAY_INDEX[day] for day in days if day in WEEKDAY_INDEX)
             if indexes:
-                return _next_selected_day_time(current_time, indexes).isoformat()
+                return _next_selected_day_time(local_time, indexes)
     return None
 
 
@@ -1321,10 +1360,12 @@ def _next_selected_day_time(current_time: datetime, weekday_indexes: list[int]) 
 
 
 def _next_custom_interval_time(current_time: datetime, interval: int, unit: str) -> datetime:
+    # Minutes and hours are elapsed time, so they are added in UTC (local wall-clock maths would skip or
+    # repeat an hour at a DST change); days and weeks keep the local time of day.
     if unit == "minutes":
-        return current_time + timedelta(minutes=interval)
+        return current_time.astimezone(UTC) + timedelta(minutes=interval)
     if unit == "hours":
-        return current_time + timedelta(hours=interval)
+        return current_time.astimezone(UTC) + timedelta(hours=interval)
     if unit == "weeks":
         return current_time + timedelta(weeks=interval)
     return current_time + timedelta(days=interval)

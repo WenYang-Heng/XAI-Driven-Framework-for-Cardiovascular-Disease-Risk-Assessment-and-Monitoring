@@ -29,6 +29,11 @@ export type ReminderRecord = {
   custom_unit?: ReminderCustomUnit | null;
   selected_days?: ReminderRepeat[];
   status: ReminderStatus;
+  email_enabled?: boolean;
+  /** "none" turns off every notification for this reminder, including the in-app one. */
+  notification_channel?: "email" | "in_app" | "none";
+  /** IANA timezone the reminder repeats in (the browser's when it was saved). */
+  timezone?: string | null;
   completed_at?: string | null;
   created_at?: string;
   updated_at?: string;
@@ -49,6 +54,18 @@ export type ReminderInput = {
   email_enabled?: boolean;
 };
 
+/**
+ * The browser's timezone, sent with every save so the server's email processor repeats daily and weekday
+ * reminders on the patient's local days (07:00 Monday in Malaysia is still Sunday in UTC).
+ */
+function browserTimezone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function fetchReminders(userId: string) {
   const response = await fetch(`${API_BASE_URL}/api/reminders/${encodeURIComponent(userId)}`);
   if (!response.ok) {
@@ -62,7 +79,7 @@ export async function createReminder(payload: ReminderInput) {
   const response = await fetch(`${API_BASE_URL}/api/reminders`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ timezone: browserTimezone(), ...payload }),
   });
   if (!response.ok) {
     throw new Error("Unable to create reminder.");
@@ -88,7 +105,7 @@ export async function updateReminder(reminderId: string, userId: string, payload
   const response = await fetch(`${API_BASE_URL}/api/reminders/${encodeURIComponent(reminderId)}?user_id=${encodeURIComponent(userId)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ timezone: browserTimezone(), ...payload }),
   });
   if (!response.ok) {
     throw new Error("Unable to update reminder.");
