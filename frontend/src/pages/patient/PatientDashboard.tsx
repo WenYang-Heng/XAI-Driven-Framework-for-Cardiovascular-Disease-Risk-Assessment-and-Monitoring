@@ -15,6 +15,9 @@ import { Card, CardHeader } from "../../components/ui/Card";
 import { API_BASE_URL } from "../domain-expert/constants";
 import { ActionPlanPage } from "./action-plan/ActionPlanPage";
 import { AppointmentsPage } from "./appointments/AppointmentsPage";
+import type { FollowUpRequest } from "./appointments/components/BookingWizard";
+import { getMyDoctor } from "../../lib/appointments/appointmentsService";
+import type { ChatAction } from "./chatbot/chatPersonalisation";
 import { AssessmentHistoryPage, type AssessmentHistoryItem, type PatientExplanation, type XaiTopFactor } from "./assessment-history/AssessmentHistoryPage";
 import type { AssessmentForm } from "./assessment/assessmentModel";
 import { RiskAssessment as PatientRiskAssessment } from "./assessment/RiskAssessment";
@@ -511,6 +514,25 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
   const [isAssessmentHistoryLoading, setIsAssessmentHistoryLoading] = useState(Boolean(currentUser?.id));
   const [simulatorSummary, setSimulatorSummary] = useState<SimulatorSummary | null>(null);
   const userId = currentUser?.id;
+  const [bookingRequest, setBookingRequest] = useState<FollowUpRequest | null>(null);
+  const [openReminderForm, setOpenReminderForm] = useState(false);
+  const [assignedDoctor, setAssignedDoctor] = useState<string | null>(null);
+
+  // The assigned doctor's name lets the chatbot suggest doctor-specific questions and "Book a session with …".
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    getMyDoctor(userId)
+      .then((mine) => {
+        if (active) setAssignedDoctor(mine.doctor.full_name);
+      })
+      .catch(() => {
+        // Appointments not available (e.g. real API not built yet): the chatbot falls back to general prompts.
+      });
+    return () => {
+      active = false;
+    };
+  }, [userId]);
 
   const previewRisk = useMemo(() => calculateDemoRisk(assessment), [assessment]);
   const currentRisk = latestPrediction ? Math.round(latestPrediction.risk_score * 1000) / 10 : previewRisk;
@@ -523,6 +545,9 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
   const currentCategory = latestPrediction ? categoryFromLevel(latestPrediction.risk_level) : riskCategory(currentRisk);
   const chatbotPageContext = useMemo<ChatbotPageContext>(() => {
     const topFactors = personalizedRiskFactors.map((factor) => factor.name);
+    // Used for data-aware starter questions in the chatbot ("How can I manage …, my #2 risk driver?").
+    const modifiableFactors = personalizedRiskFactors.filter((factor) => factor.type === "Modifiable").map((factor) => factor.name);
+    const doctor = assignedDoctor ? { assigned_doctor: assignedDoctor } : {};
 
     if (activePage === "assessment") {
       return {
@@ -550,8 +575,10 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
         risk_category: currentCategory.label,
         confidence_level: latestPrediction?.confidence_level ?? "unknown",
         top_factors: topFactors,
+        modifiable_factors: modifiableFactors,
         missing_inputs: latestPrediction?.missing_inputs ?? [],
         explanation: latestPrediction?.explanation ?? [],
+        ...doctor,
       };
     }
 
@@ -561,6 +588,8 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
         risk_category: currentCategory.label,
         assessment_id: latestAssessmentId ?? assessmentHistory[0]?.assessment_id ?? null,
         top_factors: topFactors,
+        modifiable_factors: modifiableFactors,
+        ...doctor,
         action_items: personalizedRiskFactors.map((factor) => ({
           title: factor.action,
           factor: factor.name,
@@ -597,9 +626,11 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
       active_page: activePage,
       latest_risk_score: hasAssessment ? currentRisk : null,
       latest_risk_category: hasAssessment ? currentCategory.label : "not assessed",
+      ...doctor,
     };
   }, [
     activePage,
+    assignedDoctor,
     assessmentHistory,
     assessmentStep,
     currentCategory.label,
@@ -750,6 +781,19 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
     }
   };
 
+  /** Buttons under a chatbot reply: open booking, a new reminder, or the action plan. */
+  const handleChatAction = (action: ChatAction) => {
+    if (action === "book_appointment") {
+      setBookingRequest({ reason: "Heart health review", suggestBefore: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000) });
+      changePage("appointments");
+    } else if (action === "new_reminder") {
+      setOpenReminderForm(true);
+      changePage("reminders");
+    } else {
+      changePage("action");
+    }
+  };
+
   return (
     <ChatbotContextProvider>
       <ChatbotContextSync context={chatbotPageContext} />
@@ -758,7 +802,12 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
 
         <section className="min-w-0 px-5 py-5 lg:px-8">
           <div className="mx-auto w-full max-w-6xl">
-            <TopBar onLogout={onLogout} />
+            <TopBar
+              onLogout={onLogout}
+              userName={currentUser?.fullName || currentUser?.email || "Your account"}
+              activePage={activePage}
+              onChange={changePage}
+            />
 
             <div className="mt-7">
             {activePage === "assessment" ? (
@@ -798,6 +847,10 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
                 assessmentId={latestAssessmentId ?? assessmentHistory[0]?.assessment_id ?? null}
                 reminders={reminders}
                 onRemindersChanged={refreshReminders}
+                onBookAppointment={(request) => {
+                  setBookingRequest(request);
+                  changePage("appointments");
+                }}
               />
             ) : null}
             {activePage === "simulator" ? (
@@ -810,7 +863,14 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
               />
             ) : null}
             {activePage === "reminders" ? (
-              <RemindersPage userId={userId} reminders={reminders} onRefresh={refreshReminders} />
+              <RemindersPage
+                userId={userId}
+                reminders={reminders}
+                onRefresh={refreshReminders}
+                onOpenAppointments={() => changePage("appointments")}
+                startCreate={openReminderForm}
+                onCreateStarted={() => setOpenReminderForm(false)}
+              />
             ) : null}
             {activePage === "appointments" ? (
               <AppointmentsPage
@@ -818,14 +878,21 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
                 fullName={currentUser?.fullName}
                 assessments={assessmentHistory}
                 onRemindersChanged={refreshReminders}
+                bookingRequest={bookingRequest}
+                onBookingRequestHandled={() => setBookingRequest(null)}
               />
             ) : null}
             {activePage === "navigator" ? <CareNavigator /> : null}
             </div>
+
+            {/* The sidebar (and its safety note) is hidden below lg, so the note sits under the page there. */}
+            <p className="mt-8 rounded-2xl border border-cyan-100 bg-cyan-50 px-4 py-3 text-sm leading-6 text-cyan-900 lg:hidden">
+              <strong className="font-semibold">Safety note:</strong> This platform supports health awareness and does not replace medical advice.
+            </p>
           </div>
         </section>
       </main>
-      <VirtualCareChatbot />
+      <VirtualCareChatbot userId={userId} onAction={handleChatAction} />
     </ChatbotContextProvider>
   );
 }
@@ -848,7 +915,7 @@ function PatientSidebar({
   onChange: (tab: PatientTab) => void;
 }) {
   return (
-    <aside className="z-20 flex h-auto flex-col gap-5 border-b border-slate-200 bg-white px-4 py-5 text-slate-950 lg:sticky lg:top-0 lg:h-screen lg:border-b-0 lg:border-r">
+    <aside className="z-20 hidden flex-col gap-5 border-r border-slate-200 bg-white px-4 py-5 text-slate-950 lg:sticky lg:top-0 lg:flex lg:h-screen">
       <div className="rounded-[22px] bg-slate-950 p-5 text-white">
         <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-cyan-400/20 text-cyan-200">
           <Activity className="h-6 w-6" />
@@ -890,31 +957,65 @@ function PatientSidebar({
   );
 }
 
+/**
+ * Header: product name, the signed-in user and Logout. Below the lg breakpoint (where the sidebar is hidden)
+ * it also carries the page tabs, so navigation is always one tap away without a tall sidebar block on top.
+ */
 function TopBar({
   onLogout,
+  userName,
+  activePage,
+  onChange,
 }: {
   onLogout?: () => void;
+  userName: string;
+  activePage: PatientTab;
+  onChange: (tab: PatientTab) => void;
 }) {
   return (
-    <header className="flex flex-col gap-4 rounded-[24px] border border-white bg-white/80 px-5 py-5 shadow-soft backdrop-blur lg:flex-row lg:items-center lg:justify-between">
-      <div>
-        <p className="flex items-center gap-3 text-xl font-bold tracking-tight text-cyan-700 md:text-2xl">
-          <HeartPulse className="h-6 w-6" />
+    <header className="rounded-[20px] border border-slate-200 bg-white shadow-[0_1px_2px_rgb(15_23_42/0.05)]">
+      <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <p className="flex items-center gap-3 text-lg font-bold tracking-tight text-cyan-800 md:text-xl">
+          <HeartPulse aria-hidden="true" className="h-6 w-6 shrink-0" />
           Personalized cardiovascular disease monitoring
         </p>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="max-w-[14rem] truncate rounded-2xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-800" title={userName}>
+            {userName}
+          </div>
+          {onLogout ? (
+            <Button variant="secondary" onClick={onLogout}>
+              <LogOut aria-hidden="true" className="h-4 w-4" />
+              Logout
+            </Button>
+          ) : null}
+        </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="rounded-2xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-800 shadow-sm">
-          Wen Yang
-        </div>
-        {onLogout ? (
-          <Button variant="secondary" onClick={onLogout}>
-            <LogOut className="h-4 w-4" />
-            Logout
-          </Button>
-        ) : null}
-      </div>
+      <nav aria-label="Patient pages" className="border-t border-slate-100 px-2 lg:hidden">
+        <ul className="flex gap-1 overflow-x-auto py-1.5 [scrollbar-width:none]">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const selected = activePage === item.id;
+            return (
+              <li key={item.id} className="shrink-0">
+                <button
+                  type="button"
+                  aria-current={selected ? "page" : undefined}
+                  onClick={() => onChange(item.id)}
+                  className={`flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold transition focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100 ${
+                    selected ? "bg-cyan-50 text-cyan-800 ring-1 ring-cyan-200" : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"
+                  }`}
+                >
+                  <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+                  {item.label}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
     </header>
   );
 }

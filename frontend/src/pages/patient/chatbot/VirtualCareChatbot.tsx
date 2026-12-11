@@ -1,95 +1,176 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bot, MessageCircle, RefreshCw, Send, X } from "lucide-react";
-import { Button } from "../../../components/ui/Button";
+import { ArrowRight, BookOpen, Bot, MessageCircle, Plus, RotateCcw, Send, ShieldAlert, Square, SquarePen, X } from "lucide-react";
 import { useChatbotContext } from "./ChatbotContext";
-import { type ChatbotMessage, sendChatbotMessage } from "./chatbotApi";
+import { ChatMarkdown } from "./ChatMarkdown";
+import { type ChatbotMessage, type ChatbotSource, streamChatbotMessage } from "./chatbotApi";
+import { loadConversation, saveConversation, type StoredChatMessage } from "./chatbotStorage";
 import { guidedQuestionsForContext } from "./guidedQuestions";
+import { chipLabel, personalisedStarters, replyActions, type ChatAction } from "./chatPersonalisation";
 
-type ChatbotUiMessage = ChatbotMessage & {
-  id: string;
-  animate?: boolean;
-  tone?: "normal" | "error";
+type ChatbotUiMessage = StoredChatMessage & {
+  /** True while the reply is still arriving. */
+  streaming?: boolean;
+  /** For error bubbles: the question to send again. */
+  retryOf?: string;
 };
+
+const MAX_MESSAGE_CHARS = 500;
+const COUNTER_FROM_CHARS = 350;
+const HISTORY_MESSAGES = 6;
+const VISIBLE_SUGGESTIONS = 6;
 
 const welcomeMessage: ChatbotUiMessage = {
   id: "welcome",
   role: "assistant",
   content:
-    "Hi, I'm your Virtual Care Navigator. I can help explain your risk result, action plan, or what to do next. I cannot diagnose disease or replace professional medical advice.",
+    "Hi, I'm your Virtual Care Navigator. Ask me about your risk estimate, your action plan or what to do next. I answer from Malaysian and international heart-health guidelines.",
 };
 
-export function VirtualCareChatbot() {
+const PAGE_LABELS: Record<string, string> = {
+  assessment_form: "Health check-in",
+  assessment_result: "Risk Explorer",
+  action_plan: "Action Plan",
+  what_if_simulator: "What-If Simulator",
+  reminders: "Reminders",
+  appointments: "Appointments",
+};
+
+export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAction?: (action: ChatAction) => void }) {
   const { pageContext } = useChatbotContext();
+  const owner = userId ?? "anonymous";
+  const stored = useMemo(() => loadConversation(owner), [owner]);
   const [isOpen, setIsOpen] = useState(false);
-  const [messages, setMessages] = useState<ChatbotUiMessage[]>([welcomeMessage]);
+  const [messages, setMessages] = useState<ChatbotUiMessage[]>(() => [welcomeMessage, ...(stored?.messages ?? [])]);
+  const [serverQuestions, setServerQuestions] = useState<string[]>(() => stored?.suggestedQuestions ?? []);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
-  const [serverQuestions, setServerQuestions] = useState<string[]>([]);
+  const [confirmingReset, setConfirmingReset] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
+  const endRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+
   const currentPage = String(pageContext.page ?? "unknown");
-
-  const lastAssistantReply = [...messages].reverse().find((message) => message.role === "assistant")?.content ?? "";
-  const contextualQuestions = guidedQuestionsForContext(pageContext, lastAssistantReply);
-  const guidedQuestions = uniqueQuestions([...serverQuestions, ...contextualQuestions]).slice(0, 5);
-
-  const recentHistory = useMemo(
-    () => messages
-      .filter((message) => message.id !== welcomeMessage.id)
-      .slice(-6)
-      .map(({ role, content }) => ({ role, content })),
-    [messages],
-  );
+  const pageLabel = PAGE_LABELS[currentPage] ?? PAGE_LABELS[String(pageContext.active_page ?? "")] ?? "Dashboard";
+  const hasConversation = messages.some((message) => message.id !== welcomeMessage.id);
+  // Starter chips only appear before the first message (and again after "New chat"): questions built from
+  // this page's data first (risk %, top driver, doctor), then the general ones for the page.
+  const guidedQuestions = hasConversation
+    ? []
+    : uniqueQuestions([...personalisedStarters(pageContext), ...guidedQuestionsForContext(pageContext)]).slice(0, VISIBLE_SUGGESTIONS);
+  const lastReplyId = [...messages].reverse().find((message) => message.role === "assistant")?.id;
+  const showTypingDots = isLoading && !messages.some((message) => message.streaming && message.content);
 
   useEffect(() => {
     setIsOpen(false);
-    setServerQuestions([]);
     setInput("");
+    setConfirmingReset(false);
   }, [currentPage]);
 
-  const sendMessage = async (content: string) => {
-    const trimmed = content.trim();
-    if (!trimmed || isLoading) {
-      return;
+  useEffect(() => {
+    if (!messages.some((message) => message.streaming)) {
+      saveConversation(
+        owner,
+        messages.filter((message) => message.id !== welcomeMessage.id).map(({ id, role, content, tone, sources }) => ({ id, role, content, tone, sources })),
+        serverQuestions,
+      );
     }
+  }, [messages, owner, serverQuestions]);
 
-    const nextMessages: ChatbotUiMessage[] = [
-      ...messages,
+  useEffect(() => {
+    if (isOpen) endRef.current?.scrollIntoView({ block: "end" });
+  }, [isOpen, messages, isLoading]);
+
+  useEffect(() => {
+    if (isOpen) inputRef.current?.focus();
+  }, [isOpen]);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  // Back to a single row once the message is sent (autoGrow sets an inline height while typing).
+  useEffect(() => {
+    if (!input && inputRef.current) inputRef.current.style.height = "";
+  }, [input]);
+
+  const sendMessage = async (content: string) => {
+    const trimmed = content.trim().slice(0, MAX_MESSAGE_CHARS);
+    if (!trimmed || isLoading) return;
+
+    // Only completed, successful turns go back to the model as history.
+    const completed = messages.filter((message) => message.id !== welcomeMessage.id && message.tone !== "error" && !message.streaming);
+    // A retried question is still the last user message here; it is sent as the message, not as history.
+    const lastCompleted = completed[completed.length - 1];
+    if (lastCompleted?.role === "user" && lastCompleted.content === trimmed) completed.pop();
+    const history: ChatbotMessage[] = completed
+      .slice(-HISTORY_MESSAGES)
+      .map(({ role, content: text }) => ({ role, content: text }));
+    const replyId = crypto.randomUUID();
+
+    setMessages((current) => [
+      ...current.filter((message) => message.tone !== "error"),
       { id: crypto.randomUUID(), role: "user", content: trimmed },
-    ];
-    setMessages(nextMessages);
+      { id: replyId, role: "assistant", content: "", streaming: true },
+    ]);
     setInput("");
+    setConfirmingReset(false);
     setIsLoading(true);
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    const updateReply = (update: (message: ChatbotUiMessage) => ChatbotUiMessage) =>
+      setMessages((current) => current.map((message) => (message.id === replyId ? update(message) : message)));
 
     try {
-      const response = await sendChatbotMessage({
-        message: trimmed,
-        pageContext,
-        conversationHistory: recentHistory,
-      });
-      setMessages((current) => [
-        ...current,
-        { id: crypto.randomUUID(), role: "assistant", content: response.reply, animate: true },
-      ]);
-      setServerQuestions(response.suggested_questions ?? []);
-    } catch (caught) {
-      const errorMessage = caught instanceof Error ? caught.message : "I couldn't respond right now. Please try again.";
-      setMessages((current) => [
-        ...current,
+      const response = await streamChatbotMessage(
         {
-          id: crypto.randomUUID(),
+          message: trimmed,
+          pageContext,
+          conversationHistory: history,
+          onDelta: (text) => updateReply((message) => ({ ...message, content: message.content + text })),
+        },
+        controller.signal,
+      );
+      updateReply((message) => ({ ...message, content: response.reply, sources: response.sources, streaming: false }));
+      setServerQuestions(response.suggested_questions);
+    } catch (caught) {
+      if (controller.signal.aborted) {
+        // Stopped by the user: keep what arrived, or drop the empty bubble.
+        setMessages((current) =>
+          current
+            .map((message) => (message.id === replyId ? { ...message, streaming: false } : message))
+            .filter((message) => message.id !== replyId || message.content.trim()),
+        );
+      } else {
+        const errorMessage = caught instanceof Error ? caught.message : "I couldn't respond right now. Please try again.";
+        updateReply(() => ({
+          id: replyId,
           role: "assistant",
           content: errorMessage,
           tone: "error",
-        },
-      ]);
+          retryOf: trimmed,
+        }));
+      }
     } finally {
+      if (abortRef.current === controller) abortRef.current = null;
       setIsLoading(false);
     }
   };
 
+  const retry = (question: string) => {
+    // Remove the failed exchange, then ask again.
+    setMessages((current) => {
+      const withoutError = current.filter((message) => message.tone !== "error");
+      const last = withoutError[withoutError.length - 1];
+      return last?.role === "user" && last.content === question ? withoutError.slice(0, -1) : withoutError;
+    });
+    void sendMessage(question);
+  };
+
   const startNewChat = () => {
+    abortRef.current?.abort();
     setMessages([welcomeMessage]);
     setServerQuestions([]);
     setInput("");
+    setConfirmingReset(false);
   };
 
   if (!isOpen) {
@@ -109,89 +190,195 @@ export function VirtualCareChatbot() {
     <section
       role="dialog"
       aria-label="Virtual Care Navigator"
-      className="fixed inset-y-0 right-0 z-50 flex h-dvh w-full flex-col overflow-hidden border-l border-slate-200 bg-white shadow-2xl shadow-slate-900/15 sm:max-w-[560px]"
+      className="fixed inset-y-0 right-0 z-50 flex h-dvh w-full flex-col border-l border-slate-200 bg-white shadow-[-8px_0_24px_rgb(15_23_42/0.08)] sm:max-w-[520px]"
     >
-      <header className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-100 bg-white px-5 py-4">
-        <div className="flex items-center gap-3">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-cyan-100 bg-cyan-50 text-cyan-700">
-            <Bot className="h-5 w-5" />
-          </span>
-          <div>
-            <h2 className="text-base font-bold tracking-tight text-cyan-700">Virtual Care Navigator</h2>
-            <p className="text-sm font-semibold text-slate-400">Support</p>
+      <header className="shrink-0 border-b border-slate-100 bg-white px-5 pb-3 pt-4">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-cyan-100 bg-cyan-50 text-cyan-700">
+              <Bot className="h-5 w-5" />
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-base font-bold tracking-tight text-slate-900">Virtual Care Navigator</h2>
+              <p className="truncate text-xs font-medium text-slate-600">
+                Helping with: <span className="text-cyan-800">{pageLabel}</span>
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              aria-label="New chat"
+              title={hasConversation ? "New chat: clear this conversation" : "New chat"}
+              disabled={!hasConversation || confirmingReset}
+              onClick={() => setConfirmingReset(true)}
+              className="grid h-9 w-9 place-items-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
+            >
+              <SquarePen aria-hidden="true" className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              aria-label="Close chatbot"
+              title="Close"
+              onClick={() => setIsOpen(false)}
+              className="grid h-9 w-9 place-items-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100"
+            >
+              <X aria-hidden="true" className="h-4 w-4" />
+            </button>
           </div>
         </div>
-        <button
-          type="button"
-          aria-label="Close chatbot"
-          onClick={() => setIsOpen(false)}
-          className="rounded-full p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-        >
-          <X className="h-4 w-4" />
-        </button>
+
+        {confirmingReset ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+            <span>Clear this conversation and start again?</span>
+            <span className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmingReset(false)}
+                className="rounded-md px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-200"
+              >
+                Keep chatting
+              </button>
+              <button
+                type="button"
+                onClick={startNewChat}
+                className="rounded-md bg-cyan-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-cyan-700"
+              >
+                Start new chat
+              </button>
+            </span>
+          </div>
+        ) : (
+          <p className="mt-3 flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-900 ring-1 ring-amber-100">
+            <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>
+              General guidance only, not a diagnosis. For chest pain, fainting or stroke signs, seek emergency care now.
+            </span>
+          </p>
+        )}
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col">
-        <div className="grid min-h-0 flex-1 content-start gap-3 overflow-y-auto bg-slate-50 px-5 py-5">
-          {messages.map((message, index) => (
-            <ChatBubble
-              key={message.id}
-              message={message}
-              onAnimationDone={() => {
-                setMessages((current) =>
-                  current.map((item) => item.id === message.id ? { ...item, animate: false } : item),
-                );
-              }}
-            />
-          ))}
-          {isLoading ? <ChatLoadingSkeleton /> : null}
-          {!isLoading ? (
-            <div className="grid max-w-[88%] gap-2 justify-self-start">
-              <div className="flex flex-wrap gap-2">
-                {guidedQuestions.slice(0, 3).map((question) => (
-                  <button
-                    key={question}
-                    type="button"
-                    onClick={() => sendMessage(question)}
-                    disabled={isLoading}
-                    className="rounded-md border border-cyan-100 bg-white px-2.5 py-1.5 text-left text-xs font-normal leading-5 text-cyan-700 shadow-sm transition hover:border-cyan-200 hover:bg-cyan-50 disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {question}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : null}
+        {/* Only the thread scrolls; a thin light scrollbar keeps the drawer edge clean. */}
+        <div
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white px-4 py-5 [scrollbar-color:#cbd5e1_transparent] [scrollbar-width:thin] sm:px-5"
+          aria-live="polite"
+          aria-busy={isLoading}
+        >
+          {/* mt-auto anchors the conversation to the bottom (next to the composer) while it is short; once it
+              overflows the margin collapses, so older messages stay scrollable. */}
+          <div className="mt-auto grid gap-3">
+          {messages.map((message) =>
+            message.streaming && !message.content ? null : (
+              <ChatBubble
+                key={message.id}
+                message={message}
+                onRetry={retry}
+                retryDisabled={isLoading}
+                actions={
+                  onAction && message.id === lastReplyId && message.id !== welcomeMessage.id && !message.streaming && message.tone !== "error"
+                    ? replyActions(message.content, pageContext)
+                    : []
+                }
+                onAction={(action) => {
+                  setIsOpen(false);
+                  onAction?.(action);
+                }}
+              />
+            ),
+          )}
+          {showTypingDots ? <TypingDots /> : null}
+          <div ref={endRef} />
+          </div>
         </div>
 
-        <div className="shrink-0 border-t border-slate-100 bg-white p-5">
-          <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-            <input
-              className="min-h-11 rounded-lg border border-slate-200 px-3 text-sm outline-none transition placeholder:text-slate-400"
-              value={input}
-              maxLength={500}
-              placeholder="Type your message..."
-              onChange={(event) => setInput(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  sendMessage(input);
-                }
+        <div className="shrink-0 border-t border-slate-100 bg-white px-4 pb-4 pt-3 sm:px-5">
+          {!isLoading && guidedQuestions.length ? (
+            <div
+              role="list"
+              aria-label="Suggested questions"
+              // One scrollable row; the fade on the right hints that there is more. A vertical mouse wheel
+              // scrolls it sideways, and the browser scrollbar is hidden (touch and trackpad still swipe).
+              onWheel={(event) => {
+                if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) event.currentTarget.scrollLeft += event.deltaY;
               }}
-            />
-            <Button onClick={() => sendMessage(input)} disabled={isLoading || !input.trim()} className="min-h-11 rounded-lg px-3">
-              <Send className="h-4 w-4" />
-            </Button>
-          </div>
+              className="-mx-1 mb-2 flex items-center gap-2 overflow-x-auto px-1 pb-2 [mask-image:linear-gradient(to_right,black_85%,transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {guidedQuestions.map((question) => (
+                <button
+                  key={question}
+                  type="button"
+                  role="listitem"
+                  title={question}
+                  aria-label={question}
+                  onClick={() => sendMessage(question)}
+                  // White with a cyan tint so chips read as actions, distinct from the grey assistant bubbles.
+                  className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-cyan-200 bg-white px-3 py-1.5 text-xs font-medium text-cyan-800 transition-colors hover:border-cyan-300 hover:bg-cyan-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200"
+                >
+                  {chipLabel(question)}
+                </button>
+              ))}
+            </div>
+          ) : null}
 
-          <button
-            type="button"
-            onClick={startNewChat}
-            className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-slate-500 transition hover:text-cyan-700"
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void sendMessage(input);
+            }}
           >
-            <RefreshCw className="h-3.5 w-3.5" />
-            New chat
-          </button>
+            <div className="flex items-end gap-2 rounded-2xl border border-slate-200 bg-white p-1 pl-3 transition focus-within:border-cyan-300 focus-within:ring-4 focus-within:ring-cyan-50">
+              <textarea
+                ref={inputRef}
+                rows={1}
+                value={input}
+                maxLength={MAX_MESSAGE_CHARS}
+                aria-label="Message the Virtual Care Navigator"
+                placeholder="Ask about your result, plan or heart health..."
+                onChange={(event) => {
+                  setInput(event.target.value);
+                  autoGrow(event.target);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    void sendMessage(input);
+                  }
+                }}
+                className="max-h-[120px] min-h-[44px] flex-1 resize-none bg-transparent py-3 text-sm leading-5 text-slate-800 outline-none placeholder:text-slate-400"
+              />
+              {isLoading ? (
+                <button
+                  type="button"
+                  aria-label="Stop the reply"
+                  title="Stop the reply"
+                  onClick={() => abortRef.current?.abort()}
+                  className="mb-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-slate-800 text-white transition hover:bg-slate-900"
+                >
+                  <Square className="h-3.5 w-3.5 fill-current" />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  aria-label="Send message"
+                  disabled={!input.trim()}
+                  className={`mb-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl transition-colors duration-200 ${
+                    input.trim() ? "bg-cyan-600 text-white hover:bg-cyan-700" : "cursor-not-allowed bg-slate-100 text-slate-400"
+                  }`}
+                >
+                  <Send className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+            <div className="mt-1.5 flex items-center justify-between px-1 text-[11px] text-slate-500">
+              <span>Enter to send · Shift+Enter for a new line</span>
+              {input.length >= COUNTER_FROM_CHARS ? (
+                <span className={input.length >= MAX_MESSAGE_CHARS ? "font-semibold text-amber-700" : ""}>
+                  {input.length}/{MAX_MESSAGE_CHARS}
+                </span>
+              ) : null}
+            </div>
+          </form>
         </div>
       </div>
     </section>
@@ -200,37 +387,95 @@ export function VirtualCareChatbot() {
 
 function ChatBubble({
   message,
-  onAnimationDone,
+  onRetry,
+  retryDisabled,
+  actions,
+  onAction,
 }: {
   message: ChatbotUiMessage;
-  onAnimationDone?: () => void;
+  onRetry: (question: string) => void;
+  retryDisabled: boolean;
+  actions: { id: ChatAction; label: string }[];
+  onAction: (action: ChatAction) => void;
 }) {
-  const isUser = message.role === "user";
-  const isError = message.tone === "error";
+  if (message.role === "user") {
+    return (
+      <div className="max-w-[85%] justify-self-end whitespace-pre-wrap break-words rounded-2xl rounded-tr-sm bg-cyan-600 px-4 py-2.5 text-sm leading-6 text-white">
+        {message.content}
+      </div>
+    );
+  }
+
+  if (message.tone === "error") {
+    return (
+      <div className="max-w-[90%] justify-self-start rounded-2xl rounded-tl-sm border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900">
+        <p>{message.content}</p>
+        {message.retryOf ? (
+          <button
+            type="button"
+            disabled={retryDisabled}
+            onClick={() => onRetry(message.retryOf as string)}
+            className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-white px-2.5 py-1 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 disabled:opacity-60"
+          >
+            <RotateCcw className="h-3 w-3" />
+            Try again
+          </button>
+        ) : null}
+      </div>
+    );
+  }
 
   return (
-    <div
-      className={`max-w-[88%] rounded-lg px-4 py-3 text-sm leading-6 shadow-sm ${
-        isUser
-          ? "justify-self-end bg-cyan-600 text-white"
-          : isError
-            ? "justify-self-start border border-amber-100 bg-amber-50 text-amber-800"
-          : "justify-self-start bg-white text-slate-600"
-      }`}
-    >
-      {!isUser ? <strong className="mb-1 block text-slate-950">Virtual Care Navigator</strong> : null}
-      {!isUser && message.animate ? (
-        <TypewriterText text={message.content} onDone={onAnimationDone} />
-      ) : (
-        message.content
-      )}
+    <div className="grid max-w-[90%] gap-2 justify-self-start">
+      <div className="break-words rounded-2xl rounded-tl-sm border border-slate-200/80 bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-800 shadow-none">
+        <ChatMarkdown text={message.content} />
+        {message.streaming ? <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-cyan-500 align-middle" aria-hidden="true" /> : null}
+      </div>
+      {message.sources?.length ? <SourceChips sources={message.sources} /> : null}
+      {actions.length ? (
+        <div className="flex flex-wrap gap-2 pl-1">
+          {actions.map((action) => (
+            <button
+              key={action.id}
+              type="button"
+              onClick={() => onAction(action.id)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-cyan-700 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100"
+            >
+              {action.id === "new_reminder" ? <Plus aria-hidden="true" className="h-3.5 w-3.5" /> : null}
+              {action.label}
+              {action.id === "new_reminder" ? null : <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />}
+            </button>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }
 
-function ChatLoadingSkeleton() {
+function SourceChips({ sources }: { sources: ChatbotSource[] }) {
   return (
-    <div className="max-w-[82%] justify-self-start px-4 py-3">
+    <div className="flex flex-wrap items-center gap-1.5 pl-1 text-xs text-slate-600">
+      <span className="font-medium">Based on:</span>
+      {sources.map((source) => (
+        <span
+          key={source.name}
+          title={source.region ? `Issued by: ${source.region}` : undefined}
+          className="inline-flex max-w-full items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-slate-600"
+        >
+          <BookOpen className="h-3 w-3 shrink-0 text-cyan-600" />
+          <span className="truncate">
+            {source.name}
+            {source.section ? <span className="text-slate-400"> · {source.section}</span> : null}
+          </span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function TypingDots() {
+  return (
+    <div className="justify-self-start rounded-2xl rounded-tl-sm border border-slate-200/80 bg-slate-50 px-4 py-3" role="status" aria-label="Navigator is typing">
       <style>
         {`
           @keyframes chatbot-dot-pulse {
@@ -239,11 +484,11 @@ function ChatLoadingSkeleton() {
           }
         `}
       </style>
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5">
         {[0, 120, 240].map((delay) => (
           <span
             key={delay}
-            className="h-2.5 w-2.5 rounded-full bg-cyan-600 [animation:chatbot-dot-pulse_1.1s_ease-in-out_infinite]"
+            className="h-2 w-2 rounded-full bg-cyan-600 [animation:chatbot-dot-pulse_1.1s_ease-in-out_infinite]"
             style={{ animationDelay: `${delay}ms` }}
           />
         ))}
@@ -252,42 +497,17 @@ function ChatLoadingSkeleton() {
   );
 }
 
-function TypewriterText({ text, onDone }: { text: string; onDone?: () => void }) {
-  const [visibleLength, setVisibleLength] = useState(0);
-  const onDoneRef = useRef(onDone);
-
-  useEffect(() => {
-    onDoneRef.current = onDone;
-  }, [onDone]);
-
-  useEffect(() => {
-    setVisibleLength(0);
-    if (!text) {
-      onDoneRef.current?.();
-      return;
-    }
-
-    const interval = window.setInterval(() => {
-      setVisibleLength((current) => {
-        if (current >= text.length) {
-          window.clearInterval(interval);
-          onDoneRef.current?.();
-          return current;
-        }
-        return current + 1;
-      });
-    }, 14);
-
-    return () => window.clearInterval(interval);
-  }, [text]);
-
-  return <>{text.slice(0, visibleLength)}</>;
+function autoGrow(element: HTMLTextAreaElement) {
+  element.style.height = "auto";
+  element.style.height = `${Math.min(element.scrollHeight, 120)}px`;
 }
 
 function uniqueQuestions(questions: string[]) {
   const seen = new Set<string>();
   return questions.filter((question) => {
-    const key = question.toLowerCase();
+    // "What does my 16% risk score mean?" and "What does my risk score mean?" count as the same question;
+    // the first (personalised) one wins.
+    const key = question.toLowerCase().replace(/\d+(\.\d+)?%\s*/g, "").replace(/\s+/g, " ").trim();
     if (seen.has(key)) {
       return false;
     }
