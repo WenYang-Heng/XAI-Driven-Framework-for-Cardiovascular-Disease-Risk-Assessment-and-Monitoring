@@ -85,7 +85,8 @@ export function PatientDetailPage() {
   }
 
   // Assessments entered in error stay in the history table but are left out of comparisons.
-  const [latest, previous] = detail.assessments.filter((row) => !row.entered_in_error_at);
+  const current = detail.assessments.filter((row) => !row.entered_in_error_at);
+  const [latest, previous] = current.filter((row) => row.outcome === "cvd_10y");
   return (
     <>
       {header}
@@ -114,7 +115,7 @@ export function PatientDetailPage() {
         />
       ) : null}
       <PatientPage detail={detail} onNewAssessment={isArchived ? undefined : newAssessment} onOpenAssessment={(resultId) => navigate(`/assessments/${resultId}`)}>
-        {latest?.follow_up_on && !isArchived ? <FollowUpBanner latest={latest} onAssess={newAssessment} /> : null}
+        {current[0]?.follow_up_on && !isArchived ? <FollowUpBanner latest={current[0]} onAssess={newAssessment} /> : null}
         {latest && previous ? <SinceLastVisit latest={latest} previous={previous} /> : null}
       </PatientPage>
     </>

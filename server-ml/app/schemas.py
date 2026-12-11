@@ -162,7 +162,7 @@ class RiskPredictionResponse(BaseModel):
     predicted_class: Literal[0, 1] = Field(..., description="1 = high 10-year CVD risk (score >= 0.20)")
     risk_level: Literal["low", "moderate", "high"] = Field(..., examples=["high"])
     explanation: list[str] = Field(..., examples=[["Exercise induced angina increased the risk estimate."]])
-    model_version: str = Field(..., examples=["framingham-chd10-logistic_regression"])
+    model_version: str = Field(..., examples=["framingham-cvd10-logistic_regression"])
     xai: XaiExplanation
 
 

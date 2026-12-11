@@ -254,6 +254,7 @@ export type ReviewInput = {
 };
 
 export type AssessmentDetail = {
+  outcome: "cvd_10y" | "cleveland_disease" | "unknown";
   result_id: string;
   request_id: string;
   model_name: ModelKey;
@@ -278,6 +279,7 @@ export type AssessmentDetail = {
 };
 
 export type AssessmentListItem = {
+  outcome: AssessmentDetail["outcome"];
   result_id: string;
   model_name: ModelKey;
   risk_score: number;
@@ -299,6 +301,8 @@ export type AssessmentListItem = {
 };
 
 export type AssessmentFilters = {
+  limit?: number;
+  offset?: number;
   status?: ReviewStatus | "unreviewed";
   risk_level?: RiskLevel;
   patient_case_id?: string;

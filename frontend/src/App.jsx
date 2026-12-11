@@ -4,7 +4,7 @@ import { AdminAIMonitoringPanel } from "./pages/admin";
 import { AuthPage } from "./pages/auth";
 import { ClinicianApp } from "./pages/domain-expert";
 import { PatientDashboard } from "./pages/patient";
-import { supabase } from "./lib/supabase";
+import { sessionHeaders, supabase, workspaceRole } from "./lib/supabase";
 import { API_BASE_URL } from "./pages/domain-expert/constants";
 
 function App() {
@@ -42,7 +42,7 @@ function App() {
       }
 
       const profile = await loadProfile(user.id);
-      const role = toAppRole(profile?.role ?? user.user_metadata?.role);
+      const role = workspaceRole(user.app_metadata?.role);
       const restoredUser = {
         id: user.id,
         email: user.email ?? "",
@@ -127,14 +127,6 @@ function pageForRole(role) {
   return role === "general-user" ? "patient" : role === "admin" ? "admin" : "domain-expert";
 }
 
-function toAppRole(role) {
-  return role === "ADMIN" || role === "admin"
-    ? "admin"
-    : role === "DOMAIN_EXPERT" || role === "domain-expert"
-      ? "domain-expert"
-      : "general-user";
-}
-
 function isPasswordRecoveryUrl() {
   const params = new URLSearchParams(`${window.location.search}&${window.location.hash.slice(1)}`);
   return params.get("type") === "recovery";
@@ -142,7 +134,7 @@ function isPasswordRecoveryUrl() {
 
 async function loadProfile(userId) {
   try {
-    const response = await fetch(`${API_BASE_URL}/api/profile/${userId}`);
+    const response = await fetch(`${API_BASE_URL}/api/profile/${userId}`, { headers: await sessionHeaders() });
     if (!response.ok) {
       return null;
     }

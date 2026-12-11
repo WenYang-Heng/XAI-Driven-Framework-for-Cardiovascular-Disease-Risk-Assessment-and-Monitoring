@@ -3,9 +3,11 @@ from dotenv import load_dotenv
 # Load .env before importing routers: services read environment variables at import time.
 load_dotenv()
 
-from fastapi import FastAPI  # noqa: E402
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 
+from app.services.clinical import NotFoundError
 from app.routers import admin, batch, clinician, health, history, models, patients, predictions, profile  # noqa: E402
 
 
@@ -41,3 +43,8 @@ def read_root() -> dict[str, str]:
         "status": "running",
         "docs": "/docs",
     }
+
+
+@app.exception_handler(NotFoundError)
+async def record_not_found(request: Request, error: Exception):
+    return JSONResponse({"detail": str(error)}, status_code=404)

@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { AlertCircle, ClipboardList, Loader2 } from 'lucide-react';
-import type { DataSource, ModelPerformance, RiskLevel } from '../types';
+import type { AssessmentDetail, DataSource, ModelPerformance, RiskLevel } from '../types';
 import { riskBands, sourceLabels } from '../constants';
 import { ageLabel, percent, riskLabel, riskTone } from '../utils';
 import { Badge } from '../../../components/ui/Badge';
@@ -185,8 +185,11 @@ export function RiskBandLegend() {
   );
 }
 
-/** Risk band with the estimated 10-year risk. */
-export function RiskPill({ level, score }: { level?: RiskLevel | null; score?: number | null }) {
+export function RiskPill({ level, score, outcome }: {
+  level?: RiskLevel | null;
+  score?: number | null;
+  outcome?: AssessmentDetail["outcome"];
+}) {
   if (!level) {
     return <Badge tone="slate">No assessment</Badge>;
   }
@@ -195,6 +198,7 @@ export function RiskPill({ level, score }: { level?: RiskLevel | null; score?: n
     <Badge tone={riskTone(level)} className="whitespace-nowrap">
       {riskLabel(level)}
       {detail ? ` · ${detail}` : ""}
+      {outcome === "cleveland_disease" ? " · Cleveland" : outcome === "unknown" ? " · Outcome unverified" : ""}
     </Badge>
   );
 }

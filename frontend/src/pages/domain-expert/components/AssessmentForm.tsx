@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { AlertTriangle, CheckCircle2, Play } from 'lucide-react';
 import type { AssessmentRunResponse, FeatureKey, HistoryKey, MeasurementInput, Prefill } from '../types';
 import { featureMeta, historyKeys } from '../constants';
@@ -44,6 +44,7 @@ export function AssessmentForm({
   onCompleted: (result: AssessmentRunResponse) => void;
   onCancel: () => void;
 }) {
+  const lastSubmission = useRef<{ inputs: string; id: string } | null>(null);
   const [prefill, setPrefill] = useState<Prefill | null>(null);
   const [loadError, setLoadError] = useState<ApiError | null>(null);
   const [readings, setReadings] = useState<Partial<Record<ReadingKey, string>>>({});
@@ -128,14 +129,21 @@ export function AssessmentForm({
     );
     const sendHistory = historyConfirmed || historyChanged;
     try {
-      const result = await clinicianApi.runAssessment(clinicianId, patientCaseId, {
-        measurement: Object.keys(measurement).length ? { ...measurement, source: "clinician" } : undefined,
+      const payload = {
+        measurement: Object.keys(measurement).length ? { ...measurement, source: "clinician" as const } : undefined,
         history: sendHistory
           ? (Object.fromEntries(
               historyKeys.filter((key) => history[key] !== "").map((key) => [key, Number(history[key])]),
             ) as Partial<Record<HistoryKey, number>>)
           : undefined,
         visit_label: visitLabel.trim() || undefined,
+      };
+      const inputs = JSON.stringify([patientCaseId, payload]);
+      if (lastSubmission.current?.inputs !== inputs) {
+        lastSubmission.current = { inputs, id: crypto.randomUUID() };
+      }
+      const result = await clinicianApi.runAssessment(clinicianId, patientCaseId, {
+        ...payload, submission_id: lastSubmission.current.id,
       });
       onCompleted(result);
     } catch (caught) {

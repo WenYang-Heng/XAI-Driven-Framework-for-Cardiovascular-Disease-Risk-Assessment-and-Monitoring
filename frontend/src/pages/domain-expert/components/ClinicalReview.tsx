@@ -38,6 +38,41 @@ export function ClinicalReview({
     [assessment],
   );
 
+  if (assessment.outcome !== "cvd_10y") {
+    const label = assessment.outcome === "cleveland_disease"
+      ? "Cleveland heart disease classification"
+      : "Historical prediction · outcome unverified";
+    return (
+      <div className="space-y-6">
+        <Card className="p-6">
+          <CardHeader title={label} subtitle={assessment.model_version ?? "Model version unavailable"} />
+          <p>{assessment.patient?.display_name ?? assessment.patient?.patient_reference_id} · {formatDate(assessment.assessed_at)}</p>
+          <p>Stored model output {percent(assessment.risk_score)} · {assessment.risk_level} band</p>
+          {assessment.explanation?.map((line) => <p key={line}>{line}</p>)}
+          {assessment.xai && (
+            <details className="mt-4">
+              <summary>Stored SHAP and LIME explanations</summary>
+              {(["shap", "lime"] as const).map((method) => (
+                <div key={method} className="mt-2">
+                  <strong>{method.toUpperCase()}</strong>
+                  <ul>{assessment.xai?.[method]?.contributions?.map((item) => (
+                    <li key={item.feature}>{item.feature} · {item.value}</li>
+                  ))}</ul>
+                </div>
+              ))}
+            </details>
+          )}
+          <dl className="mt-4">{Object.entries(assessment.input_features ?? {}).map(([name, value]) => (
+            <div key={name}><dt className="inline">{name} </dt><dd className="inline">{String(value)}</dd></div>
+          ))}</dl>
+        </Card>
+        {!assessment.entered_in_error_at && <VerdictForm clinicianId={clinicianId} resultId={assessment.result_id}
+          modelRisk={assessment.risk_level} existing={assessment.my_review}
+          onSaved={(review) => onAssessmentChange({ ...assessment, my_review: review })} />}
+      </div>
+    );
+  }
+
   const drivers = sortedByMagnitude(assessment.xai?.shap.contributions ?? []).slice(0, 6);
   const xaiAgreement = assessment.xai ? deriveAgreement(assessment.xai) : null;
   const outOf100 = Math.round(assessment.risk_score * 100);

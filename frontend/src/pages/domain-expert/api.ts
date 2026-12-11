@@ -1,3 +1,4 @@
+import { sessionHeaders } from "../../lib/supabase";
 import { API_BASE_URL } from "./constants";
 import type {
   AssessmentDetail,
@@ -36,7 +37,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     response = await fetch(`${API_BASE_URL}${path}`, {
       ...init,
-      headers: { "Content-Type": "application/json", ...init?.headers },
+      headers: { "Content-Type": "application/json", ...init?.headers, ...await sessionHeaders() },
     });
   } catch {
     throw new ApiError("Cannot reach the API. Check that server-api is running.");
@@ -69,6 +70,8 @@ export const clinicianApi = {
       `/api/clinician/assessments?${query({
         clinician_id: clinicianId,
         status: filters.status,
+        limit: filters.limit?.toString(),
+        offset: filters.offset?.toString(),
         risk_level: filters.risk_level,
         patient_case_id: filters.patient_case_id,
         unlinked: filters.unlinked ? "true" : undefined,
@@ -140,6 +143,7 @@ export const clinicianApi = {
     clinicianId: string,
     patientCaseId: string,
     payload: {
+      submission_id: string;
       measurement?: MeasurementInput;
       history?: Partial<Record<HistoryKey, number>>;
       visit_label?: string;

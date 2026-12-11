@@ -64,7 +64,7 @@ from app.services.score_card import (
 )
 
 
-MODEL_VERSION_PREFIX = "framingham-chd10"
+MODEL_VERSION_PREFIX = "framingham-cvd10"
 # Changing this makes the service ignore saved .pkl artifacts and retrain.
 MODEL_TRAINING_STRATEGY = "framingham-cvd10-complete-rows-v4"
 CV_FOLDS = 5
@@ -431,7 +431,8 @@ def _load_model_artifact(model_name: ModelName) -> Any | None:
             return None
         return artifact["model"]
 
-    return artifact
+    # An unversioned artifact cannot establish which outcome it was trained on.
+    return None
 
 
 def _save_model_artifact(model_name: ModelName, model: Any) -> None:

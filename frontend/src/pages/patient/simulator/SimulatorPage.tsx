@@ -113,7 +113,7 @@ function calculateProjectedRisk(currentRisk: number, scenario: Scenario) {
 }
 
 function strongestChange(scenario: Scenario) {
-  const changes = [
+  const changes: [string, number][] = [
     ["physical activity", Math.max(0, scenario.activityMinutes - 60) / 90 * 1.8],
     ["blood pressure control", Math.max(0, 132 - scenario.systolicBp) * 0.09],
     ["nicotine reduction", scenario.nicotine === 0 ? 2.4 : scenario.nicotine === 1 ? 0.9 : 0],

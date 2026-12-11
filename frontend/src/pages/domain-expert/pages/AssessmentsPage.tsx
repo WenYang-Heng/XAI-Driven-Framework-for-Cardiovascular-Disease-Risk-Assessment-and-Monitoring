@@ -35,6 +35,7 @@ export function AssessmentsPage() {
   const update = (key: string, value?: string) =>
     setParams((current) => {
       const next = new URLSearchParams(current);
+      if (key !== "page" && (current.get(key) ?? "") !== (value ?? "")) next.delete("page");
       if (value) next.set(key, value);
       else next.delete(key);
       return next;
@@ -47,18 +48,21 @@ export function AssessmentsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
 
+  const pageSize = 50;
+  const page = Math.max(0, Number.parseInt(params.get("page") ?? "0", 10) || 0);
   const q = params.get("q") ?? undefined;
   useEffect(() => {
     let current = true;
     setItems(null);
+    setError(null);
     clinicianApi
-      .listAssessments(clinicianId, { status, risk_level: riskLevel, unlinked, q })
+      .listAssessments(clinicianId, { status, risk_level: riskLevel, unlinked, q, limit: pageSize + 1, offset: page * pageSize })
       .then((rows) => current && setItems(rows))
       .catch((caught: ApiError) => current && setError(caught));
     return () => {
       current = false;
     };
-  }, [clinicianId, status, riskLevel, unlinked, q]);
+  }, [clinicianId, status, riskLevel, unlinked, q, page]);
 
   return (
     <>
@@ -146,7 +150,7 @@ export function AssessmentsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {items.map((row) => (
+                {items.slice(0, pageSize).map((row) => (
                   <tr key={row.result_id} onClick={() => navigate(`/assessments/${row.result_id}`)} className="cursor-pointer transition hover:bg-cyan-50/50">
                     <td className="px-5 py-4 text-slate-700">
                       {formatDate(row.assessed_at)}
@@ -156,7 +160,7 @@ export function AssessmentsPage() {
                       <p className={`font-semibold ${row.patient_case_id ? "text-slate-900" : "italic text-slate-500"}`}>{patientName(row)}</p>
                       <p className="text-xs text-slate-500">{modelLabels[row.model_name] ?? row.model_name}</p>
                     </td>
-                    <td className="px-5 py-4"><RiskPill level={row.risk_level} score={row.risk_score} /></td>
+                    <td className="px-5 py-4"><RiskPill outcome={row.outcome} level={row.risk_level} score={row.risk_score} /></td>
                     <td className="px-5 py-4">
                       {row.entered_in_error_at ? <Badge tone="red">Entered in error</Badge> : <ReviewStatusBadge status={row.review_status} />}
                     </td>
@@ -167,6 +171,12 @@ export function AssessmentsPage() {
               </tbody>
             </table>
           </Card>
+        ) : null}
+        {items && (page > 0 || items.length > pageSize) ? (
+          <div className="mt-4 flex justify-end gap-2">
+            <Button disabled={page === 0} onClick={() => update("page", String(page - 1))}>Previous</Button>
+            <Button disabled={items.length <= pageSize} onClick={() => update("page", String(page + 1))}>Next</Button>
+          </div>
         ) : null}
       </div>
     </>

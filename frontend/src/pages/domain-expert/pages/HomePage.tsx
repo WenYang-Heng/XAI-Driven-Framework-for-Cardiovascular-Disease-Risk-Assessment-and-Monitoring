@@ -179,7 +179,7 @@ export function HomePage() {
                       <span className="block truncate text-sm font-semibold text-slate-900">{patientName(row)}</span>
                       <span className="block text-xs text-slate-500">{formatDate(row.assessed_at)}</span>
                     </span>
-                    <RiskPill level={row.risk_level} score={row.risk_score} />
+                    <RiskPill outcome={row.outcome} level={row.risk_level} score={row.risk_score} />
                   </Link>
                 </li>
               ))}
@@ -209,7 +209,7 @@ function AttentionList({ rows, empty }: { rows: { row: AssessmentListItem; detai
           </div>
           <div className="flex items-center gap-3">
             {badge}
-            <RiskPill level={row.risk_level} score={row.risk_score} />
+            <RiskPill outcome={row.outcome} level={row.risk_level} score={row.risk_score} />
           </div>
         </Link>
       ))}

@@ -467,8 +467,9 @@ class MeasurementCreate(BaseModel):
 
 
 class AssessmentCreate(BaseModel):
+    submission_id: UUID | None = None
     clinician_id: UUID
-    # Today's readings; saved as a new measurement before the assessment runs.
+    # Today's readings are committed with a successful prediction.
     measurement: MeasurementCreate | None = None
     # History values the clinician confirmed or corrected during the visit.
     history: PatientHistory | None = None

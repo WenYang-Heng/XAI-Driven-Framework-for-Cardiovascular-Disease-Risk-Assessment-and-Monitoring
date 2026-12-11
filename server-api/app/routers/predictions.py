@@ -2,15 +2,17 @@ import httpx
 from fastapi import APIRouter, HTTPException
 
 from app.models import DomainExpertFeedbackRequest, PredictionRequest
-from app.services import ml_client, storage
+from app.services.auth import Clinician
+from app.services import clinical, ml_client, storage
 
 
 router = APIRouter(prefix="/api/predictions", tags=["predictions"])
 
 
 @router.post("")
-async def create_prediction(request: PredictionRequest) -> dict:
+async def create_prediction(request: PredictionRequest, actor: Clinician) -> dict:
     request_payload = request.model_dump(mode="json")
+    request_payload["user_id"] = actor.own_id(request.user_id)
     ml_payload = {
         key: value
         for key, value in request_payload.items()
@@ -41,13 +43,16 @@ async def create_prediction(request: PredictionRequest) -> dict:
 
 
 @router.post("/{result_id}/feedback")
-async def create_feedback(result_id: str, request: DomainExpertFeedbackRequest) -> dict:
+async def create_feedback(result_id: str, request: DomainExpertFeedbackRequest, actor: Clinician) -> dict:
+    actor.own_id(request.expert_id)
+    clinical.get_assessment(result_id, actor.id)
     feedback = await storage.save_feedback(result_id, request.model_dump(mode="json"))
     return {"success": True, "feedback": feedback}
 
 
 @router.get("/{result_id}/feedback")
-def get_feedback(result_id: str) -> dict:
+def get_feedback(result_id: str, actor: Clinician) -> dict:
+    clinical.get_assessment(result_id, actor.id)
     return {"success": True, "items": storage.feedback_for_result(result_id)}
 
 

@@ -7,10 +7,11 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
+from fastapi import HTTPException
 from psycopg2.extras import Json, RealDictCursor
 
 from app.features import FEATURE_COLUMNS, FEATURE_LABELS, FEATURE_SET, TRAINING_MEANS
-from app.services.database import database_enabled, get_connection
+from app.services.database import database_enabled, database_operation
 
 
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
@@ -63,7 +64,7 @@ def _insert_database(table: str, payload: dict[str, Any]) -> dict[str, Any]:
     values = ", ".join(f"%({key})s" for key in clean_payload)
     query = f"insert into public.{table} ({columns}) values ({values}) returning *"
 
-    with get_connection() as connection:
+    with database_operation() as connection:
         with connection.cursor(cursor_factory=RealDictCursor) as cursor:
             cursor.execute(query, clean_payload)
             row = cursor.fetchone()
@@ -79,7 +80,7 @@ def _update_database(table: str, key_name: str, key_value: str, payload: dict[st
     assignments = ", ".join(f"{key} = %({key})s" for key in clean_payload)
     query = f"update public.{table} set {assignments} where {key_name} = %(_key_value)s"
 
-    with get_connection() as connection:
+    with database_operation() as connection:
         with connection.cursor() as cursor:
             cursor.execute(query, _database_params({**clean_payload, "_key_value": key_value}))
 
@@ -107,7 +108,7 @@ def _database_params(params: dict[str, Any] | None = None) -> dict[str, Any]:
 
 
 def _query_database(query: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    with get_connection() as connection:
+    with database_operation() as connection:
         with connection.cursor(cursor_factory=RealDictCursor) as cursor:
             cursor.execute(query, _database_params(params))
             rows = cursor.fetchall()
@@ -137,7 +138,8 @@ async def log_activity(user_id: str | None, action: str, entity_type: str | None
         "entity_id": entity_id,
         "created_at": _now(),
     }
-    _activity_logs.append(payload)
+    if not database_enabled():
+        _activity_logs.append(payload)
     await _insert("activity_logs", {key: value for key, value in payload.items() if key != "log_id"})
 
 
@@ -390,6 +392,8 @@ async def get_or_create_patient_case(
             {"reference": reference},
         )
         if rows:
+            if user_id not in (rows[0].get("created_by"), rows[0].get("assigned_clinician_id")) or not user_id:
+                raise HTTPException(409, "Patient reference unavailable.")
             return rows[0]
 
         inserted = await _insert(
@@ -407,6 +411,8 @@ async def get_or_create_patient_case(
 
     for patient_case in _patient_cases:
         if patient_case["patient_reference_id"] == reference:
+            if user_id not in (patient_case.get("created_by"), patient_case.get("assigned_clinician_id")) or not user_id:
+                raise HTTPException(409, "Patient reference unavailable.")
             return patient_case
 
     record = {
@@ -429,7 +435,7 @@ def search_patient_cases(patient_reference_id: str | None = None, user_id: str |
             filters.append("patient_reference_id ilike %(reference)s")
             params["reference"] = f"%{patient_reference_id.strip()}%"
         if user_id:
-            filters.append("(created_by = %(user_id)s or created_by is null)")
+            filters.append("(created_by = %(user_id)s or assigned_clinician_id = %(user_id)s)")
             params["user_id"] = user_id
         where_clause = f"where {' and '.join(filters)}" if filters else ""
         return _query_database(
@@ -448,7 +454,7 @@ def search_patient_cases(patient_reference_id: str | None = None, user_id: str |
         needle = patient_reference_id.lower()
         cases = [case for case in cases if needle in case["patient_reference_id"].lower()]
     if user_id:
-        cases = [case for case in cases if case.get("created_by") in (user_id, None)]
+        cases = [case for case in cases if user_id in (case.get("created_by"), case.get("assigned_clinician_id"))]
     return cases
 
 
@@ -499,6 +505,7 @@ async def save_prediction(
         "model_id": model_id,
         "model_name": prediction["model_name"],
         "model_version": prediction["model_version"],
+        "outcome": "cvd_10y" if prediction["model_version"].startswith("framingham-cvd10-") else "unknown",
         "risk_score": prediction["risk_score"],
         "predicted_class": prediction["predicted_class"],
         "risk_level": prediction["risk_level"],
@@ -507,8 +514,9 @@ async def save_prediction(
         "created_at": _now(),
     }
 
-    _requests.append({**request_record, **input_features})
-    _results.append(result_record)
+    if not database_enabled():
+        _requests.append({**request_record, **input_features})
+        _results.append(result_record)
     inserted_request = await _insert("prediction_requests", {key: value for key, value in request_record.items() if key != "request_id"})
     request_id = inserted_request.get("request_id", request_id)
     result_record["request_id"] = request_id
@@ -561,7 +569,8 @@ async def save_xai_explanations(result_id: str, xai: dict[str, Any] | None, requ
     ]
 
     for record in records:
-        _xai_explanations.append({**record, "xai_id": str(uuid4())})
+        if not database_enabled():
+            _xai_explanations.append({**record, "xai_id": str(uuid4())})
         await _insert("xai_explanations", record)
 
 
@@ -642,7 +651,7 @@ def _ensure_user_profile_database(user_id: str) -> None:
         "role": "DOMAIN_EXPERT",
         "updated_at": _now(),
     }
-    with get_connection() as connection:
+    with database_operation() as connection:
         with connection.cursor() as cursor:
             cursor.execute(query, payload)
 
@@ -712,6 +721,7 @@ async def create_upload(
     _uploads.append(record)
     if content is not None:
         _upload_files[upload_id] = {
+            "user_id": user_id,
             "content": content,
             "file_name": file_name,
             "file_type": file_type,
@@ -789,6 +799,7 @@ def prediction_history(user_id: str) -> list[dict[str, Any]]:
               req.entry_type,
               pr.model_name,
               pr.model_version,
+              pr.outcome,
               pr.risk_score,
               pr.predicted_class,
               pr.risk_level,
@@ -835,6 +846,7 @@ def prediction_history(user_id: str) -> list[dict[str, Any]]:
                 "entry_type": next((request.get("entry_type") for request in _requests if request["request_id"] == result["request_id"]), "single"),
                 "model_name": result["model_name"],
                 "model_version": result.get("model_version"),
+                "outcome": result.get("outcome", "unknown"),
                 "risk_score": result["risk_score"],
                 "predicted_class": result["predicted_class"],
                 "risk_level": result["risk_level"],
@@ -867,22 +879,26 @@ def upload_history(user_id: str) -> list[dict[str, Any]]:
     )
 
 
-def upload_detail(upload_id: str) -> list[dict[str, Any]]:
+def upload_detail(upload_id: str, user_id: str) -> list[dict[str, Any]]:
     if database_enabled():
         return _query_database(
             """
             select *
             from public.batch_prediction_rows
-            where upload_id = %(upload_id)s
+            where upload_id = %(upload_id)s and exists (select 1 from public.uploaded_files u where u.upload_id = %(upload_id)s and u.user_id = %(user_id)s)
             order by row_number asc
             """,
-            {"upload_id": upload_id},
+            {"upload_id": upload_id, "user_id": user_id},
         )
 
+    if not any(u["upload_id"] == upload_id and u.get("user_id") == user_id for u in _uploads):
+        return []
     return [row for row in _batch_rows if row.get("upload_id") == upload_id]
 
 
 def admin_summary() -> dict[str, Any]:
+    if database_enabled():
+        return _database_admin_summary()
     usage = Counter(result["model_name"] for result in _results)
     users = {result.get("user_id") for result in _results if result.get("user_id")}
     users.update(upload.get("user_id") for upload in _uploads if upload.get("user_id"))
