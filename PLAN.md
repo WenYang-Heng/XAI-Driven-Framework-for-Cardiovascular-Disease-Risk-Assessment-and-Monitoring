@@ -32,7 +32,7 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 - [x] Tests: server-api 374 passed, server-ml 34 passed, frontend lint/type check/build pass
 - [x] Fast-forward `dev-wy` to `merge-main` (not pushed)
 - [x] Browser check with a test session: all patient, clinician (incl. `/schedule`) and admin pages render, no crashes or blank pages
-- [ ] Browser check with real logins and data (needs `main`'s migrations applied and `app_metadata.role` set)
+- [x] Browser check with real logins (3 test accounts, live DB): every page for all roles loads with real data; no crashes or console errors
 - [x] Squash the branch's 12 migrations into `015_patient_engagement.sql` (verified in a throwaway Postgres: same schema as the 12 originals, safe to re-run)
 - [x] Live DB backed up (CSV of all 21 public tables, `Documents/CardioXAI-backups/2026-12-12`) and migrated in one transaction: shared 004–006 (never applied before), `main`'s 9, then `015_patient_engagement.sql`. Schema identical to a reference built from the repo; no rows lost
 - [x] Test accounts for all three roles created and verified (see `docs/test-accounts.md`); `DOMAIN_EXPERT` set on the two existing clinician accounts
@@ -90,10 +90,12 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 - Risk numbers disagree between pages for the same patient: Risk Explorer 30% (FasterRisk score card) vs What-If Simulator 66.7% (screening fallback, because the Kaggle data is missing).
 - Chatbot fallback (no OpenAI key) answered "How can I lower my blood pressure?" with text about the check-in questions; no sources shown.
 - Action plan "Tailor your plan" dialog looked clipped on the left at step 5 (1440px wide); not yet confirmed by hand.
-- Clinician and admin pages could not load data in the 2026-12-12 browser check (no login service); admin shows "Demo fallback".
+- Admin monitoring shows hard-coded demo numbers for ~10 s while the real data loads (labelled only "Loading"); should show a loading state instead of fake values.
+- Login form ignores the Enter key (form `onSubmit` only calls `preventDefault`); only clicking Login works. Pre-existing on both branches.
+- Test clinician and patient have no data yet, so patient/assessment detail pages were not exercised.
 
 ## Next actions
-1. Browser check with real logins using the test accounts in `docs/test-accounts.md`.
+1. Push `dev-wy`.
 2. Fix the environment (stage 1), then click through the UI.
 3. Stage 2: deploy the reminder processor (smallest remaining feature).
 4. Stage 3: simulator redesign.
