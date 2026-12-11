@@ -15,6 +15,13 @@ export const formatShortDate = (value: string | Date) =>
   format(typeof value === "string" ? new Date(value) : value, "EEE, d MMM");
 export const formatDateKeyLong = (dateKey: string) => format(parseISO(dateKey), "EEEE, d MMMM yyyy");
 
+const toDate = (value: string | Date) => (typeof value === "string" ? new Date(value) : value);
+
+/** Patient-facing date, used across Appointments, Reminders and Action Plan: "26 Nov 2026". */
+export const formatDate = (value: string | Date) => format(toDate(value), "d MMM yyyy");
+/** Same date with the weekday, where the day matters (booking, a session card): "Thu, 26 Nov 2026". */
+export const formatDayDate = (value: string | Date) => format(toDate(value), "EEE, d MMM yyyy");
+
 /** "Today", "Tomorrow", "In 5 days", "In 3 weeks" for a future date; null for past dates. */
 export function relativeDay(iso: string, now = new Date()): string | null {
   const start = new Date(iso);

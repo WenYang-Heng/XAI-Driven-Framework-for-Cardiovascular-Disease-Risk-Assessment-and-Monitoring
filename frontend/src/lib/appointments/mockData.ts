@@ -134,7 +134,7 @@ const REASONS = [
   "Annual heart check",
   "Exercise plan check-in",
   "Diet and lifestyle review",
-  "General consultation",
+  "Heart health review",
 ];
 
 // Start times per weekday pattern, inside the primary demo doctor's 09:00-12:00 and 14:00-17:00 hours, leaving free slots to book.

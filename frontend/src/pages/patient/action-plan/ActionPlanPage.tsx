@@ -1,19 +1,21 @@
 import { useEffect, useState } from "react";
+import { addDays } from "date-fns";
 import { AlertCircle, ListChecks, Loader2, Sparkles } from "lucide-react";
 import { EmptyState } from "../../../components/scheduling/EmptyState";
 import { Button } from "../../../components/ui/Button";
-import { Card } from "../../../components/ui/Card";
+import { SURFACE } from "../../../components/ui/surface";
 import { createReminder, deleteReminder } from "../reminders/reminderApi";
 import { fetchActionPlan, generateActionPlan, removeActionItem, swapActionItem } from "./actionPlanApi";
 import { defaultReminderFor, ItemReminder, remindersFor } from "./ItemReminder";
 import { ActionPlanSkeleton, ActionPlanTable } from "./PlanCard";
 import { PlanHeader } from "./PlanHeader";
+import { isOneOff, readProgress, todayKey, writeProgress, type ProgressLog } from "./progress";
 import { PreferencesQuestionnaire, rememberedPreferences } from "./PreferencesQuestionnaire";
 import type { ActionPlanPageProps, ActionPlanPreferences, GeneratedActionPlan, Goal, PlanItem } from "./types";
 
 type Message = { tone: "success" | "error"; text: string };
 
-export function ActionPlanPage({ userId, assessmentId, reminders = [], onRemindersChanged }: ActionPlanPageProps) {
+export function ActionPlanPage({ userId, assessmentId, reminders = [], onRemindersChanged, onBookAppointment }: ActionPlanPageProps) {
   const [plan, setPlan] = useState<GeneratedActionPlan | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isLoadingPlan, setIsLoadingPlan] = useState(false);
@@ -21,6 +23,26 @@ export function ActionPlanPage({ userId, assessmentId, reminders = [], onReminde
   const [questionnaireOpen, setQuestionnaireOpen] = useState(false);
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
+  const [progress, setProgress] = useState<ProgressLog>({});
+
+  // Logged progress is per user and plan, kept in this browser (see progress.ts).
+  useEffect(() => {
+    setProgress(userId && plan ? readProgress(userId, plan.action_plan_id) : {});
+  }, [userId, plan?.action_plan_id]);
+
+  /** One-off actions toggle completed; repeating ones toggle "done today". */
+  function toggleProgress(item: PlanItem) {
+    if (!userId || !plan) return;
+    const days = progress[item.id] ?? [];
+    const today = todayKey();
+    const oneOff = item.goal ? isOneOff(item.goal) : true;
+    const next = oneOff
+      ? days.length ? [] : [today]
+      : days.includes(today) ? days.filter((day) => day !== today) : [...days, today];
+    const updated = { ...progress, [item.id]: next };
+    setProgress(updated);
+    writeProgress(userId, plan.action_plan_id, updated);
+  }
 
   useEffect(() => {
     if (!userId || !assessmentId) {
@@ -127,7 +149,7 @@ export function ActionPlanPage({ userId, assessmentId, reminders = [], onReminde
 
       {isGenerating || isLoadingPlan ? (
         <>
-          <div aria-hidden="true" className="h-48 animate-pulse rounded-[22px] bg-slate-100" />
+          <div aria-hidden="true" className="h-48 animate-pulse rounded-[20px] bg-slate-100" />
           <ActionPlanSkeleton label={isGenerating ? "Generating your action plan" : "Loading your latest action plan"} count={isGenerating ? 3 : 2} />
         </>
       ) : plan && items.length ? (
@@ -167,12 +189,17 @@ export function ActionPlanPage({ userId, assessmentId, reminders = [], onReminde
                 onRemove: (item) => void runItemAction(item, "remove"),
                 renderReminder: (item) =>
                   userId ? <ItemReminder item={item} userId={userId} reminders={reminders} onChanged={onRemindersChanged} /> : null,
+                progress,
+                onToggleProgress: toggleProgress,
+                onBookAppointment: onBookAppointment
+                  ? (item) => onBookAppointment({ reason: item.title.slice(0, 120), suggestBefore: addDays(new Date(), 7) })
+                  : undefined,
               }}
             />
           </div>
         </>
       ) : (
-        <Card className="p-6">
+        <div className={`${SURFACE} p-6`}>
           <EmptyState
             icon={Sparkles}
             title="No plan yet"
@@ -185,10 +212,10 @@ export function ActionPlanPage({ userId, assessmentId, reminders = [], onReminde
           >
             {assessmentId ? "4 quick questions, then a few simple actions." : "Complete a risk assessment first."}
           </EmptyState>
-        </Card>
+        </div>
       )}
 
-      <p className="flex items-start gap-2 text-xs leading-5 text-muted">
+      <p className="flex items-start gap-2 text-xs leading-5 text-slate-600">
         <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
         Self-management support, not medical advice.
       </p>

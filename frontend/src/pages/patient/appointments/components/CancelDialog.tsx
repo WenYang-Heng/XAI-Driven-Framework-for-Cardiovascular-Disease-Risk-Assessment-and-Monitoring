@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Button } from "../../../../components/ui/Button";
 import { Dialog } from "../../../../components/ui/Dialog";
 import { Notice } from "../../../../components/ui/Notice";
-import { formatLongDate, formatTimeRange } from "../../../../components/scheduling/format";
+import { formatDayDate, formatTimeRange } from "../../../../components/scheduling/format";
 import { errorMessage, type Appointment } from "../../../../lib/appointments/appointmentsService";
 
 type CancelDialogProps = {
@@ -43,7 +43,7 @@ export function CancelDialog({ appointment, onClose, onConfirm }: CancelDialogPr
       title="Cancel this appointment?"
       description={
         appointment
-          ? `${formatLongDate(appointment.starts_at)}, ${formatTimeRange(appointment.starts_at, appointment.ends_at)}`
+          ? `${formatDayDate(appointment.starts_at)}, ${formatTimeRange(appointment.starts_at, appointment.ends_at)}`
           : undefined
       }
     >

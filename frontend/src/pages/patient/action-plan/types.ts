@@ -7,6 +7,8 @@ export type ActionPlanPageProps = {
   /** The user's reminders, to show which actions already have one. */
   reminders?: ReminderRecord[];
   onRemindersChanged?: () => void;
+  /** Opens appointment booking, pre-filled with why the visit is needed and a suggested latest date. */
+  onBookAppointment?: (request: { reason: string; suggestBefore: Date }) => void;
 };
 
 /** A factor the model's SHAP explanation says raises this user's estimate (rank 1 = strongest). */

@@ -1,4 +1,3 @@
-import { CalendarPlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { LiveRegion } from "../../../components/scheduling/LiveRegion";
 import { Button } from "../../../components/ui/Button";
@@ -26,22 +25,39 @@ type AppointmentsPageProps = {
   assessments?: AssessmentHistoryItem[];
   /** Called when appointment reminders change, so the Reminders page stays in sync. */
   onRemindersChanged?: () => void;
+  /** Opens the booking wizard straight away (e.g. "Book appointment" on an Action Plan safety action). */
+  bookingRequest?: FollowUpRequest | null;
+  onBookingRequestHandled?: () => void;
 };
 
-export function AppointmentsPage({ userId, fullName, assessments = [], onRemindersChanged }: AppointmentsPageProps) {
+export function AppointmentsPage({
+  userId,
+  fullName,
+  assessments = [],
+  onRemindersChanged,
+  bookingRequest,
+  onBookingRequestHandled,
+}: AppointmentsPageProps) {
   if (!userId) return <Notice tone="warning">Sign in to book and manage appointments.</Notice>;
   return (
-    <AppointmentsWorkspace userId={userId} fullName={fullName} assessments={assessments} onRemindersChanged={onRemindersChanged} />
+    <AppointmentsWorkspace
+      userId={userId}
+      fullName={fullName}
+      assessments={assessments}
+      onRemindersChanged={onRemindersChanged}
+      bookingRequest={bookingRequest}
+      onBookingRequestHandled={onBookingRequestHandled}
+    />
   );
 }
 
-/** Shaped like the real layout (appointment cards + doctor card) so the page doesn't jump on load. */
+/** Shaped like the appointment cards so the page doesn't jump on load (the doctor card has its own placeholder). */
 function OverviewSkeleton() {
   return (
-    <div aria-hidden="true" className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+    <div aria-hidden="true">
       <div className="grid content-start gap-3">
         {[0, 1].map((item) => (
-          <div key={item} className="flex items-center justify-between gap-4 rounded-[20px] border border-l-4 border-slate-200 border-l-slate-200 bg-white p-5">
+          <div key={item} className="flex items-center justify-between gap-4 rounded-[20px] border border-slate-200 bg-white p-5 shadow-[0_1px_2px_rgb(15_23_42/0.05)]">
             <div className="grid flex-1 content-start gap-2.5">
               <div className="h-4 w-20 animate-pulse rounded-full bg-slate-100" />
               <div className="h-5 w-56 animate-pulse rounded-lg bg-slate-100" />
@@ -54,7 +70,6 @@ function OverviewSkeleton() {
           </div>
         ))}
       </div>
-      <div className="h-64 animate-pulse rounded-[22px] bg-slate-100" />
     </div>
   );
 }
@@ -64,11 +79,15 @@ function AppointmentsWorkspace({
   fullName,
   assessments,
   onRemindersChanged,
+  bookingRequest,
+  onBookingRequestHandled,
 }: {
   userId: string;
   fullName?: string;
   assessments: AssessmentHistoryItem[];
   onRemindersChanged?: () => void;
+  bookingRequest?: FollowUpRequest | null;
+  onBookingRequestHandled?: () => void;
 }) {
   const { data, error, loading, refresh } = useMyAppointments(userId);
   const [view, setView] = useState<View>({ kind: "overview" });
@@ -83,6 +102,14 @@ function AppointmentsWorkspace({
   useEffect(() => {
     remindersChangedRef.current = onRemindersChanged;
   }, [onRemindersChanged]);
+
+  // A booking request from another page opens the wizard once the doctor's details have loaded.
+  useEffect(() => {
+    if (!data || !bookingRequest) return;
+    setMessage("");
+    setView({ kind: "book", followUp: bookingRequest });
+    onBookingRequestHandled?.();
+  }, [data, bookingRequest, onBookingRequestHandled]);
 
   const past = data?.past;
   useEffect(() => {
@@ -132,32 +159,35 @@ function AppointmentsWorkspace({
   }
 
   return (
-    <section className="mx-auto grid w-full max-w-6xl gap-6">
+    // Page grid: on small screens title → doctor → content; on large screens the doctor card sits
+    // in the top-right corner beside the title and the content column runs down the left.
+    <section className="mx-auto grid w-full max-w-6xl items-start gap-6 [grid-template-areas:'header'_'doctor'_'main'] lg:grid-cols-[minmax(0,1fr)_340px] lg:[grid-template-areas:'header_doctor'_'main_doctor'] lg:grid-rows-[auto_1fr]">
       <LiveRegion message={loading ? "Loading appointments" : message} />
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="max-w-3xl">
-          <h2 className="text-3xl font-bold tracking-tight text-slate-950 md:text-4xl">Appointments</h2>
-          <p className="mt-3 text-base leading-7 text-slate-600">
-            Book, reschedule or cancel sessions with your assigned doctor.
-            {data
-              ? ` You can reschedule or cancel online up to ${data.myDoctor.policy.cancel_cutoff_hours} hours before a session.`
-              : null}
-          </p>
-        </div>
+      <div className="max-w-3xl [grid-area:header]">
+        <h2 className="text-3xl font-bold tracking-tight text-slate-950 md:text-4xl">Appointments</h2>
+        <p className="mt-3 text-base leading-7 text-slate-600">
+          Book, reschedule or cancel sessions with your assigned doctor.
+          {data
+            ? ` You can reschedule or cancel online up to ${data.myDoctor.policy.cancel_cutoff_hours} hours before a session.`
+            : null}
+        </p>
+      </div>
+
+      <div className="[grid-area:doctor]">
         {data ? (
-          <Button
-            onClick={() => {
+          <AssignedDoctorCard
+            doctor={data.myDoctor.doctor}
+            onBook={() => {
               setMessage("");
               setView({ kind: "book" });
             }}
-            className="shrink-0"
-          >
-            <CalendarPlus aria-hidden="true" className="h-4 w-4" />
-            Book a session
-          </Button>
+          />
+        ) : loading ? (
+          <div aria-hidden="true" className="h-72 animate-pulse rounded-[20px] bg-slate-100" />
         ) : null}
       </div>
 
+      <div className="grid min-w-0 gap-6 [grid-area:main]">
       {message ? <Notice tone="success">{message}</Notice> : null}
 
       {data && latest && data.upcoming.length === 0 ? (
@@ -185,22 +215,21 @@ function AppointmentsWorkspace({
       {loading ? <OverviewSkeleton /> : null}
 
       {data ? (
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-          <div className="grid min-w-0 gap-6">
-            <UpcomingAppointments
-              appointments={data.upcoming}
-              doctorName={data.myDoctor.doctor.full_name}
-              onReschedule={(appointment) => {
-                setMessage("");
-                setView({ kind: "reschedule", appointment });
-              }}
-              onCancel={setCancelTarget}
-            />
-            <PastAppointments appointments={data.past} />
-          </div>
-          <AssignedDoctorCard doctor={data.myDoctor.doctor} />
-        </div>
+        <>
+          <UpcomingAppointments
+            appointments={data.upcoming}
+            doctor={data.myDoctor.doctor}
+            cutoffHours={data.myDoctor.policy.cancel_cutoff_hours}
+            onReschedule={(appointment) => {
+              setMessage("");
+              setView({ kind: "reschedule", appointment });
+            }}
+            onCancel={setCancelTarget}
+          />
+          <PastAppointments appointments={data.past} />
+        </>
       ) : null}
+      </div>
 
       <CancelDialog appointment={cancelTarget} onClose={() => setCancelTarget(null)} onConfirm={confirmCancel} />
     </section>

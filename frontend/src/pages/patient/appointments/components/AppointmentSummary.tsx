@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { formatLongDate, formatTimeRange, initials } from "../../../../components/scheduling/format";
+import { formatDayDate, formatTimeRange, initials } from "../../../../components/scheduling/format";
 import type { Doctor } from "../../../../lib/appointments/appointmentsService";
 
 type AppointmentSummaryProps = {
@@ -69,7 +69,7 @@ export function AppointmentSummary({
               : "grid gap-x-8 gap-y-5 sm:grid-cols-2"
           }
         >
-          <Field label={dateLabel} value={formatLongDate(startsAt)} />
+          <Field label={dateLabel} value={formatDayDate(startsAt)} />
           <Field label="Time" value={formatTimeRange(startsAt, endsAt)} hint={`${durationMinutes} minutes`} />
           {showLocation ? (
             <Field

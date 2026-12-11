@@ -5,9 +5,7 @@ import { Card } from "../../../../components/ui/Card";
 import { Notice } from "../../../../components/ui/Notice";
 import { EmptyState } from "../../../../components/scheduling/EmptyState";
 import { MonthCalendar } from "../../../../components/scheduling/MonthCalendar";
-import {
-  formatDateKeyLong,
-} from "../../../../components/scheduling/format";
+import { formatDayDate, fromDateKey } from "../../../../components/scheduling/format";
 import type {
   Appointment,
   MyDoctor,
@@ -143,7 +141,7 @@ export function DateTimeStep({
             {selectedDate ? (
               <>
                 <h3 className="font-semibold text-slate-950">
-                  {formatDateKeyLong(selectedDate)}
+                  {formatDayDate(fromDateKey(selectedDate))}
                 </h3>
                 {/* On xl the list scrolls inside the column so it never outgrows the calendar beside it. */}
                 <div className="mt-4 xl:max-h-[380px] xl:overflow-y-auto xl:pr-1">

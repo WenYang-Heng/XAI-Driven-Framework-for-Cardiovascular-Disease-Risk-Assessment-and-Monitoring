@@ -6,7 +6,7 @@ export type VisitDetails = {
 export type WizardStep = 1 | 2;
 
 /** Patients no longer fill in visit details; bookings use this reason. */
-export const DEFAULT_REASON = "General consultation";
+export const DEFAULT_REASON = "Heart health review";
 
 export const STEP_TITLES: Record<WizardStep, string> = {
   1: "Select a date",
