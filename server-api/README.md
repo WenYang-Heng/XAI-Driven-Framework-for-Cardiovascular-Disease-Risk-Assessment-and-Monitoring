@@ -156,7 +156,7 @@ select vault.create_secret('your_supabase_publishable_or_anon_key', 'function_in
 select vault.create_secret('your_internal_processor_token', 'reminder_processor_token');
 ```
 
-After migration `011_schedule_reminder_processor.sql` is applied, schedule the processor:
+After migration `015_patient_engagement.sql` is applied, schedule the processor:
 
 ```sql
 select public.schedule_reminder_email_processor('*/5 * * * *');
