@@ -18,9 +18,9 @@ from app.schemas import (
     FraminghamRiskRequest,
     FraminghamRiskResponse,
     FraminghamScoreCardResponse,
-    ScoreCardItem,
-    ScoreCardLine,
-    ScoreToRisk,
+    FraminghamCardItem,
+    FraminghamCardLine,
+    FraminghamScoreToRisk,
 )
 
 
@@ -58,13 +58,13 @@ def risk_level(risk: float) -> str:
     return "high"
 
 
-def score_to_risk_table(card: dict) -> list[ScoreToRisk]:
+def score_to_risk_table(card: dict) -> list[FraminghamScoreToRisk]:
     """Risk for every total a patient could get, from lowest to highest."""
     points = [item["points"] for item in card["items"]]
     lowest = sum(p for p in points if p < 0)
     highest = sum(p for p in points if p > 0)
     return [
-        ScoreToRisk(total_points=total, risk=round(points_to_risk(total, card), 4))
+        FraminghamScoreToRisk(total_points=total, risk=round(points_to_risk(total, card), 4))
         for total in range(lowest, highest + 1)
     ]
 
@@ -78,7 +78,7 @@ def get_score_card() -> FraminghamScoreCardResponse:
         outcome=card["outcome"],
         intercept=card["intercept"],
         multiplier=card["multiplier"],
-        items=[ScoreCardItem(**item) for item in card["items"]],
+        items=[FraminghamCardItem(**item) for item in card["items"]],
         score_to_risk=score_to_risk_table(card),
         metrics=card["metrics"],
     )
@@ -97,7 +97,7 @@ def predict_framingham_risk(request: FraminghamRiskRequest) -> FraminghamRiskRes
     total_points = sum(item["points"] for item, hit in zip(card["items"], applies) if hit)
     risk = points_to_risk(total_points, card)
     breakdown = [
-        ScoreCardLine(
+        FraminghamCardLine(
             **item,
             applies=hit,
             # "What if this line did not apply?" Exact on a points card: drop its points, re-convert.

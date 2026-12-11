@@ -7,9 +7,11 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
+from fastapi import HTTPException
 from psycopg2.extras import Json, RealDictCursor
 
-from app.services.database import database_enabled, get_connection
+from app.features import FEATURE_COLUMNS, FEATURE_LABELS, FEATURE_SET, TRAINING_MEANS
+from app.services.database import database_enabled, database_operation
 from app.services.email_service import EmailNotConfiguredError, send_reminder_email
 
 
@@ -68,7 +70,7 @@ def _insert_database(table: str, payload: dict[str, Any]) -> dict[str, Any]:
     values = ", ".join(f"%({key})s" for key in clean_payload)
     query = f"insert into public.{table} ({columns}) values ({values}) returning *"
 
-    with get_connection() as connection:
+    with database_operation() as connection:
         with connection.cursor(cursor_factory=RealDictCursor) as cursor:
             cursor.execute(query, clean_payload)
             row = cursor.fetchone()
@@ -84,19 +86,9 @@ def _update_database(table: str, key_name: str, key_value: str, payload: dict[st
     assignments = ", ".join(f"{key} = %({key})s" for key in clean_payload)
     query = f"update public.{table} set {assignments} where {key_name} = %(_key_value)s"
 
-    with get_connection() as connection:
+    with database_operation() as connection:
         with connection.cursor() as cursor:
             cursor.execute(query, _database_params({**clean_payload, "_key_value": key_value}))
-
-
-def _delete_database(table: str, key_name: str, key_value: str) -> None:
-    if not database_enabled():
-        return
-
-    query = f"delete from public.{table} where {key_name} = %(_key_value)s"
-    with get_connection() as connection:
-        with connection.cursor() as cursor:
-            cursor.execute(query, _database_params({"_key_value": key_value}))
 
 
 def _database_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -128,7 +120,7 @@ def _database_params(params: dict[str, Any] | None = None) -> dict[str, Any]:
 
 
 def _query_database(query: str, params: dict[str, Any] | None = None) -> list[dict[str, Any]]:
-    with get_connection() as connection:
+    with database_operation() as connection:
         with connection.cursor(cursor_factory=RealDictCursor) as cursor:
             cursor.execute(query, _database_params(params))
             rows = cursor.fetchall()
@@ -158,26 +150,10 @@ async def log_activity(user_id: str | None, action: str, entity_type: str | None
         "entity_id": entity_id,
         "created_at": _now(),
     }
-    _activity_logs.append(payload)
+    if not database_enabled():
+        _activity_logs.append(payload)
     await _insert("activity_logs", {key: value for key, value in payload.items() if key != "log_id"})
 
-
-def _feature_keys() -> list[str]:
-    return [
-        "age",
-        "sex",
-        "cp",
-        "trestbps",
-        "chol",
-        "fbs",
-        "restecg",
-        "thalach",
-        "exang",
-        "oldpeak",
-        "slope",
-        "ca",
-        "thal",
-    ]
 
 
 def _feature_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -250,13 +226,15 @@ async def save_model_metric_snapshot(metrics: dict[str, Any]) -> dict[str, Any]:
         "model_id": _model_id(model_name),
         "model_name": model_name,
         "model_version": _model_version(model_name),
-        "dataset_name": "UCI Heart Disease",
+        "dataset_name": "Framingham Heart Study",
         "accuracy": metrics["accuracy"],
         "precision": metrics["precision"],
         "sensitivity_recall": metrics["sensitivity_recall"],
         "specificity": metrics["specificity"],
         "f1_score": metrics["f1_score"],
         "auc_roc": metrics["auc_roc"],
+        "brier_score": metrics.get("brier_score"),
+        "cross_validation": metrics.get("cross_validation"),
         "true_negative": confusion["true_negative"],
         "false_positive": confusion["false_positive"],
         "false_negative": confusion["false_negative"],
@@ -426,6 +404,8 @@ async def get_or_create_patient_case(
             {"reference": reference},
         )
         if rows:
+            if user_id not in (rows[0].get("created_by"), rows[0].get("assigned_clinician_id")) or not user_id:
+                raise HTTPException(409, "Patient reference unavailable.")
             return rows[0]
 
         inserted = await _insert(
@@ -443,6 +423,8 @@ async def get_or_create_patient_case(
 
     for patient_case in _patient_cases:
         if patient_case["patient_reference_id"] == reference:
+            if user_id not in (patient_case.get("created_by"), patient_case.get("assigned_clinician_id")) or not user_id:
+                raise HTTPException(409, "Patient reference unavailable.")
             return patient_case
 
     record = {
@@ -465,7 +447,7 @@ def search_patient_cases(patient_reference_id: str | None = None, user_id: str |
             filters.append("patient_reference_id ilike %(reference)s")
             params["reference"] = f"%{patient_reference_id.strip()}%"
         if user_id:
-            filters.append("(created_by = %(user_id)s or created_by is null)")
+            filters.append("(created_by = %(user_id)s or assigned_clinician_id = %(user_id)s)")
             params["user_id"] = user_id
         where_clause = f"where {' and '.join(filters)}" if filters else ""
         return _query_database(
@@ -484,7 +466,7 @@ def search_patient_cases(patient_reference_id: str | None = None, user_id: str |
         needle = patient_reference_id.lower()
         cases = [case for case in cases if needle in case["patient_reference_id"].lower()]
     if user_id:
-        cases = [case for case in cases if case.get("created_by") in (user_id, None)]
+        cases = [case for case in cases if user_id in (case.get("created_by"), case.get("assigned_clinician_id"))]
     return cases
 
 
@@ -492,12 +474,18 @@ async def save_prediction(
     request_payload: dict[str, Any],
     prediction: dict[str, Any],
     entry_type: str = "single",
+    input_sources: dict[str, Any] | None = None,
+    measurement_id: str | None = None,
+    attach_patient: bool = True,
 ) -> tuple[str, str, str | None, str | None]:
     request_id = str(uuid4())
     result_id = str(uuid4())
     user_id = request_payload.get("user_id")
     await ensure_user_profile(user_id)
-    patient_case = await get_or_create_patient_case(request_payload.get("patient_reference_id"), user_id)
+    # A clinician's quick assessment has no patient yet; it can be linked to one later.
+    patient_case = (
+        await get_or_create_patient_case(request_payload.get("patient_reference_id"), user_id) if attach_patient else {}
+    )
     patient_case_id = patient_case.get("patient_case_id")
     patient_reference_id = patient_case.get("patient_reference_id")
     model_id = _model_id(request_payload["model_name"])
@@ -509,8 +497,13 @@ async def save_prediction(
         "patient_case_id": patient_case_id,
         "model_id": model_id,
         "model_name": request_payload["model_name"],
-        **input_features,
+        # age/sex keep their legacy columns; the full Framingham snapshot lives in input_features.
+        "age": input_features["age"],
+        "sex": input_features["sex"],
+        "feature_set": FEATURE_SET,
         "input_features": input_features,
+        "input_sources": input_sources,
+        "measurement_id": measurement_id,
         "entry_type": entry_type,
         "source": "server-api",
         "assessment_date": _assessment_date(request_payload.get("assessment_date")),
@@ -524,6 +517,7 @@ async def save_prediction(
         "model_id": model_id,
         "model_name": prediction["model_name"],
         "model_version": prediction["model_version"],
+        "outcome": "cvd_10y" if prediction["model_version"].startswith("framingham-cvd10-") else "unknown",
         "risk_score": prediction["risk_score"],
         "predicted_class": prediction["predicted_class"],
         "risk_level": prediction["risk_level"],
@@ -532,8 +526,9 @@ async def save_prediction(
         "created_at": _now(),
     }
 
-    _requests.append(request_record)
-    _results.append(result_record)
+    if not database_enabled():
+        _requests.append({**request_record, **input_features})
+        _results.append(result_record)
     inserted_request = await _insert("prediction_requests", {key: value for key, value in request_record.items() if key != "request_id"})
     request_id = inserted_request.get("request_id", request_id)
     result_record["request_id"] = request_id
@@ -586,7 +581,8 @@ async def save_xai_explanations(result_id: str, xai: dict[str, Any] | None, requ
     ]
 
     for record in records:
-        _xai_explanations.append({**record, "xai_id": str(uuid4())})
+        if not database_enabled():
+            _xai_explanations.append({**record, "xai_id": str(uuid4())})
         await _insert("xai_explanations", record)
 
 
@@ -667,7 +663,7 @@ def _ensure_user_profile_database(user_id: str, default_role: str = "DOMAIN_EXPE
         "role": default_role,
         "updated_at": _now(),
     }
-    with get_connection() as connection:
+    with database_operation() as connection:
         with connection.cursor() as cursor:
             cursor.execute(query, payload)
 
@@ -1594,23 +1590,6 @@ def feedback_for_result(result_id: str) -> list[dict[str, Any]]:
     return [item for item in _feedback if item["result_id"] == result_id]
 
 
-def delete_prediction_result(result_id: str, user_id: str | None = None) -> None:
-    if database_enabled():
-        if user_id:
-            rows = _query_database(
-                "select result_id from public.prediction_results where result_id = %(result_id)s and user_id = %(user_id)s",
-                {"result_id": result_id, "user_id": user_id},
-            )
-            if not rows:
-                return
-        _delete_database("prediction_results", "result_id", result_id)
-        return
-
-    _results[:] = [item for item in _results if item["result_id"] != result_id]
-    _feedback[:] = [item for item in _feedback if item["result_id"] != result_id]
-    _xai_explanations[:] = [item for item in _xai_explanations if item["result_id"] != result_id]
-
-
 async def create_upload(
     user_id: str | None,
     file_name: str,
@@ -1640,6 +1619,7 @@ async def create_upload(
     _uploads.append(record)
     if content is not None:
         _upload_files[upload_id] = {
+            "user_id": user_id,
             "content": content,
             "file_name": file_name,
             "file_type": file_type,
@@ -1717,6 +1697,7 @@ def prediction_history(user_id: str) -> list[dict[str, Any]]:
               req.entry_type,
               pr.model_name,
               pr.model_version,
+              pr.outcome,
               pr.risk_score,
               pr.predicted_class,
               pr.risk_level,
@@ -1763,6 +1744,7 @@ def prediction_history(user_id: str) -> list[dict[str, Any]]:
                 "entry_type": next((request.get("entry_type") for request in _requests if request["request_id"] == result["request_id"]), "single"),
                 "model_name": result["model_name"],
                 "model_version": result.get("model_version"),
+                "outcome": result.get("outcome", "unknown"),
                 "risk_score": result["risk_score"],
                 "predicted_class": result["predicted_class"],
                 "risk_level": result["risk_level"],
@@ -1795,22 +1777,26 @@ def upload_history(user_id: str) -> list[dict[str, Any]]:
     )
 
 
-def upload_detail(upload_id: str) -> list[dict[str, Any]]:
+def upload_detail(upload_id: str, user_id: str) -> list[dict[str, Any]]:
     if database_enabled():
         return _query_database(
             """
             select *
             from public.batch_prediction_rows
-            where upload_id = %(upload_id)s
+            where upload_id = %(upload_id)s and exists (select 1 from public.uploaded_files u where u.upload_id = %(upload_id)s and u.user_id = %(user_id)s)
             order by row_number asc
             """,
-            {"upload_id": upload_id},
+            {"upload_id": upload_id, "user_id": user_id},
         )
 
+    if not any(u["upload_id"] == upload_id and u.get("user_id") == user_id for u in _uploads):
+        return []
     return [row for row in _batch_rows if row.get("upload_id") == upload_id]
 
 
 def admin_summary() -> dict[str, Any]:
+    if database_enabled():
+        return _database_admin_summary()
     usage = Counter(result["model_name"] for result in _results)
     users = {result.get("user_id") for result in _results if result.get("user_id")}
     users.update(upload.get("user_id") for upload in _uploads if upload.get("user_id"))
@@ -2062,9 +2048,9 @@ def _database_drift_monitoring() -> dict[str, Any]:
         """
         select
           to_char(created_at::date, 'Mon DD') as day,
-          round(avg(drift_score) filter (where feature_name in ('thalach', 'max_heart_rate'))::numeric, 4) as hr,
-          round(avg(drift_score) filter (where feature_name in ('trestbps', 'resting_bp'))::numeric, 4) as bp,
-          round(avg(drift_score) filter (where feature_name in ('chol', 'cholesterol'))::numeric, 4) as cholesterol
+          round(avg(drift_score) filter (where feature_name = 'heart_rate')::numeric, 4) as hr,
+          round(avg(drift_score) filter (where feature_name = 'sys_bp')::numeric, 4) as bp,
+          round(avg(drift_score) filter (where feature_name = 'tot_chol')::numeric, 4) as cholesterol
         from public.data_drift_snapshots
         where created_at >= now() - interval '7 days'
         group by created_at::date
@@ -2198,7 +2184,7 @@ def _memory_fairness_monitoring() -> dict[str, Any]:
         ("Female patients", lambda row: row.get("sex") == 0),
         ("Male patients", lambda row: row.get("sex") == 1),
         ("Age 65+", lambda row: int(row.get("age") or 0) >= 65),
-        ("High cholesterol", lambda row: float(row.get("chol") or 0) >= 240),
+        ("High cholesterol", lambda row: float(row.get("tot_chol") or 0) >= 240),
     ]
     baseline_rate = _positive_rate([row for row in joined if row.get("sex") == 1])
     cohorts = []
@@ -2251,35 +2237,22 @@ def _memory_error_monitoring() -> dict[str, Any]:
 def _memory_feature_drift() -> list[dict[str, Any]]:
     if not _requests:
         return [
-            {"feature": "Resting BP", "psi": 0.18, "status": "Moderate", "tone": "amber"},
-            {"feature": "Cholesterol", "psi": 0.11, "status": "Stable", "tone": "green"},
-            {"feature": "Max heart rate", "psi": 0.24, "status": "Investigate", "tone": "red"},
-            {"feature": "Oldpeak", "psi": 0.08, "status": "Stable", "tone": "green"},
-            {"feature": "Chest pain type", "psi": 0.15, "status": "Moderate", "tone": "amber"},
+            {"feature": "Systolic BP", "psi": 0.18, "status": "Moderate", "tone": "amber"},
+            {"feature": "Total Cholesterol", "psi": 0.11, "status": "Stable", "tone": "green"},
+            {"feature": "Resting Heart Rate", "psi": 0.24, "status": "Investigate", "tone": "red"},
+            {"feature": "BMI", "psi": 0.08, "status": "Stable", "tone": "green"},
+            {"feature": "Glucose", "psi": 0.15, "status": "Moderate", "tone": "amber"},
         ]
 
-    baseline = {
-        "trestbps": 131.6,
-        "chol": 246.7,
-        "thalach": 149.6,
-        "oldpeak": 1.04,
-        "cp": 3.16,
-    }
-    labels = {
-        "trestbps": "Resting BP",
-        "chol": "Cholesterol",
-        "thalach": "Max heart rate",
-        "oldpeak": "Oldpeak",
-        "cp": "Chest pain type",
-    }
     features = []
-    for feature, baseline_mean in baseline.items():
+    for feature in ("sys_bp", "tot_chol", "heart_rate", "bmi", "glucose"):
+        baseline_mean = TRAINING_MEANS[feature]
         values = [float(row.get(feature) or 0) for row in _requests if row.get(feature) is not None]
         current = sum(values) / len(values) if values else baseline_mean
         score = min(abs(current - baseline_mean) / max(abs(baseline_mean), 1), 0.35)
         features.append(
             {
-                "feature": labels[feature],
+                "feature": FEATURE_LABELS[feature],
                 "psi": round(score, 4),
                 "status": _drift_status_label(score, 0.2),
                 "tone": _drift_tone(score, 0.2),
@@ -2436,6 +2409,7 @@ def _display_model_name(model_name: str) -> str:
         "random_forest": "Random Forest",
         "neural_network": "Neural Network",
         "logistic_regression": "Logistic Regression",
+        "fasterrisk": "FasterRisk Score Card",
     }
     return labels.get(model_name, model_name.replace("_", " ").title())
 
@@ -2446,6 +2420,7 @@ def _normalise_metric_rows(metrics: list[dict[str, Any]]) -> list[dict[str, Any]
         "random_forest": 1,
         "neural_network": 2,
         "logistic_regression": 3,
+        "fasterrisk": 4,
     }
     return sorted(
         [{**metric, "created_at": metric.get("created_at") or _now()} for metric in metrics],
@@ -2468,13 +2443,7 @@ def _model_comparison_rows(metrics: list[dict[str, Any]]) -> list[dict[str, Any]
 
 
 def _feature_label_for_admin(feature_name: str) -> str:
-    labels = {
-        "trestbps": "Resting BP",
-        "chol": "Cholesterol",
-        "thalach": "Max heart rate",
-        "cp": "Chest pain type",
-    }
-    return labels.get(feature_name, feature_name.replace("_", " ").title())
+    return FEATURE_LABELS.get(feature_name, feature_name.replace("_", " ").title())
 
 
 def _drift_tone(score: float, threshold: float) -> str:
@@ -2571,18 +2540,4 @@ def _default_error_trend() -> list[dict[str, Any]]:
 
 
 def _feature_keys() -> list[str]:
-    return [
-        "age",
-        "sex",
-        "cp",
-        "trestbps",
-        "chol",
-        "fbs",
-        "restecg",
-        "thalach",
-        "exang",
-        "oldpeak",
-        "slope",
-        "ca",
-        "thal",
-    ]
+    return FEATURE_COLUMNS
