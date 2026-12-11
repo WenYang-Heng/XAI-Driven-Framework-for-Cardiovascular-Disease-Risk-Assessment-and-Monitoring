@@ -6,6 +6,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
 from app.features import coerce_features, validate_features
 from app.models import BatchConfirmRequest, BatchPreviewRequest, ClinicalModelName
+from app.services.auth import Clinician
 from app.services import ml_client, storage
 
 
@@ -14,11 +15,13 @@ router = APIRouter(prefix="/api/batch", tags=["batch"])
 
 @router.post("/uploads")
 async def create_batch_upload(
+    actor: Clinician,
     file: UploadFile = File(...),
     model_name: ClinicalModelName = Form(...),
     user_id: str | None = Form(None),
     patient_reference_mode: str = Form("csv_column"),
 ) -> dict:
+    user_id = actor.own_id(user_id)
     content = await file.read()
     await file.seek(0)
     upload_id = await storage.create_upload(
@@ -34,16 +37,17 @@ async def create_batch_upload(
 
 
 @router.post("/uploads/{upload_id}/preview")
-async def preview_batch_upload(upload_id: str, request: BatchPreviewRequest) -> dict:
+async def preview_batch_upload(upload_id: str, request: BatchPreviewRequest, actor: Clinician) -> dict:
+    user_id = actor.own_id(request.user_id)
     uploaded = storage.get_upload_file(upload_id)
-    if not uploaded:
+    if not uploaded or uploaded.get("user_id") != user_id:
         raise HTTPException(status_code=404, detail="Uploaded file not found. Upload the CSV again.")
 
     rows = _read_rows_from_bytes(uploaded["content"], uploaded["file_name"])
     preview_rows = _preview_rows(
         rows=rows,
         upload_id=upload_id,
-        user_id=request.user_id,
+        user_id=user_id,
         patient_reference_mode=request.patient_reference_mode,
         single_patient_reference_id=request.single_patient_reference_id,
     )
@@ -54,21 +58,22 @@ async def preview_batch_upload(upload_id: str, request: BatchPreviewRequest) -> 
         "new_patient_cases": sum(1 for row in preview_rows if row["will_create_patient_case"]),
         "existing_patient_cases": sum(1 for row in preview_rows if row["existing_patient_case_id"]),
     }
-    await storage.log_activity(request.user_id, "PREVIEW_BATCH_MAPPING", "uploaded_files", upload_id)
+    await storage.log_activity(user_id, "PREVIEW_BATCH_MAPPING", "uploaded_files", upload_id)
     return {"success": True, "upload_id": upload_id, "summary": summary, "rows": preview_rows}
 
 
 @router.post("/uploads/{upload_id}/confirm")
-async def confirm_batch_upload(upload_id: str, request: BatchConfirmRequest) -> dict:
+async def confirm_batch_upload(upload_id: str, request: BatchConfirmRequest, actor: Clinician) -> dict:
+    user_id = actor.own_id(request.user_id)
     uploaded = storage.get_upload_file(upload_id)
-    if not uploaded:
+    if not uploaded or uploaded.get("user_id") != user_id:
         raise HTTPException(status_code=404, detail="Uploaded file not found. Upload the CSV again.")
 
     rows = _read_rows_from_bytes(uploaded["content"], uploaded["file_name"])
     preview_rows = _preview_rows(
         rows=rows,
         upload_id=upload_id,
-        user_id=request.user_id,
+        user_id=user_id,
         patient_reference_mode=request.patient_reference_mode,
         single_patient_reference_id=request.single_patient_reference_id,
     )
@@ -113,7 +118,7 @@ async def confirm_batch_upload(upload_id: str, request: BatchConfirmRequest) -> 
         if 0 < result.row_number <= len(rows):
             request_payload = {
                 **coerce_features(rows[result.row_number - 1]),
-                "user_id": request.user_id,
+                "user_id": user_id,
                 "model_name": request.model_name,
                 "patient_reference_id": patient_reference_id,
                 "assessment_date": rows[result.row_number - 1].get("assessment_date"),
@@ -126,7 +131,7 @@ async def confirm_batch_upload(upload_id: str, request: BatchConfirmRequest) -> 
                 "risk_level": result.risk_level,
                 "explanation": result.explanation or [],
                 "xai": result.xai.model_dump(mode="json") if result.xai else None,
-                "model_version": result.model_version or f"framingham-chd10-{request.model_name}",
+                "model_version": result.model_version or "unknown",
             }
             request_id, result_id, patient_case_id, saved_patient_reference_id = await storage.save_prediction(
                 request_payload,
@@ -145,7 +150,7 @@ async def confirm_batch_upload(upload_id: str, request: BatchConfirmRequest) -> 
             patient_reference_id=patient_reference_id,
         )
         successful_rows += 1
-        await storage.log_activity(request.user_id, "PROCESS_BATCH_ROW_SUCCESS", "batch_prediction_rows", result_id)
+        await storage.log_activity(user_id, "PROCESS_BATCH_ROW_SUCCESS", "batch_prediction_rows", result_id)
         results.append(
             {
                 "row_number": result.row_number,
@@ -167,7 +172,7 @@ async def confirm_batch_upload(upload_id: str, request: BatchConfirmRequest) -> 
         failed_rows=failed_rows,
         status="processed",
     )
-    await storage.log_activity(request.user_id, "CONFIRM_BATCH_PROCESSING", "uploaded_files", upload_id)
+    await storage.log_activity(user_id, "CONFIRM_BATCH_PROCESSING", "uploaded_files", upload_id)
 
     return {
         "success": True,

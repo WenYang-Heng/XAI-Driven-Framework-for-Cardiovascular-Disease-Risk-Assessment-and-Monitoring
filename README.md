@@ -28,6 +28,12 @@ CardioXAI is a final-year project on explainable cardiovascular risk assessment 
 
 The current ML target counts a first heart attack, coronary death, or stroke within ten years of the exam. The project rebuilt this outcome from event dates and retained 3,730 complete records. The experiment explains how this differs from the original CHD label. [Dataset experiment](docs/Teaching_Dataset_Experiment.md)
 
+## Accounts and existing records
+
+New accounts open the general-user workspace. A project administrator must assign `app_metadata.role` to `DOMAIN_EXPERT` or `ADMIN` through Supabase Auth administration for privileged accounts, including existing team accounts. Sign in again after assignment. The API verifies the session with the same Supabase project on each protected request.
+
+Apply the [clinical visit migration](supabase/migrations/20261211070037_clinical_visit_receipts.sql) before starting the updated services. It adds retry receipts and records the prediction outcome. Older Framingham results share a version identifier across two outcomes, so they display as historical predictions with an unverified outcome. The CVD trend uses confirmed CVD predictions.
+
 ## Run locally
 
 Use Python 3.12 for the two backend environments. Follow the [ML setup](server-ml/README.md), [API setup](server-api/README.md), and [frontend setup](frontend/README.md) to install dependencies. For a persistent development environment, use a Supabase project with the [numbered migrations](supabase/migrations) applied in order. Set `DATABASE_URL` in `server-api/.env`. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `frontend/.env.local` for sign-in. The example files list the API URL settings. [Frontend example](frontend/.env.example) · [API example](server-api/.env.example)

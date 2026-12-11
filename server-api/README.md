@@ -63,7 +63,11 @@ Open:
 
 ## Clinician Workflow Endpoints
 
-Every request carries the clinician's user id (`clinician_id` in the body or query). Patients are only visible to their assigned or creating clinician.
+Send the Supabase session access token in the `Authorization: Bearer <access_token>` header. The API verifies the account with Supabase Auth and checks the administrator-assigned `app_metadata.role`. Clinical routes require `DOMAIN_EXPERT`. Any `clinician_id` in the request must match the signed-in account. A clinician can access cases they created or were assigned.
+
+Set `SUPABASE_URL` and a project API key in the API environment. For authentication alone, `SUPABASE_PUBLISHABLE_KEY` is sufficient. Use `DATABASE_URL` for persistent clinical visits and apply all migrations before startup.
+
+Patient-linked assessment submissions accept a UUID `submission_id`. Reuse it when retrying the same visit payload. The API returns the original result for a committed visit. History accepts `limit` (1–500) and `offset` after filtering.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -93,6 +97,6 @@ cd server-api
 python -m pytest tests
 ```
 
-Tests use in-memory storage and a mocked `server-ml`.
+The default suite uses in-memory storage and mocked predictions. To exercise real transaction rollback, concurrent retries and history pagination, set `CARDIOXAI_TEST_DATABASE_URL` to a disposable Postgres database with the migrations applied and the `auth.users` table available. The integration test creates synthetic accounts and assessments in that database.
 
 The ML output is a decision-support risk estimate and should not be presented as a final medical diagnosis.

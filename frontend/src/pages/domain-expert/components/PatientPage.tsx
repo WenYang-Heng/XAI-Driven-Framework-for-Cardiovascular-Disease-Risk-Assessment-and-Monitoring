@@ -25,7 +25,7 @@ export function PatientPage({
   const { patient, measurements, assessments } = detail;
   const now = Date.now();
   // Assessments entered in error are listed below but never plotted.
-  const current = assessments.filter((row) => !row.entered_in_error_at);
+  const current = assessments.filter((row) => !row.entered_in_error_at && row.outcome === "cvd_10y");
   const trend = [...current]
     .reverse()
     .map((row) => ({ date: formatDate(row.assessed_at), risk: Math.round(row.risk_score * 1000) / 10 }));
@@ -74,7 +74,7 @@ export function PatientPage({
           </div>
         ) : (
           <p className="mt-5 rounded-2xl bg-slate-50 p-4 text-sm text-slate-600">
-            {trend.length ? "One assessment so far." : "No assessments yet."}
+            {trend.length ? "One assessment so far." : "No comparable 10-year CVD assessments yet."}
           </p>
         )}
       </Card>
@@ -105,7 +105,7 @@ export function PatientPage({
                       {formatDate(row.assessed_at)}
                       {row.visit_label ? <span className="block text-xs text-slate-500">{row.visit_label}</span> : null}
                     </td>
-                    <td className="px-4 py-3"><RiskPill level={row.risk_level} score={row.risk_score} /></td>
+                    <td className="px-4 py-3"><RiskPill outcome={row.outcome} level={row.risk_level} score={row.risk_score} /></td>
                     <td className="keep px-4 py-3">
                       {row.entered_in_error_at ? <Badge tone="red">Entered in error</Badge> : <ReviewStatusBadge status={row.review_status} />}
                     </td>

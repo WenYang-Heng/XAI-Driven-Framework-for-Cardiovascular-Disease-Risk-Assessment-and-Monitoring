@@ -3,12 +3,13 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from fastapi import Header
 from fastapi.testclient import TestClient
 
 from app.features import FEATURE_COLUMNS, validate_features
 from app.main import app
 from app.models import ModelMetricsResponse, PredictionResponse
-from app.services import clinical, ml_client, storage
+from app.services import auth, clinical, ml_client, storage
 
 
 client = TestClient(app)
@@ -18,6 +19,15 @@ OTHER_CLINICIAN = str(uuid4())
 
 @pytest.fixture(autouse=True)
 def in_memory_backend(monkeypatch):
+    def signed_in(test_session: str = Header("clinician")):
+        accounts = {"clinician": auth.Actor(CLINICIAN, "DOMAIN_EXPERT"),
+                    "other": auth.Actor(OTHER_CLINICIAN, "DOMAIN_EXPERT"),
+                    "admin": auth.Actor(CLINICIAN, "ADMIN"),
+                    "patient": auth.Actor(CLINICIAN, "GENERAL_USER")}
+        return accounts[test_session]
+
+    monkeypatch.setitem(app.dependency_overrides, auth.verified_actor, signed_in)
+    clinical._visit_receipts.clear()
     for name in ("DATABASE_URL", "DB_USER", "DB_PASSWORD", "DB_HOST", "DB_NAME", "user", "password", "host", "dbname"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(storage, "SUPABASE_URL", "")
@@ -45,7 +55,7 @@ def in_memory_backend(monkeypatch):
             predicted_class=1,
             risk_level="high",
             explanation=["Current smoking raises CHD risk."],
-            model_version=f"framingham-chd10-{payload['model_name']}",
+            model_version=f"framingham-cvd10-{payload['model_name']}",
             xai={
                 "shap": {"base_value": 0.15, "final_value": 0.24, "contributions": contributions},
                 "lime": {"contributions": contributions},
@@ -219,7 +229,7 @@ def test_review_rejects_unknown_flagged_feature():
 def test_other_clinician_cannot_open_patient():
     patient = _create_patient()
 
-    response = client.get(f"/api/clinician/patients/{patient['patient_case_id']}", params={"clinician_id": OTHER_CLINICIAN})
+    response = client.get(f"/api/clinician/patients/{patient['patient_case_id']}", params={"clinician_id": OTHER_CLINICIAN}, headers={"test-session": "other"})
 
     assert response.status_code == 404
 
@@ -238,7 +248,7 @@ def test_patient_page_returns_timeline():
 
 
 def test_admin_default_model_is_used_for_new_assessments(in_memory_backend):
-    response = client.put("/api/admin/models/default", json={"model_name": "xgboost"})
+    response = client.put("/api/admin/models/default", headers={"test-session": "admin"}, json={"model_name": "xgboost"})
     assert response.status_code == 200
     models = client.get("/api/admin/models").json()
     assert models["default_model"] == "xgboost"
@@ -338,7 +348,7 @@ def test_quick_assessment_has_no_patient_and_is_private():
     assert body["patient_case_id"] is None
     assert storage._patient_cases == []  # no placeholder patient is created
     assert [row["result_id"] for row in _list(unlinked=True)] == [body["result_id"]]
-    other = client.get(f"/api/clinician/assessments/{body['result_id']}", params={"clinician_id": OTHER_CLINICIAN})
+    other = client.get(f"/api/clinician/assessments/{body['result_id']}", params={"clinician_id": OTHER_CLINICIAN}, headers={"test-session": "other"})
     assert other.status_code == 404
 
 
@@ -408,7 +418,7 @@ def test_overview_counts_rising_risk_and_follow_ups(monkeypatch):
         return PredictionResponse(
             model_name=payload["model_name"], risk_score=risk, predicted_class=int(risk >= 0.2),
             risk_level="high" if risk >= 0.2 else "low", explanation=[],
-            model_version="framingham-chd10-test",
+            model_version="framingham-cvd10-test",
             xai={"shap": {"base_value": 0.15, "final_value": risk, "contributions": contributions}, "lime": {"contributions": contributions}, "summary": []},
         )
 
@@ -491,6 +501,7 @@ def test_other_clinician_cannot_mark_assessment_in_error():
 
     response = client.post(
         f"/api/clinician/assessments/{result_id}/entered-in-error",
+        headers={"test-session": "other"},
         json={"clinician_id": OTHER_CLINICIAN, "reason": "Not mine"},
     )
 
@@ -605,7 +616,7 @@ def test_prediction_api_rejects_the_score_card():
 
 
 def test_admin_cannot_make_the_score_card_the_default_model():
-    response = client.put("/api/admin/models/default", json={"model_name": "fasterrisk"})
+    response = client.put("/api/admin/models/default", headers={"test-session": "admin"}, json={"model_name": "fasterrisk"})
 
     assert _rejects_model_name(response), response.text
     assert clinical.default_model_name() == "logistic_regression"
@@ -671,3 +682,72 @@ def test_model_metrics_cover_only_the_models_the_app_runs(monkeypatch):
     assert response.status_code == 200, response.text
     assert sorted(metric["model_name"] for metric in response.json()["metrics"]) == sorted(clinical.CLINICAL_MODELS)
     assert "fasterrisk" not in asked
+
+
+def test_clinical_routes_require_session_and_clinician_role(monkeypatch):
+    denied = client.get("/api/clinician/overview", headers={"test-session": "patient"})
+    assert denied.status_code == 403
+    mismatched = client.get("/api/clinician/patients", params={"clinician_id": OTHER_CLINICIAN})
+    assert mismatched.status_code == 403
+    mismatched = client.post("/api/clinician/patients", json={"clinician_id": OTHER_CLINICIAN})
+    assert mismatched.status_code == 403
+    monkeypatch.delitem(app.dependency_overrides, auth.verified_actor)
+    assert client.get("/api/clinician/overview").status_code == 401
+
+
+def test_verified_user_role_comes_from_auth_service(monkeypatch):
+    monkeypatch.delitem(app.dependency_overrides, auth.verified_actor)
+    monkeypatch.setenv("SUPABASE_URL", "https://auth.example.invalid")
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "local-test-key")
+
+    async def verified_user(self, url, headers):
+        assert url == "https://auth.example.invalid/auth/v1/user"
+        assert headers == {"apikey": "local-test-key", "Authorization": "Bearer test-session"}
+        return httpx.Response(200, json={"id": CLINICIAN, "app_metadata": {},
+                                        "user_metadata": {"role": "DOMAIN_EXPERT"}},
+                              request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", verified_user)
+    assert client.get("/api/clinician/overview", headers={"Authorization": "Bearer test-session"}).status_code == 403
+
+
+def test_failed_visit_leaves_previous_history_and_readings(monkeypatch):
+    patient = _create_patient()
+    path = f"/api/clinician/patients/{patient['patient_case_id']}/assessments"
+    visit = {"clinician_id": CLINICIAN, "history": {"diabetes": 1}, "measurement": {"heart_rate": 77}}
+    assert client.post(path, json=visit).status_code == 422
+
+    async def offline(_):
+        raise httpx.ConnectError("ML unavailable")
+
+    monkeypatch.setattr(ml_client, "predict", offline)
+    visit["measurement"] = TODAY_READINGS
+    assert client.post(path, json=visit).status_code == 502
+    assert clinical.get_patient(patient["patient_case_id"])["diabetes"] == 0
+    assert clinical.list_measurements(patient["patient_case_id"]) == []
+    assert storage._results == []
+
+
+def test_retry_returns_original_visit_and_rejects_changed_submission(in_memory_backend):
+    patient = _create_patient()
+    path = f"/api/clinician/patients/{patient['patient_case_id']}/assessments"
+    visit = {"clinician_id": CLINICIAN, "submission_id": str(uuid4()), "measurement": TODAY_READINGS}
+    first = client.post(path, json=visit)
+    second = client.post(path, json=visit)
+    assert first.status_code == second.status_code == 201
+    assert first.json() == second.json()
+    assert len(in_memory_backend) == len(clinical._measurements) == len(storage._results) == 1
+    assert client.post(path, json={**visit, "visit_label": "Different visit"}).status_code == 409
+
+
+def test_legacy_outcome_stays_readable_and_out_of_comparisons():
+    patient = _create_patient()
+    first = _assess(patient["patient_case_id"])
+    storage._results[0].update(outcome="unknown", model_version="framingham-chd10-logistic_regression", risk_score=0.02)
+    _assess(patient["patient_case_id"])
+    detail = clinical.get_assessment(first["result_id"], CLINICIAN)
+    assert detail["outcome"] == "unknown"
+    assert clinical.overview(CLINICIAN)["rising_risk"] == []
+    assert [r["outcome"] for r in clinical.patient_timeline(patient["patient_case_id"])] == ["cvd_10y", "unknown"]
+    assert client.get(f"/api/clinician/assessments/{first['result_id']}/agreement",
+                      params={"clinician_id": CLINICIAN}).json()["agreement"]["available"] is False

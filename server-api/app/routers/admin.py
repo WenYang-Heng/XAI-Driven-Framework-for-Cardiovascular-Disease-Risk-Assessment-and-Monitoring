@@ -2,6 +2,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query
 
 from app.models import ActivityLogResponse, AdminMonitoringResponse, AdminSummaryResponse, DefaultModelRequest
+from app.services.auth import Admin
 from app.services import clinical, ml_client, storage
 
 
@@ -9,12 +10,12 @@ router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 
 @router.get("/summary", response_model=AdminSummaryResponse)
-def get_admin_summary() -> dict:
+def get_admin_summary(actor: Admin) -> dict:
     return {"success": True, "summary": storage.admin_summary()}
 
 
 @router.get("/monitoring", response_model=AdminMonitoringResponse)
-async def get_admin_monitoring() -> dict:
+async def get_admin_monitoring(actor: Admin) -> dict:
     model_metrics = None
     try:
         metrics_response = await ml_client.get_all_model_metrics()
@@ -29,6 +30,7 @@ async def get_admin_monitoring() -> dict:
 
 @router.get("/activity-logs", response_model=ActivityLogResponse)
 def get_activity_logs(
+    actor: Admin,
     page: int = Query(1, ge=1),
     page_size: int = Query(10, ge=1, le=100),
     search: str = Query("", max_length=100),
@@ -43,8 +45,8 @@ def get_models() -> dict:
 
 
 @router.put("/models/default")
-async def set_default_model(request: DefaultModelRequest) -> dict:
-    admin_id = str(request.admin_id) if request.admin_id else None
+async def set_default_model(request: DefaultModelRequest, actor: Admin) -> dict:
+    admin_id = actor.own_id(request.admin_id)
     try:
         model = await clinical.set_default_model(request.model_name, admin_id)
     except clinical.NotFoundError as error:
