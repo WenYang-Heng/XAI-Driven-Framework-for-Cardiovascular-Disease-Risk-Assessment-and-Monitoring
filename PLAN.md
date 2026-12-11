@@ -34,7 +34,7 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 - [x] Browser check with a test session: all patient, clinician (incl. `/schedule`) and admin pages render, no crashes or blank pages
 - [ ] Browser check with real logins and data (needs `main`'s migrations applied and `app_metadata.role` set)
 - [x] Squash the branch's 12 migrations into `015_patient_engagement.sql` (verified in a throwaway Postgres: same schema as the 12 originals, safe to re-run)
-- [ ] Apply to the live DB: `main`'s 9 migrations (007–014 + `20261211070037`), then `015_patient_engagement.sql` (back up first)
+- [x] Live DB backed up (CSV of all 21 public tables, `Documents/CardioXAI-backups/2026-12-12`) and migrated in one transaction: shared 004–006 (never applied before), `main`'s 9, then `015_patient_engagement.sql`. Schema identical to a reference built from the repo; no rows lost
 - [ ] Set `app_metadata.role` on doctor/admin test accounts (main reads role from there now)
 
 ### 1. Local environment
@@ -79,21 +79,21 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 - Clinician side follows `main`'s Framingham model and routed `ClinicianApp`; patient side keeps its separate patient model until the simulator redesign (stage 3).
 - Branch-only Framingham score-card schemas renamed `FraminghamCardItem/Line/ScoreToRisk` to avoid clashing with `main`'s FasterRisk schemas.
 - Merge done on a separate `merge-main` branch, so `dev-wy` stays safe until verified.
+- Patient profiles use role `GENERAL_USER` (shared migration 004); `storage.py` no longer writes `PATIENT`. The 3 live `PATIENT` profiles were renamed.
 - Branch migrations squashed into one file after `main`'s; `main`'s migrations left untouched because teammates may have applied them. Deliberate exception to "don't edit applied migrations".
 
 ## Known issues and blockers
-- Supabase project was paused; restarted 2026-12-12 (auth and DB reachable). The DB has this branch's tables but **none of `main`'s migrations** (no `patient_measurements`, `model_global_explanations`); there is no migration history table, so migrations were applied by hand. Clinician pages need `main`'s migrations applied.
+- Supabase was paused; restarted and fully migrated 2026-12-12. There is no migration history table: migrations are applied by hand, so check the live schema before applying new ones.
 - OpenAI API key expired: chatbot and action plans run on fallback.
 - Kaggle `cardio_train.csv` missing locally: patient model falls back to the screening estimate.
 - `fasterrisk` missing from `server-ml/requirements.txt`.
-- Live DB never got the old 011 (reminder cron functions) or 014 (drop of two unused, empty tables); applying `015_patient_engagement.sql` fixes both.
 - Risk numbers disagree between pages for the same patient: Risk Explorer 30% (FasterRisk score card) vs What-If Simulator 66.7% (screening fallback, because the Kaggle data is missing).
 - Chatbot fallback (no OpenAI key) answered "How can I lower my blood pressure?" with text about the check-in questions; no sources shown.
 - Action plan "Tailor your plan" dialog looked clipped on the left at step 5 (1440px wide); not yet confirmed by hand.
 - Clinician and admin pages could not load data in the 2026-12-12 browser check (no login service); admin shows "Demo fallback".
 
 ## Next actions
-1. Back up the live DB, apply `main`'s 9 migrations then `015_patient_engagement.sql`, set `app_metadata.role` on test accounts.
+1. Set `app_metadata.role` on test doctor/admin accounts, then browser check with real logins.
 2. Fix the environment (stage 1), then click through the UI.
 3. Stage 2: deploy the reminder processor (smallest remaining feature).
 4. Stage 3: simulator redesign.
