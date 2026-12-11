@@ -35,7 +35,7 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 - [ ] Browser check with real logins and data (needs `main`'s migrations applied and `app_metadata.role` set)
 - [x] Squash the branch's 12 migrations into `015_patient_engagement.sql` (verified in a throwaway Postgres: same schema as the 12 originals, safe to re-run)
 - [x] Live DB backed up (CSV of all 21 public tables, `Documents/CardioXAI-backups/2026-12-12`) and migrated in one transaction: shared 004–006 (never applied before), `main`'s 9, then `015_patient_engagement.sql`. Schema identical to a reference built from the repo; no rows lost
-- [ ] Set `app_metadata.role` on doctor/admin test accounts (main reads role from there now)
+- [x] Test accounts for all three roles created and verified (see `docs/test-accounts.md`); `DOMAIN_EXPERT` set on the two existing clinician accounts
 
 ### 1. Local environment
 - [ ] Supabase database host does not resolve: check whether the project is paused, fix `DATABASE_URL`
@@ -93,7 +93,7 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 - Clinician and admin pages could not load data in the 2026-12-12 browser check (no login service); admin shows "Demo fallback".
 
 ## Next actions
-1. Set `app_metadata.role` on test doctor/admin accounts, then browser check with real logins.
+1. Browser check with real logins using the test accounts in `docs/test-accounts.md`.
 2. Fix the environment (stage 1), then click through the UI.
 3. Stage 2: deploy the reminder processor (smallest remaining feature).
 4. Stage 3: simulator redesign.
