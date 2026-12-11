@@ -271,3 +271,26 @@ Frontend scripts are `dev`, `build`, `lint`, and `preview`. There is no frontend
 | Database schema                  | `supabase/migrations/`                                                                       |
 
 When uncertain, inspect the relevant source and tests. This document is an architecture map; source code and migrations remain authoritative.
+
+## Session management
+
+Maintain `PLAN.md` (repo root) as the single source of truth for overall project progress.
+
+At the beginning of every development session:
+
+1.  Read `PLAN.md` to understand the project's current status.
+2.  Review only the technical documentation and source files needed for the current task.
+3.  Identify the next unfinished task before proceeding.
+
+At the end of every development session:
+
+1.  Update the existing `PLAN.md`; never create another plan file.
+2.  Mark completed checklist items.
+3.  Update the overall progress percentage based on actual implementation progress.
+4.  Record important technical decisions or changes.
+5.  Update known issues and blockers.
+6.  Specify the next actionable tasks.
+7.  Keep it concise: no lengthy implementation details, code snippets or conversation history.
+8.  Move substantial technical documentation into the appropriate files under `docs/`.
+
+Never mark a feature as completed unless it has actually been implemented and verified. Preserve existing project decisions unless there is a clear technical reason to change them.
