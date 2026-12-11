@@ -143,7 +143,7 @@ def test_figures_anywhere_in_the_guideline_corpus_are_accepted(monkeypatch):
     from app.services import chatbot_rag_service
 
     action_plan_quality.corpus_numbers.cache_clear()
-    monkeypatch.setattr(chatbot_rag_service, "corpus_texts", lambda: ["Fish at least 2-4 servings a week; limit salt to 5 g a day."])
+    monkeypatch.setattr(chatbot_rag_service, "corpus_texts", lambda *_: ["Fish at least 2-4 servings a week; limit salt to 5 g a day."])
     try:
         from app.services.action_plan_ai_service import _numbers_allowed
 
@@ -160,4 +160,5 @@ def test_new_guidelines_are_registered_and_missing_ones_are_skipped():
 
     ids = {source.id: source for source in GUIDELINE_SOURCES}
     assert {"msh_hypertension_2018", "cvd_prevention_2017", "dyslipidaemia_2023", "t2dm_2020", "tobacco_2016", "mdg_2020"} <= set(ids)
-    assert all(not ids[key].include_pages for key in ("t2dm_2020", "tobacco_2016", "mdg_2020"))  # set once the PDFs are read
+    assert ids["t2dm_2020"].include_pages  # PDF read and page ranges set
+    assert all(not ids[key].include_pages for key in ("tobacco_2016", "mdg_2020"))  # set once the PDFs are read

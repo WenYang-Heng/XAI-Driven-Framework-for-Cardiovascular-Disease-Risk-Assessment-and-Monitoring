@@ -1,9 +1,13 @@
+import json
 import os
 import time
+from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import Any
 
 from app.models import ChatbotHistoryMessage
 from app.services import chatbot_ai_service, chatbot_fallback_service, chatbot_rag_service
+from app.services.chatbot_citations import check_citations
 
 
 MAX_HISTORY_MESSAGES = 6
@@ -48,76 +52,147 @@ ALLOWED_TERMS = {
 }
 
 
+@dataclass
+class PreparedTurn:
+    message: str
+    context: dict[str, Any]
+    history: list[ChatbotHistoryMessage]
+    suggested_questions: list[str]
+    retrieved_knowledge: list[dict[str, Any]]
+    in_scope: bool
+    started_at: float
+
+
 async def generate_chatbot_message(
     message: str,
     page_context: dict[str, Any],
     conversation_history: list[ChatbotHistoryMessage],
 ) -> dict[str, Any]:
-    started_at = time.perf_counter()
-    normalised_context = _compact_page_context(page_context or {"page": "unknown"})
-    history = conversation_history[-MAX_HISTORY_MESSAGES:]
-    suggested_questions = _contextual_suggested_questions(normalised_context)
-    previous_user_message = next((item.content for item in reversed(history) if item.role == "user"), None)
-    retrieved_knowledge = chatbot_rag_service.retrieve_knowledge(
-        message,
-        normalised_context,
-        previous_user_message=previous_user_message,
-    )
-    page = str(normalised_context.get("page", "unknown"))
-
-    _log(
-        f"request received page={page} history={len(history)} "
-        f"message_length={len(message.strip())}"
-    )
-    hit_labels = ",".join(
-        f"{item.get('source_name')}:p{item.get('page')}" if item.get("kind") == "guideline" else str(item.get("topic"))
-        for item in retrieved_knowledge
-    )
-    _log(f"rag hits={len(retrieved_knowledge)} sources={hit_labels}")
-
-    if not _is_in_scope(message, suggested_questions, history, retrieved_knowledge):
-        latency_ms = int((time.perf_counter() - started_at) * 1000)
-        _log(f"scope_blocked latency_ms={latency_ms} suggested_questions={len(suggested_questions)}")
-        return {
-            "reply": OUT_OF_SCOPE_RESPONSE,
-            "suggested_questions": suggested_questions,
-        }
+    turn = _prepare_turn(message, page_context, conversation_history)
+    if not turn.in_scope:
+        return _out_of_scope(turn)
 
     try:
         _log(f"using model={chatbot_ai_service.chatbot_model()}")
         result = chatbot_ai_service.generate_ai_reply(
-            message=message.strip(),
-            page_context=normalised_context,
-            conversation_history=history,
-            suggested_questions=suggested_questions,
-            retrieved_knowledge=retrieved_knowledge,
+            message=turn.message,
+            page_context=turn.context,
+            conversation_history=turn.history,
+            suggested_questions=turn.suggested_questions,
+            retrieved_knowledge=turn.retrieved_knowledge,
         )
-        reply = result["reply"] or chatbot_fallback_service.generate_fallback_reply(
-            message,
-            normalised_context,
-            retrieved_knowledge,
-        )
-        suggested_questions = _next_suggested_questions(reply, suggested_questions, normalised_context)
+        reply = result["reply"] or _fallback_reply(turn)
         _log(
             "openai_success "
             f"latency_ms={result.get('latency_ms')} "
             f"input_tokens={result.get('input_tokens')} "
-            f"output_tokens={result.get('output_tokens')} "
-            f"suggested_questions={len(suggested_questions)}"
+            f"output_tokens={result.get('output_tokens')}"
         )
     except Exception as error:
-        _log(f"fallback_used reason={_safe_reason(error)} suggested_questions={len(suggested_questions)}")
-        reply = chatbot_fallback_service.generate_fallback_reply(
-            message,
-            normalised_context,
-            retrieved_knowledge,
-        )
-        suggested_questions = _next_suggested_questions(reply, suggested_questions, normalised_context)
+        _log(f"fallback_used reason={_safe_reason(error)}")
+        reply = _fallback_reply(turn)
 
-    return {
-        "reply": reply,
-        "suggested_questions": suggested_questions,
-    }
+    return _finish(turn, reply)
+
+
+def stream_chatbot_events(
+    message: str,
+    page_context: dict[str, Any],
+    conversation_history: list[ChatbotHistoryMessage],
+) -> Iterator[str]:
+    """Server-sent events for one reply: `delta` events with text as it is written, then one `done` event
+    carrying the final reply (citations checked), suggested questions and sources. The client replaces the
+    streamed text with the `done` reply. A plain generator: Starlette runs it in a worker thread."""
+    try:
+        turn = _prepare_turn(message, page_context, conversation_history)
+    except Exception as error:  # retrieval never raises, but never leave the client hanging
+        _log(f"stream_prepare_failed reason={_safe_reason(error)}")
+        yield _sse("error", {"detail": "Unable to generate chatbot reply."})
+        return
+
+    if not turn.in_scope:
+        yield _sse("done", _out_of_scope(turn))
+        return
+
+    pieces: list[str] = []
+    try:
+        _log(f"using model={chatbot_ai_service.chatbot_model()} stream=true")
+        for delta in chatbot_ai_service.stream_ai_reply(
+            message=turn.message,
+            page_context=turn.context,
+            conversation_history=turn.history,
+            suggested_questions=turn.suggested_questions,
+            retrieved_knowledge=turn.retrieved_knowledge,
+        ):
+            pieces.append(delta)
+            yield _sse("delta", {"text": delta})
+        reply = "".join(pieces).strip() or _fallback_reply(turn)
+        _log(f"openai_stream_success latency_ms={int((time.perf_counter() - turn.started_at) * 1000)}")
+    except Exception as error:
+        _log(f"fallback_used reason={_safe_reason(error)} streamed_chars={sum(len(piece) for piece in pieces)}")
+        reply = _fallback_reply(turn)
+
+    yield _sse("done", _finish(turn, reply))
+
+
+def _prepare_turn(
+    message: str,
+    page_context: dict[str, Any],
+    conversation_history: list[ChatbotHistoryMessage],
+) -> PreparedTurn:
+    started_at = time.perf_counter()
+    context = _compact_page_context(page_context or {"page": "unknown"})
+    history = conversation_history[-MAX_HISTORY_MESSAGES:]
+    suggested_questions = _contextual_suggested_questions(context)
+    previous_user_message = next((item.content for item in reversed(history) if item.role == "user"), None)
+    retrieved_knowledge = chatbot_rag_service.retrieve_knowledge(
+        message,
+        context,
+        previous_user_message=previous_user_message,
+    )
+
+    _log(
+        f"request received page={context.get('page', 'unknown')} history={len(history)} "
+        f"message_length={len(message.strip())}"
+    )
+    hit_labels = ",".join(
+        f"{item.get('source_id')}:p{item.get('page')}" if item.get("kind") == "guideline" else str(item.get("topic"))
+        for item in retrieved_knowledge
+    )
+    _log(f"rag hits={len(retrieved_knowledge)} sources={hit_labels}")
+
+    in_scope = _is_in_scope(message, suggested_questions, history, retrieved_knowledge)
+    return PreparedTurn(
+        message=message.strip(),
+        context=context,
+        history=history,
+        suggested_questions=suggested_questions,
+        retrieved_knowledge=retrieved_knowledge,
+        in_scope=in_scope,
+        started_at=started_at,
+    )
+
+
+def _out_of_scope(turn: PreparedTurn) -> dict[str, Any]:
+    latency_ms = int((time.perf_counter() - turn.started_at) * 1000)
+    _log(f"scope_blocked latency_ms={latency_ms}")
+    return {"reply": OUT_OF_SCOPE_RESPONSE, "suggested_questions": turn.suggested_questions, "sources": []}
+
+
+def _fallback_reply(turn: PreparedTurn) -> str:
+    return chatbot_fallback_service.generate_fallback_reply(turn.message, turn.context, turn.retrieved_knowledge)
+
+
+def _finish(turn: PreparedTurn, reply: str) -> dict[str, Any]:
+    checked_reply, sources = check_citations(reply, turn.retrieved_knowledge)
+    suggested_questions = _next_suggested_questions(checked_reply, turn.suggested_questions, turn.context)
+    if checked_reply != reply.strip():
+        _log("citations_corrected")
+    return {"reply": checked_reply, "suggested_questions": suggested_questions, "sources": sources}
+
+
+def _sse(event: str, payload: dict[str, Any]) -> str:
+    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
 def _compact_page_context(page_context: dict[str, Any]) -> dict[str, Any]:

@@ -33,7 +33,7 @@ DRUG_TERMS = (
     "simvastatin", "pravastatin", "ezetimibe", "fenofibrate", "fibrate", "pcsk", "inclisiran", "evolocumab",
     "alirocumab", "bempedoic", "niacin", "aspirin", "clopidogrel", "ticagrelor", "warfarin", "anticoagula",
     "antiplatelet", "metformin", "sglt2", "glp-1", "sulphonylurea", "sulfonylurea", "nicotine replacement",
-    "varenicline", "bupropion", "orlistat",
+    "varenicline", "bupropion", "cytisine", "nrt", "orlistat", "insulin", "dpp-4", "pioglitazone",
 )
 TREATMENT_TERMS = ("pharmacological", "pharmacotherap", "monotherapy", "combination therapy", "prescrib", "drug")
 TREATMENT_TERM_LIMIT = 2

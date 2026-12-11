@@ -685,9 +685,18 @@ class ChatbotMessageRequest(BaseModel):
     conversation_history: list[ChatbotHistoryMessage] = Field(default_factory=list, max_length=6)
 
 
+class ChatbotSource(BaseModel):
+    """A guideline the reply cites (checked against the excerpts that were retrieved)."""
+
+    name: str
+    section: str = ""
+    region: str = ""
+
+
 class ChatbotMessageResponse(BaseModel):
     reply: str
     suggested_questions: list[str]
+    sources: list[ChatbotSource] = Field(default_factory=list)
 
 
 class ReminderRequest(BaseModel):

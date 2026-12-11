@@ -3,6 +3,7 @@
 Usage (from server-api/):
     .venv/Scripts/python -m scripts.build_guideline_index                       # PDFs in app/knowledge/guidelines/
     .venv/Scripts/python -m scripts.build_guideline_index --pdf-dir "<folder with the PDFs>"
+    .venv/Scripts/python -m scripts.build_guideline_index --pdf-dir app/knowledge/guidelines --pdf-dir "<other folder>"
     .venv/Scripts/python -m scripts.build_guideline_index --pdf-dir "<folder>" --dry-run
 
 Writes app/knowledge/index/guideline_chunks.json and guideline_embeddings.npy (both gitignored:
@@ -31,19 +32,25 @@ EMBED_BATCH_SIZE = 96
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--pdf-dir", default=DEFAULT_PDF_DIR, type=Path, help="Folder containing the guideline PDFs")
+    parser.add_argument(
+        "--pdf-dir",
+        action="append",
+        type=Path,
+        help="Folder containing guideline PDFs; repeat to search several folders (default: app/knowledge/guidelines/)",
+    )
     parser.add_argument("--dry-run", action="store_true", help="Extract and report chunks without embedding")
     args = parser.parse_args()
     load_dotenv()
+    pdf_dirs = args.pdf_dir or [DEFAULT_PDF_DIR]
 
     chunks = []
     for source in GUIDELINE_SOURCES:
         if not source.include_pages and not source.table_passages:
             print(f"[todo] {source.short_name}: page ranges not set yet (app/services/guideline_sources.py)")
             continue
-        pdf_path = args.pdf_dir / source.filename
-        if not pdf_path.exists():
-            print(f"[skip] {source.filename} not found in {args.pdf_dir}")
+        pdf_path = next((folder / source.filename for folder in pdf_dirs if (folder / source.filename).exists()), None)
+        if pdf_path is None:
+            print(f"[skip] {source.filename} not found in {', '.join(str(folder) for folder in pdf_dirs)}")
             continue
         source_chunks, dropped = extract_chunks(source, pdf_path)
         print(f"[ok]   {source.short_name}: {len(source_chunks)} chunks kept, {dropped} dropped as drug content")
