@@ -3,7 +3,7 @@
 Single running plan for the FYP. Read this at the start of every session ("continue with PLAN.md") and update it at the end.
 Percentages are rough estimates of remaining work, not measurements.
 
-Last updated: 2026-12-12 · Branch: `merge-main` (not yet fast-forwarded into `dev-wy`; nothing pushed)
+Last updated: 2026-12-12 · Branch: `dev-wy` (includes the merge; 35 commits ahead of `origin/dev-wy`, not pushed)
 
 ## Overall progress: ~60%
 
@@ -30,7 +30,7 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 - [x] Re-add doctor Schedule page as `/schedule` in `ClinicianApp`
 - [x] Fix schema name clash in `server-ml/app/schemas.py` (renamed to `Framingham*`)
 - [x] Tests: server-api 374 passed, server-ml 34 passed, frontend lint/type check/build pass
-- [ ] Fast-forward `dev-wy` to `merge-main`
+- [x] Fast-forward `dev-wy` to `merge-main` (not pushed)
 - [x] Browser check with a test session: all patient, clinician (incl. `/schedule`) and admin pages render, no crashes or blank pages
 - [ ] Browser check with real logins and data (needs `main`'s migrations applied and `app_metadata.role` set)
 - [x] Squash the branch's 12 migrations into `015_patient_engagement.sql` (verified in a throwaway Postgres: same schema as the 12 originals, safe to re-run)
@@ -93,7 +93,7 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 - Clinician and admin pages could not load data in the 2026-12-12 browser check (no login service); admin shows "Demo fallback".
 
 ## Next actions
-1. Fast-forward `dev-wy` to `merge-main`.
+1. Back up the live DB, apply `main`'s 9 migrations then `015_patient_engagement.sql`, set `app_metadata.role` on test accounts.
 2. Fix the environment (stage 1), then click through the UI.
 3. Stage 2: deploy the reminder processor (smallest remaining feature).
 4. Stage 3: simulator redesign.
