@@ -125,6 +125,21 @@ export function nextOccurrence(reminder: ReminderRecord, now = Date.now()): Date
   return next && next.getTime() > now ? next : null;
 }
 
+/**
+ * The most recent occurrence at or before `now`: the reminder time itself for a one-time reminder, or the
+ * last repeat that has already come round. Null when the reminder's first time is still in the future.
+ */
+export function latestOccurrence(reminder: ReminderRecord, now = Date.now()): Date | null {
+  let latest = new Date(reminder.reminder_time);
+  if (Number.isNaN(latest.getTime()) || latest.getTime() > now) return null;
+  for (let guard = 0; guard < 5000; guard += 1) {
+    const next = nextAfter(reminder, latest);
+    if (!next || next.getTime() > now) break;
+    latest = next;
+  }
+  return latest;
+}
+
 const APPOINTMENT_OFFSETS: { pattern: RegExp; ms: number }[] = [
   { pattern: /^1 hour before/i, ms: 60 * 60 * 1000 },
   { pattern: /^1 day before/i, ms: 24 * 60 * 60 * 1000 },

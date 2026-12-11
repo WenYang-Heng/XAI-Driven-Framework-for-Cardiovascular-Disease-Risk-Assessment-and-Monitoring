@@ -1,6 +1,7 @@
 from datetime import UTC, date, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
@@ -731,9 +732,12 @@ class ReminderRequest(BaseModel):
     selected_days: list[ReminderRepeat] = Field(default_factory=list)
     email_enabled: bool = True
     notification_channel: ReminderNotificationChannel = "email"
+    # IANA name from the patient's browser, e.g. "Asia/Kuala_Lumpur": daily and weekday repeats follow local days.
+    timezone: str | None = Field(None, max_length=64)
 
     @model_validator(mode="after")
     def validate_repeat_settings(self) -> "ReminderRequest":
+        _check_timezone(self.timezone)
         if _is_before_current_minute(_parse_reminder_datetime(self.reminder_time)):
             raise ValueError("reminder_time must not be earlier than the current time")
         if self.repeat_interval != "custom":
@@ -763,9 +767,11 @@ class ReminderUpdateRequest(BaseModel):
     status: ReminderStatus | None = None
     email_enabled: bool | None = None
     notification_channel: ReminderNotificationChannel | None = None
+    timezone: str | None = Field(None, max_length=64)
 
     @model_validator(mode="after")
     def validate_reminder_time(self) -> "ReminderUpdateRequest":
+        _check_timezone(self.timezone)
         if self.reminder_time and _is_before_current_minute(_parse_reminder_datetime(self.reminder_time)):
             raise ValueError("reminder_time must not be earlier than the current time")
         return self
@@ -791,6 +797,15 @@ def _parse_reminder_datetime(value: str) -> datetime:
     if parsed.tzinfo is None:
         return parsed.replace(tzinfo=UTC)
     return parsed.astimezone(UTC)
+
+
+def _check_timezone(value: str | None) -> None:
+    if value is None:
+        return
+    try:
+        ZoneInfo(value)
+    except (ZoneInfoNotFoundError, ValueError) as error:
+        raise ValueError("timezone must be an IANA timezone name such as Asia/Kuala_Lumpur") from error
 
 
 def _is_before_current_minute(value: datetime) -> bool:
