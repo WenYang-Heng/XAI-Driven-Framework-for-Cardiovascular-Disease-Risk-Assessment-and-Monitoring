@@ -5,7 +5,7 @@ Percentages are rough estimates of remaining work, not measurements.
 
 Last updated: 2026-12-12 · Branch: `dev-wy` (includes the merge; pushed to `origin/dev-wy`)
 
-## Overall progress: ~67%
+## Overall progress: ~68%
 
 | Stage | Status | Progress |
 |---|---|---|
@@ -13,7 +13,7 @@ Last updated: 2026-12-12 · Branch: `dev-wy` (includes the merge; pushed to `ori
 | 1. Fix local environment | Done | 100% |
 | 2. Reminder notifications | In-app notifications done; email repeats fixed for local timezones; email processor not deployed | 80% |
 | 3. Lifestyle simulator on Framingham | Old version works on separate patient model; redesign not started | 40% |
-| 4. Appointments backend | Frontend done on demo data; no backend | 40% |
+| 4. Appointments backend | Phase 1 of 3 done: migration 017 applied live, Python slot engine + tests | 55% |
 | 5. Action plan accuracy | Generator works; no accuracy measure yet | 60% |
 | 6. Chatbot guideline corpus | Hybrid search + eval done; 6 PDFs missing | 85% |
 | 7. Viva preparation | Slides exist (untracked `.pptx`) | ? |
@@ -61,11 +61,17 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 - [ ] Tests for the simulator
 
 ### 4. Appointments backend
-- [ ] Supabase migration for doctors, schedules, appointments
-- [ ] `server-api/app/routers/appointments.py` + storage functions
-- [ ] Replace the 8 `// TODO: real API` branches in `frontend/src/lib/appointments/appointmentsService.ts`
-- [ ] Slot conflict check returns `409 SLOT_TAKEN`
-- [ ] Tests
+Phases: 1 schema + slot engine, 2 server-api endpoints, 3 frontend switch-over.
+- [x] Migration `017_appointments.sql` (doctor profiles, booking rules, weekly rules, exceptions, permanent patient→doctor assignment, appointments with a no-overlap constraint). Checked in PGlite: safe to re-run, 30 constraint checks pass
+- [x] Applied 017 to the live DB (2026-12-12) after read-only checks found no name clashes; verified tables, RLS, constraints, triggers, `btree_gist` 1.7 in `extensions`
+- [x] Python slot engine `services/appointment_slots.py` (port of `slots.ts`): 41 tests; 3,000 random cases give the same slots as the TypeScript
+- [ ] `routers/appointments.py` + `services/appointments.py` (Postgres / in-memory like `clinical.py`, token auth via `auth.py`); 409 `SLOT_TAKEN` from the slot re-check and SQLSTATE 23P01
+- [ ] Doctor list + one-time "Choose your doctor" for patients; default hours on a clinician's first Schedule visit
+- [ ] Reminders created/moved/deleted by server-api on book/reschedule/cancel (incl. clinic cancels)
+- [ ] Restore the hours & time-off editor (removed in `9f6f438`) as a panel on Schedule, plus a Clinic details section
+- [ ] Replace the 16 `// TODO: real API` branches (not 8) in `appointmentsService.ts`; drop `listMyPatients`; mock mode stays, default off
+- [ ] Count live reminders linked to demo appointments (`appointment:appt-%`), show before deleting
+- [ ] Endpoint tests
 
 ### 5. Action plan accuracy
 - [ ] Write down what "inaccurate" means (wrong factors / generic advice / unsafe numbers / targets not fitting)
@@ -88,6 +94,7 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 - Reminders store the browser's IANA timezone. Daily/weekly/weekday/day-interval repeats are worked out on that local clock; minute/hour intervals as elapsed time. Rows without a timezone use `REMINDER_DEFAULT_TIMEZONE` (default `Asia/Kuala_Lumpur`). Same rules in `storage.py`, the Edge Function's `schedule.ts` and the frontend's `reminderDisplay.ts`.
 - Email processor runs every 5 minutes (emails up to ~5 min late; `'* * * * *'` is an option, still within the free plan). Missed occurrences are skipped, never sent late.
 - Phone reminders: Telegram bot preferred (free); SMS (local gateway ~RM 0.10–0.13, Twilio ~USD 0.26–0.34) and WhatsApp (~RM 0.056 utility message, needs Meta approval) considered. Not started.
+- Appointments: patients choose their doctor once (permanent; admin deletes the assignment row to move them). Doctors use `main`'s clinician patient list (no separate My Patients page). Appointment reminders are managed by server-api. Weekdays 0 = Sunday as in the frontend. Doctor accounts with appointment history cannot be deleted (`on delete restrict`).
 - Branch migrations squashed into one file after `main`'s; `main`'s migrations left untouched because teammates may have applied them. Deliberate exception to "don't edit applied migrations".
 
 ## Known issues and blockers
@@ -98,16 +105,19 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 - Admin monitoring shows hard-coded demo numbers for ~10 s while the real data loads (labelled only "Loading"); should show a loading state instead of fake values.
 - In-app reminder notifications only work while the app is open in a tab (no service worker / web push). Changes made on another device appear only after the patient returns to the tab or reloads.
 - Login Enter-key fix committed (form submit runs the action; type check, lint, build pass) but not yet tried in a browser: check Enter on login, a wrong password, register and password reset.
+- 3 scheduled reminders (2 users) still point at demo appointments (`appointment:appt-%`) and keep firing; remove at the stage 4 frontend switch-over (count shown, nothing deleted yet).
 - Test clinician and patient have no data yet, so patient/assessment detail pages were not exercised.
 
 ## Next actions
-1. Browser-check the Login Enter-key fix.
-2. Click through the UI: chatbot, and generate an action plan for the test patient (needs an assessment first).
-3. Stage 2: deploy the reminder email processor.
-4. Telegram reminders ("Connect Telegram" link, webhook Edge Function, `telegram` channel), if wanted.
-5. Stage 3: simulator redesign.
+1. Stage 4 phase 2: server-api appointment endpoints.
+2. Browser-check the Login Enter-key fix.
+3. Click through the UI: chatbot, and generate an action plan for the test patient (needs an assessment first).
+4. Stage 2: deploy the reminder email processor.
+5. Telegram reminders ("Connect Telegram" link, webhook Edge Function, `telegram` channel), if wanted.
+6. Stage 3: simulator redesign.
 
 ## Session log
 - 2026-12-12: Recovered context, committed pending chatbot/UI work, merged `main` on `merge-main`, verified with tests and a smoke run. Created this plan. Browser check of all pages: no crashes; found the issues listed above; Supabase project domain no longer resolves.
 - 2026-12-12 (later): Built in-app reminder notifications (stage 2), removed polling, browser-tested end to end; fixed weekday/daily email repeats to follow the patient's timezone (migration 016 applied live).
 - 2026-12-12 (later): Compared reminder channels (Edge Function free; SMS/WhatsApp/Telegram costs). Fixed repeats falling behind / sending backlogs after a pause.
+- 2026-12-12 (later): Stage 4 planned (assignment, editor, reminders, scope); phase 1 done: migration 017 (applied live after read-only checks), Python slot engine matching `slots.ts`, 41 tests (server-api 439 passed).
