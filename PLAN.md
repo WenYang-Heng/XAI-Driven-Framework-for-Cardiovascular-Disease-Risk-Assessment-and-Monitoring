@@ -99,11 +99,11 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 - Action plan "Tailor your plan" dialog looked clipped on the left at step 5 (1440px wide); not yet confirmed by hand.
 - Admin monitoring shows hard-coded demo numbers for ~10 s while the real data loads (labelled only "Loading"); should show a loading state instead of fake values.
 - In-app reminder notifications only work while the app is open in a tab (no service worker / web push). Changes made on another device appear only after the patient returns to the tab or reloads.
-- Login form ignores the Enter key: fix written in `AuthPage.tsx` (uncommitted, not yet verified).
+- Login Enter-key fix committed (form submit runs the action; type check, lint, build pass) but not yet tried in a browser: check Enter on login, a wrong password, register and password reset.
 - Test clinician and patient have no data yet, so patient/assessment detail pages were not exercised.
 
 ## Next actions
-1. Commit the repeat fix and the Login Enter-key fix (`AuthPage.tsx`, not yet lint/build/browser checked); push `dev-wy`.
+1. Browser-check the Login Enter-key fix; push `dev-wy`.
 2. Fix the environment (stage 1), then click through the UI.
 3. Stage 2: deploy the reminder email processor.
 4. Telegram reminders ("Connect Telegram" link, webhook Edge Function, `telegram` channel), if wanted.

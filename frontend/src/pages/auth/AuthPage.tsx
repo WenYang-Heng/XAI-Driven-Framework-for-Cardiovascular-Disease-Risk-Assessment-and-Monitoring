@@ -108,7 +108,50 @@ export function AuthPage({
               />
 
 
-              <form className="mt-7 space-y-5" onSubmit={(event) => event.preventDefault()}>
+              {/* Submitting the form (Login button or Enter in any field) runs the current mode's action. */}
+              <form
+                className="mt-7 space-y-5"
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  if (isLoading) return;
+                  setIsLoading(true);
+                  setError(null);
+                  setNotice(null);
+                  try {
+                    const result = await authenticate({
+                      mode,
+                      fullName,
+                      email,
+                      password,
+                      confirmPassword,
+                    });
+                    if (result.status === "reset_email_sent") {
+                      setNotice(result.message);
+                      return;
+                    }
+                    if (result.status === "password_updated") {
+                      setNotice(result.message);
+                      setPassword("");
+                      setConfirmPassword("");
+                      setMode("login");
+                      onPasswordResetComplete?.();
+                      return;
+                    }
+                    if (result.status === "confirmation_required") {
+                      setNotice(result.message);
+                      setMode("login");
+                      setPassword("");
+                      setConfirmPassword("");
+                      return;
+                    }
+                    onAuthenticated?.(result.user.role, result.user);
+                  } catch (authError) {
+                    setError(authError instanceof Error ? authError.message : "Authentication failed.");
+                  } finally {
+                    setIsLoading(false);
+                  }
+                }}
+              >
                 {isRegister ? (
                   <AuthField
                     label="Full name"
@@ -185,49 +228,7 @@ export function AuthPage({
                   </p>
                 ) : null}
 
-                <Button
-                  className="mt-2 w-full"
-                  type="button"
-                  disabled={isLoading}
-                  onClick={async () => {
-                    setIsLoading(true);
-                    setError(null);
-                    setNotice(null);
-                    try {
-                      const result = await authenticate({
-                        mode,
-                        fullName,
-                        email,
-                        password,
-                        confirmPassword,
-                      });
-                      if (result.status === "reset_email_sent") {
-                        setNotice(result.message);
-                        return;
-                      }
-                      if (result.status === "password_updated") {
-                        setNotice(result.message);
-                        setPassword("");
-                        setConfirmPassword("");
-                        setMode("login");
-                        onPasswordResetComplete?.();
-                        return;
-                      }
-                      if (result.status === "confirmation_required") {
-                        setNotice(result.message);
-                        setMode("login");
-                        setPassword("");
-                        setConfirmPassword("");
-                        return;
-                      }
-                      onAuthenticated?.(result.user.role, result.user);
-                    } catch (authError) {
-                      setError(authError instanceof Error ? authError.message : "Authentication failed.");
-                    } finally {
-                      setIsLoading(false);
-                    }
-                  }}
-                >
+                <Button className="mt-2 w-full" type="submit" disabled={isLoading}>
                   {isLoading ? "Working..." : pageCopy.buttonLabel}
                   <ArrowRight className="h-4 w-4" />
                 </Button>
