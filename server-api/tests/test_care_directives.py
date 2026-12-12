@@ -234,7 +234,10 @@ def test_plan_follows_diet_tags_and_snapshots_the_directive(client, patient, ass
     snapshot = plan["generation_metadata"]["care_directive"]
     assert snapshot["doctor_id"] == DOCTOR and snapshot["clinical_diet_tags"] == ["high_potassium"]
     assert snapshot["doctor_note"] == "Keep it simple."
-    assert plan["review"] == {"status": "not_reviewed", "modified_since_review": False, "requested_at": None, "flags": []}
+    assert {key: plan["review"][key] for key in ("status", "modified_since_review", "requested_at", "flags")} == {
+        "status": "not_reviewed", "modified_since_review": False, "requested_at": None, "flags": [],
+    }
+    assert plan["review"]["doctor_note"] == "Keep it simple." and plan["review"]["reviewed_at"] is None
     assert all(entry["source"] == "template" and entry["locked"] is False for entry in plan["items"])
 
 

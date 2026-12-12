@@ -679,6 +679,8 @@ class ActionPlanItemPayload(BaseModel):
     template_id: str | None = None
     # Who wrote the text: the AI, a vetted template, or the patient's doctor (stored in action_items.source).
     source: Literal["ai", "template", "doctor"] = "ai"
+    # Doctor items are locked: the patient can't swap or remove them and they carry over when the plan is regenerated.
+    locked: bool = False
     # Guideline passages the item is based on: {source_name, page, section}. Kept in the plan's
     # generation_metadata (action_items has no column for it) and re-attached when the plan is read.
     guideline_sources: list[dict[str, Any]] = Field(default_factory=list)
@@ -687,8 +689,60 @@ class ActionPlanItemPayload(BaseModel):
 class ActionPlanPayload(BaseModel):
     title: str
     summary: str
-    items: list[ActionPlanItemPayload] = Field(..., min_length=2, max_length=6)
+    # The AI writes at most 6 (its schema); locked doctor items carried over may add a few more.
+    items: list[ActionPlanItemPayload] = Field(..., min_length=2, max_length=10)
     disclaimer: str
+
+
+# ---------- Clinician review of action plans (stage 5) ----------
+
+ReviewReasonCode = Literal["wrong_factor", "wrong_number", "unsafe", "doesnt_fit", "too_generic"]
+ReviewStatus = Literal["reviewed", "reviewed_with_changes", "please_book_visit"]
+
+
+class DoctorGoalInput(BaseModel):
+    target: str = Field(..., min_length=1, max_length=80)
+    sessions_per_week: int = Field(1, ge=1, le=7)
+    suggested_days: list[Weekday] = Field(default_factory=list, max_length=7)
+
+
+class DoctorItemFields(BaseModel):
+    """An action's text and goal as a doctor writes it. On edit, fields left out keep their current value."""
+
+    title: str | None = Field(None, min_length=1, max_length=120)
+    reason: str | None = Field(None, max_length=600)
+    next_step: str | None = Field(None, min_length=1, max_length=300)
+    barrier_plan: str | None = Field(None, max_length=300)
+    measure: str | None = Field(None, max_length=120)
+    timeframe: str | None = Field(None, max_length=60)
+    specific_examples: list[str] | None = Field(None, max_length=4)
+    priority: ActionPriority | None = None
+    difficulty: ActionDifficulty | None = None
+    pillar: Literal["exercise", "diet", "habits"] | None = None
+    factor_key: str | None = Field(None, max_length=40)
+    goal: DoctorGoalInput | None = None
+
+
+class DoctorFeedback(BaseModel):
+    """Why the doctor changed the plan: the accuracy dataset (action_item_feedback)."""
+
+    reason_codes: list[ReviewReasonCode] = Field(default_factory=list, max_length=5)
+    comment: str | None = Field(None, max_length=1000)
+
+
+class DoctorItemCreate(DoctorItemFields, DoctorFeedback):
+    title: str = Field(..., min_length=1, max_length=120)
+    next_step: str = Field(..., min_length=1, max_length=300)
+    pillar: Literal["exercise", "diet", "habits"]
+
+
+class DoctorItemUpdate(DoctorItemFields, DoctorFeedback):
+    pass
+
+
+class PlanReviewRequest(BaseModel):
+    status: ReviewStatus
+    note_to_patient: str | None = Field(None, max_length=1000)
 
 
 class ActionPlanGenerateResponse(BaseModel):

@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
-from app.services import auth, storage  # noqa: E402
+from app.services import appointments, auth, storage  # noqa: E402
 
 USER = "00000000-0000-0000-0000-00000000abcd"
 
@@ -53,10 +53,15 @@ DEFAULT_INPUT = {"systolic_bp": 145, "diastolic_bp": 92, "smoking_status": "yes"
 
 
 @pytest.fixture(autouse=True)
-def in_memory_storage(monkeypatch):
+def in_memory_storage(monkeypatch, request):
     monkeypatch.setattr(storage, "database_enabled", lambda: False)
     monkeypatch.setattr(storage, "_supabase_enabled", lambda: False)
-    for rows in (storage._action_plans, storage._action_items):
+    if request.module.__name__ != "tests.test_appointments_api":
+        # app.main loads .env, so the appointments service would otherwise see DATABASE_URL and use the real
+        # database. Its own tests manage this themselves (and can run against a test Postgres).
+        monkeypatch.setattr(appointments, "database_enabled", lambda: False)
+        appointments.reset_memory()
+    for rows in (storage._action_plans, storage._action_items, storage._plan_reviews, storage._item_feedback):
         rows.clear()
     storage._care_directives.clear()
     yield

@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 from app.models import ActionPlanGenerateRequest, ActionPlanItemRequest
 from app.services import action_plan_service
-from app.services.action_plan_service import ActionPlanConflict, ActionPlanNotFound
+from app.services.action_plan_service import ActionPlanConflict, ActionPlanForbidden, ActionPlanNotFound
 from app.services.auth import Session
 
 
@@ -54,6 +54,8 @@ async def swap_action_item(
         action_plan = await action_plan_service.swap_action_item(action_plan_id, action_item_id, user_id)
     except ActionPlanNotFound as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
+    except ActionPlanForbidden as error:
+        raise HTTPException(status_code=403, detail=str(error)) from error
     except ActionPlanConflict as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     except RuntimeError as error:
@@ -65,6 +67,20 @@ async def swap_action_item(
 def remove_action_item(action_plan_id: str, action_item_id: str, actor: Session, user_id: str | None = Query(None)) -> dict:
     try:
         action_plan = action_plan_service.remove_action_item(action_plan_id, action_item_id, actor.own_id(user_id))
+    except ActionPlanNotFound as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except ActionPlanForbidden as error:
+        raise HTTPException(status_code=403, detail=str(error)) from error
+    except ActionPlanConflict as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {"action_plan": action_plan}
+
+
+@router.post("/{action_plan_id}/request-review")
+def request_review(action_plan_id: str, actor: Session) -> dict:
+    """"Ask my doctor to review": queues the plan for the patient's doctor (assigning one if needed). Idempotent."""
+    try:
+        action_plan = action_plan_service.request_review(action_plan_id, actor.id)
     except ActionPlanNotFound as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except ActionPlanConflict as error:

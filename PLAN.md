@@ -5,7 +5,7 @@ Percentages are rough estimates of remaining work, not measurements.
 
 Last updated: 2026-12-12 · Branch: `dev-wy` (includes the merge; pushed to `origin/dev-wy`)
 
-## Overall progress: ~72%
+## Overall progress: ~74%
 
 | Stage | Status | Progress |
 |---|---|---|
@@ -14,7 +14,7 @@ Last updated: 2026-12-12 · Branch: `dev-wy` (includes the merge; pushed to `ori
 | 2. Reminder notifications | In-app notifications done; email repeats fixed for local timezones; email processor not deployed | 80% |
 | 3. Lifestyle simulator on Framingham | Old version works on separate patient model; redesign not started | 40% |
 | 4. Appointments backend | Phases 1–3 coded: frontend on the real API (mock off by default), legacy demo reminders deleted; manual browser check and hours-editor UI pending | 90% |
-| 5. Action plan accuracy (clinician review) | Phase 1 (backend core) done and tested; migration 018 applied live; phases 2–4 pending | 35% |
+| 5. Action plan accuracy (clinician review) | Phases 1–2 (backend) done and tested; migration 018 applied live; phase 3 (UI) and 4 (eval) pending | 55% |
 | 6. Chatbot guideline corpus | Hybrid search + eval done; 6 PDFs missing | 85% |
 | 7. Viva preparation | Slides exist (untracked `.pptx`) | ? |
 
@@ -82,7 +82,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - [x] Phase 1: migration `018_action_plan_review.sql` (directives, reviews, item feedback, item source/locked, plan review state). Checked in PGlite: re-runnable, constraints reject bad values, backfill marks old template plans. Applied to the live DB 2026-12-12 after read-only checks (no name clashes; 30 plans / 89 items kept, 2 items backfilled as `template`)
 - [x] Phase 1: token auth on `/api/action-plans` (identity from the token; a sent user_id must match, else 403); frontend sends the session token. Type check, lint, build pass
 - [x] Phase 1: standing instructions in `build_constraints`, acute override (BP ≥ 180/110, unacknowledged "yes" answers → clearance suspended, plan queued for review), clinical diet tags + doctor foods blocked in every pillar (AI checks and templates), salt substitutes always blocked, doctor follow-up timing, topic include/exclude, directive snapshot in plan metadata. 30 tests in `test_care_directives.py`; server-api 518 passed; offline eval 0 violations
-- [ ] Phase 2: clinician review/edit/directive endpoints, locked items carried over, review snapshot, "Ask my doctor to review"
+- [x] Phase 2: clinician endpoints (queue: urgent → high risk → oldest; detail; review with snapshot; add/edit/remove items with reason codes; standing instructions with PAR-Q acknowledgement), locked doctor items (no patient swap/remove; carried over on regeneration, kept under "Start small", dropped only while exercise is off), `modified_since_review`, idempotent "Ask my doctor to review" with auto-assignment. Phase 1 edge cases locked down (clearance "none" + new "yes" stays off; a pillar whose templates all break the doctor's food limits gets a neutral item). 19 tests in `test_clinician_review.py`; server-api 537 passed; offline eval 0 violations; new SQL checked against the live schema with EXPLAIN (read-only)
 - [ ] Phase 3: ClinicianApp review queue + review screen; patient draft label, doctor note, locked cards, limits text
 - [ ] Phase 4: eval set (~15 profiles, must/must-not rules), baseline vs + directives vs + fixes, reason-code counts
 
@@ -119,7 +119,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - Test clinician and patient have no data yet, so patient/assessment detail pages were not exercised.
 
 ## Next actions
-1. Stage 5: click through plan generation in the browser (checks token auth + migration 018 live); then phase 2 (clinician review/edit/directive endpoints, locked items, "Ask my doctor to review").
+1. Stage 5: review phase 2; then phase 3 (ClinicianApp review queue + review screen; patient draft label, doctor note, locked cards, "Ask my doctor"). Click through plan generation in the browser.
 2. Stage 4: manual browser check of the real appointments flow; restore the hours & time-off editor UI.
 3. Browser-check the Login Enter-key fix.
 4. Click through the UI: chatbot, and generate an action plan for the test patient (needs an assessment first; also checks the token auth change).
@@ -135,3 +135,4 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-12 (later): Stage 4 phase 2: appointment endpoints with token auth, auto-assignment, server-side reminders, editor endpoints; 49 tests (memory + Postgres via PGlite).
 - 2026-12-12 (later): Stage 4 phase 3: frontend switched to the appointments API, client-side reminder calls removed, mock mode off by default; doctor schedule range raised to 400 days (server-api 488 passed). Legacy demo reminders counted, then deleted (4) after approval.
 - 2026-12-12 (later): Stage 5 redefined as clinician review of action plans (design in `docs/action-plan-clinician-review.md`). Phase 1 done: migration 018 (applied live after read-only checks), token auth on action plans, standing instructions with acute safety overrides and clinical diet tags; 30 new tests (server-api 518 passed).
+- 2026-12-12 (later): Stage 5 phase 2: clinician review/edit/directive endpoints, locked doctor items with carry-over, "Ask my doctor to review"; phase 1 edge cases tested; 19 new tests (server-api 537 passed).

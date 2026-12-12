@@ -34,6 +34,10 @@ class ActionPlanConflict(ValueError):
     pass
 
 
+class ActionPlanForbidden(ValueError):
+    """The patient may not change this item (it is locked by their doctor)."""
+
+
 def get_action_plan_for_assessment(assessment_id: str, user_id: str) -> dict[str, Any] | None:
     plan = storage.get_action_plan_for_assessment(assessment_id, user_id)
     return _decorate(plan) if plan else None
@@ -58,6 +62,9 @@ async def generate_action_plan(
     directive, directive_row = action_plan_directives.load_directive(user_id)
     assessment_input = _with_doctor_follow_up(assessment_input, directive)
     constraints = _constraints_for(assessment, assessment_input, preferences, directive)
+    # The doctor's locked items carry over from the previous plan for this assessment.
+    previous = storage.get_action_plan_for_assessment(assessment_id, user_id)
+    carried = [_carry_over(item) for item in _decorate(previous, with_review=False)["items"] if item.get("locked")] if previous else []
     generated_by = "ai_assisted"
     ai_model: str | None = action_plan_ai_service.action_plan_model()
     metadata: dict[str, Any] = {
@@ -94,7 +101,7 @@ async def generate_action_plan(
         quality = {"checked": True, "method": "vetted_templates", "auto_fixed": 0, "replaced": []}
     metadata["quality"] = quality
 
-    normalised_plan = _normalise_plan(plan, assessment, assessment_input, preferences, constraints).model_dump()
+    normalised_plan = _normalise_plan(plan, assessment, assessment_input, preferences, constraints, carried).model_dump()
     extras = [_pop_extras(item, _session_cap(item, preferences, constraints)) for item in normalised_plan["items"]]
 
     saved = await storage.save_action_plan(
@@ -120,6 +127,7 @@ async def generate_action_plan(
 async def swap_action_item(action_plan_id: str, action_item_id: str, user_id: str) -> dict[str, Any]:
     """Replace one item with an AI-written alternative for the same risk factor, checked for safety."""
     plan, item = _plan_and_item(action_plan_id, action_item_id, user_id)
+    _check_unlocked(item)
     bundle = storage.get_patient_assessment_with_input(plan.get("assessment_id"), user_id)
     if not bundle:
         raise ActionPlanNotFound("The assessment for this plan no longer exists")
@@ -168,11 +176,13 @@ async def swap_action_item(action_plan_id: str, action_item_id: str, user_id: st
     item_meta[action_item_id] = {**extras, "factor_key": current["factor_key"], "pillar": current["pillar"]}
     metadata["item_meta"] = item_meta
     storage.update_action_plan_metadata(action_plan_id, metadata)
+    _mark_modified_since_review(plan)
     return _decorate(storage.get_action_plan(action_plan_id, user_id) or plan)
 
 
 def remove_action_item(action_plan_id: str, action_item_id: str, user_id: str) -> dict[str, Any]:
-    plan, _ = _plan_and_item(action_plan_id, action_item_id, user_id)
+    plan, item = _plan_and_item(action_plan_id, action_item_id, user_id)
+    _check_unlocked(item)
     if len(plan["items"]) <= 1:
         raise ActionPlanConflict("A plan needs at least one action. Swap it instead, or generate a new plan.")
     pillars = {str(item.get("action_item_id")): _item_pillar(plan, item) for item in plan["items"]}
@@ -187,7 +197,65 @@ def remove_action_item(action_plan_id: str, action_item_id: str, user_id: str) -
     metadata["item_meta"] = item_meta
     metadata.pop("item_sources", None)  # positional citations would now be misaligned
     storage.update_action_plan_metadata(action_plan_id, metadata)
+    _mark_modified_since_review(plan)
     return _decorate(storage.get_action_plan(action_plan_id, user_id) or plan)
+
+
+def request_review(action_plan_id: str, user_id: str) -> dict[str, Any]:
+    """"Ask my doctor to review": queue this plan for the patient's doctor (assigning one if needed).
+
+    Idempotent: a plan already waiting keeps its first request time; a reviewed plan is queued again only if the
+    patient changed it since the review.
+    """
+    from app.services import appointments
+
+    plan = storage.get_action_plan(action_plan_id, user_id)
+    if not plan:
+        raise ActionPlanNotFound("Action plan not found")
+    try:
+        appointments.assign_doctor(user_id)
+    except appointments.AppointmentError as error:
+        raise ActionPlanConflict(error.message) from error
+    status = plan.get("review_status") or "not_reviewed"
+    waiting = status == "not_reviewed" and plan.get("review_requested_at")
+    reviewed_unchanged = status != "not_reviewed" and not plan.get("modified_since_review")
+    if not waiting and not reviewed_unchanged:
+        storage.set_plan_review_state(action_plan_id, {"review_status": "not_reviewed"})
+        storage.request_plan_review(action_plan_id, ["patient_request"])
+    return _decorate(storage.get_action_plan(action_plan_id, user_id) or plan)
+
+
+def _check_unlocked(item: dict[str, Any]) -> None:
+    if item.get("locked"):
+        raise ActionPlanForbidden("Your doctor set this action, so it can't be swapped or removed. Ask your doctor about changing it.")
+
+
+def _mark_modified_since_review(plan: dict[str, Any]) -> None:
+    """A patient change after a review: keep the review (and its snapshot), flag the plan as changed since."""
+    if (plan.get("review_status") or "not_reviewed") != "not_reviewed" and not plan.get("modified_since_review"):
+        storage.set_plan_review_state(plan["action_plan_id"], {"modified_since_review": True})
+
+
+def _carry_over(item: dict[str, Any]) -> dict[str, Any]:
+    """A decorated locked doctor item as an item payload for the new plan (same text, goal and pillar)."""
+    goal = item.get("goal") or {}
+    fields = ("title", "priority", "factor", "difficulty", "reason", "timeframe", "next_step", "barrier_plan", "measure")
+    return {
+        **{field: item.get(field) or "" for field in fields},
+        "priority": item.get("priority") or "medium",
+        "difficulty": item.get("difficulty") or "easy",
+        "specific_examples": list(item.get("specific_examples") or []),
+        "status": "not_started",
+        "factor_key": item.get("factor_key") or "general",
+        "pillar": item.get("pillar") or "habits",
+        "target": goal.get("target") or item.get("title") or "",
+        "sessions_per_week": int(goal.get("sessions_per_week") or 1),
+        "suggested_days": list(goal.get("suggested_days") or []),
+        "helps_with": list(item.get("helps_with") or []),
+        "guideline_sources": [],
+        "source": "doctor",
+        "locked": True,
+    }
 
 
 def _quality_review(
@@ -287,8 +355,8 @@ def _pop_extras(item: dict[str, Any], session_cap: int = 7) -> dict[str, Any]:
 
 def _session_cap(item: dict[str, Any], preferences: dict[str, Any] | None, constraints: PlanConstraints | None) -> int:
     """At most 3 sessions when starting small; exercise also within the plan's exercise cap."""
-    if item.get("template_id") == action_plan_fallback_service.MEDICINE_TEMPLATE_ID:
-        return 7  # medicines are taken as prescribed, never "start small"
+    if item.get("template_id") == action_plan_fallback_service.MEDICINE_TEMPLATE_ID or item.get("locked"):
+        return 7  # medicines are taken as prescribed, and the doctor's own items keep their schedule
     cap = 3 if (preferences or {}).get("readiness") == "start_small" else 7
     if constraints is not None and item.get("pillar") == "exercise":
         cap = min(cap, constraints.exercise.max_sessions_per_week)
@@ -397,8 +465,8 @@ def _item_meta(plan: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {}
 
 
-def _decorate(plan: dict[str, Any]) -> dict[str, Any]:
-    """Attach each item's citations, pillar, SHAP driver and goal."""
+def _decorate(plan: dict[str, Any], with_review: bool = True) -> dict[str, Any]:
+    """Attach each item's citations, pillar, SHAP driver and goal, and the plan's review state."""
     metadata = plan.get("generation_metadata") or {}
     metadata = metadata if isinstance(metadata, dict) else {}
     drivers = metadata.get("drivers") or {}
@@ -433,15 +501,34 @@ def _decorate(plan: dict[str, Any]) -> dict[str, Any]:
         "preferences": _saved_preferences(metadata),
         "quality": metadata.get("quality"),
         "constraints": constraints,
-        "review": {
-            "status": plan.get("review_status") or "not_reviewed",
-            "modified_since_review": bool(plan.get("modified_since_review")),
-            "requested_at": plan.get("review_requested_at"),
-            "flags": list(plan.get("review_flags") or []),
-        },
+        "review": _review_state(plan, metadata, with_review),
         "reminders_by_default": _reminders_by_default(_saved_preferences(metadata)),
         "reassessment": _reassessment(plan, metadata),
         "generation": {key: metadata.get(key) for key in ("prompt_version", "ai_model", "temperature")},
+    }
+
+
+def _review_state(plan: dict[str, Any], metadata: dict[str, Any], with_review: bool) -> dict[str, Any]:
+    """Where the plan is in the doctor's review, the latest review's note, and the doctor's standing note."""
+    doctor_limits = (metadata.get("constraints") or {}).get("doctor") or {}
+    directive = metadata.get("care_directive") or {}
+    latest = storage.latest_plan_review(str(plan["action_plan_id"])) if with_review and plan.get("action_plan_id") else None
+    reviewer = None
+    if latest:
+        from app.services import appointments
+
+        reviewer = appointments.doctor_display_name(str(latest["doctor_id"]))
+    return {
+        "status": plan.get("review_status") or "not_reviewed",
+        "modified_since_review": bool(plan.get("modified_since_review")),
+        "requested_at": plan.get("review_requested_at"),
+        "flags": list(plan.get("review_flags") or []),
+        "reviewed_at": latest.get("reviewed_at") if latest else None,
+        "reviewed_by": reviewer,
+        "note_to_patient": latest.get("note_to_patient") if latest else None,
+        # The doctor's standing note and whether an acute rule set their exercise clearance aside (this plan).
+        "doctor_note": directive.get("doctor_note"),
+        "clearance_suspended": bool(doctor_limits.get("clearance_suspended")),
     }
 
 
@@ -482,12 +569,15 @@ def _normalise_plan(
     assessment_input: dict[str, Any],
     preferences: dict[str, Any] | None,
     constraints: PlanConstraints | None = None,
+    carried: list[dict[str, Any]] | None = None,
 ) -> ActionPlanPayload:
+    """`carried`: the doctor's locked items from the previous plan; always kept, as written."""
     items = []
     for item in plan.items[:6]:
         payload = item.model_dump()
         payload["specific_examples"] = [example for example in payload["specific_examples"] if example.strip()][:4]
         payload["status"] = payload.get("status") or "not_started"
+        payload["locked"] = False  # only the doctor locks items
         items.append(payload)
 
     factors = without_excluded(ordered_factors(assessment, assessment_input), constraints)
@@ -526,6 +616,8 @@ def _normalise_plan(
             )
     # The doctor's diet limits and the salt-substitute rule also apply to vetted templates.
     items = [guarded for item in items if (guarded := action_plan_quality.clinical_guard(item, constraints)) is not None]
+    # The doctor's own items go first (they win a duplicate title) and skip the checks above: the doctor wrote them.
+    items = [dict(item) for item in carried or []] + items
 
     def top_up(pillar: Pillar) -> dict[str, Any] | None:
         """Fill an empty pillar: the most important flagged factor with a template for it, else prevention."""
@@ -539,7 +631,13 @@ def _normalise_plan(
                     if guarded is not None:
                         return guarded
         prevention = action_plan_fallback_service.fallback_item_for("general", pillar, assessment, assessment_input, preferences, constraints)
-        return action_plan_quality.clinical_guard(prevention, constraints)
+        guarded = action_plan_quality.clinical_guard(prevention, constraints)
+        if guarded is None:
+            # The doctor's food limits block every template for this pillar: a neutral item that names no food.
+            guarded = action_plan_quality.clinical_guard(
+                action_plan_fallback_service.last_resort_item(pillar, preferences, constraints), constraints
+            )
+        return guarded
 
     # Every pillar covered; start small = one per pillar; otherwise up to 6; ordered by priority.
     composed = compose_plan(
@@ -552,7 +650,7 @@ def _normalise_plan(
         closed_pillars={"exercise"} if exercise_off else set(),
     )
     if "activity_safety" in required:
-        _ensure_activity_question(composed)
+        _ensure_activity_question([item for item in composed if not item.get("locked")])
     action_plan_fallback_service.cover_barriers(composed, constraints)
 
     return ActionPlanPayload(

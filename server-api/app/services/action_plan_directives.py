@@ -11,7 +11,7 @@ from typing import Any, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from app.services import storage
+from app.services import appointments, storage
 
 ExerciseClearance = Literal["moderate", "light", "none"]
 SAFETY_TOPICS = ("high_risk", "bp_urgent", "activity_safety", "medicine_adherence")
@@ -114,7 +114,7 @@ def snapshot(row: dict[str, Any] | None) -> dict[str, Any] | None:
 
 def ensure_assigned_doctor(doctor_id: str, patient_id: str) -> None:
     """403 unless `doctor_id` is the patient's assigned doctor (doctor_patient_assignments)."""
-    if not doctor_id or storage.assigned_doctor_id(patient_id) != doctor_id:
+    if not doctor_id or appointments.assigned_doctor_id(patient_id) != doctor_id:
         raise HTTPException(403, "You are not this patient's assigned doctor.")
 
 
