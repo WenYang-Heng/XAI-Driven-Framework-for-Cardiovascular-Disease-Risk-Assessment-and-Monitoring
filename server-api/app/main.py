@@ -11,6 +11,7 @@ from app.services.clinical import NotFoundError
 from app.routers import (  # noqa: E402
     action_plans,
     admin,
+    appointments,
     batch,
     chatbot,
     clinician,
@@ -52,6 +53,7 @@ app.include_router(patient_assessments.router)
 app.include_router(patients.router)
 app.include_router(reminders.router)
 app.include_router(clinician.router)
+app.include_router(appointments.router)
 
 
 @app.get("/")

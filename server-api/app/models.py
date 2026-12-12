@@ -3,7 +3,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 
 # Models a stored result or a metrics report can name. "fasterrisk" (the FasterRisk score card) is kept in
@@ -929,3 +929,116 @@ class EnteredInErrorRequest(BaseModel):
 class DefaultModelRequest(BaseModel):
     admin_id: UUID | None = None
     model_name: ClinicalModelName
+
+
+# =========================
+# APPOINTMENTS
+# =========================
+# Field names follow frontend/src/lib/appointments/types.ts. Bodies never carry a user id: the signed-in account
+# comes from the bearer token, and unknown fields (e.g. user_id, patient_name) are rejected.
+
+ClockTime = Annotated[str, StringConstraints(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
+AppointmentReminderOffset = Literal["day", "hour"]
+ClinicAppointmentStatus = Literal["completed", "cancelled", "no_show"]
+
+
+class _AppointmentBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+def _check_time_range(start: str | None, end: str | None) -> None:
+    if start is not None and end is not None and start >= end:
+        raise ValueError("Each time range needs a start time before its end time.")
+
+
+class AppointmentBookRequest(_AppointmentBody):
+    starts_at: AwareDatetime
+    reason: str = Field(..., min_length=1, max_length=500)
+    patient_notes: str | None = Field(None, max_length=2000)
+    reminder_offsets: list[AppointmentReminderOffset] = Field(default_factory=list, max_length=2)
+    email: bool = False
+    # Browser IANA timezone: reminder text shows the patient's local time.
+    timezone: str | None = Field(None, max_length=64)
+
+    @model_validator(mode="after")
+    def validate_timezone(self) -> "AppointmentBookRequest":
+        _check_timezone(self.timezone)
+        return self
+
+
+class AppointmentRescheduleRequest(_AppointmentBody):
+    starts_at: AwareDatetime
+    timezone: str | None = Field(None, max_length=64)
+
+    @model_validator(mode="after")
+    def validate_timezone(self) -> "AppointmentRescheduleRequest":
+        _check_timezone(self.timezone)
+        return self
+
+
+class AppointmentCancelRequest(_AppointmentBody):
+    reason: str = Field("", max_length=300)
+
+
+class AppointmentUpdateRequest(_AppointmentBody):
+    status: ClinicAppointmentStatus | None = None
+    doctor_notes: str | None = Field(None, max_length=2000)
+
+
+class DoctorProfileUpdateRequest(_AppointmentBody):
+    specialty: str = Field(..., max_length=120)
+    clinic_name: str = Field(..., max_length=200)
+    clinic_address: str = Field(..., max_length=400)
+    timezone: str = Field(..., min_length=1, max_length=64)
+    accepting_new_patients: bool
+
+    @model_validator(mode="after")
+    def validate_timezone(self) -> "DoctorProfileUpdateRequest":
+        _check_timezone(self.timezone)
+        return self
+
+
+class ScheduleSettingsInput(_AppointmentBody):
+    slot_minutes: int = Field(..., ge=10, le=120)
+    buffer_minutes: int = Field(..., ge=0, le=60)
+    min_notice_minutes: int = Field(..., ge=0, le=10_080)
+    booking_window_days: int = Field(..., ge=1, le=365)
+    cancel_cutoff_hours: int = Field(..., ge=0, le=168)
+
+
+class AvailabilityRuleInput(_AppointmentBody):
+    weekday: int = Field(..., ge=0, le=6)  # 0 = Sunday, as in JavaScript Date#getDay
+    start_time: ClockTime
+    end_time: ClockTime
+
+    @model_validator(mode="after")
+    def validate_range(self) -> "AvailabilityRuleInput":
+        _check_time_range(self.start_time, self.end_time)
+        return self
+
+
+class AvailabilitySaveRequest(_AppointmentBody):
+    settings: ScheduleSettingsInput
+    rules: list[AvailabilityRuleInput] = Field(..., max_length=70)
+
+
+class AvailabilityExceptionInput(_AppointmentBody):
+    date: date
+    kind: Literal["unavailable", "extra"]
+    start_time: ClockTime | None = None
+    end_time: ClockTime | None = None
+    note: str | None = Field(None, max_length=300)
+
+    @model_validator(mode="after")
+    def validate_times(self) -> "AvailabilityExceptionInput":
+        if (self.start_time is None) != (self.end_time is None):
+            raise ValueError("Give both a start and an end time, or neither for a whole day.")
+        if self.kind == "extra" and self.start_time is None:
+            raise ValueError("Extra hours need a start and an end time.")
+        _check_time_range(self.start_time, self.end_time)
+        return self
+
+
+class AvailabilityPreviewRequest(_AppointmentBody):
+    rules: list[AvailabilityRuleInput] | None = Field(None, max_length=70)
+    exceptions: list[AvailabilityExceptionInput] | None = Field(None, max_length=200)
