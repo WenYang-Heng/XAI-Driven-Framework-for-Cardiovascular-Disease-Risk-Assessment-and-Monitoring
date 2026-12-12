@@ -86,6 +86,58 @@ Applied in `build_constraints` (`action_plan_constraints.py`), most important fi
 - **Before any review:** patients see the plan straight away, labelled "Draft · Not yet reviewed by a doctor".
   "Ask my doctor to review" is idempotent and assigns a doctor first if the patient has none (same rule as booking).
 
+## Phase 2 behaviour (implemented)
+
+**Endpoints:**
+- **Patient**
+  - `POST /api/action-plans/{id}/request-review`
+  - The plan response gains `review` (status, `reviewed_by`, `reviewed_at`, `note_to_patient`, `doctor_note`, `modified_since_review`, `clearance_suspended`), and each item gains `source` and `locked`.
+- **Clinician** (`routers/clinician_action_plans.py`)
+  - `GET /api/clinician/action-plans?status=`
+  - `GET /api/clinician/action-plans/{id}`
+  - `POST /api/clinician/action-plans/{id}/review`
+  - `POST`, `PATCH` and `DELETE /api/clinician/action-plans/{id}/items[/{item_id}]`. For removals, reason codes go in the query string.
+  - `GET` and `PUT /api/clinician/patients/{patient_id}/care-directives`
+
+**Queue:**
+- Shows only the latest plan per assessment.
+- Order:
+  1. `urgent`: the plan carries the `very_high_blood_pressure` flag, or exercise was turned off for very high BP, or the doctor's clearance is suspended
+  2. `high_risk`: high estimated risk
+  3. `routine`
+- Within each group, the longest-waiting request comes first.
+
+**Review:**
+- Saves `reviewed_items_snapshot` and resets `modified_since_review`.
+- Items the doctor left untouched are logged as `ok`, so "approved unchanged" can be counted.
+
+**Doctor edits:**
+- Edited and added items get `source = doctor` and `locked`, and their citations are cleared.
+- The text passes every check except the medicine-name check. A rejection returns 422 with the issues.
+- A "Helps with" tag the new text doesn't support is dropped, not rejected.
+
+**Patient changes:**
+- Locked items can't be swapped or removed (403).
+- Swapping or removing an unlocked item after a review sets `modified_since_review` and keeps the review.
+
+**Ask my doctor:**
+- Assigns a doctor if the patient has none (`appointments.assign_doctor`, same rule as booking). It returns 409 if no doctor is available.
+- A plan that is already waiting keeps its first request time.
+- A reviewed plan is queued again only if the patient changed it since the review.
+
+**Carry-over:**
+- Regenerating copies the previous plan's locked items into the new plan, as written and with their schedules.
+- They count for their pillar and are never cut by the item cap or "Start small". The one exception: a doctor's
+  exercise item is left out while exercise is off for BP of 180/110 or higher.
+
+**Food limits:**
+- If the doctor's food limits block every template for a pillar, a neutral item that names no food fills it
+  ("Follow your doctor's food advice"), so no pillar is left empty.
+
+**Exercise clearance:**
+- When the doctor saves a clearance, the "yes" answers on the patient's latest plan questionnaire are recorded as acknowledged.
+- The safety answers live in the action plan questionnaire, not the risk assessment, so that is where they are read from.
+
 ## Auth
 
 - **Patient endpoints:** every `/api/action-plans` endpoint takes the identity from the bearer token (`services/auth.py`). A `user_id` sent by older clients must match the token (403 otherwise).

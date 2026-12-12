@@ -888,6 +888,48 @@ def _days_out(days: list[engine.AvailabilityDay]) -> list[dict[str, Any]]:
 # =========================
 # PATIENT
 # =========================
+# Shared with action plan review (action_plan_directives, action_plan_review_service): one assignment rule.
+def assigned_doctor_id(patient_id: str) -> str | None:
+    """The patient's doctor from doctor_patient_assignments, or None."""
+    return _assigned_doctor(patient_id)
+
+
+def assign_doctor(patient_id: str) -> str:
+    """The patient's doctor, assigning the first doctor taking new patients if there is none (same as booking).
+
+    Raises AppointmentError("NOT_FOUND") when no doctor is available.
+    """
+    with _unit():
+        return str(_doctor_for_patient(patient_id, assign=True)["user_id"])
+
+
+def patient_ids_for_doctor(doctor_id: str) -> list[str]:
+    if database_enabled():
+        rows = _q(
+            "select patient_id from public.doctor_patient_assignments where doctor_id = %(doctor_id)s",
+            doctor_id=doctor_id,
+        )
+        return [str(row["patient_id"]) for row in rows]
+    return [patient_id for patient_id, row in _assignments.items() if row["doctor_id"] == doctor_id]
+
+
+def patient_summaries(patient_ids: list[str]) -> dict[str, dict[str, Any]]:
+    """Display name and latest risk category per patient."""
+    return _patients(patient_ids)
+
+
+def doctor_display_name(doctor_id: str) -> str:
+    doctor = _doctor(doctor_id)
+    if doctor is not None:
+        return _doctor_name(doctor)
+    if database_enabled():
+        rows = _q("select full_name from public.user_profiles where user_id = %(doctor_id)s", doctor_id=doctor_id)
+        name = rows[0].get("full_name") if rows else None
+    else:
+        name = (_profile(doctor_id) or {}).get("full_name")
+    return (name or "").strip() or "Your doctor"
+
+
 def my_doctor(patient_id: str) -> dict[str, Any]:
     with _unit():
         doctor = _doctor_for_patient(patient_id, assign=False)

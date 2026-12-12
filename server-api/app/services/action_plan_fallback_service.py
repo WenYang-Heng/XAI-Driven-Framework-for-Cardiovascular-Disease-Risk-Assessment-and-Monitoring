@@ -259,10 +259,14 @@ def cover_barriers(items: list[dict[str, Any]], constraints: Any) -> None:
         return any(re.search(rf"(?<![\w-]){re.escape(keyword.lower())}(?![\w-])", text) for keyword in tactic.keywords)
 
     for item in items:
+        if item.get("locked"):
+            continue  # the doctor's text and tags stay as written
         claimed = [barrier for barrier in item.get("helps_with") or [] if any(t.barrier == barrier and has_tactic(item, t) for t in tactics)]
         item["helps_with"] = claimed
-    uncovered = [tactic for tactic in tactics if not any(tactic.barrier in item["helps_with"] for item in items)]
-    order = sorted(range(len(items)), key=lambda index: (len(items[index]["helps_with"]), index))
+    uncovered = [tactic for tactic in tactics if not any(tactic.barrier in (item.get("helps_with") or []) for item in items)]
+    order = sorted((index for index, item in enumerate(items) if not item.get("locked")), key=lambda index: (len(items[index]["helps_with"]), index))
+    if not order:
+        return
     for position, tactic in enumerate(uncovered):
         item = items[order[position % len(order)]]
         if not has_tactic(item, tactic):
@@ -841,6 +845,66 @@ def _prevention_item(pillar: Pillar, preferences: dict[str, Any], constraints: A
         },
     }
     return _finish(items[pillar], f"general:{pillar}", "general", pillar, preferences, constraints)
+
+
+def last_resort_item(pillar: Pillar, preferences: dict[str, Any] | None = None, constraints: Any = None) -> dict[str, Any]:
+    """A pillar's item when the doctor's food limits block every template for it (no food or drink named)."""
+    preferences = preferences or {}
+    items: dict[Pillar, dict[str, Any]] = {
+        "diet": {
+            "title": "Follow your doctor's food advice",
+            "priority": "medium",
+            "factor": "Doctor's food advice",
+            "difficulty": "easy",
+            "reason": "Your doctor gave you food limits. Keeping to them is the most useful food step for you right now.",
+            "timeframe": "This week",
+            "specific_examples": [
+                "List the foods your doctor asked you to limit",
+                "Check labels when shopping",
+                "Ask your doctor or a dietitian for swaps that fit",
+            ],
+            "next_step": "Write down the foods your doctor asked you to limit and keep the list on your phone.",
+            "barrier_plan": "Not sure if something fits? Note it down and ask at your next visit.",
+            "measure": "Days you kept to the list",
+            "target": "Keep to my doctor's food list",
+            "sessions_per_week": 3,
+            "suggested_days": MWF,
+        },
+        "exercise": {
+            "title": "Move a little more each day",
+            "priority": "medium",
+            "factor": "Prevention",
+            "difficulty": "easy",
+            "reason": "Short, easy movement breaks are a safe way to be a little more active.",
+            "timeframe": "This week",
+            "specific_examples": ["Stand up during TV adverts", "Take the long way to the door", "Stretch gently after waking"],
+            "next_step": "Take three short movement breaks this week, at an easy pace.",
+            "barrier_plan": "On busy days, one short break still counts.",
+            "measure": "Movement breaks this week",
+            "target": "5-minute movement break",
+            "sessions_per_week": 3,
+            "suggested_days": MWF,
+        },
+        "habits": {
+            "title": "Review your plan once a week",
+            "priority": "low",
+            "factor": "Routine",
+            "difficulty": "easy",
+            "reason": "A short weekly look at your plan helps you keep going and spot what to ask your doctor.",
+            "timeframe": "This week",
+            "specific_examples": ["Pick a fixed day", "Tick off what you did", "Note one question for your doctor"],
+            "next_step": "Choose one day this week to look over your plan for five minutes.",
+            "barrier_plan": "Set a phone reminder so you don't forget.",
+            "measure": "Weekly reviews done",
+            "target": "Weekly plan review",
+            "sessions_per_week": 1,
+            "suggested_days": ["sunday"],
+        },
+    }
+    item = {key: value for key, value in items[pillar].items() if key not in ("target", "sessions_per_week", "suggested_days")}
+    goal = items[pillar]
+    item.update(target=goal["target"], sessions_per_week=goal["sessions_per_week"], suggested_days=list(goal["suggested_days"]))
+    return _finish(item, f"last_resort:{pillar}", "general", pillar, preferences, constraints)
 
 
 def _summary(items: list[dict[str, Any]]) -> str:

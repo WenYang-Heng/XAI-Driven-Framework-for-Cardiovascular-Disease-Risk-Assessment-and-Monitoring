@@ -32,6 +32,8 @@ _assessment_inputs: list[dict[str, Any]] = []
 _action_plans: list[dict[str, Any]] = []
 _action_items: list[dict[str, Any]] = []
 _care_directives: dict[str, dict[str, Any]] = {}
+_plan_reviews: list[dict[str, Any]] = []
+_item_feedback: list[dict[str, Any]] = []
 _reminders: list[dict[str, Any]] = []
 _model_metric_snapshots: list[dict[str, Any]] = []
 _upload_files: dict[str, dict[str, Any]] = {}
@@ -1574,6 +1576,7 @@ ACTION_ITEM_EDITABLE_FIELDS = (
     "measure",
     "status",
     "source",
+    "locked",
 )
 
 
@@ -1649,6 +1652,168 @@ def request_plan_review(action_plan_id: str, flags: list[str]) -> None:
 
 
 # =========================
+# CLINICIAN REVIEW (action_plan_reviews, action_item_feedback, migration 018)
+# =========================
+PLAN_REVIEW_STATE_FIELDS = ("review_status", "modified_since_review", "review_requested_at", "review_flags")
+
+
+def get_action_plan_by_id(action_plan_id: str) -> dict[str, Any] | None:
+    """One plan with its items, whoever owns it (the caller checks the doctor is assigned to `user_id`)."""
+    if database_enabled():
+        rows = _query_database(
+            "select * from public.action_plans where action_plan_id = %(action_plan_id)s",
+            {"action_plan_id": action_plan_id},
+        )
+        return _with_action_items(rows[0]) if rows else None
+    plan = next((row for row in _action_plans if row.get("action_plan_id") == action_plan_id), None)
+    return _with_action_items(plan) if plan else None
+
+
+def latest_action_plan_for_user(user_id: str) -> dict[str, Any] | None:
+    """The user's most recent plan (no items), e.g. for their latest safety-question answers."""
+    if database_enabled():
+        rows = _query_database(
+            """
+            select * from public.action_plans where user_id = %(user_id)s
+            order by created_at desc limit 1
+            """,
+            {"user_id": user_id},
+        )
+        return rows[0] if rows else None
+    plans = [plan for plan in _action_plans if plan.get("user_id") == user_id]
+    return max(plans, key=lambda plan: str(plan.get("created_at") or ""), default=None)
+
+
+def set_plan_review_state(action_plan_id: str, fields: dict[str, Any]) -> None:
+    changes = {key: fields[key] for key in PLAN_REVIEW_STATE_FIELDS if key in fields}
+    if not changes:
+        return
+    changes["updated_at"] = _now()
+    for plan in _action_plans:
+        if plan.get("action_plan_id") == action_plan_id:
+            plan.update(changes)
+    _update_database("action_plans", "action_plan_id", action_plan_id, changes)
+
+
+def plans_for_review(patient_ids: list[str], status: str) -> list[dict[str, Any]]:
+    """The latest plan per assessment for these patients, by review state (no items).
+
+    status "not_reviewed" = in the queue (review requested, not yet reviewed); otherwise review_status = status.
+    """
+    if not patient_ids:
+        return []
+    if database_enabled():
+        condition = (
+            "plan.review_status = 'not_reviewed' and plan.review_requested_at is not null"
+            if status == "not_reviewed"
+            else "plan.review_status = %(status)s"
+        )
+        return _query_database(
+            f"""
+            select plan.* from public.action_plans plan
+            where plan.user_id = any(%(patient_ids)s::uuid[])
+              and {condition}
+              and exists (select 1 from public.action_items item where item.action_plan_id = plan.action_plan_id)
+              and not exists (
+                select 1 from public.action_plans newer
+                where newer.user_id = plan.user_id
+                  and newer.assessment_id is not distinct from plan.assessment_id
+                  and newer.created_at > plan.created_at
+              )
+            """,
+            {"patient_ids": PgArray(patient_ids), "status": status},
+        )
+    ids = set(patient_ids)
+    latest: dict[tuple[str, Any], dict[str, Any]] = {}
+    for plan in _action_plans:
+        if plan.get("user_id") not in ids:
+            continue
+        key = (plan["user_id"], plan.get("assessment_id"))
+        if key not in latest or str(plan.get("created_at") or "") > str(latest[key].get("created_at") or ""):
+            latest[key] = plan
+    if status == "not_reviewed":
+        return [plan for plan in latest.values() if plan.get("review_status", "not_reviewed") == "not_reviewed" and plan.get("review_requested_at")]
+    return [plan for plan in latest.values() if plan.get("review_status") == status]
+
+
+def create_action_item(action_plan_id: str, fields: dict[str, Any]) -> dict[str, Any]:
+    """Add one item to a plan (a doctor's item). Caller checks the doctor is assigned."""
+    record = {key: fields.get(key) for key in ACTION_ITEM_EDITABLE_FIELDS if key in fields}
+    record.update(action_plan_id=action_plan_id, created_at=_now(), updated_at=_now())
+    if database_enabled():
+        payload = {**record, "specific_examples": PgArray(record.get("specific_examples") or [])}
+        columns = ", ".join(payload)
+        values = ", ".join(f"%({key})s" for key in payload)
+        return _query_database(f"insert into public.action_items ({columns}) values ({values}) returning *", payload)[0]
+    record["action_item_id"] = str(uuid4())
+    _action_items.append(record)
+    return dict(record)
+
+
+def insert_plan_review(action_plan_id: str, doctor_id: str, status: str, note: str | None, snapshot: list[dict[str, Any]]) -> dict[str, Any]:
+    row = {
+        "action_plan_id": action_plan_id,
+        "doctor_id": doctor_id,
+        "status": status,
+        "note_to_patient": note,
+        "reviewed_items_snapshot": snapshot,
+    }
+    if database_enabled():
+        return _query_database(
+            """
+            insert into public.action_plan_reviews (action_plan_id, doctor_id, status, note_to_patient, reviewed_items_snapshot)
+            values (%(action_plan_id)s, %(doctor_id)s, %(status)s, %(note_to_patient)s, %(reviewed_items_snapshot)s)
+            returning *
+            """,
+            row,
+        )[0]
+    saved = {**row, "review_id": str(uuid4()), "reviewed_at": _now()}
+    _plan_reviews.append(saved)
+    return dict(saved)
+
+
+def latest_plan_review(action_plan_id: str) -> dict[str, Any] | None:
+    if database_enabled():
+        rows = _query_database(
+            """
+            select * from public.action_plan_reviews where action_plan_id = %(action_plan_id)s
+            order by reviewed_at desc limit 1
+            """,
+            {"action_plan_id": action_plan_id},
+        )
+        return rows[0] if rows else None
+    reviews = [row for row in _plan_reviews if row.get("action_plan_id") == action_plan_id]
+    return dict(reviews[-1]) if reviews else None
+
+
+def insert_item_feedback(row: dict[str, Any]) -> dict[str, Any]:
+    keys = ("action_item_id", "action_plan_id", "doctor_id", "verdict", "reason_codes", "comment", "before_json", "after_json")
+    values = {key: row.get(key) for key in keys}
+    values["reason_codes"] = list(values.get("reason_codes") or [])
+    if database_enabled():
+        return _query_database(
+            f"""
+            insert into public.action_item_feedback ({", ".join(keys)})
+            values ({", ".join(f"%({key})s" for key in keys)})
+            returning *
+            """,
+            values,
+        )[0]
+    saved = {**values, "feedback_id": str(uuid4()), "created_at": _now()}
+    _item_feedback.append(saved)
+    return dict(saved)
+
+
+def item_feedback_for_plan(action_plan_id: str) -> list[dict[str, Any]]:
+    if database_enabled():
+        return _query_database(
+            "select * from public.action_item_feedback where action_plan_id = %(action_plan_id)s order by created_at",
+            {"action_plan_id": action_plan_id},
+        )
+    return [dict(row) for row in _item_feedback if row.get("action_plan_id") == action_plan_id]
+
+
+# =========================
 # STANDING INSTRUCTIONS (patient_care_directives, migration 018)
 # =========================
 CARE_DIRECTIVE_FIELDS = (
@@ -1697,20 +1862,6 @@ def save_care_directive(patient_id: str, doctor_id: str, fields: dict[str, Any])
     existing = _care_directives.get(patient_id) or {"created_at": now}
     _care_directives[patient_id] = {**existing, **values, "patient_id": patient_id, "doctor_id": doctor_id, "updated_at": now}
     return dict(_care_directives[patient_id])
-
-
-def assigned_doctor_id(patient_id: str) -> str | None:
-    """The patient's doctor from doctor_patient_assignments (migration 017, shared with appointments)."""
-    if database_enabled():
-        rows = _query_database(
-            "select doctor_id from public.doctor_patient_assignments where patient_id = %(patient_id)s",
-            {"patient_id": patient_id},
-        )
-        return rows[0]["doctor_id"] if rows else None
-    from app.services import appointments  # appointments imports storage
-
-    assignment = appointments._assignments.get(patient_id)
-    return assignment["doctor_id"] if assignment else None
 
 
 def _with_action_items(plan: dict[str, Any]) -> dict[str, Any]:

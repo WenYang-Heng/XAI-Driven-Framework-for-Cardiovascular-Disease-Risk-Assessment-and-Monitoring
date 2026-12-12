@@ -15,6 +15,7 @@ from app.routers import (  # noqa: E402
     batch,
     chatbot,
     clinician,
+    clinician_action_plans,
     health,
     history,
     models,
@@ -53,6 +54,7 @@ app.include_router(patient_assessments.router)
 app.include_router(patients.router)
 app.include_router(reminders.router)
 app.include_router(clinician.router)
+app.include_router(clinician_action_plans.router)
 app.include_router(appointments.router)
 
 

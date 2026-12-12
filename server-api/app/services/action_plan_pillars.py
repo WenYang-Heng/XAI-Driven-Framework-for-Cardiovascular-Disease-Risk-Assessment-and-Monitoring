@@ -77,6 +77,8 @@ def compose_plan(
       the next most important items, up to `max_items`.
     - Items whose factor_key is in `required_keys` (required habits, e.g. home BP check) are chosen before
       other items in their pillar.
+    - Items with `locked` set (the doctor's items) are always kept, as written (pillar not re-checked), and count
+      for their pillar; caps and start_small never drop them. Only a closed pillar drops them.
     - Final order follows `factor_rank` (high risk first, then SHAP drivers); untied items keep input order.
     """
     pool: list[dict[str, Any]] = []
@@ -87,6 +89,12 @@ def compose_plan(
             continue
         titles.add(title)
         factor_key = item.get("factor_key") or "general"
+        if item.get("locked"):
+            pillar = item.get("pillar") or resolve_pillar(factor_key, None)
+            # Acute safety still wins: a doctor's exercise item is left out while exercise is off (BP >= 180/110).
+            if pillar not in closed_pillars:
+                pool.append({**item, "factor_key": factor_key, "pillar": pillar})
+            continue
         pillar = resolve_pillar(factor_key, item.get("pillar"))
         if pillar not in closed_pillars:
             pool.append({**item, "factor_key": factor_key, "pillar": pillar})
@@ -105,7 +113,12 @@ def compose_plan(
     ranked = sorted(pool, key=order)
     # Selection order: required items first, then by importance.
     by_need = sorted(pool, key=lambda item: (item["factor_key"] not in required_keys, *order(item)))
-    selected = [next(item for item in by_need if item["pillar"] == pillar) for pillar in PILLARS if any(i["pillar"] == pillar for i in by_need)]
+    selected = [item for item in by_need if item.get("locked")]
+    for pillar in PILLARS:
+        if not any(item["pillar"] == pillar for item in selected):
+            first = next((item for item in by_need if item["pillar"] == pillar), None)
+            if first is not None:
+                selected.append(first)
     if not start_small:
         for item in by_need:
             if len(selected) >= max_items or item["factor_key"] not in required_keys:
