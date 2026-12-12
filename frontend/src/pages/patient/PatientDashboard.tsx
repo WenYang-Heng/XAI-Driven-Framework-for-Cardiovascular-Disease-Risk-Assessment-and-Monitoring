@@ -799,7 +799,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
     <ChatbotContextProvider>
       <ChatbotContextSync context={chatbotPageContext} />
       <main className="min-h-screen bg-[#F8FAFC] text-slate-950 lg:grid lg:grid-cols-[280px_1fr]">
-        <PatientSidebar activePage={activePage} onChange={changePage} />
+        <PatientSidebar activePage={activePage} onChange={changePage} currentUser={currentUser} onLogout={onLogout} />
 
         <section className="min-w-0 px-5 py-5 lg:px-8">
           <div className="mx-auto w-full max-w-6xl">
@@ -810,7 +810,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
               onChange={changePage}
             />
 
-            <div className="mt-7">
+            <div className="mt-5">
             {activePage === "assessment" ? (
               <PatientRiskAssessment
                 form={assessment}
@@ -916,12 +916,17 @@ function ChatbotContextSync({ context }: { context: ChatbotPageContext }) {
 function PatientSidebar({
   activePage,
   onChange,
+  currentUser,
+  onLogout,
 }: {
   activePage: PatientTab;
   onChange: (tab: PatientTab) => void;
+  currentUser?: CurrentUser | null;
+  onLogout?: () => void;
 }) {
+  const displayName = currentUser?.fullName || currentUser?.email || "Your account";
   return (
-    <aside className="z-20 hidden flex-col gap-5 border-r border-slate-200 bg-white px-4 py-5 text-slate-950 lg:sticky lg:top-0 lg:flex lg:h-screen">
+    <aside className="z-20 hidden flex-col gap-5 overflow-y-auto border-r border-slate-200 bg-white px-4 py-5 text-slate-950 lg:sticky lg:top-0 lg:flex lg:h-screen">
       <div className="rounded-[22px] bg-slate-950 p-5 text-white">
         <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-cyan-400/20 text-cyan-200">
           <Activity className="h-6 w-6" />
@@ -959,13 +964,25 @@ function PatientSidebar({
           This platform supports health awareness and does not replace medical advice.
         </span>
       </div>
+
+      {/* Account and Log out: same card as the clinician sidebar (domain-expert/components/Layout.tsx). */}
+      <div className="rounded-2xl border border-slate-200 p-4">
+        <p className="truncate text-sm font-bold text-slate-900" title={displayName}>{displayName}</p>
+        {currentUser?.email && currentUser.fullName ? <p className="truncate text-xs text-slate-500">{currentUser.email}</p> : null}
+        {onLogout ? (
+          <Button variant="secondary" className="mt-3 w-full" onClick={onLogout}>
+            <LogOut aria-hidden="true" className="h-4 w-4" />
+            Log out
+          </Button>
+        ) : null}
+      </div>
     </aside>
   );
 }
 
 /**
- * Header: product name, the signed-in user and Logout. Below the lg breakpoint (where the sidebar is hidden)
- * it also carries the page tabs, so navigation is always one tap away without a tall sidebar block on top.
+ * Header: product name. Below the lg breakpoint (where the sidebar and its account card are hidden) it also
+ * carries the signed-in user, Log out and the page tabs, so they are always one tap away.
  */
 function TopBar({
   onLogout,
@@ -979,27 +996,27 @@ function TopBar({
   onChange: (tab: PatientTab) => void;
 }) {
   return (
-    <header className="rounded-[20px] border border-slate-200 bg-white shadow-[0_1px_2px_rgb(15_23_42/0.05)]">
-      <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-        <p className="flex items-center gap-3 text-lg font-bold tracking-tight text-cyan-800 md:text-xl">
-          <HeartPulse aria-hidden="true" className="h-6 w-6 shrink-0" />
+    <header className="border-b border-slate-200">
+      <div className="flex flex-col gap-2 pb-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="flex items-center gap-2 text-sm font-semibold tracking-tight text-cyan-800">
+          <HeartPulse aria-hidden="true" className="h-4 w-4 shrink-0" />
           Personalized cardiovascular disease monitoring
         </p>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 lg:hidden">
           <div className="max-w-[14rem] truncate rounded-2xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-800" title={userName}>
             {userName}
           </div>
           {onLogout ? (
             <Button variant="secondary" onClick={onLogout}>
               <LogOut aria-hidden="true" className="h-4 w-4" />
-              Logout
+              Log out
             </Button>
           ) : null}
         </div>
       </div>
 
-      <nav aria-label="Patient pages" className="border-t border-slate-100 px-2 lg:hidden">
+      <nav aria-label="Patient pages" className="-mx-1 lg:hidden">
         <ul className="flex gap-1 overflow-x-auto py-1.5 [scrollbar-width:none]">
           {navItems.map((item) => {
             const Icon = item.icon;

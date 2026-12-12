@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   BookOpen,
   CalendarPlus,
@@ -10,6 +10,7 @@ import {
   LifeBuoy,
   Loader2,
   Lock,
+  MoreHorizontal,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -157,7 +158,8 @@ function PillarTabs({ view, onChange, plans }: { view: View; onChange: (view: Vi
   );
 }
 
-function PillarHeading({ pillar }: { pillar: Pillar }) {
+/** Pillar section title with its icon; `action` sits on the right (the clinician's "Add"). */
+export function PillarHeading({ pillar, action }: { pillar: Pillar; action?: ReactNode }) {
   const style = PILLAR_STYLES[pillar];
   const Icon = style.icon;
   return (
@@ -166,6 +168,7 @@ function PillarHeading({ pillar }: { pillar: Pillar }) {
         <Icon className="h-4 w-4" />
       </span>
       <h4 className="font-bold tracking-tight text-slate-950">{style.label}</h4>
+      {action ? <div className="ml-auto">{action}</div> : null}
     </div>
   );
 }
@@ -182,10 +185,10 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
   const logged = actions.progress[plan.id] ?? [];
   const doneToday = logged.includes(todayKey());
   const completed = oneOff && logged.length > 0;
-  const weekCount = countThisWeek(logged);
   const canBook = safety && Boolean(actions.onBookAppointment);
   // Set by the doctor: no swap or remove (server-api refuses them too).
   const fromDoctor = plan.locked || plan.source === "doctor";
+  const showMenu = !safety && !fromDoctor;
 
   return (
     <article
@@ -199,19 +202,9 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-semibold text-slate-600">{category.label}</span>
-            {fromDoctor ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-cyan-50 px-2.5 py-0.5 text-xs font-semibold text-cyan-800 ring-1 ring-cyan-200">
-                <Lock aria-hidden="true" className="h-3.5 w-3.5" />
-                From your doctor
-              </span>
-            ) : null}
+            {fromDoctor ? <DoctorChip /> : null}
             {plan.driver ? <DriverChip driver={plan.driver} describedBy={`why-${plan.id}`} /> : null}
-            {safety ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-800 ring-1 ring-rose-200">
-                <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />
-                Required for your safety
-              </span>
-            ) : null}
+            {safety ? <SafetyChip /> : null}
           </div>
           <h3 className="mt-0.5 text-lg font-bold tracking-tight text-slate-950">{plan.title}</h3>
         </div>
@@ -230,32 +223,7 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
         </p>
       ) : null}
 
-      <section className="mt-4 rounded-2xl bg-slate-50 p-4" aria-label="Your goal">
-        <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-800">Your goal</p>
-        <p className="mt-1 font-semibold leading-6 text-slate-900">{sentenceCase(goal?.target || plan.nextStep)}</p>
-        {goal ? (
-          <p className="mt-0.5 text-sm text-slate-600">
-            {goalLabel(goal)}
-            {!oneOff ? (
-              <span className="font-medium text-slate-700">
-                {" · "}
-                {weekCount} of {goal.sessionsPerWeek} done this week
-              </span>
-            ) : completed ? (
-              <span className="font-medium text-emerald-700"> · Completed</span>
-            ) : null}
-          </p>
-        ) : null}
-        {plan.helpsWith.length ? (
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            {plan.helpsWith.map((barrier) => (
-              <span key={barrier} className="rounded-full bg-white px-2.5 py-0.5 text-xs font-medium text-slate-700 ring-1 ring-slate-200">
-                Helps with: {BARRIER_LABELS[barrier]}
-              </span>
-            ))}
-          </div>
-        ) : null}
-      </section>
+      <GoalBox plan={plan} logged={logged} completed={completed} />
 
       <footer className="mt-4 flex flex-wrap items-center gap-2">
         {canBook ? (
@@ -275,55 +243,57 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
           {oneOff ? (completed ? "Completed" : "Mark completed") : doneToday ? "Logged today" : "Log today"}
         </Button>
         {actions.renderReminder(plan)}
-        {confirmRemove ? (
-          <span className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold text-slate-700">Remove this action?</span>
-            <Button variant="ghost" onClick={() => setConfirmRemove(false)} disabled={busy}>
-              Keep
-            </Button>
-            <Button
-              onClick={() => {
-                setConfirmRemove(false);
-                actions.onRemove(plan);
-              }}
-              disabled={busy}
-              className="bg-red-600! hover:bg-red-700!"
-            >
-              Remove
-            </Button>
-          </span>
-        ) : safety || fromDoctor ? null : (
-          <>
-            {plan.templateId ? null : (
-              <Button variant="ghost" onClick={() => actions.onSwap(plan)} disabled={busy}>
-                <RefreshCw aria-hidden="true" className={`h-4 w-4 ${busy ? "motion-safe:animate-spin" : ""}`} />
-                {busy ? "Swapping…" : "Swap"}
-              </Button>
-            )}
-            <Button
-              variant="danger"
-              onClick={() => setConfirmRemove(true)}
-              disabled={busy || !actions.canRemove}
-              title={actions.canRemove ? undefined : "A plan needs at least one action"}
-            >
-              <Trash2 aria-hidden="true" className="h-4 w-4" />
-              Remove
-            </Button>
-          </>
-        )}
-        <button
-          type="button"
-          aria-expanded={moreOpen}
-          onClick={() => setMoreOpen((open) => !open)}
-          className="ml-auto flex min-h-11 items-center gap-1.5 rounded-2xl px-3 text-sm font-semibold text-cyan-700 transition hover:bg-cyan-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100"
-        >
-          {moreOpen ? "Less" : "More"}
-          <ChevronDown aria-hidden="true" className={`h-4 w-4 motion-safe:transition-transform ${moreOpen ? "rotate-180" : ""}`} />
-        </button>
+
+        <div className="ml-auto flex items-center gap-1">
+          <button
+            type="button"
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((open) => !open)}
+            className="flex min-h-11 items-center gap-1.5 rounded-2xl px-3 text-sm font-semibold text-cyan-700 transition hover:bg-cyan-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100"
+          >
+            {moreOpen ? "Less" : "More"}
+            <ChevronDown aria-hidden="true" className={`h-4 w-4 motion-safe:transition-transform ${moreOpen ? "rotate-180" : ""}`} />
+          </button>
+          {showMenu ? (
+            <CardMenu
+              title={plan.title}
+              busy={busy}
+              canSwap={!plan.templateId}
+              canRemove={actions.canRemove}
+              onSwap={() => actions.onSwap(plan)}
+              onRemove={() => setConfirmRemove(true)}
+            />
+          ) : (
+            // Same width as the ⋯ button, so "More" lines up on every card.
+            <span aria-hidden="true" className="h-11 w-11" />
+          )}
+        </div>
       </footer>
 
+      {confirmRemove ? (
+        <div role="alertdialog" aria-label="Remove this action?" className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-red-100 bg-red-50/70 px-4 py-3">
+          <span className="flex-1 text-sm font-semibold text-red-900">Remove this action from your plan?</span>
+          <Button variant="ghost" onClick={() => setConfirmRemove(false)} disabled={busy} autoFocus>
+            Keep
+          </Button>
+          <Button
+            onClick={() => {
+              setConfirmRemove(false);
+              actions.onRemove(plan);
+            }}
+            disabled={busy}
+            className="bg-red-600! hover:bg-red-700!"
+          >
+            Remove
+          </Button>
+        </div>
+      ) : null}
+
       {fromDoctor ? (
-        <p className="mt-2 text-xs leading-5 text-slate-600">Your doctor set this action. Ask them if you'd like to change it.</p>
+        <p className="mt-2 flex items-center gap-1.5 text-xs leading-5 text-slate-600">
+          <Lock aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+          Your doctor set this action. Ask them if you'd like to change it.
+        </p>
       ) : null}
 
       {moreOpen ? <MoreDetails plan={plan} /> : null}
@@ -331,33 +301,154 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
   );
 }
 
+/** "Your goal": what to do, then one muted line with the days, this week's count and the barriers it helps with. */
+function GoalBox({ plan, logged, completed }: { plan: PlanItem; logged: string[]; completed: boolean }) {
+  const goal = plan.goal;
+  const oneOff = goal ? isOneOff(goal) : true;
+  const details = [
+    goal ? (oneOff ? (completed ? "One-time goal · Completed" : "One-time goal") : `${goalLabel(goal)} · ${countThisWeek(logged)} of ${goal.sessionsPerWeek} done this week`) : null,
+    plan.helpsWith.length ? `Helps with: ${plan.helpsWith.map((barrier) => BARRIER_LABELS[barrier]).join(", ")}` : null,
+  ].filter(Boolean);
+
+  return (
+    <section className="mt-4 rounded-2xl bg-slate-50 p-4" aria-label="Your goal">
+      <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-800">Your goal</p>
+      <p className="mt-1 font-semibold leading-6 text-slate-900">{sentenceCase(goal?.target || plan.nextStep)}</p>
+      {details.length ? <p className="mt-0.5 text-sm text-slate-600">{details.join(" · ")}</p> : null}
+    </section>
+  );
+}
+
+/** "⋯" menu holding Swap and Remove, so they aren't tapped by accident. Closes on Escape or a click outside. */
+function CardMenu({
+  title,
+  busy,
+  canSwap,
+  canRemove,
+  onSwap,
+  onRemove,
+}: {
+  title: string;
+  busy: boolean;
+  canSwap: boolean;
+  canRemove: boolean;
+  onSwap: () => void;
+  onRemove: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    rootRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus();
+    const onPointer = (event: MouseEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const choose = (action: () => void) => {
+    setOpen(false);
+    action();
+  };
+  const item =
+    "flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-left text-sm font-semibold transition focus:outline-none disabled:cursor-not-allowed disabled:opacity-50";
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-label={`More options for “${title}”`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        disabled={busy}
+        onClick={() => setOpen((value) => !value)}
+        className="grid h-11 w-11 place-items-center rounded-2xl text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100 disabled:opacity-50"
+      >
+        <MoreHorizontal aria-hidden="true" className="h-5 w-5" />
+      </button>
+      {open ? (
+        <div
+          id={menuId}
+          role="menu"
+          className="absolute bottom-full right-0 z-20 mb-1 w-52 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-lg motion-safe:animate-fade-in"
+        >
+          {canSwap ? (
+            <button type="button" role="menuitem" className={`${item} text-slate-700 hover:bg-slate-100 focus:bg-slate-100`} onClick={() => choose(onSwap)}>
+              <RefreshCw aria-hidden="true" className="h-4 w-4" />
+              Swap for another idea
+            </button>
+          ) : null}
+          <button
+            type="button"
+            role="menuitem"
+            disabled={!canRemove}
+            title={canRemove ? undefined : "A plan needs at least one action"}
+            className={`${item} text-slate-700 hover:bg-red-50 hover:text-red-700 focus:bg-red-50 focus:text-red-700`}
+            onClick={() => choose(onRemove)}
+          >
+            <Trash2 aria-hidden="true" className="h-4 w-4" />
+            Remove from plan
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /** Coaching steps in the order you'd use them: start, then track, then what to do when it gets hard. */
-function MoreDetails({ plan }: { plan: PlanItem }) {
+export function MoreDetails({ plan }: { plan: PlanItem }) {
   const steps = [
     plan.goal && plan.nextStep ? { label: "How to start", icon: Flag, tone: "indigo" as const, text: plan.nextStep } : null,
     plan.measure ? { label: "How to track", icon: Target, tone: "emerald" as const, text: plan.measure } : null,
     plan.barrier ? { label: "If it gets hard", icon: LifeBuoy, tone: "amber" as const, text: plan.barrier } : null,
   ].filter((step): step is NonNullable<typeof step> => step !== null);
+  const sources = plan.guidelineSources ?? [];
 
   return (
     <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4 motion-safe:animate-rise-in">
-      <ol className="grid gap-3 sm:grid-cols-3">
-        {steps.map((step, index) => (
-          <Detail key={step.label} number={index + 1} label={step.label} icon={step.icon} tone={step.tone}>
-            {sentenceCase(step.text)}
-          </Detail>
-        ))}
-      </ol>
+      {steps.length ? (
+        <ol className="grid gap-2 sm:grid-cols-3">
+          {steps.map((step, index) => (
+            <Detail key={step.label} number={index + 1} label={step.label} icon={step.icon} tone={step.tone}>
+              {sentenceCase(step.text)}
+            </Detail>
+          ))}
+        </ol>
+      ) : null}
 
-      {plan.guidelineSources?.length ? (
-        <p className="flex items-start gap-2 px-1 text-xs leading-5 text-slate-600">
-          <BookOpen aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>
-            {plan.guidelineSources
-              .map((source) => `${source.source_name}${source.page ? `, p. ${source.page}` : ""}${source.section ? ` (${source.section})` : ""}`)
-              .join("; ")}
-          </span>
-        </p>
+      {sources.length ? (
+        <details className="group px-1 text-xs text-slate-600">
+          <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-full px-2 py-1 font-semibold text-slate-700 hover:bg-slate-100 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100">
+            <BookOpen aria-hidden="true" className="h-3.5 w-3.5" />
+            Sources ({sources.length})
+            <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 motion-safe:transition-transform group-open:rotate-180" />
+          </summary>
+          <ul className="mt-1.5 grid gap-1 pl-3 leading-5">
+            {sources.map((source, index) => (
+              <li key={`${source.source_name}-${index}`} className="list-disc marker:text-slate-400">
+                {source.source_name}
+                {source.page ? `, p. ${source.page}` : ""}
+                {source.section ? <span className="text-slate-500"> ({source.section})</span> : null}
+              </li>
+            ))}
+          </ul>
+        </details>
       ) : null}
     </div>
   );
@@ -385,15 +476,35 @@ function Detail({
 }) {
   const style = DETAIL_TONES[tone];
   return (
-    <li className={`rounded-2xl p-4 ${style.box}`}>
-      <h4 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-        <span aria-hidden="true" className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${style.icon}`}>
-          <Icon className="h-4 w-4" />
+    <li className={`rounded-xl p-3 ${style.box}`}>
+      <h4 className="flex items-center gap-2 text-xs font-semibold text-slate-900">
+        <span aria-hidden="true" className={`grid h-6 w-6 shrink-0 place-items-center rounded-md ${style.icon}`}>
+          <Icon className="h-3.5 w-3.5" />
         </span>
         {number}. {label}
       </h4>
-      <p className="mt-2 text-sm leading-6 text-slate-700">{children}</p>
+      <p className="mt-1.5 text-sm leading-5 text-slate-700">{children}</p>
     </li>
+  );
+}
+
+/** "From your doctor" (patient) or "Doctor" (clinician): a locked action the doctor wrote. */
+export function DoctorChip({ label = "From your doctor" }: { label?: string }) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-cyan-50 px-2.5 py-0.5 text-xs font-semibold text-cyan-800 ring-1 ring-cyan-200">
+      <Lock aria-hidden="true" className="h-3.5 w-3.5" />
+      {label}
+    </span>
+  );
+}
+
+/** A safety action the plan rules require. */
+export function SafetyChip({ label = "Required for your safety" }: { label?: string }) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-800 ring-1 ring-rose-200">
+      <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />
+      {label}
+    </span>
   );
 }
 
@@ -401,7 +512,7 @@ function ordinalRank(rank: number) {
   return `#${rank}`;
 }
 
-function DriverChip({ driver, describedBy }: { driver: RiskDriver; describedBy: string }) {
+export function DriverChip({ driver, describedBy }: { driver: RiskDriver; describedBy?: string }) {
   return (
     <span
       aria-describedby={describedBy}

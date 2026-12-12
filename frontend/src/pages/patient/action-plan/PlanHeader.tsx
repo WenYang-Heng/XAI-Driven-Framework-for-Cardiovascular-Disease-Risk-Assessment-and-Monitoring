@@ -6,7 +6,7 @@ import { createReminder, type ReminderRecord } from "../reminders/reminderApi";
 import { Button } from "../../../components/ui/Button";
 import { SURFACE } from "../../../components/ui/surface";
 import { categoryStyle } from "./categoryStyle";
-import { ReviewStatusLine } from "./ReviewStatus";
+import { DoctorNotesFooter, ReviewActionButton, ReviewStatusText } from "./ReviewStatus";
 import { SEE_DOCTOR_BANNER } from "./safetyMessages";
 import type { ActionPlanPreferences, GeneratedActionPlan, PlanConstraints, Reassessment } from "./types";
 
@@ -53,7 +53,7 @@ export function planDisplayTitle(plan: GeneratedActionPlan) {
   return labels.length ? `Your plan: ${labels.join(", ").replace(/, ([^,]*)$/, " and $1")}` : "Your action plan";
 }
 
-/** Title, the answers the plan was tailored to, its exercise limits, and the fixed safety line. */
+/** Title, the answers the plan was tailored to, its exercise limits, the fixed safety line and the doctor's notes. */
 export function PlanHeader({
   plan,
   busy,
@@ -101,54 +101,56 @@ export function PlanHeader({
           </div>
         ) : null}
 
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              {plan.review && onRequestReview ? (
-                <ReviewStatusLine
-                  review={plan.review}
-                  busy={requestingReview}
-                  error={reviewError}
-                  onRequestReview={onRequestReview}
-                  onBookVisit={onBookVisit}
-                />
-              ) : (
-                <p className="text-xs font-semibold uppercase tracking-wider text-cyan-800">Your action plan</p>
-              )}
-              {checked ? (
-                <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-800" title="Checked for medication, diagnosis and unsupported figures">
-                  <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />
-                  Safety-checked
-                </span>
-              ) : null}
-            </div>
-            <h2 id="action-plan-title" className="mt-1.5 text-2xl font-bold tracking-tight text-slate-950">
-              {planDisplayTitle(plan)}
-            </h2>
+        {/* Quiet top row: review status and safety check on the left, plan tools on the right. */}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {plan.review ? (
+              <ReviewStatusText review={plan.review} />
+            ) : (
+              <p className="text-xs font-semibold uppercase tracking-wider text-cyan-800">Your action plan</p>
+            )}
+            {checked ? (
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500" title="Checked for medication, diagnosis and unsupported figures">
+                <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />
+                Safety-checked
+              </span>
+            ) : null}
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="-mr-2 flex flex-wrap items-center">
             {chips.length ? (
-              <Button variant="ghost" onClick={onEditAnswers} disabled={busy}>
+              <Button variant="ghost" onClick={onEditAnswers} disabled={busy} className="min-h-9! px-3! py-1!">
                 <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
                 Edit preferences
               </Button>
             ) : null}
-            <Button onClick={onEditAnswers} disabled={busy}>
+            <Button variant="ghost" onClick={onEditAnswers} disabled={busy} className="min-h-9! px-3! py-1!">
               {busy ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <RefreshCw aria-hidden="true" className="h-4 w-4" />}
               New plan
             </Button>
           </div>
         </div>
 
+        {/* Title, with the review's next step as the one primary button. */}
+        <div className="mt-2 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <h2 id="action-plan-title" className="min-w-0 text-2xl font-bold tracking-tight text-slate-950">
+            {planDisplayTitle(plan)}
+          </h2>
+          {plan.review && onRequestReview ? (
+            <div className="shrink-0">
+              <ReviewActionButton review={plan.review} busy={requestingReview} onRequestReview={onRequestReview} onBookVisit={onBookVisit} />
+            </div>
+          ) : null}
+        </div>
+        {reviewError ? (
+          <p role="alert" className="mt-2 text-sm font-medium text-red-700">
+            {reviewError}
+          </p>
+        ) : null}
+
         {chips.length ? (
-          <div className="mt-4 flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 text-xs font-semibold text-slate-600">Tailored to</span>
-            {chips.map((chip) => (
-              <span key={chip} className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 ring-1 ring-slate-200">
-                {chip}
-              </span>
-            ))}
-          </div>
+          <p className="mt-3 text-sm text-slate-600">
+            <span className="font-medium text-slate-700">Tailored to</span> {chips.join(" · ")}
+          </p>
         ) : null}
 
         <div className="mt-3 flex flex-wrap items-start gap-x-4 gap-y-2">
@@ -164,6 +166,7 @@ export function PlanHeader({
           ) : null}
         </div>
       </div>
+      <DoctorNotesFooter review={plan.review} />
     </section>
   );
 }
@@ -228,7 +231,7 @@ function ReassessmentLine({
           className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold text-cyan-700 hover:bg-cyan-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100 disabled:opacity-50"
         >
           {busy ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" /> : <BellPlus aria-hidden="true" className="h-3.5 w-3.5" />}
-          Remind me
+          Remind me to recheck
         </button>
       )}
       {error ? <span className="w-full text-red-700">{error}</span> : null}

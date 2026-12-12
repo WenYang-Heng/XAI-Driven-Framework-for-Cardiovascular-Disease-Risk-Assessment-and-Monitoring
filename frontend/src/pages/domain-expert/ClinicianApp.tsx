@@ -1,5 +1,5 @@
 import { LogIn } from 'lucide-react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import type { DomainExpertUser } from './types';
 import { ClinicianContext } from './ClinicianContext';
 import { ClinicianShell } from './components/Layout';
@@ -41,8 +41,11 @@ export function ClinicianApp({ currentUser, onLogout }: { currentUser?: DomainEx
           <Route path="/assessments" element={<AssessmentsPage />} />
           <Route path="/assessments/new" element={<NewAssessmentPage />} />
           <Route path="/assessments/:assessmentId" element={<AssessmentResultPage />} />
-          <Route path="/reviews" element={<PlanReviewsPage />} />
-          <Route path="/reviews/:planId" element={<PlanReviewPage />} />
+          {/* Same centred width as the patient's pages (PatientDashboard: max-w-6xl). */}
+          <Route element={<div className="mx-auto w-full max-w-6xl"><Outlet /></div>}>
+            <Route path="/reviews" element={<PlanReviewsPage />} />
+            <Route path="/reviews/:planId" element={<PlanReviewPage />} />
+          </Route>
           <Route path="/schedule" element={<SchedulePage doctorUserId={currentUser.id} />} />
           <Route path="/model" element={<ModelPage />} />
           <Route path="*" element={<Navigate to="/home" replace />} />

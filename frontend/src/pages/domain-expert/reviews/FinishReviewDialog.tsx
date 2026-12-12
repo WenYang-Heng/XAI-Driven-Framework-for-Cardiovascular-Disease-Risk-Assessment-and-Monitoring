@@ -5,11 +5,10 @@ import { Dialog } from "../../../components/ui/Dialog";
 import { reviewsApi, ReviewApiError, type ReviewDetail } from "../reviewsApi";
 import { IssueList, TextArea } from "./fields";
 
-type Choice = "looks_good" | "book_visit";
-
 /**
- * Two choices for the doctor. "Looks good" is saved as reviewed_with_changes when any action was edited, added or
- * removed since the last review, otherwise as reviewed; "Ask patient to book a visit" is please_book_visit.
+ * Saves the review: as reviewed_with_changes when any action was edited, added or removed since the last review,
+ * otherwise as reviewed. (The "ask the patient to book a visit" outcome was dropped from the UI; server-api still
+ * accepts please_book_visit and the patient page still shows older plans with it.)
  */
 export function FinishReviewDialog({
   open,
@@ -24,14 +23,12 @@ export function FinishReviewDialog({
   onClose: () => void;
   onReviewed: (detail: ReviewDetail) => void;
 }) {
-  const [choice, setChoice] = useState<Choice>("looks_good");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ReviewApiError | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    setChoice("looks_good");
     setNote("");
     setError(null);
   }, [open]);
@@ -39,24 +36,14 @@ export function FinishReviewDialog({
   async function submit() {
     setBusy(true);
     setError(null);
-    const status = choice === "book_visit" ? "please_book_visit" : hasChanges ? "reviewed_with_changes" : "reviewed";
     try {
-      onReviewed(await reviewsApi.submitReview(planId, status, note));
+      onReviewed(await reviewsApi.submitReview(planId, hasChanges ? "reviewed_with_changes" : "reviewed", note));
     } catch (caught) {
       setError(caught instanceof ReviewApiError ? caught : new ReviewApiError("Unable to save the review.", 0));
     } finally {
       setBusy(false);
     }
   }
-
-  const options: { value: Choice; label: string; hint: string }[] = [
-    {
-      value: "looks_good",
-      label: "Looks good",
-      hint: hasChanges ? "Saved as “reviewed with changes”: you edited, added or removed actions." : "Saved as “reviewed”: no actions changed.",
-    },
-    { value: "book_visit", label: "Ask the patient to book a visit", hint: "The patient sees a “Book appointment” button on their plan." },
-  ];
 
   return (
     <Dialog open={open} onClose={busy ? () => undefined : onClose} title="Finish review">
@@ -67,29 +54,11 @@ export function FinishReviewDialog({
           void submit();
         }}
       >
-        <fieldset className="grid gap-2">
-          <legend className="mb-1 text-sm font-semibold text-slate-700">Outcome</legend>
-          {options.map((option) => (
-            <label
-              key={option.value}
-              className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 transition ${
-                choice === option.value ? "border-cyan-300 bg-cyan-50" : "border-slate-200 hover:bg-slate-50"
-              }`}
-            >
-              <input
-                type="radio"
-                name="review-outcome"
-                className="mt-1 h-4 w-4 accent-cyan-600"
-                checked={choice === option.value}
-                onChange={() => setChoice(option.value)}
-              />
-              <span>
-                <span className="block text-sm font-semibold text-slate-900">{option.label}</span>
-                <span className="block text-xs leading-5 text-slate-500">{option.hint}</span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
+        <p className="rounded-2xl bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-700">
+          {hasChanges
+            ? "Saved as “reviewed with changes”: you edited, added or removed actions."
+            : "Saved as “reviewed”: no actions changed."}
+        </p>
         <TextArea label="Note to the patient (optional)" value={note} onChange={setNote} maxLength={1000} rows={3} />
         <p className="text-xs leading-5 text-slate-500">
           This records that you looked at this plan. It is self-management support, not a diagnosis or a prescription.
