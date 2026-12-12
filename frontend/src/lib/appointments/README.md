@@ -1,37 +1,39 @@
-# Appointments (mock mode)
+# Appointments
 
-Doctorâ€“patient appointment booking currently runs entirely in the browser on fictional demo data. There are no database tables, migrations or `server-api` endpoints for it yet.
+Doctor-patient booking. `appointmentsService.ts` is **the only module the UI imports**: each function calls
+`server-api` at `/api/appointments` (see `server-api/app/routers/appointments.py`), or fictional in-browser demo data
+when `VITE_USE_MOCK_APPOINTMENTS=true`.
 
-## Mock mode
+## Real API (default)
 
-- Controlled by `VITE_USE_MOCK_APPOINTMENTS` in `frontend/.env` (default `true`). Set it to `false` once the real API exists. Until then, every service call throws `AppointmentError("NOT_IMPLEMENTED")`.
-- Demo data lives in memory and is mirrored to `localStorage` under **`cardioxai.mock.appointments.v9`**:
-  - A patient can book, log out, and a doctor in the same browser sees the booking.
-  - Data is per browser. Other devices and other people never see it.
-  - It is reseeded when storage is empty, unreadable, or more than 7 days old, because seed dates are relative to the day they were created.
-  - The **Reset demo data** button on both schedule pages restores the seed (`resetDemoData()`).
-- Mapping real users onto demo data:
-  - A patient with no assignment is treated as assigned to the first demo doctor, and their real name is shown on their bookings.
-  - Any signed-in domain expert acts as the first demo doctor.
+- Every request sends the Supabase session token (`sessionHeaders()`); the server takes the user from it. The
+  `userId` / `doctorUserId` arguments are only used by demo mode. Request bodies never carry user ids or names:
+  the server rejects unknown fields.
+- Responses are unwrapped from `{"success": true, ...}`. Errors `{"success": false, "code", "message"}` become
+  `AppointmentError` with the same code (`SLOT_TAKEN`, `CANCEL_TOO_LATE`, `NOT_FOUND`, `NOT_ALLOWED`,
+  `INVALID_INPUT`); a 401 becomes `UNAUTHENTICATED`, a network failure or unexpected error `UNAVAILABLE`.
+- A patient without a doctor is assigned to the first doctor accepting new patients on their first booking.
+  A clinician's first schedule request creates a default profile and hours.
+- Booking, rescheduling and cancelling create, move or remove the linked reminders (`public.reminders`,
+  `linked_item = "appointment:<id>"`) in the same transaction; book and reschedule return the reminders as
+  `{appointment, reminders}`. Clinic cancels, completed and no-show also remove them. The frontend never edits
+  appointment reminders itself.
+- Slots are grouped by the browser's timezone (`tz` query parameter); times are UTC ISO strings.
+
+## Demo mode (`VITE_USE_MOCK_APPOINTMENTS=true`)
+
+- Data lives in memory and in `localStorage` under **`cardioxai.mock.appointments.v9`**, reseeded when empty,
+  unreadable or more than 7 days old (seed dates are relative to the day they were created).
+- Per browser only. A patient with no assignment is treated as assigned to the first demo doctor; any signed-in
+  domain expert acts as the first demo doctor. Bookings create no reminders.
 
 ## Files
 
 | File | Role |
 |---|---|
-| `types.ts` | Domain types with the snake_case field names a real table will use |
-| `errors.ts` | `AppointmentError` and its codes (`SLOT_TAKEN`, `CANCEL_TOO_LATE`, â€¦) |
-| `slots.ts` | Pure slot generation (`generateSlots`) and working-hours checks; no store access |
-| `mockData.ts` | Fictional seed data, computed relative to today |
-| `mockStore.ts` | In-memory state, `localStorage` persistence, `resetMockData()` |
-| `appointmentsService.ts` | **The only module the UI imports.** Async functions with the future API's signatures, plus re-exported types and errors |
-
-## Moving to a real API
-
-`appointmentsService.ts` is the only file that needs to change:
-
-1. Replace each `// TODO: real API` branch with an HTTP call to `server-api`. Each one notes a suggested endpoint.
-2. Keep the function signatures and return shapes. Map HTTP 409 to `AppointmentError("SLOT_TAKEN")` and a cancel-cutoff rejection to `AppointmentError("CANCEL_TOO_LATE")`.
-3. Remove `mockData.ts` and `mockStore.ts`.
-4. Remove the `patient_name` field from `BookingInput`, which only mock mode uses.
-
-The server must re-run slot generation when booking, because the client's slot list can be stale. `slots.ts` documents the rules to port.
+| `types.ts` | Domain types (field names as returned by the API) |
+| `errors.ts` | `AppointmentError` and its codes |
+| `slots.ts` | Pure slot generation and working-hours checks; ported to `server-api/app/services/appointment_slots.py` (keep both in step) |
+| `mockData.ts` | Fictional seed data for demo mode, computed relative to today |
+| `mockStore.ts` | Demo-mode state and `localStorage` persistence |
+| `appointmentsService.ts` | Async functions for the UI: real API or demo data |

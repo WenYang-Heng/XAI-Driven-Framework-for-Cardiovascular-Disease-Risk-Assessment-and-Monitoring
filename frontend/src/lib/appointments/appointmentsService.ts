@@ -1,6 +1,8 @@
-import { AppointmentError } from "./errors";
+import { API_BASE_URL } from "../../pages/domain-expert/constants";
+import { sessionHeaders } from "../supabase";
+import { AppointmentError, type AppointmentErrorCode } from "./errors";
 import type { MockState } from "./mockData";
-import { createId, getState, resetMockData, updateState } from "./mockStore";
+import { createId, getState, updateState } from "./mockStore";
 import { generateSlots, isWithinWorkingHours } from "./slots";
 import type {
   Appointment,
@@ -10,47 +12,94 @@ import type {
   AvailabilityChange,
   AvailabilityDay,
   AvailabilityException,
+  AvailabilityRuleInput,
   AvailabilitySettings,
   AvailabilitySettingsInput,
   BookingInput,
+  BookingResult,
   Doctor,
-  DoctorPatient,
+  DoctorProfile,
+  DoctorProfileInput,
+  DoctorScheduleBundle,
   ExceptionInput,
   MyDoctor,
   ScheduleAppointment,
 } from "./types";
 
-// The only module the UI imports for appointments. Each function has the signature the real API will
-// expose; when the backend exists, replace the `// TODO: real API` branches and delete the mock layer.
+// The only module the UI imports for appointments. Each function calls server-api (`/api/appointments`), or the
+// in-browser demo data when VITE_USE_MOCK_APPOINTMENTS=true. The signed-in account comes from the bearer token;
+// the `userId` / `doctorUserId` arguments are used only by the demo data.
 
 export type * from "./types";
 export { AppointmentError, errorMessage, isAppointmentError } from "./errors";
 /** Pure helper (no data access) used to shade working hours in the doctor's calendar. */
 export { getWorkingRanges } from "./slots";
 
-export const isMockAppointments = (import.meta.env?.VITE_USE_MOCK_APPOINTMENTS ?? "true") !== "false";
+export const isMockAppointments = (import.meta.env?.VITE_USE_MOCK_APPOINTMENTS ?? "false") === "true";
 
 const MOCK_DELAY_MS = 300;
 const HOUR = 3_600_000;
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
+const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+const nowIso = () => new Date().toISOString();
+
+// ---------- server-api ----------
+
+const ERROR_CODES: readonly AppointmentErrorCode[] = [
+  "SLOT_TAKEN",
+  "CANCEL_TOO_LATE",
+  "NOT_FOUND",
+  "NOT_ALLOWED",
+  "INVALID_INPUT",
+];
+/** Used when a response has no recognised `code` (e.g. a proxy error page). */
+const STATUS_CODES: Record<number, AppointmentErrorCode> = {
+  403: "NOT_ALLOWED",
+  404: "NOT_FOUND",
+  409: "SLOT_TAKEN",
+  422: "INVALID_INPUT",
+};
+
+type Envelope = { success?: boolean; code?: string; message?: string; detail?: unknown };
+
+async function api<T>(path: string, init: { method?: string; query?: Record<string, string>; body?: unknown } = {}): Promise<T> {
+  const query = init.query ? `?${new URLSearchParams(init.query).toString()}` : "";
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}/api/appointments${path}${query}`, {
+      method: init.method ?? "GET",
+      headers: { "Content-Type": "application/json", ...(await sessionHeaders()) },
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    });
+  } catch {
+    throw new AppointmentError("UNAVAILABLE", "We couldn't reach the appointments service. Check your connection and try again.");
+  }
+
+  const body = (await response.json().catch(() => null)) as (T & Envelope) | null;
+  if (response.ok && body) return body;
+  if (response.status === 401) {
+    throw new AppointmentError("UNAUTHENTICATED", "Your session has expired. Please sign in again.");
+  }
+  const code = ERROR_CODES.find((item) => item === body?.code) ?? STATUS_CODES[response.status] ?? "UNAVAILABLE";
+  const message =
+    body?.message ??
+    (typeof body?.detail === "string" ? body.detail : null) ??
+    "Something went wrong with the appointments service. Please try again.";
+  throw new AppointmentError(code, message);
+}
+
+// server-api rejects unknown fields, so request bodies are built field by field.
+const ruleBody = ({ weekday, start_time, end_time }: AvailabilityRuleInput) => ({ weekday, start_time, end_time });
+const exceptionBody = ({ date, kind, start_time, end_time, note }: ExceptionInput) => ({ date, kind, start_time, end_time, note });
+
+// ---------- Mock helpers ----------
+
 async function mock<T>(run: () => T): Promise<T> {
   await new Promise((resolve) => setTimeout(resolve, MOCK_DELAY_MS));
   return structuredClone(run());
 }
-
-function realApiPending(): never {
-  throw new AppointmentError(
-    "NOT_IMPLEMENTED",
-    "The appointments API is not available yet. Set VITE_USE_MOCK_APPOINTMENTS=true to use demo data.",
-  );
-}
-
-const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-const nowIso = () => new Date().toISOString();
-
-// ---------- Mock helpers ----------
 
 function doctorForPatient(state: MockState, userId: string): Doctor {
   const assignment = state.assignments.find((item) => item.patient_id === userId);
@@ -149,12 +198,39 @@ function validateSettings({ settings, rules }: AvailabilitySettingsInput) {
   rules.forEach((rule) => validateTimes(rule.start_time, rule.end_time));
 }
 
+function mockSchedule(state: MockState, doctorUserId: string, from: string, to: string): DoctorScheduleBundle {
+  const doctor = doctorForUser(state, doctorUserId);
+  const { settings, rules, exceptions } = scheduleFor(state, doctor.doctor_id);
+  const fromMs = new Date(from).getTime();
+  const toMs = new Date(to).getTime();
+  return {
+    // Demo doctors always take new patients.
+    doctor: { ...doctor, accepting_new_patients: true },
+    availability: {
+      settings,
+      rules: [...rules].sort((a, b) => a.weekday - b.weekday || a.start_time.localeCompare(b.start_time)),
+    },
+    exceptions: [...exceptions].sort((a, b) =>
+      `${a.date}${a.start_time ?? ""}`.localeCompare(`${b.date}${b.start_time ?? ""}`),
+    ),
+    appointments: state.appointments
+      .filter(
+        (item) =>
+          item.doctor_id === doctor.doctor_id &&
+          new Date(item.starts_at).getTime() < toMs &&
+          new Date(item.ends_at).getTime() > fromMs,
+      )
+      .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
+      .map((item) => withPatient(state, item)),
+  };
+}
+
 // ---------- Patient ----------
 
 export async function getMyDoctor(userId: string): Promise<MyDoctor> {
   if (!isMockAppointments) {
-    // TODO: real API: GET /api/appointments/patients/{userId}/doctor
-    return realApiPending();
+    const { doctor, policy } = await api<MyDoctor>("/me/doctor");
+    return { doctor, policy };
   }
   return mock(() => {
     const state = getState();
@@ -172,10 +248,13 @@ export async function getMyDoctor(userId: string): Promise<MyDoctor> {
   });
 }
 
+/** Open slots in [from, to), grouped by date in the browser's timezone, plus the first bookable slot. */
 export async function getAvailability(userId: string, from: string, to: string): Promise<Availability> {
   if (!isMockAppointments) {
-    // TODO: real API: GET /api/appointments/patients/{userId}/availability?from=&to=&tz=
-    return realApiPending();
+    const { days, first_available } = await api<Availability>("/me/availability", {
+      query: { from, to, tz: browserTimeZone() },
+    });
+    return { days, first_available };
   }
   return mock(() => {
     const state = getState();
@@ -189,10 +268,24 @@ export async function getAvailability(userId: string, from: string, to: string):
   });
 }
 
-export async function bookAppointment(userId: string, input: BookingInput): Promise<Appointment> {
+/**
+ * Books a slot. server-api re-checks it (SLOT_TAKEN if it has gone), assigns the patient's doctor on their first
+ * booking and creates the chosen reminders in the same transaction. Demo mode creates no reminders.
+ */
+export async function bookAppointment(userId: string, input: BookingInput): Promise<BookingResult> {
   if (!isMockAppointments) {
-    // TODO: real API: POST /api/appointments (server re-checks the slot and returns 409 SLOT_TAKEN)
-    return realApiPending();
+    const { appointment, reminders } = await api<BookingResult>("", {
+      method: "POST",
+      body: {
+        starts_at: input.starts_at,
+        reason: input.reason,
+        patient_notes: input.patient_notes || null,
+        reminder_offsets: input.reminder_offsets ?? [],
+        email: input.email ?? false,
+        timezone: browserTimeZone(),
+      },
+    });
+    return { appointment, reminders };
   }
   return mock(() => {
     const state = getState();
@@ -219,25 +312,21 @@ export async function bookAppointment(userId: string, input: BookingInput): Prom
     };
 
     updateState((current) => {
-      const name = input.patient_name?.trim();
       const known = current.patients.some((patient) => patient.patient_id === userId);
-      const patients = known
-        ? current.patients.map((patient) => (patient.patient_id === userId && name ? { ...patient, full_name: name } : patient))
-        : [...current.patients, { patient_id: userId, full_name: name || "Patient", risk_level: null }];
+      const patients = known ? current.patients : [...current.patients, { patient_id: userId, full_name: "Patient", risk_level: null }];
       const assigned = current.assignments.some((item) => item.patient_id === userId);
       const assignments = assigned
         ? current.assignments
         : [...current.assignments, { patient_id: userId, doctor_id: doctor.doctor_id, assigned_at: timestamp }];
       return { ...current, patients, assignments, appointments: [...current.appointments, appointment] };
     });
-    return appointment;
+    return { appointment, reminders: [] };
   });
 }
 
 export async function listMyAppointments(userId: string, scope: AppointmentScope): Promise<Appointment[]> {
   if (!isMockAppointments) {
-    // TODO: real API: GET /api/appointments/patients/{userId}?scope=upcoming|past
-    return realApiPending();
+    return (await api<{ items: Appointment[] }>("/me/appointments", { query: { scope } })).items;
   }
   return mock(() => {
     const now = Date.now();
@@ -250,10 +339,11 @@ export async function listMyAppointments(userId: string, scope: AppointmentScope
   });
 }
 
+/** Cancels the patient's own appointment; server-api removes its reminders in the same transaction. */
 export async function cancelAppointment(userId: string, appointmentId: string, reason: string): Promise<Appointment> {
   if (!isMockAppointments) {
-    // TODO: real API: POST /api/appointments/{appointmentId}/cancel
-    return realApiPending();
+    const path = `/${encodeURIComponent(appointmentId)}/cancel`;
+    return (await api<{ appointment: Appointment }>(path, { method: "POST", body: { reason } })).appointment;
   }
   return mock(() => {
     const state = getState();
@@ -270,10 +360,19 @@ export async function cancelAppointment(userId: string, appointmentId: string, r
   });
 }
 
-export async function rescheduleAppointment(userId: string, appointmentId: string, startsAt: string): Promise<Appointment> {
+/**
+ * Moves an appointment to a new slot: the old one is cancelled ("Rescheduled") and a new one links back to it.
+ * server-api moves the reminders with the same lead time and drops any that would now be in the past;
+ * `reminders` lists the ones that moved.
+ */
+export async function rescheduleAppointment(userId: string, appointmentId: string, startsAt: string): Promise<BookingResult> {
   if (!isMockAppointments) {
-    // TODO: real API: POST /api/appointments/{appointmentId}/reschedule
-    return realApiPending();
+    const path = `/${encodeURIComponent(appointmentId)}/reschedule`;
+    const { appointment, reminders } = await api<BookingResult>(path, {
+      method: "POST",
+      body: { starts_at: startsAt, timezone: browserTimeZone() },
+    });
+    return { appointment, reminders };
   }
   return mock(() => {
     const state = getState();
@@ -305,81 +404,59 @@ export async function rescheduleAppointment(userId: string, appointmentId: strin
       });
       return { ...cancelled, appointments: [...cancelled.appointments, replacement] };
     });
-    return replacement;
+    return { appointment: replacement, reminders: [] };
   });
 }
 
 // ---------- Doctor ----------
 
-export async function getDoctorProfile(doctorUserId: string): Promise<Doctor> {
+/**
+ * Everything the Schedule page needs in one request: profile, booking rules, weekly hours, time off and the
+ * appointments overlapping [from, to) with patient names and risk levels. A clinician's first call sets up a
+ * default profile and hours.
+ */
+export async function getDoctorScheduleBundle(doctorUserId: string, from: string, to: string): Promise<DoctorScheduleBundle> {
   if (!isMockAppointments) {
-    // TODO: real API: GET /api/appointments/doctors/{doctorUserId}
-    return realApiPending();
+    const { doctor, availability, exceptions, appointments } = await api<DoctorScheduleBundle>("/doctor/schedule", {
+      query: { from, to },
+    });
+    return { doctor, availability, exceptions, appointments };
   }
-  return mock(() => doctorForUser(getState(), doctorUserId));
+  return mock(() => mockSchedule(getState(), doctorUserId, from, to));
+}
+
+/** The parts of the schedule bundle, for callers that need only one. Each makes a schedule request. */
+export async function getDoctorProfile(doctorUserId: string): Promise<DoctorProfile> {
+  const now = nowIso();
+  return (await getDoctorScheduleBundle(doctorUserId, now, new Date(Date.now() + 60_000).toISOString())).doctor;
 }
 
 export async function getDoctorSchedule(doctorUserId: string, from: string, to: string): Promise<ScheduleAppointment[]> {
-  if (!isMockAppointments) {
-    // TODO: real API: GET /api/appointments/doctors/{doctorUserId}/schedule?from=&to=
-    return realApiPending();
-  }
-  return mock(() => {
-    const state = getState();
-    const doctor = doctorForUser(state, doctorUserId);
-    const fromMs = new Date(from).getTime();
-    const toMs = new Date(to).getTime();
-    return state.appointments
-      .filter(
-        (item) =>
-          item.doctor_id === doctor.doctor_id &&
-          new Date(item.starts_at).getTime() < toMs &&
-          new Date(item.ends_at).getTime() > fromMs,
-      )
-      .sort((a, b) => a.starts_at.localeCompare(b.starts_at))
-      .map((item) => withPatient(state, item));
-  });
+  return (await getDoctorScheduleBundle(doctorUserId, from, to)).appointments;
 }
 
-export async function listMyPatients(doctorUserId: string): Promise<DoctorPatient[]> {
-  if (!isMockAppointments) {
-    // TODO: real API: GET /api/appointments/doctors/{doctorUserId}/patients
-    return realApiPending();
-  }
-  return mock(() => {
-    const state = getState();
-    const doctor = doctorForUser(state, doctorUserId);
-    const now = Date.now();
-    const appointments = state.appointments.filter((item) => item.doctor_id === doctor.doctor_id);
-    const patientIds = new Set([
-      ...state.assignments.filter((item) => item.doctor_id === doctor.doctor_id).map((item) => item.patient_id),
-      ...appointments.map((item) => item.patient_id),
-    ]);
-    return state.patients
-      .filter((patient) => patientIds.has(patient.patient_id))
-      .map((patient) => {
-        const theirs = appointments.filter((item) => item.patient_id === patient.patient_id);
-        const next = theirs
-          .filter((item) => item.status === "scheduled" && new Date(item.ends_at).getTime() > now)
-          .sort((a, b) => a.starts_at.localeCompare(b.starts_at))[0];
-        return {
-          ...patient,
-          next_appointment: next ?? null,
-          past_session_count: theirs.filter((item) => item.status === "completed").length,
-        };
-      })
-      .sort((a, b) => a.full_name.localeCompare(b.full_name));
-  });
+export async function getAvailabilitySettings(doctorUserId: string): Promise<AvailabilitySettings> {
+  const now = nowIso();
+  return (await getDoctorScheduleBundle(doctorUserId, now, new Date(Date.now() + 60_000).toISOString())).availability;
 }
 
+export async function listExceptions(doctorUserId: string): Promise<AvailabilityException[]> {
+  const now = nowIso();
+  return (await getDoctorScheduleBundle(doctorUserId, now, new Date(Date.now() + 60_000).toISOString())).exceptions;
+}
+
+/** Marks a session completed, no-show or cancelled ("Cancelled by clinic") and/or edits notes. Reminders go on a status change. */
 export async function updateAppointment(
   doctorUserId: string,
   appointmentId: string,
   update: AppointmentUpdate,
 ): Promise<ScheduleAppointment> {
   if (!isMockAppointments) {
-    // TODO: real API: PATCH /api/appointments/{appointmentId}
-    return realApiPending();
+    const body: AppointmentUpdate = {};
+    if (update.status !== undefined) body.status = update.status;
+    if (update.doctor_notes !== undefined) body.doctor_notes = update.doctor_notes;
+    const path = `/${encodeURIComponent(appointmentId)}`;
+    return (await api<{ appointment: ScheduleAppointment }>(path, { method: "PATCH", body })).appointment;
   }
   return mock(() => {
     const state = getState();
@@ -402,31 +479,44 @@ export async function updateAppointment(
   });
 }
 
-export async function getAvailabilitySettings(doctorUserId: string): Promise<AvailabilitySettings> {
+/** Clinic details patients see, the doctor's timezone, and whether new patients are assigned to them. */
+export async function updateDoctorProfile(doctorUserId: string, input: DoctorProfileInput): Promise<DoctorProfile> {
   if (!isMockAppointments) {
-    // TODO: real API: GET /api/appointments/doctors/{doctorUserId}/availability
-    return realApiPending();
+    const { specialty, clinic_name, clinic_address, timezone, accepting_new_patients } = input;
+    const body = { specialty, clinic_name, clinic_address, timezone, accepting_new_patients };
+    return (await api<{ doctor: DoctorProfile }>("/doctor/profile", { method: "PUT", body })).doctor;
   }
   return mock(() => {
-    const state = getState();
-    const { settings, rules } = scheduleFor(state, doctorForUser(state, doctorUserId).doctor_id);
-    return { settings, rules: [...rules].sort((a, b) => a.weekday - b.weekday || a.start_time.localeCompare(b.start_time)) };
+    const doctor = doctorForUser(getState(), doctorUserId);
+    const { accepting_new_patients, ...details } = input;
+    const next: Doctor = { ...doctor, ...details };
+    updateState((current) => ({
+      ...current,
+      doctors: current.doctors.map((item) => (item.doctor_id === doctor.doctor_id ? next : item)),
+    }));
+    return { ...next, accepting_new_patients };
   });
 }
 
+/** Replaces the booking rules and every weekly working range. */
 export async function saveAvailabilitySettings(
   doctorUserId: string,
   input: AvailabilitySettingsInput,
 ): Promise<AvailabilitySettings> {
   if (!isMockAppointments) {
-    // TODO: real API: PUT /api/appointments/doctors/{doctorUserId}/availability
-    return realApiPending();
+    const { slot_minutes, buffer_minutes, min_notice_minutes, booking_window_days, cancel_cutoff_hours } = input.settings;
+    const body = {
+      settings: { slot_minutes, buffer_minutes, min_notice_minutes, booking_window_days, cancel_cutoff_hours },
+      rules: input.rules.map(ruleBody),
+    };
+    const { settings, rules } = await api<AvailabilitySettings>("/doctor/availability", { method: "PUT", body });
+    return { settings, rules };
   }
   return mock(() => {
     validateSettings(input);
     const doctorId = doctorForUser(getState(), doctorUserId).doctor_id;
     const settings = { ...input.settings, doctor_id: doctorId };
-    const rules = input.rules.map((rule) => ({ ...rule, rule_id: createId("rule"), doctor_id: doctorId }));
+    const rules = input.rules.map((rule) => ({ ...ruleBody(rule), rule_id: createId("rule"), doctor_id: doctorId }));
     updateState((current) => ({
       ...current,
       settings: current.settings.map((item) => (item.doctor_id === doctorId ? settings : item)),
@@ -442,8 +532,11 @@ export async function previewAvailabilityChange(
   change: AvailabilityChange,
 ): Promise<ScheduleAppointment[]> {
   if (!isMockAppointments) {
-    // TODO: real API: POST /api/appointments/doctors/{doctorUserId}/availability/preview
-    return realApiPending();
+    const body = {
+      ...(change.rules ? { rules: change.rules.map(ruleBody) } : {}),
+      ...(change.exceptions ? { exceptions: change.exceptions.map(exceptionBody) } : {}),
+    };
+    return (await api<{ items: ScheduleAppointment[] }>("/doctor/availability/preview", { method: "POST", body })).items;
   }
   return mock(() => {
     const state = getState();
@@ -460,28 +553,15 @@ export async function previewAvailabilityChange(
   });
 }
 
-export async function listExceptions(doctorUserId: string): Promise<AvailabilityException[]> {
-  if (!isMockAppointments) {
-    // TODO: real API: GET /api/appointments/doctors/{doctorUserId}/exceptions
-    return realApiPending();
-  }
-  return mock(() => {
-    const state = getState();
-    return scheduleFor(state, doctorForUser(state, doctorUserId).doctor_id).exceptions.sort((a, b) =>
-      `${a.date}${a.start_time ?? ""}`.localeCompare(`${b.date}${b.start_time ?? ""}`),
-    );
-  });
-}
-
 export async function addException(doctorUserId: string, input: ExceptionInput): Promise<AvailabilityException> {
   if (!isMockAppointments) {
-    // TODO: real API: POST /api/appointments/doctors/{doctorUserId}/exceptions
-    return realApiPending();
+    const body = exceptionBody(input);
+    return (await api<{ exception: AvailabilityException }>("/doctor/exceptions", { method: "POST", body })).exception;
   }
   return mock(() => {
     validateException(input);
     const exception: AvailabilityException = {
-      ...input,
+      ...exceptionBody(input),
       note: input.note?.trim() || null,
       exception_id: createId("exception"),
       doctor_id: doctorForUser(getState(), doctorUserId).doctor_id,
@@ -493,8 +573,8 @@ export async function addException(doctorUserId: string, input: ExceptionInput):
 
 export async function removeException(doctorUserId: string, exceptionId: string): Promise<void> {
   if (!isMockAppointments) {
-    // TODO: real API: DELETE /api/appointments/doctors/{doctorUserId}/exceptions/{exceptionId}
-    return realApiPending();
+    await api<{ success: boolean }>(`/doctor/exceptions/${encodeURIComponent(exceptionId)}`, { method: "DELETE" });
+    return;
   }
   return mock(() => {
     const doctorId = doctorForUser(getState(), doctorUserId).doctor_id;
@@ -504,14 +584,5 @@ export async function removeException(doctorUserId: string, exceptionId: string)
         (item) => !(item.exception_id === exceptionId && item.doctor_id === doctorId),
       ),
     }));
-  });
-}
-
-// ---------- Demo ----------
-
-export async function resetDemoData(): Promise<void> {
-  if (!isMockAppointments) throw new AppointmentError("NOT_ALLOWED", "Demo data can only be reset in mock mode.");
-  return mock(() => {
-    resetMockData();
   });
 }

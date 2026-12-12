@@ -63,8 +63,10 @@ REMINDER_OFFSETS: dict[str, tuple[timedelta, str]] = {
 # Reminders need this much lead time so none is created in the past (same as the frontend).
 MIN_REMINDER_LEAD = timedelta(minutes=2)
 LINK_PREFIX = "appointment:"
-# Longest range a slot or schedule query may ask for.
+# Longest range a patient's slot query may ask for (the booking page loads two months at a time).
 MAX_RANGE = timedelta(days=120)
+# The doctor's schedule always loads today as well (for "Up next"), so browsing months ahead widens the range.
+MAX_SCHEDULE_RANGE = timedelta(days=400)
 
 
 def _now() -> datetime:
@@ -152,12 +154,12 @@ def _zone(name: str | None, fallback: str | None = None) -> str | None:
     return value
 
 
-def _check_range(start: datetime, end: datetime) -> tuple[datetime, datetime]:
+def _check_range(start: datetime, end: datetime, limit: timedelta = MAX_RANGE) -> tuple[datetime, datetime]:
     start, end = engine.as_utc(start), engine.as_utc(end)
     if end <= start:
         raise AppointmentError("INVALID_INPUT", "The end of the range must be after its start.")
-    if end - start > MAX_RANGE:
-        raise AppointmentError("INVALID_INPUT", f"Ask for at most {MAX_RANGE.days} days at a time.")
+    if end - start > limit:
+        raise AppointmentError("INVALID_INPUT", f"Ask for at most {limit.days} days at a time.")
     return start, end
 
 
@@ -1011,7 +1013,7 @@ def reschedule(patient_id: str, appointment_id: str, starts_at: datetime, time_z
 # DOCTOR
 # =========================
 def doctor_schedule(doctor_id: str, range_from: datetime, range_to: datetime) -> dict[str, Any]:
-    start, end = _check_range(range_from, range_to)
+    start, end = _check_range(range_from, range_to, MAX_SCHEDULE_RANGE)
     with _unit():
         doctor = _ensure_doctor(doctor_id)
         return {

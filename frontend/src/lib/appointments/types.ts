@@ -99,12 +99,31 @@ export type Availability = {
   first_available: Slot | null;
 };
 
+export type ReminderOffset = "day" | "hour";
+
 export type BookingInput = {
   starts_at: string;
   reason: string;
   patient_notes?: string;
-  /** Mock mode only: the real API will take the name from the signed-in profile. */
-  patient_name?: string;
+  /** Reminders server-api creates with the booking: 1 day and/or 1 hour before. Offsets already past are skipped. */
+  reminder_offsets?: ReminderOffset[];
+  /** Also send the reminders by email. */
+  email?: boolean;
+};
+
+/** A reminder server-api created or moved together with an appointment. */
+export type AppointmentReminder = {
+  /** null when a moved reminder's lead time matches neither offset. */
+  offset: ReminderOffset | null;
+  label: string;
+  reminder_id: string;
+  reminder_time: string;
+};
+
+/** Booking or rescheduling result: the appointment and the reminders now linked to it. */
+export type BookingResult = {
+  appointment: Appointment;
+  reminders: AppointmentReminder[];
 };
 
 export type AppointmentScope = "upcoming" | "past";
@@ -117,11 +136,6 @@ export type ScheduleAppointment = Appointment & {
 export type AppointmentUpdate = {
   status?: Exclude<AppointmentStatus, "scheduled">;
   doctor_notes?: string;
-};
-
-export type DoctorPatient = Patient & {
-  next_appointment: Appointment | null;
-  past_session_count: number;
 };
 
 export type AvailabilitySettings = {
@@ -140,6 +154,21 @@ export type ExceptionInput = Pick<
   AvailabilityException,
   "date" | "kind" | "start_time" | "end_time" | "note"
 >;
+
+/** The doctor's own view of their profile: what patients see plus whether new patients are assigned to them. */
+export type DoctorProfile = Doctor & {
+  accepting_new_patients: boolean;
+};
+
+export type DoctorProfileInput = Omit<DoctorProfile, "doctor_id" | "full_name">;
+
+/** Everything the doctor's Schedule page loads in one request. */
+export type DoctorScheduleBundle = {
+  doctor: DoctorProfile;
+  availability: AvailabilitySettings;
+  exceptions: AvailabilityException[];
+  appointments: ScheduleAppointment[];
+};
 
 /** Proposed availability, used to warn about booked sessions a change would leave outside working hours. */
 export type AvailabilityChange = {

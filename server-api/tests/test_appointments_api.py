@@ -211,6 +211,15 @@ def test_first_schedule_visit_creates_profile_settings_and_default_hours():
     assert [r["rule_id"] for r in again["availability"]["rules"]] == [r["rule_id"] for r in first["availability"]["rules"]]
 
 
+def test_schedule_accepts_today_plus_a_view_months_ahead():
+    # The Schedule page loads from today to the week being viewed, e.g. ten months ahead.
+    ok(call("GET", "/doctor/schedule", "doctor", params={"from": "2027-01-01T00:00:00Z", "to": "2027-11-01T00:00:00Z"}))
+    error_code(
+        call("GET", "/doctor/schedule", "doctor", params={"from": "2027-01-01T00:00:00Z", "to": "2028-03-01T00:00:00Z"}),
+        422, "INVALID_INPUT",
+    )
+
+
 def test_my_doctor_sets_up_the_first_clinician_without_assigning_yet():
     body = ok(call("GET", "/me/doctor"))
     assert body["doctor"]["doctor_id"] == DOCTOR and body["doctor"]["full_name"] == "Dr. Aina Test"

@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { LiveRegion } from "../../../components/scheduling/LiveRegion";
 import { Button } from "../../../components/ui/Button";
 import { Notice } from "../../../components/ui/Notice";
 import { cancelAppointment, type Appointment } from "../../../lib/appointments/appointmentsService";
 import type { AssessmentHistoryItem } from "../assessment-history/AssessmentHistoryPage";
-import { removeAppointmentReminders, removeStaleAppointmentReminders } from "./appointmentReminders";
 import { AssignedDoctorCard } from "./components/AssignedDoctorCard";
 import { BookingWizard, type FollowUpRequest } from "./components/BookingWizard";
 import { CancelDialog } from "./components/CancelDialog";
@@ -20,7 +19,6 @@ type View =
 
 type AppointmentsPageProps = {
   userId?: string;
-  fullName?: string;
   /** Saved risk assessments, used to suggest a follow-up after an elevated estimate. */
   assessments?: AssessmentHistoryItem[];
   /** Called when appointment reminders change, so the Reminders page stays in sync. */
@@ -32,7 +30,6 @@ type AppointmentsPageProps = {
 
 export function AppointmentsPage({
   userId,
-  fullName,
   assessments = [],
   onRemindersChanged,
   bookingRequest,
@@ -42,7 +39,6 @@ export function AppointmentsPage({
   return (
     <AppointmentsWorkspace
       userId={userId}
-      fullName={fullName}
       assessments={assessments}
       onRemindersChanged={onRemindersChanged}
       bookingRequest={bookingRequest}
@@ -76,14 +72,12 @@ function OverviewSkeleton() {
 
 function AppointmentsWorkspace({
   userId,
-  fullName,
   assessments,
   onRemindersChanged,
   bookingRequest,
   onBookingRequestHandled,
 }: {
   userId: string;
-  fullName?: string;
   assessments: AssessmentHistoryItem[];
   onRemindersChanged?: () => void;
   bookingRequest?: FollowUpRequest | null;
@@ -95,14 +89,6 @@ function AppointmentsWorkspace({
   const [message, setMessage] = useState("");
   const latest = latestAssessment(assessments);
 
-  // Visits the doctor cancelled (or that are otherwise no longer happening) should not keep reminding.
-  // Kept in a ref: the parent's callback changes identity on every render, and the cleanup
-  // below should only run when the appointment list itself reloads.
-  const remindersChangedRef = useRef(onRemindersChanged);
-  useEffect(() => {
-    remindersChangedRef.current = onRemindersChanged;
-  }, [onRemindersChanged]);
-
   // A booking request from another page opens the wizard once the doctor's details have loaded.
   useEffect(() => {
     if (!data || !bookingRequest) return;
@@ -111,18 +97,6 @@ function AppointmentsWorkspace({
     onBookingRequestHandled?.();
   }, [data, bookingRequest, onBookingRequestHandled]);
 
-  const past = data?.past;
-  useEffect(() => {
-    if (!past) return;
-    removeStaleAppointmentReminders(userId, past)
-      .then((removed) => {
-        if (removed) remindersChangedRef.current?.();
-      })
-      .catch(() => {
-        // Best effort: stale reminders can still be deleted on the Reminders page.
-      });
-  }, [userId, past]);
-
   const backToOverview = (note = "") => {
     setView({ kind: "overview" });
     setMessage(note);
@@ -130,16 +104,11 @@ function AppointmentsWorkspace({
   };
 
   const confirmCancel = async (appointment: Appointment, reason: string) => {
+    // server-api removes the appointment's reminders in the same transaction (also when the clinic cancels).
     await cancelAppointment(userId, appointment.appointment_id, reason);
     setCancelTarget(null);
-    let note = "Your appointment was cancelled.";
-    try {
-      await removeAppointmentReminders(userId, appointment.appointment_id);
-      onRemindersChanged?.();
-    } catch {
-      note = "Your appointment was cancelled, but we couldn't remove its reminders. Please delete them on your Reminders page.";
-    }
-    backToOverview(note);
+    onRemindersChanged?.();
+    backToOverview("Your appointment was cancelled.");
   };
 
   if (data && view.kind !== "overview") {
@@ -147,7 +116,6 @@ function AppointmentsWorkspace({
       <BookingWizard
         key={view.kind === "reschedule" ? view.appointment.appointment_id : "new"}
         userId={userId}
-        fullName={fullName}
         myDoctor={data.myDoctor}
         original={view.kind === "reschedule" ? view.appointment : undefined}
         followUp={view.kind === "book" ? view.followUp : undefined}

@@ -528,7 +528,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
         if (active) setAssignedDoctor(mine.doctor.full_name);
       })
       .catch(() => {
-        // Appointments not available (e.g. real API not built yet): the chatbot falls back to general prompts.
+        // No doctor yet or appointments unavailable: the chatbot falls back to general prompts.
       });
     return () => {
       active = false;
@@ -876,7 +876,6 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
             {activePage === "appointments" ? (
               <AppointmentsPage
                 userId={userId}
-                fullName={currentUser?.fullName}
                 assessments={assessmentHistory}
                 onRemindersChanged={refreshReminders}
                 bookingRequest={bookingRequest}

@@ -66,12 +66,6 @@ export function updateState(update: (current: MockState) => MockState): MockStat
   return state;
 }
 
-export function resetMockData(): MockState {
-  state = createSeedData(new Date());
-  writeStorage(state);
-  return state;
-}
-
 export function createId(prefix: string) {
   const random =
     typeof crypto !== "undefined" && "randomUUID" in crypto
