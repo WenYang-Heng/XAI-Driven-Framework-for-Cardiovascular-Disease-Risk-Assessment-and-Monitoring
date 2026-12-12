@@ -1155,7 +1155,7 @@ async def process_due_reminder_emails(limit: int = 25, dry_run: bool = False) ->
             results.append({"reminder_id": reminder_id, "status": "failed", "error": str(error)})
             continue
 
-        mark_reminder_notified(reminder_id, next_time=_next_reminder_time(reminder))
+        mark_reminder_notified(reminder_id, next_time=_next_reminder_time(reminder, now=datetime.now(UTC)))
         await log_activity(reminder.get("user_id"), "SEND_REMINDER_EMAIL", "reminders", reminder_id)
         results.append(
             {
@@ -1280,20 +1280,61 @@ def _format_local_time(reminder: dict[str, Any]) -> str:
     return f"{local:%A}, {local.day} {local:%B %Y}, {hour}:{local:%M} {'AM' if local.hour < 12 else 'PM'}"
 
 
-def _next_reminder_time(reminder: dict[str, Any]) -> str | None:
+def _next_reminder_time(reminder: dict[str, Any], now: datetime | None = None) -> str | None:
     """
     The occurrence after the current reminder_time, in UTC. Daily, weekly and weekday repeats are worked out
     on the patient's local clock: 07:00 on Monday in Malaysia is Sunday 23:00 UTC, so a UTC weekday would
     move an "every Monday" reminder to Tuesday. Minute and hour intervals are plain elapsed time.
     Mirrors nextAfter() in frontend/src/pages/patient/reminders/reminderDisplay.ts.
+
+    With `now`, occurrences at or before `now` are skipped, so a reminder that repeats faster than the
+    processor runs (or that was missed while the project was paused) sends one email, not one per missed
+    occurrence, and its next time is always in the future.
     """
     repeat = reminder.get("repeat_interval", "once")
     if repeat in ("once", "none", None):
         return None
+    zone = _reminder_zone(reminder)
     current_time = _parse_datetime(reminder.get("reminder_time"))
-    local_time = current_time.astimezone(_reminder_zone(reminder))
-    next_time = _next_local_time(reminder, repeat, local_time)
-    return next_time.astimezone(UTC).isoformat() if next_time else None
+    next_time = _next_local_time(reminder, repeat, current_time.astimezone(zone))
+    if next_time is None:
+        return None
+    if now is not None:
+        next_time = _skip_past_occurrences(reminder, repeat, next_time, now, zone)
+    return next_time.astimezone(UTC).isoformat()
+
+
+# Upper bound on repeat steps when skipping missed occurrences (about 27 years of daily repeats).
+MAX_SKIPPED_OCCURRENCES = 10_000
+
+
+def _skip_past_occurrences(
+    reminder: dict[str, Any], repeat: str, next_time: datetime, now: datetime, zone: ZoneInfo
+) -> datetime:
+    # Minute and hour intervals are fixed elapsed steps: jump straight past `now` instead of stepping.
+    step = _elapsed_interval(reminder) if repeat == "custom" else None
+    if step is not None and next_time <= now:
+        next_time = next_time + step * ((now - next_time) // step + 1)
+    for _ in range(MAX_SKIPPED_OCCURRENCES):
+        if next_time > now:
+            break
+        following = _next_local_time(reminder, repeat, next_time.astimezone(zone))
+        if following is None:
+            break
+        next_time = following
+    return next_time
+
+
+def _elapsed_interval(reminder: dict[str, Any]) -> timedelta | None:
+    if reminder.get("custom_mode") != "interval":
+        return None
+    amount = max(int(reminder.get("custom_interval") or 1), 1)
+    unit = reminder.get("custom_unit") or "days"
+    if unit == "minutes":
+        return timedelta(minutes=amount)
+    if unit == "hours":
+        return timedelta(hours=amount)
+    return None
 
 
 def _next_local_time(reminder: dict[str, Any], repeat: str, local_time: datetime) -> datetime | None:

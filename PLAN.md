@@ -50,6 +50,7 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 - [x] In-app notifications while the app is open: toast card + optional browser notification when the tab is in the background (frontend only, `reminders/ReminderNotifier.tsx`); type check, lint, build and a due-logic script pass
 - [x] Browser check (test patient, live DB, Malaysia timezone): one-time and every-minute reminders show a card when due; background tab gets a browser notification; reload shows nothing twice; "View reminders" opens the page; no console errors. Test reminders deleted
 - [x] Email repeats follow the patient's timezone (server-api processor and Edge Function): `reminders.timezone` (migration `016_reminder_timezone.sql`, applied to the live DB), sent by the browser; emails show local time. 18 new server tests + 15 Edge Function cases pass; live check: Monday 07:00 MYT stays on Monday. Existing repeating reminders checked: none had drifted
+- [x] Repeats no longer fall behind: after sending, the next time skips any occurrences already past (fast repeats and reminders missed during a pause send one email, not a backlog). Same fix in `storage.py` and `schedule.ts`; 6 new server tests, Edge Function tests now committed (`schedule.test.ts`, run with `node --test`); server-api 398 passed
 
 ### 3. Lifestyle simulator (redesign)
 - [ ] Decide: reuse main's what-if endpoint (`POST /api/clinician/assessments/{id}/what-if`) for patients vs. keep the separate patient model
@@ -84,6 +85,8 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 - Patient profiles use role `GENERAL_USER` (shared migration 004); `storage.py` no longer writes `PATIENT`. The 3 live `PATIENT` profiles were renamed.
 - In-app reminder notifications run in the browser, not the server: due times are worked out from the list the dashboard already loads (no polling; one reload when the patient returns to the tab) and each occurrence shows once (shown keys in `localStorage`, shared across tabs) if it fell due in the last 10 minutes. Independent of email; `notification_channel = 'none'` turns both off. Browser notifications need a click on "Turn on" (Reminders page) and show only when the tab is in the background.
 - Reminders store the browser's IANA timezone. Daily/weekly/weekday/day-interval repeats are worked out on that local clock; minute/hour intervals as elapsed time. Rows without a timezone use `REMINDER_DEFAULT_TIMEZONE` (default `Asia/Kuala_Lumpur`). Same rules in `storage.py`, the Edge Function's `schedule.ts` and the frontend's `reminderDisplay.ts`.
+- Email processor runs every 5 minutes (emails up to ~5 min late; `'* * * * *'` is an option, still within the free plan). Missed occurrences are skipped, never sent late.
+- Phone reminders: Telegram bot preferred (free); SMS (local gateway ~RM 0.10–0.13, Twilio ~USD 0.26–0.34) and WhatsApp (~RM 0.056 utility message, needs Meta approval) considered. Not started.
 - Branch migrations squashed into one file after `main`'s; `main`'s migrations left untouched because teammates may have applied them. Deliberate exception to "don't edit applied migrations".
 
 ## Known issues and blockers
@@ -96,15 +99,17 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 - Action plan "Tailor your plan" dialog looked clipped on the left at step 5 (1440px wide); not yet confirmed by hand.
 - Admin monitoring shows hard-coded demo numbers for ~10 s while the real data loads (labelled only "Loading"); should show a loading state instead of fake values.
 - In-app reminder notifications only work while the app is open in a tab (no service worker / web push). Changes made on another device appear only after the patient returns to the tab or reloads.
-- Login form ignores the Enter key (form `onSubmit` only calls `preventDefault`); only clicking Login works. Pre-existing on both branches.
+- Login form ignores the Enter key: fix written in `AuthPage.tsx` (uncommitted, not yet verified).
 - Test clinician and patient have no data yet, so patient/assessment detail pages were not exercised.
 
 ## Next actions
-1. Push `dev-wy`.
+1. Commit the repeat fix and the Login Enter-key fix (`AuthPage.tsx`, not yet lint/build/browser checked); push `dev-wy`.
 2. Fix the environment (stage 1), then click through the UI.
 3. Stage 2: deploy the reminder email processor.
-4. Stage 3: simulator redesign.
+4. Telegram reminders ("Connect Telegram" link, webhook Edge Function, `telegram` channel), if wanted.
+5. Stage 3: simulator redesign.
 
 ## Session log
 - 2026-12-12: Recovered context, committed pending chatbot/UI work, merged `main` on `merge-main`, verified with tests and a smoke run. Created this plan. Browser check of all pages: no crashes; found the issues listed above; Supabase project domain no longer resolves.
 - 2026-12-12 (later): Built in-app reminder notifications (stage 2), removed polling, browser-tested end to end; fixed weekday/daily email repeats to follow the patient's timezone (migration 016 applied live).
+- 2026-12-12 (later): Compared reminder channels (Edge Function free; SMS/WhatsApp/Telegram costs). Fixed repeats falling behind / sending backlogs after a pause.
