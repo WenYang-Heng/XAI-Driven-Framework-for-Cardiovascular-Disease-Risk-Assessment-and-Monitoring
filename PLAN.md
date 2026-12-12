@@ -3,7 +3,7 @@
 Single running plan for the FYP. Read this at the start of every session ("continue with PLAN.md") and update it at the end.
 Percentages are rough estimates of remaining work, not measurements.
 
-Last updated: 2026-12-12 · Branch: `dev-wy` (includes the merge; 35 commits ahead of `origin/dev-wy`, not pushed)
+Last updated: 2026-12-12 · Branch: `dev-wy` (includes the merge; pushed to `origin/dev-wy`)
 
 ## Overall progress: ~63%
 
@@ -103,7 +103,7 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 - Test clinician and patient have no data yet, so patient/assessment detail pages were not exercised.
 
 ## Next actions
-1. Browser-check the Login Enter-key fix; push `dev-wy`.
+1. Browser-check the Login Enter-key fix.
 2. Fix the environment (stage 1), then click through the UI.
 3. Stage 2: deploy the reminder email processor.
 4. Telegram reminders ("Connect Telegram" link, webhook Edge Function, `telegram` channel), if wanted.
