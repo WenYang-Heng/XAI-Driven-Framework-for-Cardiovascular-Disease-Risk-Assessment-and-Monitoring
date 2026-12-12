@@ -108,27 +108,64 @@ function selectedDays(value: ReminderSchedule["selected_days"]): string[] {
   return [];
 }
 
-/** The occurrence after reminder_time as an ISO string, or null for a one-time reminder. */
-export function nextReminderTime(reminder: ReminderSchedule, defaultZone?: string): string | null {
-  const repeat = reminder.repeat_interval ?? "once";
-  const current = new Date(reminder.reminder_time);
-  const zone = reminderZone(reminder, defaultZone);
-  if (repeat === "once" || repeat === "none") return null;
-  if (repeat === "daily") return addLocalDays(current, 1, zone).toISOString();
-  if (repeat === "weekly") return addLocalDays(current, 7, zone).toISOString();
-  if (repeat in WEEKDAY_INDEX) return nextWeekday(current, WEEKDAY_INDEX[repeat], zone).toISOString();
+function nextAfter(reminder: ReminderSchedule, repeat: string, current: Date, zone: string): Date | null {
+  if (repeat === "daily") return addLocalDays(current, 1, zone);
+  if (repeat === "weekly") return addLocalDays(current, 7, zone);
+  if (repeat in WEEKDAY_INDEX) return nextWeekday(current, WEEKDAY_INDEX[repeat], zone);
   if (repeat === "custom" && reminder.custom_mode === "interval") {
-    return addInterval(current, reminder.custom_interval ?? 1, reminder.custom_unit ?? "days", zone).toISOString();
+    return addInterval(current, intervalAmount(reminder), reminder.custom_unit ?? "days", zone);
   }
   if (repeat === "custom" && reminder.custom_mode === "selected_days") {
     const candidates = selectedDays(reminder.selected_days)
       .filter((day) => day in WEEKDAY_INDEX)
       .map((day) => nextWeekday(current, WEEKDAY_INDEX[day], zone));
     if (candidates.length) {
-      return candidates.sort((left, right) => left.getTime() - right.getTime())[0].toISOString();
+      return candidates.sort((left, right) => left.getTime() - right.getTime())[0];
     }
   }
   return null;
+}
+
+function intervalAmount(reminder: ReminderSchedule) {
+  return Math.max(Math.trunc(reminder.custom_interval || 1), 1);
+}
+
+/** Minute and hour intervals are fixed elapsed steps, in milliseconds; other repeats have none. */
+function elapsedStep(reminder: ReminderSchedule, repeat: string): number | null {
+  if (repeat !== "custom" || reminder.custom_mode !== "interval") return null;
+  if (reminder.custom_unit === "minutes") return intervalAmount(reminder) * 60_000;
+  if (reminder.custom_unit === "hours") return intervalAmount(reminder) * 3_600_000;
+  return null;
+}
+
+/** Upper bound on repeat steps when skipping missed occurrences (about 27 years of daily repeats). */
+const MAX_SKIPPED_OCCURRENCES = 10_000;
+
+/**
+ * The occurrence after reminder_time as an ISO string, or null for a one-time reminder.
+ * With `now`, occurrences at or before `now` are skipped, so a reminder that repeats faster than the
+ * processor runs (or that was missed while the project was paused) sends one email, not one per missed
+ * occurrence, and its next time is always in the future.
+ */
+export function nextReminderTime(reminder: ReminderSchedule, defaultZone?: string, now?: Date): string | null {
+  const repeat = reminder.repeat_interval ?? "once";
+  if (repeat === "once" || repeat === "none") return null;
+  const zone = reminderZone(reminder, defaultZone);
+  let next = nextAfter(reminder, repeat, new Date(reminder.reminder_time), zone);
+  if (!next) return null;
+  if (now) {
+    const step = elapsedStep(reminder, repeat);
+    if (step && next.getTime() <= now.getTime()) {
+      const skipped = Math.floor((now.getTime() - next.getTime()) / step) + 1;
+      next = new Date(next.getTime() + skipped * step);
+    }
+    for (let i = 0; i < MAX_SKIPPED_OCCURRENCES && next.getTime() <= now.getTime(); i += 1) {
+      const following = nextAfter(reminder, repeat, next, zone);
+      if (!following) break;
+      next = following;
+    }
+  }
+  return next.toISOString();
 }
 
 /** The reminder time on the patient's clock, e.g. "Monday, 7 December 2026, 7:00 AM". */

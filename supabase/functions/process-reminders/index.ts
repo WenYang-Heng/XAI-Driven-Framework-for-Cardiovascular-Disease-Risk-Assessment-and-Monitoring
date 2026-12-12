@@ -187,7 +187,7 @@ async function sendEmail(
 }
 
 async function markReminderSent(supabase: ReturnType<typeof createClient>, reminder: ReminderRecord) {
-  const nextTime = nextReminderTime(reminder, DEFAULT_TIMEZONE);
+  const nextTime = nextReminderTime(reminder, DEFAULT_TIMEZONE, new Date());
   const payload = nextTime
     ? { reminder_time: nextTime, notified_at: null, notification_error: null, updated_at: new Date().toISOString() }
     : { notified_at: new Date().toISOString(), notification_error: null, updated_at: new Date().toISOString() };
