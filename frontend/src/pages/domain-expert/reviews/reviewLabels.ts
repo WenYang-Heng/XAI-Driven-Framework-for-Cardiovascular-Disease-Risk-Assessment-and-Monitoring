@@ -9,7 +9,6 @@ export const QUEUE_TABS: { status: QueueStatus; label: string; empty: string }[]
   { status: "not_reviewed", label: "Waiting", empty: "No plans waiting. Patients can ask for a review from their Action Plan page." },
   { status: "reviewed", label: "Reviewed", empty: "No plans you approved without changes yet." },
   { status: "reviewed_with_changes", label: "With changes", empty: "No plans you reviewed with changes yet." },
-  { status: "please_book_visit", label: "Visit requested", empty: "No plans where you asked the patient to book a visit." },
 ];
 
 export const PRIORITY_LABELS: Record<QueuePriority, { label: string; tone: "red" | "amber" | "slate" }> = {

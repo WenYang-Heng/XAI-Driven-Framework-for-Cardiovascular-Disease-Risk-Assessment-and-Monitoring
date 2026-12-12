@@ -156,14 +156,15 @@ so the app can show them under "From your doctor". These three fields are left o
 ## Phase 3 UI (implemented)
 
 **Clinician (`frontend/src/pages/domain-expert/reviews/`, API client `reviewsApi.ts`):**
-- `/reviews`: queue with tabs Waiting / Reviewed / With changes / Visit requested, in server order; flags in plain
+- `/reviews`: queue with tabs Waiting / Reviewed / With changes, in server order (max-w-6xl, like the patient pages); flags in plain
   words. Sidebar item "Plan reviews" with the waiting count; a "N plans waiting" card on Home.
 - `/reviews/:planId`: patient context (estimate, inputs, risk factors with SHAP rank, "yes" safety answers with
   acknowledgement state, preferences, standing-instruction summary) and the plan by pillar.
   - Edit / Add dialog (title, first step, goal, why, "if it gets hard"); reason codes required on edit and remove,
     optional on add; 422 issues shown inline. Remove sends reason codes in the query string.
-  - "Finish review": "Looks good" (saved as `reviewed`, or `reviewed_with_changes` when any item was edited,
-    added or removed since the last review) or "Ask the patient to book a visit"; optional note.
+  - "Finish review": saved as `reviewed`, or `reviewed_with_changes` when any item was edited, added or removed
+    since the last review; optional note. The "ask the patient to book a visit" outcome was removed from the UI
+    (server-api still accepts `please_book_visit`; the patient page still shows it with "Book appointment").
   - Standing instructions slide-over: all directive fields, explicit acknowledgement checkboxes, "Cleared on"
     (the row's `updated_at`), guard against closing with unsaved changes.
 

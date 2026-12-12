@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { AlertTriangle, BookOpen, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Lock, Pencil, Plus, ShieldCheck, SlidersHorizontal, Trash2 } from "lucide-react";
-import { Badge } from "../../../components/ui/Badge";
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { Button } from "../../../components/ui/Button";
 import { Card } from "../../../components/ui/Card";
+import { SURFACE } from "../../../components/ui/surface";
 import { categoryStyle } from "../../patient/action-plan/categoryStyle";
+import { DoctorChip, DriverChip, MoreDetails, PillarHeading, SafetyChip } from "../../patient/action-plan/PlanCard";
+import { goalLabel, sentenceCase } from "../../patient/action-plan/progress";
+import { ReviewChip, type ReviewChipKind } from "../../patient/action-plan/ReviewStatus";
 import { SCREENING_QUESTIONS } from "../../patient/action-plan/safetyMessages";
+import type { PlanItem } from "../../patient/action-plan/types";
 import { PageHeader } from "../components/Layout";
 import { ErrorBanner, LoadingCard } from "../components/Shared";
 import { formatDate } from "../utils";
@@ -22,7 +26,6 @@ import {
   PILLARS,
   PREFERENCE_LABELS,
   REASON_LABEL,
-  WEEKDAYS,
   humanize,
 } from "./reviewLabels";
 import { StandingInstructionsPanel } from "./StandingInstructionsPanel";
@@ -177,9 +180,15 @@ function changesSinceReview(detail: ReviewDetail) {
 function ReviewStateLine({ detail }: { detail: ReviewDetail }) {
   const { review } = detail.action_plan;
   const flags = review.flags.map((flag) => FLAG_LABELS[flag] ?? humanize(flag));
+  const kind: ReviewChipKind =
+    review.status === "please_book_visit"
+      ? "visit"
+      : review.status !== "not_reviewed"
+        ? review.modified_since_review ? "changed" : "reviewed"
+        : review.requested_at ? "waiting" : "draft";
   return (
     <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
-      <Badge tone={review.status === "not_reviewed" ? "amber" : review.status === "please_book_visit" ? "purple" : "green"}>{STATUS_TEXT[review.status]}</Badge>
+      <ReviewChip kind={kind}>{STATUS_TEXT[review.status]}</ReviewChip>
       {review.reviewed_at ? <span className="text-slate-500">Last review {formatDate(review.reviewed_at)}{review.reviewed_by ? ` by ${review.reviewed_by}` : ""}</span> : null}
       {review.requested_at ? <span className="text-slate-500">· Asked {formatDate(review.requested_at)}</span> : null}
       {flags.map((flag) => (
@@ -361,18 +370,21 @@ function PlanItems({
         const blocked = key === "exercise" && (veryHighBp || exercise?.allowed === false);
         return (
           <div key={key} className="grid gap-3">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-sm font-bold uppercase tracking-wider text-slate-600">{label}</h2>
-              <Button
-                variant="ghost"
-                onClick={() => onAdd(key)}
-                disabled={full || (key === "exercise" && veryHighBp)}
-                title={full ? `A plan can have at most ${MAX_ITEMS} actions` : undefined}
-              >
-                <Plus aria-hidden="true" className="h-4 w-4" />
-                Add
-              </Button>
-            </div>
+            <PillarHeading
+              pillar={key}
+              action={
+                <Button
+                  variant="ghost"
+                  onClick={() => onAdd(key)}
+                  disabled={full || (key === "exercise" && veryHighBp)}
+                  title={full ? `A plan can have at most ${MAX_ITEMS} actions` : undefined}
+                  aria-label={`Add a ${label.toLowerCase()} action`}
+                >
+                  <Plus aria-hidden="true" className="h-4 w-4" />
+                  Add
+                </Button>
+              }
+            />
             {items.length ? (
               items.map((item) => (
                 <ItemCard
@@ -385,7 +397,7 @@ function PlanItems({
                 />
               ))
             ) : (
-              <p className="rounded-2xl border border-dashed border-slate-200 px-4 py-3 text-sm text-slate-500">
+              <p className="rounded-[20px] border border-dashed border-slate-200 p-5 text-sm text-slate-500">
                 {blocked
                   ? exercise?.restricted_reason === "doctor_instruction"
                     ? "No exercise actions: your standing instruction says no exercise."
@@ -415,17 +427,39 @@ function PlanItems({
   );
 }
 
-const SOURCE_CHIPS = {
-  ai: { label: "AI", className: "bg-slate-100 text-slate-700 ring-slate-200" },
-  template: { label: "Template", className: "bg-slate-100 text-slate-700 ring-slate-200" },
-  doctor: { label: "Doctor", className: "bg-cyan-50 text-cyan-800 ring-cyan-200" },
-} as const;
+/** The clinician's item in the patient's card shape, so the shared patient components can draw it. */
+function asPlanItem(item: ReviewItem): PlanItem {
+  return {
+    id: item.action_item_id,
+    factorKey: item.factor_key,
+    pillar: item.pillar,
+    driver: item.driver ?? null,
+    goal: item.goal
+      ? { target: item.goal.target, sessionsPerWeek: item.goal.sessions_per_week, suggestedDays: item.goal.suggested_days ?? [] }
+      : null,
+    helpsWith: [],
+    templateId: item.template_id ?? null,
+    title: item.title,
+    priority: "Supportive",
+    factor: "",
+    timeframe: item.timeframe ?? "",
+    reason: item.reason ?? "",
+    nextStep: item.next_step ?? "",
+    barrier: item.barrier_plan ?? "",
+    measure: item.measure ?? "",
+    specificExamples: item.specific_examples ?? [],
+    guidelineSources: item.guideline_sources ?? [],
+    source: item.source,
+    locked: item.locked,
+  };
+}
 
 function latestVerdict(feedback: ItemFeedback[], itemId: string) {
   const rows = feedback.filter((row) => row.action_item_id === itemId && (row.verdict === "edited" || row.verdict === "added"));
   return rows[rows.length - 1] ?? null;
 }
 
+/** Same card as the patient sees (icon tile, chips, goal box, numbered details), with the doctor's controls. */
 function ItemCard({
   item,
   feedback,
@@ -440,65 +474,55 @@ function ItemCard({
   onRemove: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const source = SOURCE_CHIPS[item.source] ?? SOURCE_CHIPS.ai;
+  const plan = asPlanItem(item);
+  const category = categoryStyle(item.factor_key);
+  const CategoryIcon = category.icon;
   const verdict = latestVerdict(feedback, item.action_item_id);
-  const goal = item.goal;
-  const days = goal?.suggested_days?.map((day) => WEEKDAYS.find((entry) => entry.key === day)?.short ?? day).join(", ");
+  const fromDoctor = item.locked || item.source === "doctor";
 
   return (
-    <article className="rounded-[20px] border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgb(15_23_42/0.05)]">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-xs font-semibold text-slate-500">{categoryStyle(item.factor_key).label}</span>
-        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${source.className}`}>
-          {item.locked || item.source === "doctor" ? <Lock aria-hidden="true" className="h-3 w-3" /> : null}
-          {source.label}
+    <article className={`${SURFACE} p-5 sm:p-6`}>
+      <header className="flex items-start gap-3">
+        <span aria-hidden="true" className={`grid h-12 w-12 shrink-0 place-items-center rounded-2xl ring-1 ${category.tile}`}>
+          <CategoryIcon className="h-6 w-6" />
         </span>
-        {verdict ? (
-          <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800 ring-1 ring-indigo-200">
-            {verdict.verdict}
-            {verdict.reason_codes?.length ? ` · ${verdict.reason_codes.map((code) => REASON_LABEL[code] ?? code).join(", ")}` : ""}
-          </span>
-        ) : null}
-        {isSafetyItem(item) ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-rose-800 ring-1 ring-rose-200">
-            <ShieldCheck aria-hidden="true" className="h-3 w-3" />
-            Required for safety
-          </span>
-        ) : null}
-        {item.driver ? <span className="rounded-full bg-cyan-600 px-2 py-0.5 text-[11px] font-semibold text-white">#{item.driver.rank} driver</span> : null}
-      </div>
-      <h3 className="mt-1 font-bold text-slate-950">{item.title}</h3>
-      {goal ? (
-        <p className="mt-1 text-sm text-slate-600">
-          Goal: {goal.target} · {goal.sessions_per_week}× a week{days ? ` · ${days}` : ""}
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold text-slate-600">{category.label}</span>
+            {fromDoctor ? (
+              <DoctorChip label="Doctor" />
+            ) : (
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700 ring-1 ring-slate-200">
+                {item.source === "template" ? "Template" : "AI"}
+              </span>
+            )}
+            {plan.driver ? <DriverChip driver={plan.driver} /> : null}
+            {isSafetyItem(item) ? <SafetyChip label="Required for safety" /> : null}
+            {verdict ? (
+              <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-800 ring-1 ring-indigo-200">
+                {verdict.verdict}
+                {verdict.reason_codes?.length ? ` · ${verdict.reason_codes.map((code) => REASON_LABEL[code] ?? code).join(", ")}` : ""}
+              </span>
+            ) : null}
+          </div>
+          <h3 className="mt-0.5 text-lg font-bold tracking-tight text-slate-950">{item.title}</h3>
+        </div>
+      </header>
+
+      {item.reason ? (
+        <p className="mt-3 text-sm leading-6 text-slate-700">
+          <span className="font-semibold text-slate-900">Why this matters: </span>
+          {item.reason}
         </p>
       ) : null}
 
-      {open ? (
-        <dl className="mt-3 grid gap-2 border-t border-slate-100 pt-3 text-sm">
-          {[
-            ["Why this matters", item.reason],
-            ["First step", item.next_step],
-            ["How to track", item.measure],
-            ["If it gets hard", item.barrier_plan],
-          ]
-            .filter(([, value]) => value)
-            .map(([label, value]) => (
-              <div key={label}>
-                <dt className="text-xs font-semibold text-slate-500">{label}</dt>
-                <dd className="leading-6 text-slate-800">{value}</dd>
-              </div>
-            ))}
-          {item.guideline_sources?.length ? (
-            <p className="flex items-start gap-2 text-xs leading-5 text-slate-500">
-              <BookOpen aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              {item.guideline_sources.map((entry) => `${entry.source_name}${entry.page ? `, p. ${entry.page}` : ""}`).join("; ")}
-            </p>
-          ) : null}
-        </dl>
-      ) : null}
+      <section className="mt-4 rounded-2xl bg-slate-50 p-4" aria-label="Goal">
+        <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-800">Goal</p>
+        <p className="mt-1 font-semibold leading-6 text-slate-900">{sentenceCase(plan.goal?.target || plan.nextStep)}</p>
+        {plan.goal ? <p className="mt-0.5 text-sm text-slate-600">{goalLabel(plan.goal)}</p> : null}
+      </section>
 
-      <div className="mt-3 flex flex-wrap items-center gap-1">
+      <footer className="mt-4 flex flex-wrap items-center gap-2">
         <Button variant="secondary" onClick={onEdit}>
           <Pencil aria-hidden="true" className="h-4 w-4" />
           Edit
@@ -511,12 +535,14 @@ function ItemCard({
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}
-          className="ml-auto flex min-h-11 items-center gap-1.5 rounded-2xl px-3 text-sm font-semibold text-cyan-700 hover:bg-cyan-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100"
+          className="ml-auto flex min-h-11 items-center gap-1.5 rounded-2xl px-3 text-sm font-semibold text-cyan-700 transition hover:bg-cyan-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100"
         >
-          {open ? "Less" : "Details"}
+          {open ? "Less" : "More"}
           <ChevronDown aria-hidden="true" className={`h-4 w-4 motion-safe:transition-transform ${open ? "rotate-180" : ""}`} />
         </button>
-      </div>
+      </footer>
+
+      {open ? <MoreDetails plan={plan} /> : null}
     </article>
   );
 }

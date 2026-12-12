@@ -9,7 +9,6 @@ import { fetchActionPlan, generateActionPlan, removeActionItem, requestReview, s
 import { defaultReminderFor, ItemReminder, remindersFor } from "./ItemReminder";
 import { ActionPlanSkeleton, ActionPlanTable } from "./PlanCard";
 import { PlanHeader } from "./PlanHeader";
-import { DoctorNoteCard } from "./ReviewStatus";
 import { isOneOff, readProgress, todayKey, writeProgress, type ProgressLog } from "./progress";
 import { PreferencesQuestionnaire, rememberedPreferences } from "./PreferencesQuestionnaire";
 import type { ActionPlanPageProps, ActionPlanPreferences, GeneratedActionPlan, Goal, PlanItem, PlanReview } from "./types";
@@ -188,8 +187,6 @@ export function ActionPlanPage({ userId, assessmentId, reminders = [], onReminde
                 : undefined
             }
           />
-
-          <DoctorNoteCard review={plan.review} />
 
           {message ? (
             <div
