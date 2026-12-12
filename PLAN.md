@@ -5,7 +5,7 @@ Percentages are rough estimates of remaining work, not measurements.
 
 Last updated: 2026-12-12 · Branch: `dev-wy` (includes the merge; pushed to `origin/dev-wy`)
 
-## Overall progress: ~68%
+## Overall progress: ~71%
 
 | Stage | Status | Progress |
 |---|---|---|
@@ -13,7 +13,7 @@ Last updated: 2026-12-12 · Branch: `dev-wy` (includes the merge; pushed to `ori
 | 1. Fix local environment | Done | 100% |
 | 2. Reminder notifications | In-app notifications done; email repeats fixed for local timezones; email processor not deployed | 80% |
 | 3. Lifestyle simulator on Framingham | Old version works on separate patient model; redesign not started | 40% |
-| 4. Appointments backend | Phase 1 of 3 done: migration 017 applied live, Python slot engine + tests | 55% |
+| 4. Appointments backend | Phases 1–2 of 3 done: schema live, slot engine, server-api endpoints + tests; frontend not switched yet | 75% |
 | 5. Action plan accuracy | Generator works; no accuracy measure yet | 60% |
 | 6. Chatbot guideline corpus | Hybrid search + eval done; 6 PDFs missing | 85% |
 | 7. Viva preparation | Slides exist (untracked `.pptx`) | ? |
@@ -65,13 +65,14 @@ Phases: 1 schema + slot engine, 2 server-api endpoints, 3 frontend switch-over.
 - [x] Migration `017_appointments.sql` (doctor profiles, booking rules, weekly rules, exceptions, permanent patient→doctor assignment, appointments with a no-overlap constraint). Checked in PGlite: safe to re-run, 30 constraint checks pass
 - [x] Applied 017 to the live DB (2026-12-12) after read-only checks found no name clashes; verified tables, RLS, constraints, triggers, `btree_gist` 1.7 in `extensions`
 - [x] Python slot engine `services/appointment_slots.py` (port of `slots.ts`): 41 tests; 3,000 random cases give the same slots as the TypeScript
-- [ ] `routers/appointments.py` + `services/appointments.py` (Postgres / in-memory like `clinical.py`, token auth via `auth.py`); 409 `SLOT_TAKEN` from the slot re-check and SQLSTATE 23P01
-- [ ] Doctor list + one-time "Choose your doctor" for patients; default hours on a clinician's first Schedule visit
-- [ ] Reminders created/moved/deleted by server-api on book/reschedule/cancel (incl. clinic cancels)
-- [ ] Restore the hours & time-off editor (removed in `9f6f438`) as a panel on Schedule, plus a Clinic details section
+- [x] `routers/appointments.py` + `services/appointments.py`: 13 endpoints under `/api/appointments`, token auth (identity never from URL/body), Postgres or in-memory, one transaction per request; 409 `SLOT_TAKEN` from the slot re-check and from the no-overlap constraint (23P01)
+- [x] Auto-assignment to the first doctor accepting new patients, saved on first booking; default profile + hours created on a clinician's first use
+- [x] Reminders created/moved/deleted by server-api in the same transaction as book/reschedule/cancel and clinic status changes
+- [x] Editor endpoints: clinic details, hours + booking rules, preview of affected bookings, add/remove time off
+- [ ] Restore the hours & time-off editor UI (removed in `9f6f438`) as a panel on Schedule, plus a Clinic details section
 - [ ] Replace the 16 `// TODO: real API` branches (not 8) in `appointmentsService.ts`; drop `listMyPatients`; mock mode stays, default off
 - [ ] Count live reminders linked to demo appointments (`appointment:appt-%`), show before deleting
-- [ ] Endpoint tests
+- [x] Endpoint tests: `test_appointments_api.py`, 48 in memory; same file passes against Postgres (PGlite) via `APPOINTMENTS_TEST_DATABASE_URL`, incl. a race caught by the constraint. server-api 487 passed, 2 skipped
 
 ### 5. Action plan accuracy
 - [ ] Write down what "inaccurate" means (wrong factors / generic advice / unsafe numbers / targets not fitting)
@@ -94,7 +95,7 @@ Phases: 1 schema + slot engine, 2 server-api endpoints, 3 frontend switch-over.
 - Reminders store the browser's IANA timezone. Daily/weekly/weekday/day-interval repeats are worked out on that local clock; minute/hour intervals as elapsed time. Rows without a timezone use `REMINDER_DEFAULT_TIMEZONE` (default `Asia/Kuala_Lumpur`). Same rules in `storage.py`, the Edge Function's `schedule.ts` and the frontend's `reminderDisplay.ts`.
 - Email processor runs every 5 minutes (emails up to ~5 min late; `'* * * * *'` is an option, still within the free plan). Missed occurrences are skipped, never sent late.
 - Phone reminders: Telegram bot preferred (free); SMS (local gateway ~RM 0.10–0.13, Twilio ~USD 0.26–0.34) and WhatsApp (~RM 0.056 utility message, needs Meta approval) considered. Not started.
-- Appointments: patients choose their doctor once (permanent; admin deletes the assignment row to move them). Doctors use `main`'s clinician patient list (no separate My Patients page). Appointment reminders are managed by server-api. Weekdays 0 = Sunday as in the frontend. Doctor accounts with appointment history cannot be deleted (`on delete restrict`).
+- Appointments: a patient without a doctor is auto-assigned to the first doctor accepting new patients when they first book (changed from "patient picks" on 2026-12-12); the assignment is permanent (admin deletes the row to move them). API errors return `{code, message}` with the codes in `errors.ts` (SLOT_TAKEN 409, CANCEL_TOO_LATE 400, NOT_FOUND 404, NOT_ALLOWED 403, INVALID_INPUT 422); response fields follow `types.ts`, DB columns follow 017. Doctors use `main`'s clinician patient list (no separate My Patients page). Appointment reminders are managed by server-api. Weekdays 0 = Sunday as in the frontend. Doctor accounts with appointment history cannot be deleted (`on delete restrict`).
 - Branch migrations squashed into one file after `main`'s; `main`'s migrations left untouched because teammates may have applied them. Deliberate exception to "don't edit applied migrations".
 
 ## Known issues and blockers
@@ -109,7 +110,7 @@ Phases: 1 schema + slot engine, 2 server-api endpoints, 3 frontend switch-over.
 - Test clinician and patient have no data yet, so patient/assessment detail pages were not exercised.
 
 ## Next actions
-1. Stage 4 phase 2: server-api appointment endpoints.
+1. Stage 4 phase 3: switch `appointmentsService.ts` to the API, restore the hours editor UI, remove demo-appointment reminders, browser check.
 2. Browser-check the Login Enter-key fix.
 3. Click through the UI: chatbot, and generate an action plan for the test patient (needs an assessment first).
 4. Stage 2: deploy the reminder email processor.
@@ -121,3 +122,4 @@ Phases: 1 schema + slot engine, 2 server-api endpoints, 3 frontend switch-over.
 - 2026-12-12 (later): Built in-app reminder notifications (stage 2), removed polling, browser-tested end to end; fixed weekday/daily email repeats to follow the patient's timezone (migration 016 applied live).
 - 2026-12-12 (later): Compared reminder channels (Edge Function free; SMS/WhatsApp/Telegram costs). Fixed repeats falling behind / sending backlogs after a pause.
 - 2026-12-12 (later): Stage 4 planned (assignment, editor, reminders, scope); phase 1 done: migration 017 (applied live after read-only checks), Python slot engine matching `slots.ts`, 41 tests (server-api 439 passed).
+- 2026-12-12 (later): Stage 4 phase 2: appointment endpoints with token auth, auto-assignment, server-side reminders, editor endpoints; 49 tests (memory + Postgres via PGlite).
