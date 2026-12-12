@@ -1,0 +1,102 @@
+# Action plans: clinician review and standing instructions (stage 5)
+
+Patients generate their own action plans (rules → AI → quality checks → assembly; see
+`server-api/app/services/action_plan_*.py`). This stage lets the patient's doctor improve those plans in two ways:
+
+1. **Standing instructions** (`patient_care_directives`): limits the doctor sets once per patient. Every plan
+   generated afterwards follows them.
+2. **Review** (`action_plan_reviews`, `action_item_feedback`): the doctor approves, edits, removes or adds items on
+   one plan, with a reason code for each change. The reason codes are the ground truth for measuring plan accuracy.
+
+Plans stay decision support for self-management. A review means "a doctor looked at this plan", not a diagnosis
+or a prescription.
+
+## Who is the patient's doctor
+
+The doctor is the one in `doctor_patient_assignments` (migration 017, the same table appointments use). Every
+clinician endpoint checks that the signed-in doctor is assigned to the patient.
+
+**Known limitation:** `patient_cases.assigned_clinician_id` (clinician-created records from `main`) is not used.
+`patient_cases.linked_user_id` is not read anywhere in server-api, so a doctor's Patients page does not show
+app patients, and the review queue is a separate list.
+
+## Data (migration `018_action_plan_review.sql`)
+
+| Table / column | Purpose |
+|---|---|
+| `patient_care_directives` | One row per patient: `exercise_clearance` (`moderate` / `light` / `none`), `acknowledged_safety_flags`, `max_minutes`, `max_sessions`, `clinical_diet_tags`, `foods_to_avoid`, `diet_focus`, `topics_include`, `topics_exclude`, `follow_up_timing`, `doctor_note` |
+| `action_plan_reviews` | One row per review: plan, doctor, `status` (`reviewed` / `reviewed_with_changes` / `please_book_visit`), `note_to_patient`, `reviewed_items_snapshot`, `reviewed_at` |
+| `action_item_feedback` | One row per item decision: `verdict` (`ok` / `edited` / `removed` / `added`), `reason_codes` (`wrong_factor`, `wrong_number`, `unsafe`, `doesnt_fit`, `too_generic`), `comment`, `before_json`, `after_json` |
+| `action_items.source`, `.locked` | `ai` / `template` / `doctor`; locked items can't be swapped or removed by the patient |
+| `action_plans.review_status`, `.modified_since_review`, `.review_requested_at`, `.review_flags` | Current review state and why the plan is in the doctor's queue |
+
+Each regeneration already inserts a new `action_plans` row (old plans are kept), so a review always points at one
+plan version. The snapshot records exactly what the doctor approved, because swap and remove change items in place.
+
+## Precedence when a plan is generated
+
+Applied in `build_constraints` (`action_plan_constraints.py`), most important first:
+
+1. **Acute safety override:**
+   - **Very high BP:** the assessment's reading is 180/110 or higher (rules `exercise.no_exercise`). Result: no exercise.
+   - **New "yes" answer:** a safety question answered "yes" that is not in `acknowledged_safety_flags`. Result: light activity only.
+
+   If the doctor had cleared exercise (`moderate` or `light`), the clearance is **suspended**
+   (`clearance_suspended`). With any directive in place, the plan goes back into the doctor's queue
+   (`review_flags`: `very_high_blood_pressure`, `new_safety_answer`).
+2. **Doctor's exercise clearance:**
+   - `none`: no exercise actions.
+   - `light`: light activity only, with no "ask your doctor which activity is safe" item, since the doctor already decided.
+   - `moderate`: lifts the high-estimate restriction and the acknowledged "yes" answers.
+3. **Doctor's caps:** `max_minutes` and `max_sessions` are ceilings. The plan uses the lower of the doctor's cap and the cap from the patient's own time and readiness answers.
+4. **Rules and patient answers** (unchanged): readiness, time per day, diets, barriers.
+
+**Diet:**
+- `clinical_diet_tags` map to food and wording lists in `action_plan_rules.yaml` (`clinical_diet_tags`):
+  `high_potassium`, `grapefruit_statin`, `insulin_hypoglycemia`, `fluid_restriction`.
+- These lists and `foods_to_avoid` are checked in **every** item, whatever its pillar (`clinical_food`).
+- The AI gets the lists and the checks block them.
+- Template items lose matching examples, and a template is dropped if its main text matches.
+- Potassium-based salt substitutes are blocked in every plan (`diet.always_forbidden_terms`), because the app
+  cannot tell who has kidney disease or takes medicines that raise potassium.
+
+**Topics:**
+- `topics_exclude` removes a modifiable factor or everyday topic from the plan.
+- `topics_include` makes sure an item for that factor or topic is in the plan, but only if it already applies to the patient. It never adds strength training when BP is high, or exercise when exercise is off.
+- Safety items (`high_risk`, `bp_urgent`, `activity_safety`, `medicine_adherence`) can be neither excluded nor
+  forced.
+
+**Follow-up:** `follow_up_timing` replaces the guideline timing from the reading, except at 180/110 or higher, where "within one week" always stays.
+
+**Never loosened:**
+- Standing instructions never relax the checks on AI text: no medicine names, no diagnosis wording, no
+  heart-rate targets, no alcohol as a benefit, no unsupported figures, no forbidden foods.
+- The active directive is copied into `generation_metadata.care_directive` with each plan, for audit.
+
+## Review flow (phases 2–3)
+
+- **Review queue:** plans with `review_requested_at` set and status `not_reviewed`, ordered urgent BP, then high estimated risk, then the rest.
+- **Item edits:**
+  - A doctor-edited item gets `source = doctor` and `locked = true`, and its AI citations are cleared.
+  - Its text skips the medication-word check only; every other check still runs.
+- **Locked items:**
+  - The patient can't swap or remove them.
+  - They carry over into each regenerated plan, count towards pillar coverage, and are never dropped by the item cap.
+- **Patient changes after a review:** swapping or removing an unlocked item keeps the review and its snapshot, and sets `modified_since_review`.
+- **Before any review:** patients see the plan straight away, labelled "Draft · Not yet reviewed by a doctor".
+  "Ask my doctor to review" is idempotent and assigns a doctor first if the patient has none (same rule as booking).
+
+## Auth
+
+- **Patient endpoints:** every `/api/action-plans` endpoint takes the identity from the bearer token (`services/auth.py`). A `user_id` sent by older clients must match the token (403 otherwise).
+- **Clinician endpoints:** they will also require `DOMAIN_EXPERT` and an assignment to the patient (`ensure_assigned_doctor`).
+
+## Measuring accuracy (phase 4)
+
+- **Doctor-judged accuracy:**
+  - share of AI items approved unchanged
+  - edit and removal rates per reason code, factor and pillar
+- **Eval script:** `scripts/eval_action_plans.py` gains must-include and must-not-include rules per case, and compares three runs:
+  - baseline
+  - plus standing instructions
+  - plus the rule and prompt fixes chosen from the most common reason codes

@@ -202,7 +202,30 @@ def ordered_factors(assessment: dict[str, Any], assessment_input: dict[str, Any]
     return sorted(factors, key=sort_key)
 
 
+# Key set on a copy of the inputs (never stored or sent to the AI) when the doctor chose a follow-up timing.
+DOCTOR_FOLLOW_UP_KEY = "_doctor_follow_up_timing"
+
+
 def bp_follow_up(assessment_input: dict[str, Any]) -> str | None:
+    """When to see a healthcare provider.
+
+    The doctor's timing from the standing instructions wins, except for a reading at or above 180/110, where the
+    guideline's "within one week" always stays.
+    """
+    guideline = _guideline_follow_up(assessment_input)
+    doctor = assessment_input.get(DOCTOR_FOLLOW_UP_KEY)
+    if doctor and guideline != "within one week":
+        return str(doctor)
+    return guideline
+
+
+def without_excluded(factors: list[RiskFactor], constraints: Any) -> list[RiskFactor]:
+    """Factors/topics minus those the doctor asked to leave out (constraints.doctor.topics_exclude)."""
+    excluded = set(getattr(getattr(constraints, "doctor", None), "topics_exclude", None) or [])
+    return [factor for factor in factors if factor.key not in excluded]
+
+
+def _guideline_follow_up(assessment_input: dict[str, Any]) -> str | None:
     """Follow-up timing from Table 3-E of the Malaysian Hypertension CPG 2018, for an exact reading."""
     systolic = _number(assessment_input.get("systolic_bp"))
     diastolic = _number(assessment_input.get("diastolic_bp"))

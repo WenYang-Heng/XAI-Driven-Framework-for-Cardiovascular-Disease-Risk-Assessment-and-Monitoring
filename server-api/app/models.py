@@ -637,13 +637,15 @@ class ActionPlanPreferences(BaseModel):
 
 class ActionPlanGenerateRequest(BaseModel):
     assessment_id: str
-    user_id: str
+    # Identity comes from the bearer token; older clients still send user_id, which must match it.
+    user_id: str | None = None
     regenerate: bool = False
     preferences: ActionPlanPreferences | None = None
 
 
 class ActionPlanItemRequest(BaseModel):
-    user_id: str
+    # Optional: must match the signed-in user when sent (older clients).
+    user_id: str | None = None
 
 
 Weekday = Literal["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
@@ -675,6 +677,8 @@ class ActionPlanItemPayload(BaseModel):
     helps_with: list[ActionPlanBarrier] = Field(default_factory=list, max_length=5)
     # Set only on fixed, hand-written templates the AI must never write (e.g. "medicine_adherence").
     template_id: str | None = None
+    # Who wrote the text: the AI, a vetted template, or the patient's doctor (stored in action_items.source).
+    source: Literal["ai", "template", "doctor"] = "ai"
     # Guideline passages the item is based on: {source_name, page, section}. Kept in the plan's
     # generation_metadata (action_items has no column for it) and re-attached when the plan is read.
     guideline_sources: list[dict[str, Any]] = Field(default_factory=list)

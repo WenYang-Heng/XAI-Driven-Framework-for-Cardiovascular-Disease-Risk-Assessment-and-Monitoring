@@ -166,7 +166,7 @@ def test_remove_keeps_citations_aligned_and_checks_ownership(client, patient):
     pillars = [item["pillar"] for item in plan["items"]]
     removable = next(item for item in plan["items"] if pillars.count(item["pillar"]) > 1)
     url = f"/api/action-plans/{plan['action_plan_id']}/items/{removable['action_item_id']}"
-    assert client.delete(f"{url}?user_id=someone-else").status_code == 404
+    assert client.delete(f"{url}?user_id=someone-else").status_code == 403  # must match the signed-in user
     response = client.delete(f"{url}?user_id={USER}")
     assert response.status_code == 200
     remaining = response.json()["action_plan"]["items"]

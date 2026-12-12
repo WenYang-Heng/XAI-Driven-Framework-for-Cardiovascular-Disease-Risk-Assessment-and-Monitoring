@@ -61,9 +61,12 @@ def lifestyle_topics(
     exercise_allowed = getattr(exercise, "allowed", True)
     restricted = bool(getattr(exercise, "restricted", False))
     diets = (preferences or {}).get("diets") or []
+    excluded = set(getattr(getattr(constraints, "doctor", None), "topics_exclude", None) or [])
 
     topics = []
     for key in config["order"]:
+        if key in excluded:
+            continue  # the doctor asked to leave it out
         if key in ("strength", "sitting") and not exercise_allowed:
             continue
         if key == "strength" and (restricted or _bp_at_or_above(assessment_input, config["strength"])):

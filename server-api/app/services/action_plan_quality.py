@@ -125,12 +125,15 @@ def review_item(item: dict[str, Any], numbers_allowed: set[str], constraints: An
     With `constraints` (a PlanConstraints), also checks session/minute caps, restricted exercise, heart-rate
     targets and forbidden diet terms.
     """
+    from app.services.action_plan_constraints import rules
+
     issues: list[Issue] = []
     if constraints is not None:
-        from app.services.action_plan_constraints import rules
-
         issues.extend(review_against_constraints(item, constraints, rules()))
+    salt_substitutes = _term_pattern(rules()["diet"]["always_forbidden_terms"])
     for text in _texts(item):
+        for match in salt_substitutes.finditer(text) if salt_substitutes else []:
+            issues.append(Issue("salt_substitute", f'mentions "{match.group(0)}" (salt substitutes can raise potassium)'))
         for match in MEDICATION_PATTERN.finditer(text):
             issues.append(Issue("medication", f'mentions "{match.group(0)}"'))
         for match in DOSE_PATTERN.finditer(text):
@@ -215,6 +218,12 @@ def review_against_constraints(item: dict[str, Any], constraints: Any, rules: di
         if keywords is None or not keywords.search(plan_text):
             issues.append(Issue("barrier_tactic", f'claims to help with "{barrier}" but its barrier plan has no tactic for it', fixable=True))
 
+    # The doctor's clinical diet tags and foods to avoid apply to every action, not only diet ones.
+    clinical = _term_pattern(getattr(constraints.diet, "clinical_forbidden_terms", None) or [])
+    for text in texts:
+        for match in clinical.finditer(text) if clinical else []:
+            issues.append(Issue("clinical_food", f'mentions "{match.group(0)}", which the doctor asked to avoid'))
+
     if pillar == "diet":
         forbidden = _term_pattern(constraints.diet.forbidden_terms)
         for text in texts:
@@ -223,6 +232,26 @@ def review_against_constraints(item: dict[str, Any], constraints: Any, rules: di
 
     unique: dict[tuple[str, str], Issue] = {(issue.code, issue.detail): issue for issue in issues}
     return list(unique.values())
+
+
+def clinical_guard(item: dict[str, Any], constraints: Any) -> dict[str, Any] | None:
+    """Make a vetted template fit the doctor's diet limits and the salt-substitute rule.
+
+    Matching examples are dropped (the food-swap list can offer e.g. bananas); if the item's own text matches,
+    it can't be fixed and None is returned so the caller picks another item.
+    """
+    from app.services.action_plan_constraints import rules
+
+    terms = [*rules()["diet"]["always_forbidden_terms"], *(getattr(getattr(constraints, "diet", None), "clinical_forbidden_terms", None) or [])]
+    pattern = _term_pattern(terms)
+    if pattern is None:
+        return item
+    if any(pattern.search(str(item.get(field) or "")) for field in TEXT_FIELDS):
+        return None
+    examples = [example for example in item.get("specific_examples") or [] if not pattern.search(str(example))]
+    if len(examples) == len(item.get("specific_examples") or []):
+        return item
+    return {**item, "specific_examples": examples}
 
 
 def describe(issues: list[Issue]) -> list[str]:

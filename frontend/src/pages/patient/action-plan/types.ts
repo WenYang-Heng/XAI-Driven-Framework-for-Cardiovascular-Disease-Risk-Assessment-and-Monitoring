@@ -93,8 +93,8 @@ export type PlanConstraints = {
     restricted: boolean;
     /** False: no exercise actions (very high blood pressure). Missing on older plans (treat as true). */
     allowed?: boolean;
-    restricted_reason?: "high_estimated_risk" | "screening_answer" | "very_high_blood_pressure" | null;
-    /** Screening questions answered "yes". */
+    restricted_reason?: "high_estimated_risk" | "screening_answer" | "very_high_blood_pressure" | "doctor_instruction" | null;
+    /** Screening questions answered "yes" that the doctor has not acknowledged. */
     screening_flags?: ScreeningKey[];
   };
   /** Plain-language reasons shown under "Why these limits?". */
