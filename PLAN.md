@@ -5,7 +5,7 @@ Percentages are rough estimates of remaining work, not measurements.
 
 Last updated: 2026-12-12 · Branch: `dev-wy` (includes the merge; pushed to `origin/dev-wy`)
 
-## Overall progress: ~73%
+## Overall progress: ~72%
 
 | Stage | Status | Progress |
 |---|---|---|
@@ -14,7 +14,7 @@ Last updated: 2026-12-12 · Branch: `dev-wy` (includes the merge; pushed to `ori
 | 2. Reminder notifications | In-app notifications done; email repeats fixed for local timezones; email processor not deployed | 80% |
 | 3. Lifestyle simulator on Framingham | Old version works on separate patient model; redesign not started | 40% |
 | 4. Appointments backend | Phases 1–3 coded: frontend on the real API (mock off by default), legacy demo reminders deleted; manual browser check and hours-editor UI pending | 90% |
-| 5. Action plan accuracy | Generator works; no accuracy measure yet | 60% |
+| 5. Action plan accuracy (clinician review) | Phase 1 (backend core) done and tested; migration 018 applied live; phases 2–4 pending | 35% |
 | 6. Chatbot guideline corpus | Hybrid search + eval done; 6 PDFs missing | 85% |
 | 7. Viva preparation | Slides exist (untracked `.pptx`) | ? |
 
@@ -76,10 +76,15 @@ Phases: 1 schema + slot engine, 2 server-api endpoints, 3 frontend switch-over.
 - [x] Deleted them from the live DB (2026-12-12, approved; exactly the 4 previewed, 0 left)
 - [x] Endpoint tests: `test_appointments_api.py`, 48 in memory; same file passes against Postgres (PGlite) via `APPOINTMENTS_TEST_DATABASE_URL`, incl. a race caught by the constraint. server-api 487 passed, 2 skipped
 
-### 5. Action plan accuracy
-- [ ] Write down what "inaccurate" means (wrong factors / generic advice / unsafe numbers / targets not fitting)
-- [ ] Eval set of ~15 patient profiles with expected and forbidden content
-- [ ] Baseline numbers, fixes, after numbers
+### 5. Action plan accuracy: clinician review and standing instructions
+Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review endpoints, 3 UI, 4 eval.
+- [x] Accuracy defined by doctor reason codes: wrong factor, wrong number, unsafe, doesn't fit, too generic
+- [x] Phase 1: migration `018_action_plan_review.sql` (directives, reviews, item feedback, item source/locked, plan review state). Checked in PGlite: re-runnable, constraints reject bad values, backfill marks old template plans. Applied to the live DB 2026-12-12 after read-only checks (no name clashes; 30 plans / 89 items kept, 2 items backfilled as `template`)
+- [x] Phase 1: token auth on `/api/action-plans` (identity from the token; a sent user_id must match, else 403); frontend sends the session token. Type check, lint, build pass
+- [x] Phase 1: standing instructions in `build_constraints`, acute override (BP ≥ 180/110, unacknowledged "yes" answers → clearance suspended, plan queued for review), clinical diet tags + doctor foods blocked in every pillar (AI checks and templates), salt substitutes always blocked, doctor follow-up timing, topic include/exclude, directive snapshot in plan metadata. 30 tests in `test_care_directives.py`; server-api 518 passed; offline eval 0 violations
+- [ ] Phase 2: clinician review/edit/directive endpoints, locked items carried over, review snapshot, "Ask my doctor to review"
+- [ ] Phase 3: ClinicianApp review queue + review screen; patient draft label, doctor note, locked cards, limits text
+- [ ] Phase 4: eval set (~15 profiles, must/must-not rules), baseline vs + directives vs + fixes, reason-code counts
 
 ### 6. Chatbot guideline corpus
 - [x] Hybrid BM25 + dense retrieval, citations, app-help knowledge, streaming UI
@@ -99,9 +104,11 @@ Phases: 1 schema + slot engine, 2 server-api endpoints, 3 frontend switch-over.
 - Phone reminders: Telegram bot preferred (free); SMS (local gateway ~RM 0.10–0.13, Twilio ~USD 0.26–0.34) and WhatsApp (~RM 0.056 utility message, needs Meta approval) considered. Not started.
 - Appointments: a patient without a doctor is auto-assigned to the first doctor accepting new patients when they first book (changed from "patient picks" on 2026-12-12); the assignment is permanent (admin deletes the row to move them). API errors return `{code, message}` with the codes in `errors.ts` (SLOT_TAKEN 409, CANCEL_TOO_LATE 400, NOT_FOUND 404, NOT_ALLOWED 403, INVALID_INPUT 422); response fields follow `types.ts`, DB columns follow 017. Doctors use `main`'s clinician patient list (no separate My Patients page). Appointment reminders are managed by server-api. Weekdays 0 = Sunday as in the frontend. Doctor accounts with appointment history cannot be deleted (`on delete restrict`).
 - Appointments frontend: real API by default; demo mode creates no reminders (avoids orphan reminders). The doctor schedule may span 400 days (it always includes today), patient slot queries 120. New patients currently go to `test.clinician@cardioxai.test` (only doctor profile, accepting).
+- Action plan doctor input (stage 5): the patient's doctor comes from `doctor_patient_assignments`, not `patient_cases.assigned_clinician_id`. Precedence: acute safety (BP ≥ 180/110, a "yes" answer the doctor hasn't acknowledged) > doctor's instructions > rules and patient answers; instructions never loosen AI text checks. Doctor minutes/sessions are ceilings (never above the patient's own time/readiness). "Include" only applies to factors/topics that already fit the patient and the safety rules. Doctor follow-up timing wins except at ≥ 180/110. Salt substitutes are blocked for everyone. Diet-tag term lists in the rules file need clinical review.
 - Branch migrations squashed into one file after `main`'s; `main`'s migrations left untouched because teammates may have applied them. Deliberate exception to "don't edit applied migrations".
 
 ## Known issues and blockers
+- Patient "no exercise" note in the Action Plan page still says it is because of very high BP, also when the doctor chose "no exercise" (fix in stage 5 phase 3).
 - Supabase was paused; restarted and fully migrated 2026-12-12 (plus `016_reminder_timezone.sql` later that day). There is no migration history table: migrations are applied by hand, so check the live schema before applying new ones.
 - Risk numbers disagree between pages for the same patient: Risk Explorer 30% (Framingham FasterRisk card) vs What-If Simulator 66.7% (simulator calls the separate Kaggle patient model, which is not trained locally, so server-api falls back to a screening estimate). Downloading the Kaggle data would not fix it (still a different model); fixed by stage 3.
 - Chatbot fallback (used only when OpenAI is unavailable) answered "How can I lower my blood pressure?" with text about the check-in questions; no sources shown.
@@ -112,12 +119,13 @@ Phases: 1 schema + slot engine, 2 server-api endpoints, 3 frontend switch-over.
 - Test clinician and patient have no data yet, so patient/assessment detail pages were not exercised.
 
 ## Next actions
-1. Stage 4: manual browser check of the real appointments flow; restore the hours & time-off editor UI.
-2. Browser-check the Login Enter-key fix.
-3. Click through the UI: chatbot, and generate an action plan for the test patient (needs an assessment first).
-4. Stage 2: deploy the reminder email processor.
-5. Telegram reminders ("Connect Telegram" link, webhook Edge Function, `telegram` channel), if wanted.
-6. Stage 3: simulator redesign.
+1. Stage 5: click through plan generation in the browser (checks token auth + migration 018 live); then phase 2 (clinician review/edit/directive endpoints, locked items, "Ask my doctor to review").
+2. Stage 4: manual browser check of the real appointments flow; restore the hours & time-off editor UI.
+3. Browser-check the Login Enter-key fix.
+4. Click through the UI: chatbot, and generate an action plan for the test patient (needs an assessment first; also checks the token auth change).
+5. Stage 2: deploy the reminder email processor.
+6. Telegram reminders ("Connect Telegram" link, webhook Edge Function, `telegram` channel), if wanted.
+7. Stage 3: simulator redesign.
 
 ## Session log
 - 2026-12-12: Recovered context, committed pending chatbot/UI work, merged `main` on `merge-main`, verified with tests and a smoke run. Created this plan. Browser check of all pages: no crashes; found the issues listed above; Supabase project domain no longer resolves.
@@ -126,3 +134,4 @@ Phases: 1 schema + slot engine, 2 server-api endpoints, 3 frontend switch-over.
 - 2026-12-12 (later): Stage 4 planned (assignment, editor, reminders, scope); phase 1 done: migration 017 (applied live after read-only checks), Python slot engine matching `slots.ts`, 41 tests (server-api 439 passed).
 - 2026-12-12 (later): Stage 4 phase 2: appointment endpoints with token auth, auto-assignment, server-side reminders, editor endpoints; 49 tests (memory + Postgres via PGlite).
 - 2026-12-12 (later): Stage 4 phase 3: frontend switched to the appointments API, client-side reminder calls removed, mock mode off by default; doctor schedule range raised to 400 days (server-api 488 passed). Legacy demo reminders counted, then deleted (4) after approval.
+- 2026-12-12 (later): Stage 5 redefined as clinician review of action plans (design in `docs/action-plan-clinician-review.md`). Phase 1 done: migration 018 (applied live after read-only checks), token auth on action plans, standing instructions with acute safety overrides and clinical diet tags; 30 new tests (server-api 518 passed).

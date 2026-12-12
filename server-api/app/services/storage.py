@@ -31,6 +31,7 @@ _assessments: list[dict[str, Any]] = []
 _assessment_inputs: list[dict[str, Any]] = []
 _action_plans: list[dict[str, Any]] = []
 _action_items: list[dict[str, Any]] = []
+_care_directives: dict[str, dict[str, Any]] = {}
 _reminders: list[dict[str, Any]] = []
 _model_metric_snapshots: list[dict[str, Any]] = []
 _upload_files: dict[str, dict[str, Any]] = {}
@@ -1463,6 +1464,10 @@ async def save_action_plan(
         "generated_by": generated_by,
         "ai_model": ai_model,
         "generation_metadata": generation_metadata,
+        "review_status": "not_reviewed",
+        "modified_since_review": False,
+        "review_requested_at": None,
+        "review_flags": [],
         "created_at": _now(),
         "updated_at": _now(),
     }
@@ -1491,6 +1496,8 @@ async def save_action_plan(
                 "barrier_plan": item["barrier_plan"],
                 "measure": item["measure"],
                 "status": item.get("status", "not_started"),
+                "source": item.get("source") or "ai",
+                "locked": bool(item.get("locked", False)),
                 "created_at": _now(),
                 "updated_at": _now(),
             }
@@ -1566,6 +1573,7 @@ ACTION_ITEM_EDITABLE_FIELDS = (
     "barrier_plan",
     "measure",
     "status",
+    "source",
 )
 
 
@@ -1613,6 +1621,96 @@ def delete_action_item(action_plan_id: str, action_item_id: str) -> bool:
         )
         return bool(rows)
     return len(_action_items) < before
+
+
+def request_plan_review(action_plan_id: str, flags: list[str]) -> None:
+    """Put a plan in the doctor's review queue (keeps the first request time; adds `flags` to its reasons)."""
+    now = _now()
+    for plan in _action_plans:
+        if plan.get("action_plan_id") == action_plan_id:
+            plan["review_requested_at"] = plan.get("review_requested_at") or now
+            plan["review_flags"] = list(dict.fromkeys([*(plan.get("review_flags") or []), *flags]))
+            plan["updated_at"] = now
+    if database_enabled():
+        _query_database(
+            """
+            update public.action_plans
+            set review_requested_at = coalesce(review_requested_at, now()),
+                review_flags = (
+                  select coalesce(jsonb_agg(distinct flag), '[]'::jsonb)
+                  from jsonb_array_elements_text(review_flags || %(flags)s) as flag
+                ),
+                updated_at = now()
+            where action_plan_id = %(action_plan_id)s
+            returning action_plan_id
+            """,
+            {"action_plan_id": action_plan_id, "flags": list(flags)},
+        )
+
+
+# =========================
+# STANDING INSTRUCTIONS (patient_care_directives, migration 018)
+# =========================
+CARE_DIRECTIVE_FIELDS = (
+    "exercise_clearance",
+    "acknowledged_safety_flags",
+    "max_minutes",
+    "max_sessions",
+    "clinical_diet_tags",
+    "foods_to_avoid",
+    "diet_focus",
+    "topics_include",
+    "topics_exclude",
+    "follow_up_timing",
+    "doctor_note",
+)
+
+
+def get_care_directive(patient_id: str) -> dict[str, Any] | None:
+    if database_enabled():
+        rows = _query_database(
+            "select * from public.patient_care_directives where patient_id = %(patient_id)s",
+            {"patient_id": patient_id},
+        )
+        return rows[0] if rows else None
+    row = _care_directives.get(patient_id)
+    return dict(row) if row else None
+
+
+def save_care_directive(patient_id: str, doctor_id: str, fields: dict[str, Any]) -> dict[str, Any]:
+    """Create or replace the patient's standing instructions. Caller checks the doctor is assigned."""
+    values = {key: fields.get(key) for key in CARE_DIRECTIVE_FIELDS}
+    if database_enabled():
+        columns = ", ".join(["patient_id", "doctor_id", *values])
+        placeholders = ", ".join(f"%({key})s" for key in ["patient_id", "doctor_id", *values])
+        updates = ", ".join(f"{key} = excluded.{key}" for key in ["doctor_id", *values])
+        rows = _query_database(
+            f"""
+            insert into public.patient_care_directives ({columns}) values ({placeholders})
+            on conflict (patient_id) do update set {updates}
+            returning *
+            """,
+            {"patient_id": patient_id, "doctor_id": doctor_id, **values},
+        )
+        return rows[0]
+    now = _now()
+    existing = _care_directives.get(patient_id) or {"created_at": now}
+    _care_directives[patient_id] = {**existing, **values, "patient_id": patient_id, "doctor_id": doctor_id, "updated_at": now}
+    return dict(_care_directives[patient_id])
+
+
+def assigned_doctor_id(patient_id: str) -> str | None:
+    """The patient's doctor from doctor_patient_assignments (migration 017, shared with appointments)."""
+    if database_enabled():
+        rows = _query_database(
+            "select doctor_id from public.doctor_patient_assignments where patient_id = %(patient_id)s",
+            {"patient_id": patient_id},
+        )
+        return rows[0]["doctor_id"] if rows else None
+    from app.services import appointments  # appointments imports storage
+
+    assignment = appointments._assignments.get(patient_id)
+    return assignment["doctor_id"] if assignment else None
 
 
 def _with_action_items(plan: dict[str, Any]) -> dict[str, Any]:

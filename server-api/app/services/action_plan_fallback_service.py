@@ -15,7 +15,14 @@ from typing import Any
 
 from app.models import ActionPlanPayload
 from app.services.action_plan_constraints import rules
-from app.services.action_plan_factors import RiskFactor, bp_follow_up, bp_reading, ordered_factors
+from app.services.action_plan_factors import (
+    DOCTOR_FOLLOW_UP_KEY,
+    RiskFactor,
+    bp_follow_up,
+    bp_reading,
+    ordered_factors,
+    without_excluded,
+)
 from app.services.action_plan_goals import spread_days
 from app.services.action_plan_lifestyle import TOPICS, lifestyle_topics
 from app.services.action_plan_pillars import PILLARS, Pillar, allowed_pillars, compose_plan
@@ -91,7 +98,7 @@ def generate_fallback_plan(
 ) -> ActionPlanPayload:
     preferences = preferences or {}
     risk_category = assessment.get("risk_category") or "moderate"
-    factors = ordered_factors(assessment, assessment_input)
+    factors = without_excluded(ordered_factors(assessment, assessment_input), constraints)
 
     # Flagged factors first, then everyday topics that fit the plan (they fill any remaining room).
     topics = [*factors, *lifestyle_topics(assessment_input, preferences, constraints)]
@@ -179,6 +186,7 @@ def _finish(
         sessions, days = 3, MWF
     finished = {
         **item,
+        "source": "template",
         "factor_key": factor_key,
         "pillar": pillar,
         "target": target,
@@ -207,7 +215,11 @@ def _fit_exercise(item: dict[str, Any], exercise: Any) -> dict[str, Any]:
             "title": "Take easy short walks",
             "priority": "medium",
             "difficulty": "easy",
-            "reason": "Light activity is a safe start while your blood pressure or overall estimate is high. Ask your doctor before doing more.",
+            "reason": (
+                "Your doctor asked you to keep activity light for now. Easy walks keep you moving within that."
+                if getattr(exercise, "restricted_reason", None) == "doctor_instruction"
+                else "Light activity is a safe start while your blood pressure or overall estimate is high. Ask your doctor before doing more."
+            ),
             "timeframe": "This week",
             "specific_examples": ["Easy walk after dinner", "Gentle stretching", "Walk along a corridor or around the house"],
             "next_step": f"Take three easy {minutes}-minute walks this week, at a pace where you can talk and sing.",
@@ -287,7 +299,12 @@ def _follow_up_item(factor: RiskFactor, assessment_input: dict[str, Any], prefer
         "next_step": "Book the appointment this week and save this assessment to show at the visit.",
         "barrier_plan": "If getting a slot is hard, ask about community clinics or a pharmacy health check first.",
         "measure": "Appointment booked and attended",
-        "guideline_sources": [FOLLOW_UP_SOURCE, REGULAR_REVIEW_SOURCE] if timing else [REGULAR_REVIEW_SOURCE],
+        # Table 3-E is cited only for the guideline's own timing, not one the doctor chose.
+        "guideline_sources": (
+            [FOLLOW_UP_SOURCE, REGULAR_REVIEW_SOURCE]
+            if timing and assessment_input.get(DOCTOR_FOLLOW_UP_KEY) != timing
+            else [REGULAR_REVIEW_SOURCE]
+        ),
     }
 
 
@@ -319,8 +336,11 @@ def _salt_item(factor: RiskFactor, assessment_input: dict[str, Any], preferences
 
 def _bp_monitoring_item(factor: RiskFactor, assessment_input: dict[str, Any], preferences: dict[str, Any]) -> dict[str, Any]:
     timing = bp_follow_up(assessment_input)
+    from_doctor = bool(timing) and assessment_input.get(DOCTOR_FOLLOW_UP_KEY) == timing
     reason = "Home readings help confirm whether your blood pressure stays high."
-    if timing:
+    if from_doctor:
+        reason += f" Your doctor asked for a blood pressure check {timing}."
+    elif timing:
         reason += f" For your reading, the guideline suggests a check by a healthcare provider {timing}."
     return {
         "title": "Track your blood pressure at home",
@@ -342,7 +362,7 @@ def _bp_monitoring_item(factor: RiskFactor, assessment_input: dict[str, Any], pr
             "wrist and finger devices are not recommended."
         ),
         "measure": "BP readings logged",
-        "guideline_sources": [HOME_BP_SOURCE] + ([FOLLOW_UP_SOURCE] if timing else []),
+        "guideline_sources": [HOME_BP_SOURCE] + ([FOLLOW_UP_SOURCE] if timing and not from_doctor else []),
     }
 
 

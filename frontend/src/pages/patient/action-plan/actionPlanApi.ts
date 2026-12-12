@@ -1,5 +1,8 @@
+import { sessionHeaders } from "../../../lib/supabase";
 import { API_BASE_URL } from "../../domain-expert/constants";
 import type { ActionPlanPreferences } from "./types";
+
+// Every call sends the Supabase session token; server-api takes the user from it (user_id must match it).
 
 export type GenerateActionPlanRequest = {
   assessmentId: string;
@@ -21,7 +24,7 @@ export async function generateActionPlan({
 }: GenerateActionPlanRequest) {
   const response = await fetch(`${API_BASE_URL}/api/action-plans/generate`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(await sessionHeaders()) },
     body: JSON.stringify({
       assessment_id: assessmentId,
       user_id: userId,
@@ -48,6 +51,7 @@ export async function fetchActionPlan({
 }) {
   const response = await fetch(
     `${API_BASE_URL}/api/action-plans/assessment/${encodeURIComponent(assessmentId)}?user_id=${encodeURIComponent(userId)}`,
+    { headers: await sessionHeaders() },
   );
 
   if (response.status === 404) {
@@ -67,7 +71,7 @@ export async function swapActionItem(planId: string, itemId: string, userId: str
     `${API_BASE_URL}/api/action-plans/${encodeURIComponent(planId)}/items/${encodeURIComponent(itemId)}/swap`,
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...(await sessionHeaders()) },
       body: JSON.stringify({ user_id: userId }),
     },
   );
@@ -79,7 +83,7 @@ export async function swapActionItem(planId: string, itemId: string, userId: str
 export async function removeActionItem(planId: string, itemId: string, userId: string) {
   const response = await fetch(
     `${API_BASE_URL}/api/action-plans/${encodeURIComponent(planId)}/items/${encodeURIComponent(itemId)}?user_id=${encodeURIComponent(userId)}`,
-    { method: "DELETE" },
+    { method: "DELETE", headers: await sessionHeaders() },
   );
   if (!response.ok) throw await errorFrom(response, "Unable to remove this action.");
   return response.json();

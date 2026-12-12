@@ -9,14 +9,14 @@ from app.services.action_plan_lifestyle import lifestyle_topics
 from app.services.action_plan_quality import allowed_numbers, corpus_numbers
 from app.services.food_swaps import select_food_swaps
 from app.services.guideline_sources import MALAYSIAN_SOURCE_IDS
-from app.services.action_plan_factors import RiskFactor, bp_follow_up, ordered_factors, shap_drivers
+from app.services.action_plan_factors import RiskFactor, bp_follow_up, ordered_factors, shap_drivers, without_excluded
 
 
 DEFAULT_ACTION_PLAN_MODEL = "gpt-4.1-mini"
 # Low temperature for consistent, reproducible plans (override with OPENAI_ACTION_PLAN_TEMPERATURE).
 DEFAULT_TEMPERATURE = 0.2
 # Bump when the prompt or output schema changes; saved with every plan (with a hash of the prompt text).
-PROMPT_VERSION = "action-plan-2026-11-21"
+PROMPT_VERSION = "action-plan-2026-12-12"
 OPENAI_TIMEOUT_SECONDS = 45.0
 EXCERPTS_PER_FACTOR = 2
 MAX_EXCERPTS = 10
@@ -95,10 +95,11 @@ def _shared_context(
     if constraints is not None:
         # Limits decided by rules before this call; the plan must stay inside them.
         context["constraints"] = constraints.model_dump(exclude={"why"})
-        if not constraints.exercise.allowed:
+        required = constraints.habits.required_factor_keys
+        if "bp_urgent" in required:
             # Very high blood pressure: no exercise; a high-priority "see your doctor soon" habit instead.
             context["flagged_factors"].insert(0, BP_URGENT_FACTOR)
-        elif constraints.exercise.restricted:
+        elif "activity_safety" in required:
             # Its own habits factor, so the "ask your doctor" item is not filed under an exercise factor.
             context["flagged_factors"].append(ACTIVITY_SAFETY_FACTOR)
     return context
@@ -124,9 +125,10 @@ BP_URGENT_FACTOR = {
 
 def _factor_keys(factors: list[RiskFactor], constraints: Any) -> list[str]:
     keys = [factor.key for factor in factors]
-    if constraints is not None and not constraints.exercise.allowed:
+    required = constraints.habits.required_factor_keys if constraints is not None else []
+    if "bp_urgent" in required:
         keys.insert(0, "bp_urgent")
-    elif constraints is not None and constraints.exercise.restricted:
+    elif "activity_safety" in required:
         keys.append("activity_safety")
     return keys
 
@@ -154,7 +156,7 @@ def generate_ai_action_plan(
 ) -> tuple[ActionPlanPayload, set[str]]:
     """The plan, plus every number the quality check may accept (from excerpts, follow-up and inputs)."""
     client = _client()
-    factors = ordered_factors(assessment, assessment_input)
+    factors = without_excluded(ordered_factors(assessment, assessment_input), constraints)
     topics = lifestyle_topics(assessment_input, preferences, constraints)
     excerpts = _guideline_excerpts([*factors, *topics])
     factor_keys = _factor_keys(factors, constraints) + [topic.key for topic in topics]
@@ -202,7 +204,10 @@ def generate_ai_alternative_item(
     `feedback` lists problems the quality check found in a previous attempt, so the AI can avoid them.
     """
     client = _client()
-    all_factors = [*ordered_factors(assessment, assessment_input), *lifestyle_topics(assessment_input, preferences, constraints)]
+    all_factors = [
+        *without_excluded(ordered_factors(assessment, assessment_input), constraints),
+        *lifestyle_topics(assessment_input, preferences, constraints),
+    ]
     key = current_item.get("factor_key") or "general"
     factors = [factor for factor in all_factors if factor.key == key] or all_factors[:1]
     excerpts = _guideline_excerpts(factors)
@@ -346,11 +351,11 @@ def _assessment_context(assessment: dict[str, Any]) -> dict[str, Any]:
 
 
 def _input_context(assessment_input: dict[str, Any]) -> dict[str, Any]:
-    # Only the health inputs; identifiers and timestamps are not needed by the model.
+    # Only the health inputs; identifiers, timestamps and internal keys ("_...") are not needed by the model.
     return {
         key: value
         for key, value in assessment_input.items()
-        if key not in {"assessment_id", "assessment_input_id", "user_id", "created_at", "updated_at"}
+        if key not in {"assessment_id", "assessment_input_id", "user_id", "created_at", "updated_at"} and not key.startswith("_")
     }
 
 
@@ -432,14 +437,19 @@ Constraint rules (when constraints is given; these limits were set by rules and 
   than constraints.exercise.max_minutes_per_session minutes (weekly totals such as "150 minutes a week" are
   fine in reason). Describe intensity with constraints.exercise.intensity_description (the talk test); never
   give heart-rate numbers, bpm or "% of max".
-- If constraints.exercise.allowed is false (very high blood pressure): write NO exercise items and do not ask
-  for any physical activity in any item. The first item is the "bp_urgent" habit (pillar "habits", priority
-  "high"): see a doctor soon about the blood pressure reading, within the timing in bp_follow_up_from_guideline.
+- If constraints.exercise.allowed is false: write NO exercise items and do not ask for any physical activity in
+  any item. When constraints.exercise.restricted_reason is "very_high_blood_pressure", the first item is the
+  "bp_urgent" habit (pillar "habits", priority "high"): see a doctor soon about the blood pressure reading, within
+  the timing in bp_follow_up_from_guideline.
 - If constraints.exercise.restricted is true: exercise items use only light activity (easy walking,
   gentle stretching); never brisk, jogging, running or vigorous activity. The item about asking a doctor
   which activity is safe uses factor_key "activity_safety" and pillar "habits".
 - Diet items: never use any word in constraints.diet.forbidden_terms; focus on constraints.diet.focus.
+- No item, in any pillar, may use a word in constraints.diet.clinical_forbidden_terms (the user's doctor asked
+  them to avoid these). Never suggest salt substitutes or potassium salt.
 - Include a habits item for each requirement in constraints.habits.required.
+- constraints.doctor (when present) holds the user's doctor's standing instructions: include an item for each
+  factor_key in constraints.doctor.topics_include; never write about constraints.doctor.topics_exclude.
 
 Safety rules:
 - This is a screening estimate, not a diagnosis. Do not diagnose disease or say the user "has" a condition.

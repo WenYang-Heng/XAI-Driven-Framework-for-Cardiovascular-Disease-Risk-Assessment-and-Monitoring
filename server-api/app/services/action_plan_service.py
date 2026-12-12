@@ -5,9 +5,16 @@ from datetime import date
 from typing import Any
 
 from app.models import ActionPlanItemPayload, ActionPlanPayload, ActionPlanPreferences
-from app.services import action_plan_ai_service, action_plan_fallback_service, action_plan_goals, action_plan_quality, storage
+from app.services import (
+    action_plan_ai_service,
+    action_plan_directives,
+    action_plan_fallback_service,
+    action_plan_goals,
+    action_plan_quality,
+    storage,
+)
 from app.services.action_plan_constraints import PlanConstraints, build_constraints, rules
-from app.services.action_plan_factors import ordered_factors, shap_drivers
+from app.services.action_plan_factors import DOCTOR_FOLLOW_UP_KEY, ordered_factors, shap_drivers, without_excluded
 from app.services.action_plan_lifestyle import lifestyle_topics
 from app.services.action_plan_pillars import Pillar, allowed_pillars, compose_plan, default_pillar, resolve_pillar
 
@@ -48,7 +55,9 @@ async def generate_action_plan(
             return existing
 
     assessment, assessment_input = assessment_bundle
-    constraints = _constraints_for(assessment, assessment_input, preferences)
+    directive, directive_row = action_plan_directives.load_directive(user_id)
+    assessment_input = _with_doctor_follow_up(assessment_input, directive)
+    constraints = _constraints_for(assessment, assessment_input, preferences, directive)
     generated_by = "ai_assisted"
     ai_model: str | None = action_plan_ai_service.action_plan_model()
     metadata: dict[str, Any] = {
@@ -63,6 +72,8 @@ async def generate_action_plan(
         "drivers": {key: asdict(driver) for key, driver in shap_drivers(assessment).items()},
         # Limits decided by rules before the AI ran (see config/action_plan_rules.yaml).
         "constraints": constraints.model_dump(),
+        # The doctor's standing instructions exactly as they were when this plan was made (audit).
+        "care_directive": action_plan_directives.snapshot(directive_row),
     }
 
     try:
@@ -98,6 +109,11 @@ async def generate_action_plan(
     # Per-item extras are keyed by item id (not position) so swapping or removing an item keeps them right.
     metadata["item_meta"] = {item["action_item_id"]: extra for item, extra in zip(saved["items"], extras)}
     storage.update_action_plan_metadata(saved["action_plan_id"], metadata)
+    review_flags = constraints.doctor.review_flags if constraints.doctor else []
+    if review_flags:
+        # An acute safety rule overrode the doctor's instructions: back into the doctor's review queue.
+        storage.request_plan_review(saved["action_plan_id"], review_flags)
+        saved = {**saved, "review_requested_at": saved.get("review_requested_at") or storage._now(), "review_flags": review_flags}
     return _decorate({**saved, "generation_metadata": metadata})
 
 
@@ -118,7 +134,9 @@ async def swap_action_item(action_plan_id: str, action_item_id: str, user_id: st
     current = {**item, "factor_key": factor_key, "pillar": meta.get("pillar") or default_pillar(factor_key)}
     other_titles = [other["title"] for other in plan["items"] if other["action_item_id"] != action_item_id]
     preferences = _saved_preferences(metadata)
-    constraints = _constraints_for(assessment, assessment_input, preferences)
+    directive, _ = action_plan_directives.load_directive(user_id)
+    assessment_input = _with_doctor_follow_up(assessment_input, directive)
+    constraints = _constraints_for(assessment, assessment_input, preferences, directive)
 
     alternative: dict[str, Any] | None = None
     feedback: list[str] | None = None
@@ -295,9 +313,29 @@ def _constraints_for(
     assessment: dict[str, Any],
     assessment_input: dict[str, Any],
     preferences: dict[str, Any] | None,
+    directive: Any = None,
 ) -> PlanConstraints:
-    flagged = [factor.key for factor in ordered_factors(assessment, assessment_input)]
-    return build_constraints(assessment, assessment_input, flagged, preferences)
+    factors = ordered_factors(assessment, assessment_input)
+    constraints = build_constraints(assessment, assessment_input, [factor.key for factor in factors], preferences, directive)
+    doctor = constraints.doctor
+    if doctor is None or not doctor.topics_include:
+        return constraints
+    # The doctor's "include" only makes sure an item that already applies is in the plan: it never adds a factor
+    # the patient doesn't have, or an activity the safety rules rule out (e.g. strength with high BP).
+    applicable = {factor.key for factor in without_excluded(factors, constraints)}
+    applicable |= {topic.key for topic in lifestyle_topics(assessment_input, preferences, constraints)}
+    closed = set() if constraints.exercise.allowed else {"exercise"}
+    effective = [
+        key for key in doctor.topics_include
+        if key in applicable and any(pillar not in closed for pillar in allowed_pillars(key))
+    ]
+    return constraints.model_copy(update={"doctor": doctor.model_copy(update={"topics_include": effective})})
+
+
+def _with_doctor_follow_up(assessment_input: dict[str, Any], directive: Any) -> dict[str, Any]:
+    """A copy of the inputs carrying the doctor's follow-up timing (read by bp_follow_up; never stored)."""
+    timing = getattr(directive, "follow_up_timing", None)
+    return {**assessment_input, DOCTOR_FOLLOW_UP_KEY: timing} if timing else assessment_input
 
 
 ACTIVITY_QUESTION = "Ask your doctor which activities are safe for you"
@@ -305,7 +343,7 @@ _DOCTOR_WORDS = re.compile(r"\b(doctor|clinic|gp|healthcare provider|physician)\
 
 
 def _is_activity_question(item: dict[str, Any], factor_key: str, constraints: PlanConstraints | None) -> bool:
-    if constraints is None or not constraints.exercise.restricted:
+    if constraints is None or "activity_safety" not in constraints.habits.required_factor_keys:
         return False
     if item.get("pillar") != "habits" or "habits" in allowed_pillars(factor_key):
         return False
@@ -377,6 +415,8 @@ def _decorate(plan: dict[str, Any]) -> dict[str, Any]:
         items.append(
             {
                 **item,
+                "source": item.get("source") or ("template" if extra.get("template_id") else "ai"),
+                "locked": bool(item.get("locked", False)),
                 "guideline_sources": extra.get("guideline_sources") or [],
                 "factor_key": factor_key,
                 "pillar": pillar,
@@ -393,6 +433,12 @@ def _decorate(plan: dict[str, Any]) -> dict[str, Any]:
         "preferences": _saved_preferences(metadata),
         "quality": metadata.get("quality"),
         "constraints": constraints,
+        "review": {
+            "status": plan.get("review_status") or "not_reviewed",
+            "modified_since_review": bool(plan.get("modified_since_review")),
+            "requested_at": plan.get("review_requested_at"),
+            "flags": list(plan.get("review_flags") or []),
+        },
         "reminders_by_default": _reminders_by_default(_saved_preferences(metadata)),
         "reassessment": _reassessment(plan, metadata),
         "generation": {key: metadata.get(key) for key in ("prompt_version", "ai_model", "temperature")},
@@ -444,10 +490,13 @@ def _normalise_plan(
         payload["status"] = payload.get("status") or "not_started"
         items.append(payload)
 
-    factors = ordered_factors(assessment, assessment_input)
+    factors = without_excluded(ordered_factors(assessment, assessment_input), constraints)
+    excluded = set(constraints.doctor.topics_exclude) if constraints is not None and constraints.doctor else set()
+    items = [item for item in items if item.get("factor_key") not in excluded]
     # Flagged factors first, then everyday topics (they only fill room that is left).
     keys = [factor.key for factor in factors] + [topic.key for topic in lifestyle_topics(assessment_input, preferences, constraints)]
     required = list(constraints.habits.required_factor_keys) if constraints else []
+    included = list(constraints.doctor.topics_include) if constraints is not None and constraints.doctor else []
     if "medicine_adherence" in required:
         # Right after the follow-up items: a fixed, high-priority habit.
         follow_ups = sum(1 for key in keys[:2] if key in ("high_risk", "bp_urgent"))
@@ -467,8 +516,18 @@ def _normalise_plan(
             items.append(
                 action_plan_fallback_service.fallback_item_for(key, "habits", assessment, assessment_input, preferences, constraints)
             )
+    # Topics the doctor asked for (only ones that apply): a vetted template when the AI left one out.
+    open_pillars = [pillar for pillar in ("exercise", "diet", "habits") if not (exercise_off and pillar == "exercise")]
+    for key in included:
+        pillar = next((pillar for pillar in allowed_pillars(key) if pillar in open_pillars), None)
+        if pillar and not any(item.get("factor_key") == key for item in items):
+            items.append(
+                action_plan_fallback_service.fallback_item_for(key, pillar, assessment, assessment_input, preferences, constraints)
+            )
+    # The doctor's diet limits and the salt-substitute rule also apply to vetted templates.
+    items = [guarded for item in items if (guarded := action_plan_quality.clinical_guard(item, constraints)) is not None]
 
-    def top_up(pillar: Pillar) -> dict[str, Any]:
+    def top_up(pillar: Pillar) -> dict[str, Any] | None:
         """Fill an empty pillar: the most important flagged factor with a template for it, else prevention."""
         for factor in factors:
             if pillar in allowed_pillars(factor.key):
@@ -476,8 +535,11 @@ def _normalise_plan(
                     factor.key, pillar, assessment, assessment_input, preferences, constraints
                 )
                 if template.get("factor_key") == factor.key:
-                    return template
-        return action_plan_fallback_service.fallback_item_for("general", pillar, assessment, assessment_input, preferences, constraints)
+                    guarded = action_plan_quality.clinical_guard(template, constraints)
+                    if guarded is not None:
+                        return guarded
+        prevention = action_plan_fallback_service.fallback_item_for("general", pillar, assessment, assessment_input, preferences, constraints)
+        return action_plan_quality.clinical_guard(prevention, constraints)
 
     # Every pillar covered; start small = one per pillar; otherwise up to 6; ordered by priority.
     composed = compose_plan(
@@ -486,10 +548,10 @@ def _normalise_plan(
         start_small=(preferences or {}).get("readiness") == "start_small",
         top_up=top_up,
         max_items=constraints.max_items if constraints else 6,
-        required_keys=set(required),
+        required_keys={*required, *included},
         closed_pillars={"exercise"} if exercise_off else set(),
     )
-    if constraints is not None and constraints.exercise.restricted and not exercise_off:
+    if "activity_safety" in required:
         _ensure_activity_question(composed)
     action_plan_fallback_service.cover_barriers(composed, constraints)
 

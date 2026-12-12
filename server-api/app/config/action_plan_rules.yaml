@@ -76,6 +76,51 @@ diet:
     glucose: added sugar
     weight: portion size
   focus_source: "Malaysian Hypertension CPG 2018, p.40-41, 4.5 Healthy Eating and 4.9 Healthy living"
+  # Never in any action, for anyone: potassium-based salt substitutes can raise potassium dangerously with kidney
+  # disease or some BP medicines, and the app cannot tell who has those.  # verify
+  always_forbidden_terms: [salt substitute, salt substitutes, potassium salt, potassium chloride, low-sodium salt, low sodium salt, reduced-sodium salt, lite salt, lo-salt, garam rendah natrium]
+  always_forbidden_source: "Prototype safety rule (clinical review requested 2026-12-12)"
+
+# Diet tags a doctor can set in a patient's standing instructions (patient_care_directives.clinical_diet_tags).
+# `terms` are blocked in every action, whatever its pillar (whole words, English + Malay); `why` is shown under
+# "Why these limits?"; `focus` is added to the diet focus. Lists are a starting point for clinical review.  # verify
+clinical_diet_tags:
+  high_potassium:
+    label: "Limit high-potassium foods"
+    # Not bare "dates" or "potassium": they also appear in harmless text ("set dates", "low in potassium").
+    terms: [banana, bananas, pisang, coconut water, air kelapa, durian, kurma, date fruit, dried dates, potato, potatoes, kentang, sweet potato, keledek, tomato juice, orange juice, avocado, dried fruit, raisins, prunes, spinach, bayam]
+    focus: "lower-potassium vegetables and fruit"
+    why: "Your doctor asked you to limit high-potassium foods."
+  grapefruit_statin:
+    label: "No grapefruit or pomelo"
+    terms: [grapefruit, grapefruits, grapefruit juice, pomelo, pomelos, limau bali, seville orange]
+    why: "Your doctor asked you to avoid grapefruit and pomelo."
+  insulin_hypoglycemia:
+    label: "Avoid long gaps without food"
+    # Not bare "fasting" or "before breakfast": "fasting blood sugar" and "BP reading before breakfast" are fine.
+    terms: [skip breakfast, skip a meal, skip meals, skipping meals, skipping breakfast, intermittent fasting, empty stomach, walk before breakfast, exercise before breakfast, without eating]
+    focus: "regular meals"
+    why: "Your doctor asked you not to skip meals or exercise without eating, to avoid low blood sugar."
+  fluid_restriction:
+    label: "Keep to your fluid limit"
+    terms: [drink more water, more water, plenty of water, glasses of water, litres of water, liters of water, stay hydrated, extra fluids, increase your fluid, drink more fluids]
+    why: "Your doctor gave you a daily fluid limit, so the plan does not ask you to drink more."
+  source: "Prototype design choice: tags set by the patient's doctor; term lists need clinical review"
+
+# Standing instructions (patient_care_directives): what a doctor may set. See docs/action-plan-clinician-review.md.
+directives:
+  # Follow-up wording a doctor may choose; replaces the guideline timing except at 180/110 mmHg or higher.
+  follow_up_timings: [within one week, within two weeks, within one month, within two months, within 3 to 6 months, within 12 months]
+  # Factors and everyday topics a doctor may include or leave out. Safety items (high_risk, bp_urgent,
+  # activity_safety, medicine_adherence) are not on this list, so they can be neither excluded nor forced.
+  topic_keys: [blood_pressure, smoking, cholesterol, glucose, activity, weight, alcohol, missing_inputs, healthy_plate, strength, sleep, stress, sitting, fish]
+  clearance_descriptions:
+    none: "Your doctor asked you not to start new exercise for now."
+    light: "Your doctor asked you to keep activity light for now."
+    moderate: "Your doctor cleared you for moderate activity."
+  suspended_descriptions:
+    very_high_blood_pressure: "Your doctor's exercise clearance is on hold: your latest blood pressure reading is very high. Your doctor has been asked to review your plan."
+    new_safety_answer: "Your doctor's exercise clearance is on hold because of a new answer to the safety questions. Activity stays light until your doctor reviews your plan."
 
 habits:
   # Habits items the plan must contain when the factor is flagged (factor key -> requirement name).
