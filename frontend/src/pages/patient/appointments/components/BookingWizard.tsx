@@ -11,12 +11,7 @@ import {
   type MyDoctor,
   type Slot,
 } from "../../../../lib/appointments/appointmentsService";
-import {
-  createAppointmentReminders,
-  DEFAULT_REMINDER_PREFS,
-  moveAppointmentReminders,
-  type ReminderPrefs,
-} from "../appointmentReminders";
+import { DEFAULT_REMINDER_PREFS, reminderSummary, type ReminderPrefs } from "../appointmentReminders";
 import { useAvailability } from "../hooks/useAvailability";
 import { BookingSuccess } from "./BookingSuccess";
 import { ConfirmStep } from "./ConfirmStep";
@@ -34,7 +29,6 @@ export type FollowUpRequest = {
 
 type BookingWizardProps = {
   userId: string;
-  fullName?: string;
   myDoctor: MyDoctor;
   /** When set, the wizard reschedules this appointment instead of booking a new one. */
   original?: Appointment;
@@ -42,13 +36,12 @@ type BookingWizardProps = {
   followUp?: FollowUpRequest;
   onExit: () => void;
   onFinished: () => void;
-  /** Called after reminders were created, moved or removed, so the Reminders page refreshes. */
+  /** Called after a booking or reschedule (which also creates or moves reminders), so the Reminders page refreshes. */
   onRemindersChanged?: () => void;
 };
 
 export function BookingWizard({
   userId,
-  fullName,
   myDoctor,
   original,
   followUp,
@@ -63,7 +56,6 @@ export function BookingWizard({
   };
   const [reminderPrefs, setReminderPrefs] = useState<ReminderPrefs>(DEFAULT_REMINDER_PREFS);
   const [reminderNote, setReminderNote] = useState<string | null>(null);
-  const [reminderWarning, setReminderWarning] = useState<string | null>(null);
   const [visibleMonth, setVisibleMonth] = useState(() => startOfMonth(new Date()));
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [slot, setSlot] = useState<Slot | null>(null);
@@ -99,34 +91,10 @@ export function BookingWizard({
         durationMinutes={myDoctor.policy.slot_minutes}
         rescheduled={Boolean(original)}
         reminderNote={reminderNote}
-        reminderWarning={reminderWarning}
         onDone={onFinished}
       />
     );
   }
-
-  const syncReminders = async (appointment: Appointment) => {
-    try {
-      const labels = original
-        ? await moveAppointmentReminders(userId, original, appointment, myDoctor.doctor)
-        : await createAppointmentReminders(userId, appointment, myDoctor.doctor, reminderPrefs);
-      if (labels.length) {
-        const list = labels.join(" and ");
-        setReminderNote(
-          original
-            ? `Your reminders moved to the new time (${list}).`
-            : `Reminders set: ${list}${reminderPrefs.email ? ", also by email" : ""}.`,
-        );
-      }
-      onRemindersChanged?.();
-    } catch {
-      setReminderWarning(
-        original
-          ? "Your appointment was moved, but we couldn't update its reminders. Please check your Reminders page."
-          : "Your appointment is booked, but we couldn't set its reminders. You can add one on your Reminders page.",
-      );
-    }
-  };
 
   const goBack = () => {
     if (step === 1) onExit();
@@ -148,16 +116,26 @@ export function BookingWizard({
     setSubmitting(true);
     setError(null);
     try {
-      const appointment = original
+      // server-api saves the booking and its reminders together, so one request covers both.
+      const { appointment, reminders } = original
         ? await rescheduleAppointment(userId, original.appointment_id, slot.starts_at)
         : await bookAppointment(userId, {
             starts_at: slot.starts_at,
             reason: details.reason,
             patient_notes: details.patient_notes,
-            patient_name: fullName,
+            reminder_offsets: reminderPrefs.offsets,
+            email: reminderPrefs.email,
           });
-      // The booking itself has succeeded; reminder problems are reported but never undo it.
-      await syncReminders(appointment);
+      // Lists only the reminders the server created or moved: ones that would fall in the past are dropped.
+      const summary = reminderSummary(reminders);
+      if (summary) {
+        setReminderNote(
+          original
+            ? `Your reminders moved to the new time (${summary}).`
+            : `Reminders set: ${summary}${reminderPrefs.email ? ", also by email" : ""}.`,
+        );
+      }
+      onRemindersChanged?.();
       setResult(appointment);
     } catch (reason) {
       if (isAppointmentError(reason, "SLOT_TAKEN")) {

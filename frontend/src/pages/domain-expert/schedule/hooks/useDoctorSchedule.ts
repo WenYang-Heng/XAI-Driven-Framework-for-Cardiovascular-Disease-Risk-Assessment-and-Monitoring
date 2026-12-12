@@ -2,26 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import { addDays, endOfDay, max, min, startOfDay } from "date-fns";
 import {
   errorMessage,
-  getAvailabilitySettings,
-  getDoctorProfile,
-  getDoctorSchedule,
-  listExceptions,
-  type AvailabilityException,
-  type AvailabilitySettings,
-  type Doctor,
-  type ScheduleAppointment,
+  getDoctorScheduleBundle,
+  type DoctorScheduleBundle,
 } from "../../../../lib/appointments/appointmentsService";
 
-type DoctorSchedule = {
-  doctor: Doctor;
-  appointments: ScheduleAppointment[];
-  availability: AvailabilitySettings;
-  exceptions: AvailabilityException[];
-};
-
-/** Everything the schedule page needs, loaded in parallel. Always includes today for the agenda. */
+/** Everything the schedule page needs, in one request. Always includes today for the agenda. */
 export function useDoctorSchedule(doctorUserId: string, days: Date[]) {
-  const [data, setData] = useState<DoctorSchedule | null>(null);
+  const [data, setData] = useState<DoctorScheduleBundle | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
 
@@ -30,15 +17,10 @@ export function useDoctorSchedule(doctorUserId: string, days: Date[]) {
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      getDoctorProfile(doctorUserId),
-      getDoctorSchedule(doctorUserId, from, to),
-      getAvailabilitySettings(doctorUserId),
-      listExceptions(doctorUserId),
-    ])
-      .then(([doctor, appointments, availability, exceptions]) => {
+    getDoctorScheduleBundle(doctorUserId, from, to)
+      .then((schedule) => {
         if (!active) return;
-        setData({ doctor, appointments, availability, exceptions });
+        setData(schedule);
         setError(null);
       })
       .catch((reason: unknown) => {

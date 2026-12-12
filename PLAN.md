@@ -5,7 +5,7 @@ Percentages are rough estimates of remaining work, not measurements.
 
 Last updated: 2026-12-12 · Branch: `dev-wy` (includes the merge; pushed to `origin/dev-wy`)
 
-## Overall progress: ~71%
+## Overall progress: ~73%
 
 | Stage | Status | Progress |
 |---|---|---|
@@ -13,7 +13,7 @@ Last updated: 2026-12-12 · Branch: `dev-wy` (includes the merge; pushed to `ori
 | 1. Fix local environment | Done | 100% |
 | 2. Reminder notifications | In-app notifications done; email repeats fixed for local timezones; email processor not deployed | 80% |
 | 3. Lifestyle simulator on Framingham | Old version works on separate patient model; redesign not started | 40% |
-| 4. Appointments backend | Phases 1–2 of 3 done: schema live, slot engine, server-api endpoints + tests; frontend not switched yet | 75% |
+| 4. Appointments backend | Phases 1–3 coded: frontend on the real API (mock off by default), legacy demo reminders deleted; manual browser check and hours-editor UI pending | 90% |
 | 5. Action plan accuracy | Generator works; no accuracy measure yet | 60% |
 | 6. Chatbot guideline corpus | Hybrid search + eval done; 6 PDFs missing | 85% |
 | 7. Viva preparation | Slides exist (untracked `.pptx`) | ? |
@@ -70,8 +70,10 @@ Phases: 1 schema + slot engine, 2 server-api endpoints, 3 frontend switch-over.
 - [x] Reminders created/moved/deleted by server-api in the same transaction as book/reschedule/cancel and clinic status changes
 - [x] Editor endpoints: clinic details, hours + booking rules, preview of affected bookings, add/remove time off
 - [ ] Restore the hours & time-off editor UI (removed in `9f6f438`) as a panel on Schedule, plus a Clinic details section
-- [ ] Replace the 16 `// TODO: real API` branches (not 8) in `appointmentsService.ts`; drop `listMyPatients`; mock mode stays, default off
-- [ ] Count live reminders linked to demo appointments (`appointment:appt-%`), show before deleting
+- [x] `appointmentsService.ts` calls all 13 endpoints (token from `sessionHeaders()`, `{code}` errors → `AppointmentError`, 401 → `UNAUTHENTICATED`); schedule page loads one bundle; `listMyPatients`/`resetDemoData` removed; mock mode only with `VITE_USE_MOCK_APPOINTMENTS=true`. Frontend no longer creates/moves/deletes appointment reminders. Type check, lint, build pass
+- [ ] Manual end-to-end browser check (cold start, cross-browser booking, reschedule dropping a reminder, clinic cancel, mock fallback)
+- [x] Counted live reminders linked to demo appointments: 4 (2 users), all dated Nov 2026 (past), email off
+- [x] Deleted them from the live DB (2026-12-12, approved; exactly the 4 previewed, 0 left)
 - [x] Endpoint tests: `test_appointments_api.py`, 48 in memory; same file passes against Postgres (PGlite) via `APPOINTMENTS_TEST_DATABASE_URL`, incl. a race caught by the constraint. server-api 487 passed, 2 skipped
 
 ### 5. Action plan accuracy
@@ -96,6 +98,7 @@ Phases: 1 schema + slot engine, 2 server-api endpoints, 3 frontend switch-over.
 - Email processor runs every 5 minutes (emails up to ~5 min late; `'* * * * *'` is an option, still within the free plan). Missed occurrences are skipped, never sent late.
 - Phone reminders: Telegram bot preferred (free); SMS (local gateway ~RM 0.10–0.13, Twilio ~USD 0.26–0.34) and WhatsApp (~RM 0.056 utility message, needs Meta approval) considered. Not started.
 - Appointments: a patient without a doctor is auto-assigned to the first doctor accepting new patients when they first book (changed from "patient picks" on 2026-12-12); the assignment is permanent (admin deletes the row to move them). API errors return `{code, message}` with the codes in `errors.ts` (SLOT_TAKEN 409, CANCEL_TOO_LATE 400, NOT_FOUND 404, NOT_ALLOWED 403, INVALID_INPUT 422); response fields follow `types.ts`, DB columns follow 017. Doctors use `main`'s clinician patient list (no separate My Patients page). Appointment reminders are managed by server-api. Weekdays 0 = Sunday as in the frontend. Doctor accounts with appointment history cannot be deleted (`on delete restrict`).
+- Appointments frontend: real API by default; demo mode creates no reminders (avoids orphan reminders). The doctor schedule may span 400 days (it always includes today), patient slot queries 120. New patients currently go to `test.clinician@cardioxai.test` (only doctor profile, accepting).
 - Branch migrations squashed into one file after `main`'s; `main`'s migrations left untouched because teammates may have applied them. Deliberate exception to "don't edit applied migrations".
 
 ## Known issues and blockers
@@ -106,11 +109,10 @@ Phases: 1 schema + slot engine, 2 server-api endpoints, 3 frontend switch-over.
 - Admin monitoring shows hard-coded demo numbers for ~10 s while the real data loads (labelled only "Loading"); should show a loading state instead of fake values.
 - In-app reminder notifications only work while the app is open in a tab (no service worker / web push). Changes made on another device appear only after the patient returns to the tab or reloads.
 - Login Enter-key fix committed (form submit runs the action; type check, lint, build pass) but not yet tried in a browser: check Enter on login, a wrong password, register and password reset.
-- 3 scheduled reminders (2 users) still point at demo appointments (`appointment:appt-%`) and keep firing; remove at the stage 4 frontend switch-over (count shown, nothing deleted yet).
 - Test clinician and patient have no data yet, so patient/assessment detail pages were not exercised.
 
 ## Next actions
-1. Stage 4 phase 3: switch `appointmentsService.ts` to the API, restore the hours editor UI, remove demo-appointment reminders, browser check.
+1. Stage 4: manual browser check of the real appointments flow; restore the hours & time-off editor UI.
 2. Browser-check the Login Enter-key fix.
 3. Click through the UI: chatbot, and generate an action plan for the test patient (needs an assessment first).
 4. Stage 2: deploy the reminder email processor.
@@ -123,3 +125,4 @@ Phases: 1 schema + slot engine, 2 server-api endpoints, 3 frontend switch-over.
 - 2026-12-12 (later): Compared reminder channels (Edge Function free; SMS/WhatsApp/Telegram costs). Fixed repeats falling behind / sending backlogs after a pause.
 - 2026-12-12 (later): Stage 4 planned (assignment, editor, reminders, scope); phase 1 done: migration 017 (applied live after read-only checks), Python slot engine matching `slots.ts`, 41 tests (server-api 439 passed).
 - 2026-12-12 (later): Stage 4 phase 2: appointment endpoints with token auth, auto-assignment, server-side reminders, editor endpoints; 49 tests (memory + Postgres via PGlite).
+- 2026-12-12 (later): Stage 4 phase 3: frontend switched to the appointments API, client-side reminder calls removed, mock mode off by default; doctor schedule range raised to 400 days (server-api 488 passed). Legacy demo reminders counted, then deleted (4) after approval.

@@ -4,7 +4,10 @@ export type AppointmentErrorCode =
   | "NOT_FOUND"
   | "NOT_ALLOWED"
   | "INVALID_INPUT"
-  | "NOT_IMPLEMENTED";
+  /** 401: the sign-in session is missing or has expired. */
+  | "UNAUTHENTICATED"
+  /** server-api could not be reached or failed unexpectedly. */
+  | "UNAVAILABLE";
 
 export class AppointmentError extends Error {
   readonly code: AppointmentErrorCode;
