@@ -2,7 +2,9 @@
 
 Every function takes the signed-in doctor's id and checks they are the patient's assigned doctor
 (doctor_patient_assignments, shared with appointments). Doctor-written items are stored with source "doctor" and
-locked; their text skips only the medication-word check. Every change is logged in action_item_feedback.
+locked. Their text gets only structural checks (non-empty text, a known factor, no exercise item while the reading
+is 180/110 or higher): the AI checks (figures, heart-rate targets, medicine names, wording) are for AI text, and
+the doctor's clinical judgement is not second-guessed. Every change is logged in action_item_feedback.
 """
 
 from typing import Any
@@ -18,7 +20,6 @@ from app.services.action_plan_service import (
     ActionPlanNotFound,
     _decorate,
     _item_meta,
-    _saved_preferences,
 )
 
 MAX_ITEMS = 10
@@ -38,8 +39,13 @@ NEW_ITEM_DEFAULTS = {
 INPUT_HIDDEN = {"assessment_id", "assessment_input_id", "user_id", "created_at", "updated_at"}
 
 
+# Review outcomes that mean "the doctor looked at these items": untouched items are logged as approved ("ok").
+# please_book_visit is not: the doctor wants to see the patient, which says nothing about each item.
+APPROVING_STATUSES = ("reviewed", "reviewed_with_changes")
+
+
 class DoctorItemRejected(ValueError):
-    """The doctor's text failed a safety check (other than naming a medicine)."""
+    """The doctor's item failed a structural or acute-safety check."""
 
     def __init__(self, issues: list[str]):
         super().__init__("This action breaks a safety rule: " + "; ".join(issues))
@@ -141,11 +147,15 @@ def _detail(plan: dict[str, Any]) -> dict[str, Any]:
 
 
 def submit_review(doctor_id: str, action_plan_id: str, request: PlanReviewRequest) -> dict[str, Any]:
-    """Record the review with a snapshot of the items as approved; items the doctor left alone count as "ok"."""
+    """Record the review with a snapshot of the items as approved.
+
+    With an approving status, items the doctor left alone count as "ok". An item that already has feedback on
+    this plan (edited, added, or "ok" from an earlier review) is not logged again, so re-reviews don't double-count.
+    """
     plan = _plan_for(doctor_id, action_plan_id)
     items = _decorate(plan, with_review=False)["items"]
     touched = {str(row.get("action_item_id")) for row in storage.item_feedback_for_plan(action_plan_id)}
-    for item in items:
+    for item in items if request.status in APPROVING_STATUSES else []:
         if str(item["action_item_id"]) not in touched:
             storage.insert_item_feedback(
                 {
@@ -255,20 +265,28 @@ def _doctor_item(fields: dict[str, Any], helps_with: list[str]) -> dict[str, Any
 
 
 def _check(item: dict[str, Any], plan: dict[str, Any]) -> None:
-    """All the AI text checks except the medication-word check (a doctor may name a medicine)."""
+    """Structural and acute-safety checks only (the AI text checks don't apply to a doctor's own words).
+
+    Rejects empty text and an exercise action (or an activity instruction) while the plan's reading is 180/110 or
+    higher. A "Helps with" tag the new text no longer supports is dropped, not an error.
+    """
+    issues = [f"{label} is empty" for field, label in (("title", "the title"), ("next_step", "the first step"))
+              if not str(item.get(field) or "").strip()]
+    if not str((item.get("goal") or {}).get("target") or "").strip():
+        issues.append("the goal is empty")
     metadata = plan.get("generation_metadata") if isinstance(plan.get("generation_metadata"), dict) else {}
     raw = metadata.get("constraints")
     constraints = PlanConstraints(**raw) if raw else None
-    bundle = storage.get_patient_assessment_with_input(plan["assessment_id"], str(plan["user_id"])) if plan.get("assessment_id") else None
-    numbers = set(action_plan_quality.corpus_numbers()) | action_plan_quality.allowed_numbers(bundle[1] if bundle else {})
-    goal = item["goal"]
-    candidate = {**item, "target": goal["target"], "sessions_per_week": goal["sessions_per_week"]}
-    issues = [issue for issue in action_plan_quality.review_item(candidate, numbers, constraints) if issue.code != "medication"]
-    if any(issue.fixable for issue in issues):
-        item["helps_with"] = []  # a "Helps with" tag the new text no longer supports is dropped, not an error
-    blocking = [issue for issue in issues if not issue.fixable]
-    if blocking:
-        raise DoctorItemRejected(action_plan_quality.describe(blocking))
+    if constraints is not None:
+        goal = item["goal"]
+        candidate = {**item, "target": goal["target"], "sessions_per_week": goal["sessions_per_week"]}
+        checked = action_plan_quality.review_item(candidate, set(), constraints)
+        if any(issue.fixable for issue in checked):
+            item["helps_with"] = []
+        if constraints.exercise.restricted_reason == "very_high_blood_pressure":
+            issues += action_plan_quality.describe([issue for issue in checked if issue.code == "exercise_not_allowed"])
+    if issues:
+        raise DoctorItemRejected(issues)
 
 
 def _save_meta(plan: dict[str, Any], action_item_id: str, item: dict[str, Any]) -> None:
@@ -316,13 +334,6 @@ def get_directive(doctor_id: str, patient_id: str) -> dict[str, Any] | None:
 
 
 def put_directive(doctor_id: str, patient_id: str, directive: CareDirective) -> dict[str, Any]:
-    """Save the patient's instructions. With an exercise clearance, the patient's current "yes" safety answers
-    (from their latest plan's questionnaire) count as seen by the doctor, so they no longer suspend it."""
-    action_plan_directives.ensure_assigned_doctor(doctor_id, patient_id)
-    if directive.exercise_clearance is not None:
-        latest = storage.latest_action_plan_for_user(patient_id)
-        preferences = _saved_preferences((latest or {}).get("generation_metadata") or {}) or {}
-        answered_yes = [key for key, value in (preferences.get("screening") or {}).items() if value]
-        acknowledged = list(dict.fromkeys([*directive.acknowledged_safety_flags, *answered_yes]))
-        directive = directive.model_copy(update={"acknowledged_safety_flags": acknowledged})
+    """Save the patient's instructions as sent. `acknowledged_safety_flags` is exactly the "yes" answers the
+    doctor ticked as seen; any other "yes" answer still suspends an exercise clearance."""
     return action_plan_directives.save_directive(doctor_id, patient_id, directive)

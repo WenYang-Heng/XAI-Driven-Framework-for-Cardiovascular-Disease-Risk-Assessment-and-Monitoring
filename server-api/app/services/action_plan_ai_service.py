@@ -4,6 +4,7 @@ from typing import Any
 
 from app.models import ActionPlanItemPayload, ActionPlanPayload
 from app.services import chatbot_rag_service
+from app.services.action_plan_constraints import PROMPT_EXCLUDE
 from app.services.action_plan_pillars import PILLARS, allowed_pillars
 from app.services.action_plan_lifestyle import lifestyle_topics
 from app.services.action_plan_quality import allowed_numbers, corpus_numbers
@@ -94,7 +95,7 @@ def _shared_context(
     }
     if constraints is not None:
         # Limits decided by rules before this call; the plan must stay inside them.
-        context["constraints"] = constraints.model_dump(exclude={"why"})
+        context["constraints"] = constraints.model_dump(exclude=PROMPT_EXCLUDE)
         required = constraints.habits.required_factor_keys
         if "bp_urgent" in required:
             # Very high blood pressure: no exercise; a high-priority "see your doctor soon" habit instead.

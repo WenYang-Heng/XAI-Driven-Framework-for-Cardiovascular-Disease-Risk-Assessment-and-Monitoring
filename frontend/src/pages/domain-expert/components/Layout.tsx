@@ -1,21 +1,23 @@
 import { Activity, ChevronRight, LogOut, Plus } from 'lucide-react';
-import type { ReactNode } from 'react';
-import { Link, NavLink, Outlet } from 'react-router-dom';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import type { NavKey } from '../types';
 import { navMeta } from '../constants';
 import { useClinician } from '../ClinicianContext';
 import { Button } from '../../../components/ui/Button';
+import { reviewsApi } from '../reviewsApi';
 
 const navItems = Object.entries(navMeta) as [NavKey, (typeof navMeta)[NavKey]][];
 
 /** Sidebar + page area shared by every clinician route. */
 export function ClinicianShell({ onLogout }: { onLogout?: () => void }) {
+  const waiting = useWaitingReviews();
   return (
     <main className="min-h-screen bg-[#F8FAFC] text-slate-950">
       <div className="flex min-h-screen">
-        <Sidebar onLogout={onLogout} />
+        <Sidebar onLogout={onLogout} waiting={waiting} />
         <section className="min-w-0 flex-1 px-4 py-5 lg:px-8">
-          <MobileNav />
+          <MobileNav waiting={waiting} />
           <Outlet />
         </section>
       </div>
@@ -23,7 +25,36 @@ export function ClinicianShell({ onLogout }: { onLogout?: () => void }) {
   );
 }
 
-function Sidebar({ onLogout }: { onLogout?: () => void }) {
+/** Plans waiting for this doctor's review, refreshed on each page change (0 when the queue can't be read). */
+function useWaitingReviews() {
+  const { pathname } = useLocation();
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    let current = true;
+    reviewsApi
+      .queue("not_reviewed")
+      .then((plans) => current && setCount(plans.length))
+      .catch(() => current && setCount(0));
+    return () => {
+      current = false;
+    };
+  }, [pathname]);
+  return count;
+}
+
+function CountBadge({ count, active }: { count: number; active?: boolean }) {
+  if (!count) return null;
+  return (
+    <span
+      aria-label={`${count} waiting`}
+      className={`ml-auto rounded-full px-2 py-0.5 text-xs font-bold ${active ? "bg-cyan-600 text-white" : "bg-amber-100 text-amber-800"}`}
+    >
+      {count}
+    </span>
+  );
+}
+
+function Sidebar({ onLogout, waiting }: { onLogout?: () => void; waiting: number }) {
   const { currentUser } = useClinician();
   const displayName = currentUser?.fullName || currentUser?.email || "Signed-in clinician";
 
@@ -61,8 +92,13 @@ function Sidebar({ onLogout }: { onLogout?: () => void }) {
                 }`
               }
             >
-              <Icon className="h-5 w-5" />
-              {item.label}
+              {({ isActive }) => (
+                <>
+                  <Icon className="h-5 w-5" />
+                  {item.label}
+                  {id === "reviews" ? <CountBadge count={waiting} active={isActive} /> : null}
+                </>
+              )}
             </NavLink>
           );
         })}
@@ -83,7 +119,7 @@ function Sidebar({ onLogout }: { onLogout?: () => void }) {
 }
 
 /** Compact nav for screens narrower than the sidebar breakpoint. */
-function MobileNav() {
+function MobileNav({ waiting }: { waiting: number }) {
   return (
     <nav className="mb-4 flex gap-2 overflow-x-auto lg:hidden print:hidden">
       <Link to="/assessments/new" className="shrink-0 rounded-2xl bg-cyan-600 px-4 py-2 text-sm font-semibold text-white">
@@ -101,6 +137,7 @@ function MobileNav() {
           }
         >
           {item.label}
+          {id === "reviews" && waiting ? ` (${waiting})` : null}
         </NavLink>
       ))}
     </nav>

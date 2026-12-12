@@ -59,6 +59,25 @@ export type PlanItem = {
   specificExamples?: string[];
   status?: string;
   guidelineSources?: GuidelineSource[];
+  /** Who wrote it: the AI, a vetted template, or the patient's doctor. */
+  source: "ai" | "template" | "doctor";
+  /** Set by the doctor: the patient can't swap or remove it. */
+  locked: boolean;
+};
+
+/** Where the plan is in the doctor's review (server-api action_plan_service._review_state). */
+export type PlanReview = {
+  status: "not_reviewed" | "reviewed" | "reviewed_with_changes" | "please_book_visit";
+  modifiedSinceReview: boolean;
+  requestedAt: string | null;
+  flags: string[];
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  noteToPatient: string | null;
+  /** The doctor's standing note, as it was when this plan was generated. */
+  doctorNote: string | null;
+  /** An acute safety rule set the doctor's exercise clearance aside on this plan. */
+  clearanceSuspended: boolean;
 };
 
 export type GuidelineSource = {
@@ -80,6 +99,8 @@ export type GeneratedActionPlan = {
   reassessment: Reassessment | null;
   quality?: PlanQuality | null;
   constraints?: PlanConstraints | null;
+  /** Missing from servers older than stage 5. */
+  review: PlanReview | null;
   items: PlanItem[];
 };
 
@@ -97,8 +118,19 @@ export type PlanConstraints = {
     /** Screening questions answered "yes" that the doctor has not acknowledged. */
     screening_flags?: ScreeningKey[];
   };
-  /** Plain-language reasons shown under "Why these limits?". */
+  /** Plain-language reasons shown under "Why these limits?" (includes the doctor's lines). */
   why: string[];
+  /** The doctor's standing instructions as applied to this plan (missing on plans made without any). */
+  doctor?: {
+    exercise_clearance?: "moderate" | "light" | "none" | null;
+    clearance_suspended?: boolean;
+    clinical_diet_tags?: string[];
+    follow_up_timing?: string | null;
+    max_minutes?: number | null;
+    max_sessions?: number | null;
+    /** The lines of `why` that come from the doctor (missing on plans made before this field). */
+    why?: string[];
+  } | null;
 };
 
 /** How the plan was checked: AI items by server-side rules, or hand-vetted templates. */
