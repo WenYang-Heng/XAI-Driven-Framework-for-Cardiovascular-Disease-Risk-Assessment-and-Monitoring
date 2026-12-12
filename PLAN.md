@@ -5,12 +5,12 @@ Percentages are rough estimates of remaining work, not measurements.
 
 Last updated: 2026-12-12 · Branch: `dev-wy` (includes the merge; pushed to `origin/dev-wy`)
 
-## Overall progress: ~65%
+## Overall progress: ~67%
 
 | Stage | Status | Progress |
 |---|---|---|
 | 0. Merge `main` (Framingham clinician revamp) | Merged on `merge-main`, tests pass | 90% |
-| 1. Fix local environment | Only the OpenAI key left | 75% |
+| 1. Fix local environment | Done | 100% |
 | 2. Reminder notifications | In-app notifications done; email repeats fixed for local timezones; email processor not deployed | 80% |
 | 3. Lifestyle simulator on Framingham | Old version works on separate patient model; redesign not started | 40% |
 | 4. Appointments backend | Frontend done on demo data; no backend | 40% |
@@ -39,7 +39,7 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 
 ### 1. Local environment
 - [x] Supabase database host does not resolve: project was paused; restarted 2026-12-12
-- [ ] Replace expired OpenAI API key (chatbot and action plans run on fallback)
+- [x] Replace expired OpenAI API key: new key works (2026-12-12); chatbot answers with guideline citations. Action plans use the same key/model but not yet tried (test patient has no assessment)
 - [x] ~~Download Kaggle `cardio_train.csv`~~: not needed. Only the patient What-If Simulator uses it, and it goes away with the stage 3 redesign
 - [x] FasterRisk install: already covered by `requirements-fasterrisk.txt` + `pip install --no-deps fasterrisk==0.1.10` (server-ml README). It cannot go in `requirements.txt` (pins old pandas/scikit-learn). Needed at runtime only when a `fasterrisk` model artifact is missing and gets retrained. server-ml 34 passed
 
@@ -92,9 +92,8 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 
 ## Known issues and blockers
 - Supabase was paused; restarted and fully migrated 2026-12-12 (plus `016_reminder_timezone.sql` later that day). There is no migration history table: migrations are applied by hand, so check the live schema before applying new ones.
-- OpenAI API key expired: chatbot and action plans run on fallback.
 - Risk numbers disagree between pages for the same patient: Risk Explorer 30% (Framingham FasterRisk card) vs What-If Simulator 66.7% (simulator calls the separate Kaggle patient model, which is not trained locally, so server-api falls back to a screening estimate). Downloading the Kaggle data would not fix it (still a different model); fixed by stage 3.
-- Chatbot fallback (no OpenAI key) answered "How can I lower my blood pressure?" with text about the check-in questions; no sources shown.
+- Chatbot fallback (used only when OpenAI is unavailable) answered "How can I lower my blood pressure?" with text about the check-in questions; no sources shown.
 - Action plan "Tailor your plan" dialog looked clipped on the left at step 5 (1440px wide); not yet confirmed by hand.
 - Admin monitoring shows hard-coded demo numbers for ~10 s while the real data loads (labelled only "Loading"); should show a loading state instead of fake values.
 - In-app reminder notifications only work while the app is open in a tab (no service worker / web push). Changes made on another device appear only after the patient returns to the tab or reloads.
@@ -103,7 +102,7 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 
 ## Next actions
 1. Browser-check the Login Enter-key fix.
-2. Fix the environment (stage 1), then click through the UI.
+2. Click through the UI: chatbot, and generate an action plan for the test patient (needs an assessment first).
 3. Stage 2: deploy the reminder email processor.
 4. Telegram reminders ("Connect Telegram" link, webhook Edge Function, `telegram` channel), if wanted.
 5. Stage 3: simulator redesign.
