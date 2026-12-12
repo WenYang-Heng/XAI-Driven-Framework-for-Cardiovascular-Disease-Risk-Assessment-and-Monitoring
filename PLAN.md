@@ -5,12 +5,12 @@ Percentages are rough estimates of remaining work, not measurements.
 
 Last updated: 2026-12-12 · Branch: `dev-wy` (includes the merge; pushed to `origin/dev-wy`)
 
-## Overall progress: ~63%
+## Overall progress: ~65%
 
 | Stage | Status | Progress |
 |---|---|---|
 | 0. Merge `main` (Framingham clinician revamp) | Merged on `merge-main`, tests pass | 90% |
-| 1. Fix local environment | Not started | 0% |
+| 1. Fix local environment | Only the OpenAI key left | 75% |
 | 2. Reminder notifications | In-app notifications done; email repeats fixed for local timezones; email processor not deployed | 80% |
 | 3. Lifestyle simulator on Framingham | Old version works on separate patient model; redesign not started | 40% |
 | 4. Appointments backend | Frontend done on demo data; no backend | 40% |
@@ -38,10 +38,10 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 - [x] Test accounts for all three roles created and verified (see `docs/test-accounts.md`); `DOMAIN_EXPERT` set on the two existing clinician accounts
 
 ### 1. Local environment
-- [ ] Supabase database host does not resolve: check whether the project is paused, fix `DATABASE_URL`
+- [x] Supabase database host does not resolve: project was paused; restarted 2026-12-12
 - [ ] Replace expired OpenAI API key (chatbot and action plans run on fallback)
-- [ ] Download Kaggle `cardio_train.csv` to `server-ml/app/data/raw/` (patient model)
-- [ ] Add `fasterrisk==0.1.10` and `requests` to `server-ml/requirements.txt` (install fasterrisk with `--no-deps`)
+- [x] ~~Download Kaggle `cardio_train.csv`~~: not needed. Only the patient What-If Simulator uses it, and it goes away with the stage 3 redesign
+- [x] FasterRisk install: already covered by `requirements-fasterrisk.txt` + `pip install --no-deps fasterrisk==0.1.10` (server-ml README). It cannot go in `requirements.txt` (pins old pandas/scikit-learn). Needed at runtime only when a `fasterrisk` model artifact is missing and gets retrained. server-ml 34 passed
 
 ### 2. Reminder notifications
 - [x] Reminder CRUD, email via Resend, `POST /api/reminders/process-due`
@@ -53,6 +53,7 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 - [x] Repeats no longer fall behind: after sending, the next time skips any occurrences already past (fast repeats and reminders missed during a pause send one email, not a backlog). Same fix in `storage.py` and `schedule.ts`; 6 new server tests, Edge Function tests now committed (`schedule.test.ts`, run with `node --test`); server-api 398 passed
 
 ### 3. Lifestyle simulator (redesign)
+- [ ] Move the simulator onto the Framingham FasterRisk card (same model as Risk Explorer), then remove the Kaggle patient model (`non_domain_dataset.py`, `non_domain_model.py`, `/predict/non-domain*`)
 - [ ] Decide: reuse main's what-if endpoint (`POST /api/clinician/assessments/{id}/what-if`) for patients vs. keep the separate patient model
 - [ ] Direct levers re-scored by the model: smoking, BMI
 - [ ] Indirect levers with guideline-cited effect sizes: salt/exercise → systolic BP, diet → cholesterol (cite NICE NG136 etc.)
@@ -92,9 +93,7 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 ## Known issues and blockers
 - Supabase was paused; restarted and fully migrated 2026-12-12 (plus `016_reminder_timezone.sql` later that day). There is no migration history table: migrations are applied by hand, so check the live schema before applying new ones.
 - OpenAI API key expired: chatbot and action plans run on fallback.
-- Kaggle `cardio_train.csv` missing locally: patient model falls back to the screening estimate.
-- `fasterrisk` missing from `server-ml/requirements.txt`.
-- Risk numbers disagree between pages for the same patient: Risk Explorer 30% (FasterRisk score card) vs What-If Simulator 66.7% (screening fallback, because the Kaggle data is missing).
+- Risk numbers disagree between pages for the same patient: Risk Explorer 30% (Framingham FasterRisk card) vs What-If Simulator 66.7% (simulator calls the separate Kaggle patient model, which is not trained locally, so server-api falls back to a screening estimate). Downloading the Kaggle data would not fix it (still a different model); fixed by stage 3.
 - Chatbot fallback (no OpenAI key) answered "How can I lower my blood pressure?" with text about the check-in questions; no sources shown.
 - Action plan "Tailor your plan" dialog looked clipped on the left at step 5 (1440px wide); not yet confirmed by hand.
 - Admin monitoring shows hard-coded demo numbers for ~10 s while the real data loads (labelled only "Loading"); should show a loading state instead of fake values.
