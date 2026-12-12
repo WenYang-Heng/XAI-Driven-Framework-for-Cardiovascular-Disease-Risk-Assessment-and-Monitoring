@@ -5,13 +5,14 @@ import { EmptyState } from "../../../components/scheduling/EmptyState";
 import { Button } from "../../../components/ui/Button";
 import { SURFACE } from "../../../components/ui/surface";
 import { createReminder, deleteReminder } from "../reminders/reminderApi";
-import { fetchActionPlan, generateActionPlan, removeActionItem, swapActionItem } from "./actionPlanApi";
+import { fetchActionPlan, generateActionPlan, removeActionItem, requestReview, swapActionItem } from "./actionPlanApi";
 import { defaultReminderFor, ItemReminder, remindersFor } from "./ItemReminder";
 import { ActionPlanSkeleton, ActionPlanTable } from "./PlanCard";
 import { PlanHeader } from "./PlanHeader";
+import { DoctorNoteCard } from "./ReviewStatus";
 import { isOneOff, readProgress, todayKey, writeProgress, type ProgressLog } from "./progress";
 import { PreferencesQuestionnaire, rememberedPreferences } from "./PreferencesQuestionnaire";
-import type { ActionPlanPageProps, ActionPlanPreferences, GeneratedActionPlan, Goal, PlanItem } from "./types";
+import type { ActionPlanPageProps, ActionPlanPreferences, GeneratedActionPlan, Goal, PlanItem, PlanReview } from "./types";
 
 type Message = { tone: "success" | "error"; text: string };
 
@@ -24,6 +25,8 @@ export function ActionPlanPage({ userId, assessmentId, reminders = [], onReminde
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
   const [progress, setProgress] = useState<ProgressLog>({});
+  const [requestingReview, setRequestingReview] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
 
   // Logged progress is per user and plan, kept in this browser (see progress.ts).
   useEffect(() => {
@@ -137,6 +140,21 @@ export function ActionPlanPage({ userId, assessmentId, reminders = [], onReminde
     }
   }
 
+  /** "Ask my doctor to review" (and "Ask for another review"): the response is the plan with its new review state. */
+  async function askForReview() {
+    if (!plan || requestingReview) return;
+    setRequestingReview(true);
+    setReviewError(null);
+    try {
+      const data = await requestReview(plan.action_plan_id);
+      setPlan(mapGeneratedActionPlan(data.action_plan));
+    } catch (error) {
+      setReviewError(error instanceof Error ? error.message : "Unable to ask for a review. Please try again.");
+    } finally {
+      setRequestingReview(false);
+    }
+  }
+
   const items = plan?.items ?? [];
 
   return (
@@ -161,7 +179,17 @@ export function ActionPlanPage({ userId, assessmentId, reminders = [], onReminde
             userId={userId}
             reminders={reminders}
             onRemindersChanged={onRemindersChanged}
+            requestingReview={requestingReview}
+            reviewError={reviewError}
+            onRequestReview={() => void askForReview()}
+            onBookVisit={
+              onBookAppointment
+                ? () => onBookAppointment({ reason: "Visit requested by your doctor after reviewing your action plan", suggestBefore: addDays(new Date(), 14) })
+                : undefined
+            }
           />
+
+          <DoctorNoteCard review={plan.review} />
 
           {message ? (
             <div
@@ -182,6 +210,7 @@ export function ActionPlanPage({ userId, assessmentId, reminders = [], onReminde
             <ActionPlanTable
               plans={items}
               exerciseOff={plan.constraints?.exercise.allowed === false}
+              exerciseOffReason={plan.constraints?.exercise.restricted_reason ?? null}
               actions={{
                 busyItemId,
                 canRemove: items.length > 1,
@@ -253,6 +282,7 @@ function mapGeneratedActionPlan(rawPlan: any): GeneratedActionPlan {
       : null,
     quality: rawPlan.quality ?? null,
     constraints: rawPlan.constraints ?? null,
+    review: rawPlan.review ? mapReview(rawPlan.review) : null,
     items: (rawPlan.items ?? []).map(
       (item: any): PlanItem => ({
         id: String(item.action_item_id),
@@ -273,8 +303,24 @@ function mapGeneratedActionPlan(rawPlan: any): GeneratedActionPlan {
         guidelineSources: item.guideline_sources ?? [],
         templateId: item.template_id ?? null,
         helpsWith: item.helps_with ?? [],
+        source: item.source === "doctor" || item.source === "template" ? item.source : "ai",
+        locked: item.locked === true,
       }),
     ),
+  };
+}
+
+function mapReview(review: any): PlanReview {
+  return {
+    status: review.status ?? "not_reviewed",
+    modifiedSinceReview: review.modified_since_review === true,
+    requestedAt: review.requested_at ?? null,
+    flags: review.flags ?? [],
+    reviewedAt: review.reviewed_at ?? null,
+    reviewedBy: review.reviewed_by ?? null,
+    noteToPatient: review.note_to_patient ?? null,
+    doctorNote: review.doctor_note ?? null,
+    clearanceSuspended: review.clearance_suspended === true,
   };
 }
 

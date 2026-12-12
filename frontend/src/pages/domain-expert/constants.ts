@@ -1,4 +1,4 @@
-import { BarChart3, CalendarDays, ClipboardList, LayoutDashboard, Users } from "lucide-react";
+import { BarChart3, CalendarDays, ClipboardCheck, ClipboardList, LayoutDashboard, Users } from "lucide-react";
 import type { ClinicalAction, DataSource, FeatureKey, HistoryKey, ModelKey, NavKey } from "./types";
 
 export const API_BASE_URL = (import.meta as any).env?.VITE_API_BASE_URL ?? "http://localhost:8000";
@@ -7,6 +7,7 @@ export const navMeta: Record<NavKey, { label: string; path: string; icon: typeof
   home: { label: "Home", path: "/home", icon: LayoutDashboard },
   patients: { label: "Patients", path: "/patients", icon: Users },
   assessments: { label: "Assessments", path: "/assessments", icon: ClipboardList },
+  reviews: { label: "Plan reviews", path: "/reviews", icon: ClipboardCheck },
   schedule: { label: "Schedule", path: "/schedule", icon: CalendarDays },
   model: { label: "Model", path: "/model", icon: BarChart3 },
 };

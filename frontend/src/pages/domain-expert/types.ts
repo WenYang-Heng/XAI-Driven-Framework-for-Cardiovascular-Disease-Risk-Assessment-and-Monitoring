@@ -43,7 +43,7 @@ export type DomainExpertUser = {
 // =========================
 // Navigation
 // =========================
-export type NavKey = "home" | "patients" | "assessments" | "schedule" | "model";
+export type NavKey = "home" | "patients" | "assessments" | "reviews" | "schedule" | "model";
 
 // =========================
 // Model output + XAI

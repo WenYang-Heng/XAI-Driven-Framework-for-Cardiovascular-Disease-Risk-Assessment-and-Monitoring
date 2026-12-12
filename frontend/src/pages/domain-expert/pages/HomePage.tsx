@@ -9,6 +9,7 @@ import { Card, CardHeader } from '../../../components/ui/Card';
 import { Button } from '../../../components/ui/Button';
 import { PageHeader } from '../components/Layout';
 import { EmptyState, ErrorBanner, LoadingCard, MetricCard, ReviewStatusBadge, RiskPill } from '../components/Shared';
+import { PlanReviewsCard } from '../reviews/PlanReviewsPage';
 
 type AttentionTab = "review" | "rising" | "follow_ups";
 
@@ -48,12 +49,14 @@ export function HomePage() {
       }
     />
   );
+  // Shown on every state of Home (the plan review queue does not depend on the clinician's assessments).
+  const reviews = <PlanReviewsCard />;
 
   if (error) {
-    return <>{header}<ErrorBanner message={error.message} details={error.details} /></>;
+    return <>{header}{reviews}<ErrorBanner message={error.message} details={error.details} /></>;
   }
   if (!overview) {
-    return <>{header}<LoadingCard label="Loading your overview…" /></>;
+    return <>{header}{reviews}<LoadingCard label="Loading your overview…" /></>;
   }
 
   const { counts } = overview;
@@ -61,6 +64,7 @@ export function HomePage() {
     return (
       <>
         {header}
+        {reviews}
         <EmptyState
           icon={ClipboardList}
           title="No assessments yet"
@@ -82,6 +86,7 @@ export function HomePage() {
   return (
     <>
       {header}
+      {reviews}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard
           icon={ClipboardList}

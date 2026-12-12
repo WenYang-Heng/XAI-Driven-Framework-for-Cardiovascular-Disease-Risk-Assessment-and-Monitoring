@@ -189,17 +189,48 @@ def test_doctor_edit_locks_the_item_clears_citations_and_logs_feedback(client, p
     assert row["after_json"]["next_step"].startswith("Take your amlodipine") and row["after_json"]["guideline_sources"] == []
 
 
-def test_doctor_text_still_gets_the_other_safety_checks(client, patient, assigned, monkeypatch):
+def test_doctor_text_skips_the_ai_only_checks(client, patient, assigned, monkeypatch):
+    """The AI checks (figures, heart-rate targets, wording, salt substitutes, medicines) don't apply to a doctor."""
     plan = generate(client)
     item = plan["items"][0]
     as_doctor(monkeypatch)
     url = f"{BASE}/{plan['action_plan_id']}/items/{item['action_item_id']}"
-    diagnosis = client.patch(url, json={"reason": "Because you have hypertension, this matters."})
-    assert diagnosis.status_code == 422 and "diagnosis" in diagnosis.json()["detail"]["issues"][0]
-    salt = client.patch(url, json={"next_step": "Switch to a salt substitute at home."})
-    assert salt.status_code == 422
+    for change in (
+        {"reason": "Because you have hypertension, this matters."},
+        {"next_step": "Switch to a salt substitute at home (G1)."},
+        {"next_step": "Keep your heart rate under 110 bpm on walks."},
+        {"measure": "Aim for an LDL of 2.6 mmol/L at the next check."},
+        {"next_step": "Take amlodipine 5 mg every morning."},
+    ):
+        response = client.patch(url, json={**change, "reason_codes": ["too_generic"]})
+        assert response.status_code == 200, (change, response.text)
+    assert len(feedback(plan["action_plan_id"])) == 5
+
+
+def test_doctor_text_still_needs_text_and_known_values(client, patient, assigned, monkeypatch):
+    plan = generate(client)
+    item = plan["items"][0]
+    as_doctor(monkeypatch)
+    url = f"{BASE}/{plan['action_plan_id']}/items/{item['action_item_id']}"
+    blank = client.patch(url, json={"title": "   ", "reason_codes": ["wrong_number"]})
+    assert blank.status_code == 422 and blank.json()["detail"]["issues"] == ["the title is empty"]
     assert client.patch(url, json={"reason_codes": ["vibes"]}).status_code == 422
+    assert client.patch(url, json={"pillar": "sleep"}).status_code == 422
+    assert client.patch(url, json={"factor_key": "astrology"}).status_code == 422
     assert feedback(plan["action_plan_id"]) == []  # nothing saved for rejected edits
+
+
+def test_doctor_cannot_add_exercise_while_bp_is_very_high(client, patient, assigned, monkeypatch):
+    patient(assessment_input=VERY_HIGH_BP)
+    plan = generate(client)
+    as_doctor(monkeypatch)
+    url = f"{BASE}/{plan['action_plan_id']}/items"
+    exercise = client.post(url, json={"title": "Gentle stretches", "next_step": "Five minutes after waking.", "pillar": "exercise"})
+    assert exercise.status_code == 422 and exercise.json()["detail"]["issues"][0].startswith("exercise_not_allowed")
+    walking = client.post(url, json={"title": "Fresh air", "next_step": "Go walking after dinner.", "pillar": "habits"})
+    assert walking.status_code == 422
+    habit = client.post(url, json={"title": "Check your BP twice a day", "next_step": "Morning and evening, seated.", "pillar": "habits"})
+    assert habit.status_code == 201, habit.text
 
 
 def test_doctor_add_and_remove(client, patient, assigned, monkeypatch):
@@ -256,6 +287,26 @@ def test_review_saves_a_snapshot_and_patient_changes_keep_it(client, patient, as
     as_doctor(monkeypatch)
     client.post(f"{BASE}/{plan_id}/review", json={"status": "reviewed_with_changes"})
     assert storage.get_action_plan_by_id(plan_id)["modified_since_review"] is False
+    # A re-review logs no second "ok" for items already approved.
+    assert len(feedback(plan_id)) == len(plan["items"])
+
+
+def test_book_visit_review_approves_no_items(client, patient, assigned, monkeypatch):
+    plan = generate(client)
+    plan_id = plan["action_plan_id"]
+    as_doctor(monkeypatch)
+    response = client.post(f"{BASE}/{plan_id}/review", json={"status": "please_book_visit", "note_to_patient": "Please come in."})
+    assert response.status_code == 200 and response.json()["latest_review"]["status"] == "please_book_visit"
+    assert feedback(plan_id) == []
+
+    # Edited items keep their single "edited" row; only the untouched ones become "ok" on a later approval.
+    item = plan["items"][0]
+    client.patch(f"{BASE}/{plan_id}/items/{item['action_item_id']}", json={"title": "Check BP at home", "reason_codes": ["too_generic"]})
+    client.post(f"{BASE}/{plan_id}/review", json={"status": "reviewed_with_changes"})
+    client.post(f"{BASE}/{plan_id}/review", json={"status": "reviewed_with_changes"})
+    rows = feedback(plan_id)
+    assert [row["verdict"] for row in rows].count("edited") == 1
+    assert [row["verdict"] for row in rows].count("ok") == len(plan["items"]) - 1
 
 
 def test_patient_swap_after_review_marks_the_plan_changed(client, patient, assigned, monkeypatch):
@@ -365,16 +416,48 @@ def test_another_patient_cannot_request_review(client, patient, doctors, monkeyp
 # ---------- Standing instructions ----------
 
 
-def test_clearance_acknowledges_the_patients_current_safety_answers(client, patient, assigned, monkeypatch):
-    generate(client, {**PREFS, "screening": {**NO, "heart_disease_or_stroke": True}})
+def test_clearance_keeps_only_the_safety_answers_the_doctor_ticked(client, patient, assigned, monkeypatch):
+    yes = {**PREFS, "screening": {**NO, "heart_disease_or_stroke": True}}
+    generate(client, yes)
     as_doctor(monkeypatch)
-    saved = client.put(f"/api/clinician/patients/{USER}/care-directives",
-                       json={"exercise_clearance": "moderate", "max_minutes": 20, "acknowledged_safety_flags": ["fainting"]})
+    url = f"/api/clinician/patients/{USER}/care-directives"
+    saved = client.put(url, json={"exercise_clearance": "moderate", "max_minutes": 20, "acknowledged_safety_flags": []})
     assert saved.status_code == 200, saved.text
-    assert saved.json()["care_directive"]["acknowledged_safety_flags"] == ["fainting", "heart_disease_or_stroke"]
-    assert client.get(f"/api/clinician/patients/{USER}/care-directives").json()["care_directive"]["max_minutes"] == 20
-    assert client.put(f"/api/clinician/patients/{USER}/care-directives", json={"clinical_diet_tags": ["keto"]}).status_code == 422
+    assert saved.json()["care_directive"]["acknowledged_safety_flags"] == []  # not filled in from the answers
+    assert client.get(url).json()["care_directive"]["max_minutes"] == 20
+    assert client.put(url, json={"clinical_diet_tags": ["keto"]}).status_code == 422
+    assert client.put(url, json={"acknowledged_safety_flags": ["sore_toe"]}).status_code == 422
 
     as_patient(monkeypatch)
-    again = generate(client, {**PREFS, "screening": {**NO, "heart_disease_or_stroke": True}})
-    assert again["constraints"]["exercise"]["restricted"] is False and again["review"]["requested_at"] is None
+    unticked = generate(client, yes)
+    assert unticked["constraints"]["exercise"]["restricted"] is True and unticked["review"]["clearance_suspended"] is True
+
+    as_doctor(monkeypatch)
+    client.put(url, json={"exercise_clearance": "moderate", "max_minutes": 20, "acknowledged_safety_flags": ["heart_disease_or_stroke"]})
+    as_patient(monkeypatch)
+    ticked = generate(client, yes)
+    assert ticked["constraints"]["exercise"]["restricted"] is False and ticked["review"]["clearance_suspended"] is False
+
+
+def test_no_exercise_from_the_doctor_says_so(client, patient, assigned):
+    """Below 180/110 a "none" clearance is the doctor's instruction, which the patient's no-exercise note names."""
+    save_directive(DOCTOR, USER, CareDirective(exercise_clearance="none", max_minutes=15, max_sessions=3))
+    plan = generate(client)
+    exercise = plan["constraints"]["exercise"]
+    assert exercise["allowed"] is False and exercise["restricted_reason"] == "doctor_instruction"
+    doctor = plan["constraints"]["doctor"]
+    assert doctor["why"][0] == rules()["directives"]["clearance_descriptions"]["none"]
+    assert "Your doctor set an exercise limit of up to 15 minutes a session and 3 days a week." in doctor["why"]
+    assert set(doctor["why"]) <= set(plan["constraints"]["why"])
+
+    patient(assessment_input=VERY_HIGH_BP)
+    acute = generate(client)
+    assert acute["constraints"]["exercise"]["restricted_reason"] == "very_high_blood_pressure"
+
+
+def test_doctor_only_fields_stay_out_of_the_ai_context():
+    limits = build_constraints(make_assessment(), DEFAULT_INPUT, ["blood_pressure"], PREFS, CareDirective(max_minutes=15, doctor_note="x"))
+    from app.services.action_plan_constraints import PROMPT_EXCLUDE
+
+    dumped = limits.model_dump(exclude=PROMPT_EXCLUDE)
+    assert "why" not in dumped and not {"why", "max_minutes", "max_sessions"} & set(dumped["doctor"])

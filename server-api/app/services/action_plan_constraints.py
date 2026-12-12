@@ -77,6 +77,16 @@ class DoctorConstraints(BaseModel):
     topics_include: list[str] = []
     topics_exclude: list[str] = []
     follow_up_timing: str | None = None
+    # The doctor's own caps (the plan uses the lower of these and the patient's answers).
+    max_minutes: int | None = None
+    max_sessions: int | None = None
+    # The lines of `why` that come from the doctor, so the app can show them under "From your doctor".
+    # Not sent to the AI (it reads the structured fields above).
+    why: list[str] = []
+
+
+# Fields of PlanConstraints for the app only, left out of the AI's context.
+PROMPT_EXCLUDE: dict[str, Any] = {"why": True, "doctor": {"why", "max_minutes", "max_sessions"}}
 
 
 class PlanConstraints(BaseModel):
@@ -275,6 +285,10 @@ def _doctor_constraints(
     why += [config["clinical_diet_tags"][tag]["why"] for tag in tags]
     if directive.foods_to_avoid:
         why.append(f"Your doctor asked you to avoid: {', '.join(directive.foods_to_avoid)}.")
+    if directive.max_minutes or directive.max_sessions:
+        caps = [f"{directive.max_minutes} minutes a session" if directive.max_minutes else "",
+                f"{directive.max_sessions} days a week" if directive.max_sessions else ""]
+        why.append(f"Your doctor set an exercise limit of up to {' and '.join(cap for cap in caps if cap)}.")
     timing = directive.follow_up_timing
     if timing and not very_high_bp:
         why.append(f"Your doctor asked to see you {timing}.")
@@ -288,6 +302,9 @@ def _doctor_constraints(
         topics_include=[key for key in directive.topics_include if key not in directive.topics_exclude],
         topics_exclude=list(directive.topics_exclude),
         follow_up_timing=timing,
+        max_minutes=directive.max_minutes,
+        max_sessions=directive.max_sessions,
+        why=why,
     ), why
 
 

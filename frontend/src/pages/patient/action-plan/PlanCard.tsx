@@ -9,6 +9,7 @@ import {
   LayoutGrid,
   LifeBuoy,
   Loader2,
+  Lock,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -20,7 +21,7 @@ import { Button } from "../../../components/ui/Button";
 import { SURFACE } from "../../../components/ui/surface";
 import { categoryStyle, PILLAR_ORDER, PILLAR_STYLES } from "./categoryStyle";
 import { countThisWeek, goalLabel, isOneOff, isSafetyRequired, sentenceCase, todayKey, type ProgressLog } from "./progress";
-import { NO_EXERCISE_NOTE } from "./safetyMessages";
+import { noExerciseNote } from "./safetyMessages";
 import type { ActionPlanBarrier, Pillar, PlanItem, RiskDriver } from "./types";
 
 const BARRIER_LABELS: Record<ActionPlanBarrier, string> = {
@@ -53,11 +54,14 @@ export function ActionPlanTable({
   plans,
   actions,
   exerciseOff = false,
+  exerciseOffReason = null,
 }: {
   plans: PlanItem[];
   actions: ItemActions;
-  /** Very high blood pressure: the Exercise area is empty on purpose and says why. */
+  /** No exercise actions (very high blood pressure, or the doctor said so): the Exercise area says why. */
   exerciseOff?: boolean;
+  /** `constraints.exercise.restricted_reason`, which picks the note's wording. */
+  exerciseOffReason?: string | null;
 }) {
   const [view, setView] = useState<View>("all");
   // Sections follow the plan's priority: the pillar holding the most important action comes first.
@@ -86,23 +90,23 @@ export function ActionPlanTable({
           {exerciseOff ? (
             <section aria-label={PILLAR_STYLES.exercise.label} className="grid gap-3">
               <PillarHeading pillar="exercise" />
-              <NoExerciseNote />
+              <NoExerciseNote reason={exerciseOffReason} />
             </section>
           ) : null}
         </>
       ) : (
         <div role="tabpanel" aria-label={PILLAR_STYLES[view].label}>
-          {view === "exercise" && exerciseOff ? <NoExerciseNote /> : cards(plans.filter((plan) => plan.pillar === view))}
+          {view === "exercise" && exerciseOff ? <NoExerciseNote reason={exerciseOffReason} /> : cards(plans.filter((plan) => plan.pillar === view))}
         </div>
       )}
     </div>
   );
 }
 
-function NoExerciseNote() {
+function NoExerciseNote({ reason }: { reason?: string | null }) {
   return (
     <p className="rounded-[20px] border border-dashed border-amber-300 bg-amber-50/60 p-5 text-sm leading-6 text-amber-900">
-      {NO_EXERCISE_NOTE}
+      {noExerciseNote(reason)}
     </p>
   );
 }
@@ -180,6 +184,8 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
   const completed = oneOff && logged.length > 0;
   const weekCount = countThisWeek(logged);
   const canBook = safety && Boolean(actions.onBookAppointment);
+  // Set by the doctor: no swap or remove (server-api refuses them too).
+  const fromDoctor = plan.locked || plan.source === "doctor";
 
   return (
     <article
@@ -193,6 +199,12 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-semibold text-slate-600">{category.label}</span>
+            {fromDoctor ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-cyan-50 px-2.5 py-0.5 text-xs font-semibold text-cyan-800 ring-1 ring-cyan-200">
+                <Lock aria-hidden="true" className="h-3.5 w-3.5" />
+                From your doctor
+              </span>
+            ) : null}
             {plan.driver ? <DriverChip driver={plan.driver} describedBy={`why-${plan.id}`} /> : null}
             {safety ? (
               <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-800 ring-1 ring-rose-200">
@@ -280,7 +292,7 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
               Remove
             </Button>
           </span>
-        ) : safety ? null : (
+        ) : safety || fromDoctor ? null : (
           <>
             {plan.templateId ? null : (
               <Button variant="ghost" onClick={() => actions.onSwap(plan)} disabled={busy}>
@@ -309,6 +321,10 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
           <ChevronDown aria-hidden="true" className={`h-4 w-4 motion-safe:transition-transform ${moreOpen ? "rotate-180" : ""}`} />
         </button>
       </footer>
+
+      {fromDoctor ? (
+        <p className="mt-2 text-xs leading-5 text-slate-600">Your doctor set this action. Ask them if you'd like to change it.</p>
+      ) : null}
 
       {moreOpen ? <MoreDetails plan={plan} /> : null}
     </article>

@@ -6,6 +6,7 @@ import { createReminder, type ReminderRecord } from "../reminders/reminderApi";
 import { Button } from "../../../components/ui/Button";
 import { SURFACE } from "../../../components/ui/surface";
 import { categoryStyle } from "./categoryStyle";
+import { ReviewStatusLine } from "./ReviewStatus";
 import { SEE_DOCTOR_BANNER } from "./safetyMessages";
 import type { ActionPlanPreferences, GeneratedActionPlan, PlanConstraints, Reassessment } from "./types";
 
@@ -60,6 +61,10 @@ export function PlanHeader({
   userId,
   reminders = [],
   onRemindersChanged,
+  requestingReview = false,
+  reviewError = null,
+  onRequestReview,
+  onBookVisit,
 }: {
   plan: GeneratedActionPlan;
   busy: boolean;
@@ -67,6 +72,11 @@ export function PlanHeader({
   userId?: string;
   reminders?: ReminderRecord[];
   onRemindersChanged?: () => void;
+  requestingReview?: boolean;
+  reviewError?: string | null;
+  onRequestReview?: () => void;
+  /** The doctor asked for a visit: opens appointment booking. */
+  onBookVisit?: () => void;
 }) {
   const chips = plan.preferences ? preferenceChips(plan.preferences) : [];
   const checked = plan.quality?.checked;
@@ -84,10 +94,27 @@ export function PlanHeader({
           </div>
         ) : null}
 
+        {plan.review?.clearanceSuspended ? (
+          <div role="status" className="mb-5 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
+            <OctagonAlert aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+            <p>{suspendedText(plan)}</p>
+          </div>
+        ) : null}
+
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-cyan-800">Your action plan</p>
+              {plan.review && onRequestReview ? (
+                <ReviewStatusLine
+                  review={plan.review}
+                  busy={requestingReview}
+                  error={reviewError}
+                  onRequestReview={onRequestReview}
+                  onBookVisit={onBookVisit}
+                />
+              ) : (
+                <p className="text-xs font-semibold uppercase tracking-wider text-cyan-800">Your action plan</p>
+              )}
               {checked ? (
                 <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-800" title="Checked for medication, diagnosis and unsupported figures">
                   <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5" />
@@ -209,31 +236,68 @@ function ReassessmentLine({
   );
 }
 
-/** One-line exercise limits with a "Why?" toggle showing the plain-language reasons from the rules file. */
+/** Fallback wording for a suspended clearance (the server puts its own line first in the doctor's `why`). */
+const SUSPENDED_FALLBACK =
+  "Your doctor's exercise clearance is on hold because of a new reading or answer. Activity stays limited until your doctor reviews your plan.";
+
+function suspendedText(plan: GeneratedActionPlan) {
+  const line = plan.constraints?.doctor?.why?.find((entry) => entry.includes("clearance is on hold"));
+  return line ?? SUSPENDED_FALLBACK;
+}
+
+function limitsSummary(exercise: PlanConstraints["exercise"]) {
+  if (exercise.allowed === false) {
+    return exercise.restricted_reason === "doctor_instruction" ? "No exercise for now · your doctor's advice" : "No exercise for now · see a doctor";
+  }
+  if (exercise.restricted) {
+    const who = exercise.restricted_reason === "doctor_instruction" ? " (your doctor)" : "";
+    return `Light activity only${who} · up to ${exercise.max_minutes_per_session} min`;
+  }
+  return `Exercise: up to ${exercise.max_minutes_per_session} min a session`;
+}
+
+/**
+ * One-line exercise limits with a "Why?" toggle: the doctor's standing instructions first (clearance, caps, diet
+ * limits, foods to avoid, follow-up), then the reasons from the rules file.
+ */
 function LimitsLine({ constraints }: { constraints: PlanConstraints }) {
   const { exercise } = constraints;
-  const summary =
-    exercise.allowed === false
-      ? "No exercise for now · see a doctor"
-      : exercise.restricted
-        ? `Light activity only · up to ${exercise.max_minutes_per_session} min`
-        : `Exercise: up to ${exercise.max_minutes_per_session} min a session`;
+  const doctorLines = constraints.doctor?.why ?? [];
+  const otherLines = constraints.why.filter((line) => !doctorLines.includes(line));
+  const limited = exercise.restricted || exercise.allowed === false;
   return (
     <details className="group text-xs">
       <summary
         className={`inline-flex cursor-pointer list-none items-center gap-1.5 rounded-full px-2.5 py-1 font-medium ring-1 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100 ${
-          exercise.restricted ? "bg-amber-50 text-amber-800 ring-amber-200" : "bg-white text-slate-700 ring-slate-200"
+          limited ? "bg-amber-50 text-amber-800 ring-amber-200" : "bg-white text-slate-700 ring-slate-200"
         }`}
       >
         <Gauge aria-hidden="true" className="h-3.5 w-3.5" />
-        {summary}
+        {limitsSummary(exercise)}
         <span className="font-semibold text-cyan-700">Why?</span>
       </summary>
-      <ul className="mt-2 grid max-w-xl gap-1 pl-1 leading-5 text-slate-600 motion-safe:animate-fade-in">
-        {constraints.why.map((line) => (
-          <li key={line}>• {line}</li>
-        ))}
-      </ul>
+      <div className="mt-2 grid max-w-xl gap-2 pl-1 leading-5 text-slate-600 motion-safe:animate-fade-in">
+        {doctorLines.length ? (
+          <div>
+            <p className="font-semibold text-slate-800">From your doctor</p>
+            <ul className="mt-0.5 grid gap-1">
+              {doctorLines.map((line) => (
+                <li key={line}>• {line}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {otherLines.length ? (
+          <div>
+            {doctorLines.length ? <p className="font-semibold text-slate-800">From your answers and the guidelines</p> : null}
+            <ul className="mt-0.5 grid gap-1">
+              {otherLines.map((line) => (
+                <li key={line}>• {line}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </div>
     </details>
   );
 }

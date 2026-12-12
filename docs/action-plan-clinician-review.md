@@ -78,7 +78,7 @@ Applied in `build_constraints` (`action_plan_constraints.py`), most important fi
 - **Review queue:** plans with `review_requested_at` set and status `not_reviewed`, ordered urgent BP, then high estimated risk, then the rest.
 - **Item edits:**
   - A doctor-edited item gets `source = doctor` and `locked = true`, and its AI citations are cleared.
-  - Its text skips the medication-word check only; every other check still runs.
+  - Its text gets structural checks only (see "Doctor edits" below); the AI text checks don't apply.
 - **Locked items:**
   - The patient can't swap or remove them.
   - They carry over into each regenerated plan, count towards pillar coverage, and are never dropped by the item cap.
@@ -109,11 +109,18 @@ Applied in `build_constraints` (`action_plan_constraints.py`), most important fi
 
 **Review:**
 - Saves `reviewed_items_snapshot` and resets `modified_since_review`.
-- Items the doctor left untouched are logged as `ok`, so "approved unchanged" can be counted.
+- With `reviewed` or `reviewed_with_changes`, items the doctor left untouched are logged as `ok`, so "approved
+  unchanged" can be counted. `please_book_visit` logs no `ok` rows (asking for a visit says nothing about each item).
+- An item that already has a feedback row on the plan is not logged again, so re-reviews don't double-count.
 
 **Doctor edits:**
 - Edited and added items get `source = doctor` and `locked`, and their citations are cleared.
-- The text passes every check except the medicine-name check. A rejection returns 422 with the issues.
+- Only structural and acute-safety checks run: title, first step and goal not empty; a known pillar and factor;
+  no exercise action (or activity instruction) while the reading is 180/110 or higher. A rejection returns 422
+  with the issues.
+- The AI-only checks are skipped (guideline-figure matching, heart-rate targets, medicine names and doses,
+  diagnosis wording, salt substitutes, the doctor's own food limits): they guard against AI errors, not the
+  doctor's clinical judgement.
 - A "Helps with" tag the new text doesn't support is dropped, not rejected.
 
 **Patient changes:**
@@ -135,8 +142,35 @@ Applied in `build_constraints` (`action_plan_constraints.py`), most important fi
   ("Follow your doctor's food advice"), so no pillar is left empty.
 
 **Exercise clearance:**
-- When the doctor saves a clearance, the "yes" answers on the patient's latest plan questionnaire are recorded as acknowledged.
+- `acknowledged_safety_flags` is saved exactly as sent: the review screen shows the patient's "yes" answers as
+  checkboxes and the doctor ticks the ones they know about. An unticked "yes" answer still suspends a clearance.
 - The safety answers live in the action plan questionnaire, not the risk assessment, so that is where they are read from.
+- Clearance `none` below 180/110 gives `restricted_reason = doctor_instruction` (the patient's no-exercise note
+  names the doctor); at 180/110 or higher the reason is `very_high_blood_pressure`.
+
+**Doctor limits on the patient's plan:** `constraints.doctor` also carries the doctor's caps (`max_minutes`,
+`max_sessions`) and `why`, the doctor's lines of `constraints.why` (clearance, caps, diet tags, foods, follow-up),
+so the app can show them under "From your doctor". These three fields are left out of the AI's context
+(`PROMPT_EXCLUDE`).
+
+## Phase 3 UI (implemented)
+
+**Clinician (`frontend/src/pages/domain-expert/reviews/`, API client `reviewsApi.ts`):**
+- `/reviews`: queue with tabs Waiting / Reviewed / With changes / Visit requested, in server order; flags in plain
+  words. Sidebar item "Plan reviews" with the waiting count; a "N plans waiting" card on Home.
+- `/reviews/:planId`: patient context (estimate, inputs, risk factors with SHAP rank, "yes" safety answers with
+  acknowledgement state, preferences, standing-instruction summary) and the plan by pillar.
+  - Edit / Add dialog (title, first step, goal, why, "if it gets hard"); reason codes required on edit and remove,
+    optional on add; 422 issues shown inline. Remove sends reason codes in the query string.
+  - "Finish review": "Looks good" (saved as `reviewed`, or `reviewed_with_changes` when any item was edited,
+    added or removed since the last review) or "Ask the patient to book a visit"; optional note.
+  - Standing instructions slide-over: all directive fields, explicit acknowledgement checkboxes, "Cleared on"
+    (the row's `updated_at`), guard against closing with unsaved changes.
+
+**Patient (`frontend/src/pages/patient/action-plan/`):** review status line in the plan header (draft + "Ask my
+doctor to review", waiting, reviewed by, visit requested + "Book appointment", changed since review + "Ask for
+another review"); suspended-clearance notice; "From your doctor" card (review note, standing note); doctor lines
+grouped under "Why these limits?"; locked doctor cards without Swap/Remove; no-exercise note by reason.
 
 ## Auth
 
