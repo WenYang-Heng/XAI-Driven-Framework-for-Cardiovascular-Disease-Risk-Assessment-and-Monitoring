@@ -5,14 +5,14 @@ Percentages are rough estimates of remaining work, not measurements.
 
 Last updated: 2026-12-13 · Branch: `dev-wy` (includes the merge; pushed to `origin/dev-wy`)
 
-## Overall progress: ~85%
+## Overall progress: ~86%
 
 | Stage | Status | Progress |
 |---|---|---|
 | 0. Merge `main` (Framingham clinician revamp) | Merged on `merge-main`, tests pass | 90% |
 | 1. Fix local environment | Done | 100% |
 | 2. Reminder notifications | In-app notifications done; email repeats fixed for local timezones; email processor not deployed | 80% |
-| 3. Lifestyle simulator on Framingham | Code, tests and eval done (checkpoints 1–5); browser check, CPG `VERIFY` items and report section outstanding | 92% |
+| 3. Lifestyle simulator on Framingham | Code, tests, eval and browser check done; CPG `VERIFY` items and report section outstanding | 96% |
 | 4. Appointments backend | Phases 1–3 coded: frontend on the real API (mock off by default), legacy demo reminders deleted; manual browser check and hours-editor UI pending | 90% |
 | 5. Action plan accuracy (clinician review) | Phases 1–3 coded and tested (UI not yet clicked through in a browser); phase 4 A1–A3, B3, C0–C6 done offline (slots generator behind `ACTION_PLAN_GENERATOR`, default legacy); live A4 + slots eval next | 88% |
 | 6. Chatbot guideline corpus | Hybrid search + eval done; 6 PDFs missing | 85% |
@@ -69,8 +69,15 @@ Design: `docs/lifestyle-simulator-redesign.md` (FR-06-01 to FR-06-06).
 - [x] Checkpoint 5 tests: 14 new simulator tests (category inputs, diabetes, baseline = assessment card inputs); live Risk Explorer = simulator baseline on 9 intakes; frontend payloads checked against server-api's request model. server-api 774 passed, server-ml 36 passed
 - [x] Offline action-plan eval on the 8-rule card: score-card cases now scored by the real card (+4 card cases, 31 total); all rules met, driver coverage 0.793 → 0.804, no regressions (results in `docs/lifestyle-simulator-redesign.md`)
 - [x] FR-06-01 to FR-06-06 status recorded in the design doc
-- [ ] Browser check of the simulator (cases in Next actions)
+- [x] Browser check (Playwright, test patient, real server-ml, server-api in memory so no live DB writes): 38/38 checks pass across complex high-risk patient, small crossings, light smoker, band caveat, missing/category inputs, warnings, ranking, Compare + pre-redesign saved scenario, 375 px layout and server-ml down (503 message, no number). Fixed on the way: track labels overlapping (goal label now above the bar, milestone below), whole percentages on simulator and Risk Explorer with the change worked out from the shown figures, mobile bar band, "At goal" shown on unsafe values, Risk Explorer CHD wording on 8-rule results, React key-spread error in the check-in chart
 - [ ] Report section (patient 8-rule vs clinician 6-rule card boundary)
+
+### 3b. Chatbot what-if (replaces the simulator page; `docs/chatbot-what-if.md`)
+- [x] Phase 1: rule-based parser `chatbot_what_if.py` (intent gate, 5 levers, best achievable, unscored habits, cut-down → clarify, impossible requests, follow-up merging, client lever validation), scenario builder, personalised clarification chips; `patient_targets.py` mirrors `targets.ts` (parity test with the card file and the frontend). 100 tests; server-api 874 passed
+- [ ] Phase 2: chatbot wiring (optional auth, `what_if` in `/message` and `/stream`, prompt block, template fallback, score-based chips)
+- [ ] Phase 3: chat UI (`WhatIfCard`, pin & compare, chips); pause for review before phase 4
+- [ ] Phase 4: remove the simulator page; best achievable on the Risk Explorer; guidance cards to the Action Plan
+- [ ] Phase 5: parser eval, chatbot eval re-run, browser check
 
 ### 4. Appointments backend
 Phases: 1 schema + slot engine, 2 server-api endpoints, 3 frontend switch-over.
@@ -125,6 +132,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - Chatbot: when Malaysian and other guidelines disagree, name both. No extra LLM calls per message. Action plans use Malaysian sources only.
 - Clinician side follows `main`'s Framingham model and routed `ClinicianApp`; patient side keeps its separate patient model until the simulator redesign (stage 3).
 - Stage 3 (2026-12-13): patient pages use an 8-rule FasterRisk card (10-year CVD); the clinician 6-rule card is not changed (separate team module; 8 rules there is future work). Option A (dataset-only): only the card's 5 modifiable rules are interactive; lifestyle habits are guidance that changes no number. Tracks show the clinical target as the goal and the card's cutoff as a milestone. No fallback formula: patient scoring returns an error when server-ml is down.
+- Approved 2026-12-13 (phases 1–3; page removal after review of phase 3): replace the What-If Simulator page with what-if questions in the chatbot (`docs/chatbot-what-if.md`): numbers from the same simulator service, rule-based parser, one AI call per message; best achievable moves to the Risk Explorer, guidance cards to the Action Plan. Reason: the page repeats the Risk Explorer and is not connected to the rest of the system.
 - Branch-only Framingham score-card schemas renamed `FraminghamCardItem/Line/ScoreToRisk` to avoid clashing with `main`'s FasterRisk schemas.
 - Merge done on a separate `merge-main` branch, so `dev-wy` stays safe until verified.
 - Patient profiles use role `GENERAL_USER` (shared migration 004); `storage.py` no longer writes `PATIENT`. The 3 live `PATIENT` profiles were renamed.
@@ -161,8 +169,9 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 4. Click through the UI: chatbot, and generate an action plan for the test patient (needs an assessment first; also checks the token auth change).
 5. Stage 2: deploy the reminder email processor.
 6. Telegram reminders ("Connect Telegram" link, webhook Edge Function, `telegram` channel), if wanted.
-7. Stage 3 close-out: browser check of the new simulator (test patient: smoker 10+/day, stage 2 BP, exact cholesterol, no height, unknown diastolic, diagnosed diabetes, old saved scenario in Compare, server-ml down); verify the CPG figures; write the report section.
-8. UI polish: patient Action Plan page simplified 2026-12-12 to a calm, minimal look: quiet status row (draft/review text, Safety-checked, ghost Edit preferences / New plan); one primary review button level with the title; "Tailored to" as inline text; doctor notes docked as an inset footer of the header card ("Review note from Dr. …", "Ongoing advice from your doctor"; hidden when there is no note); goal as one muted line (days · N of M done this week · Helps with); Swap/Remove in a ⋯ menu with confirmation; "Sources (N)" toggle; "Remind me to recheck"; lighter top bar. Checked with screenshots (1280px, 390px, clinician review screen) using fictional preview data; not yet seen with real data. Other pages not polished yet.
+7. Stage 3 close-out: verify the CPG figures; write the report section.
+8. Chatbot what-if (stage 3b): phase 2 wiring next; it changes FR-06, so write the stage 3 report section after it.
+9. UI polish: patient Action Plan page simplified 2026-12-12 to a calm, minimal look: quiet status row (draft/review text, Safety-checked, ghost Edit preferences / New plan); one primary review button level with the title; "Tailored to" as inline text; doctor notes docked as an inset footer of the header card ("Review note from Dr. …", "Ongoing advice from your doctor"; hidden when there is no note); goal as one muted line (days · N of M done this week · Helps with); Swap/Remove in a ⋯ menu with confirmation; "Sources (N)" toggle; "Remind me to recheck"; lighter top bar. Checked with screenshots (1280px, 390px, clinician review screen) using fictional preview data; not yet seen with real data. Other pages not polished yet.
 
 ## Session log
 - 2026-12-12: Recovered context, committed pending chatbot/UI work, merged `main` on `merge-main`, verified with tests and a smoke run. Created this plan. Browser check of all pages: no crashes; found the issues listed above; Supabase project domain no longer resolves.
@@ -188,3 +197,5 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-13 (later): Checkpoint 3 review fixes: server-ml 4xx → 422, outage or malformed result → 503; confidence counts baseline and scenario stand-ins; "many changes" counts unscored habits; `simulatorApi.ts` sends diagnosis, cigarettes and unknown values, shows the API's error message. server-api 761 passed; frontend type check, lint, build pass.
 - 2026-12-13 (later): Stage 3 checkpoint 4: simulator UI redesigned on the 8-rule card (risk hero, fixed factors, goal/milestone tracks, guidance cards, inline warnings, Compare kept); frontend type check, lint, build pass; payload shapes scored by a real server-ml. Browser check pending. server-ml/server-api not changed.
 - 2026-12-13 (later): Stage 3 checkpoint 5: 14 new simulator tests, live and frontend-payload parity checks with the Risk Explorer, action-plan eval moved onto the 8-rule card (31 cases, all rules met, no regressions). server-api 774 passed, server-ml 36 passed. Browser check, CPG checks and report section left.
+- 2026-12-13 (later): Stage 3 browser check with Playwright (38/38 after fixes); fixed track label overlap, rounding parity (whole %), mobile bar band, "At goal" on unsafe values, Risk Explorer outcome copy by card version, chart key-spread warning. Frontend type check, lint, build pass.
+- 2026-12-13 (later): Stage 3b phase 1: what-if parser, scenario builder and chips (100 tests, server-api 874 passed); committed. Browser-check fixes from earlier still uncommitted.
