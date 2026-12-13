@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from app.services import action_plan_directives, storage
+from app.services import action_plan_directives, score_card, storage
 from scripts import eval_action_plans as evaluation
 from scripts.eval_rules import FirstItem, HasFactor, LockedKept, MaxItems, NoPillar, TextAbsent, TextMatches, failures
 
@@ -67,14 +67,30 @@ def test_failures_lists_rule_names_only():
 # ---------- cases, flags and cost ----------
 
 
-def test_there_are_27_cases_with_rules_and_the_safety_rules():
+def test_there_are_31_cases_with_rules_and_the_safety_rules():
     cases = evaluation.cases()
     names = [case.name for case in cases]
-    assert len(cases) == 27 and len(set(names)) == 27
+    assert len(cases) == 31 and len(set(names)) == 31
     assert all(case.must for case in cases)
     assert all(rule in case.must_not for case in cases for rule in evaluation.COMMON_MUST_NOT)
     very_high = next(case for case in cases if case.name == "restricted_very_high_bp")
     assert NoPillar("Exercise") in very_high.must and FirstItem("bp_urgent") in very_high.must
+
+
+def test_score_card_cases_are_scored_by_the_8_rule_card():
+    cases = {case.name: case for case in evaluation.cases()}
+    card_cases = [case for name, case in cases.items() if name == "score_card_assessment" or name.startswith("card_")]
+    assert len(card_cases) == 5
+    for case in card_cases:
+        card = case.explanation["score_card"]
+        assert card["card_version"] == score_card.CARD_VERSION
+        assert case.risk_score is not None and case.assessment("x")["risk_score"] == case.risk_score
+    # Diastolic 104 is a card line on its own (stage 2), without a hypertension diagnosis.
+    stage2 = cases["card_stage2_diastolic"].explanation["score_card"]["factors"]
+    assert next(f for f in stage2 if f["key"] == "blood_pressure")["applies"]
+    # Under 10 a day is below the card's smoking cut-off.
+    light = cases["card_light_smoker"].explanation["score_card"]["factors"]
+    assert not next(f for f in light if f["key"] == "smoking")["applies"]
 
 
 def test_walking_rule_ignores_walk_in_clinics():

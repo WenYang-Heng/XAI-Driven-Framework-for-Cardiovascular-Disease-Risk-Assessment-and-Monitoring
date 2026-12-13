@@ -5,14 +5,14 @@ Percentages are rough estimates of remaining work, not measurements.
 
 Last updated: 2026-12-13 · Branch: `dev-wy` (includes the merge; pushed to `origin/dev-wy`)
 
-## Overall progress: ~83%
+## Overall progress: ~85%
 
 | Stage | Status | Progress |
 |---|---|---|
 | 0. Merge `main` (Framingham clinician revamp) | Merged on `merge-main`, tests pass | 90% |
 | 1. Fix local environment | Done | 100% |
 | 2. Reminder notifications | In-app notifications done; email repeats fixed for local timezones; email processor not deployed | 80% |
-| 3. Lifestyle simulator on Framingham | 8-rule card scores patient pages; simulator backend and UI coded; tests, browser check and report pending | 75% |
+| 3. Lifestyle simulator on Framingham | Code, tests and eval done (checkpoints 1–5); browser check, CPG `VERIFY` items and report section outstanding | 92% |
 | 4. Appointments backend | Phases 1–3 coded: frontend on the real API (mock off by default), legacy demo reminders deleted; manual browser check and hours-editor UI pending | 90% |
 | 5. Action plan accuracy (clinician review) | Phases 1–3 coded and tested (UI not yet clicked through in a browser); phase 4 A1–A3, B3, C0–C6 done offline (slots generator behind `ACTION_PLAN_GENERATOR`, default legacy); live A4 + slots eval next | 88% |
 | 6. Chatbot guideline corpus | Hybrid search + eval done; 6 PDFs missing | 85% |
@@ -59,14 +59,18 @@ Design: `docs/lifestyle-simulator-redesign.md` (FR-06-01 to FR-06-06).
 - [x] Decided: 8-rule card on patient pages only (Risk Explorer + simulator); clinician view stays on 6 rules (separate team module)
 - [x] Decided (Option A, dataset-only): controls only for the 5 modifiable card rules; diet, salt, alcohol, exercise, sleep, stress are guidance cards that change no number. Blood sugar counts as removable in best achievable risk ("with your doctor")
 - [x] Glucose confirmed as casual serum glucose (NHLBI BioLINCC Framingham Teaching Dataset Documentation, p.3): UI label "blood sugar"
-- [ ] Verify in PDF (Malaysian Hypertension CPG 2018): salt −7.8/2.7 mmHg (section 4.2, not in the index), general < 140/90 and age 80+ < 150/90 targets; guidance copy keeps these tagged until checked
+- [ ] Verify in PDF (Malaysian Hypertension CPG 2018): salt −7.8/2.7 mmHg (section 4.2, not in the index; left out of the guidance card), general < 140/90 (used, marked `VERIFY` in `simulator/targets.ts`) and age 80+ < 150/90 (not used) targets
 - [x] server-ml checkpoint 1: 8-rule CVD card exported to `score_cards/framingham.json` by `train_framingham_score.py` (now trains on the clinician split; identical to the compared card, test AUC 0.735); bands derived from 10%/20% (low 0–10, moderate 11–13, high 14+); score groups 0–5, 6–10, 11–13, 14+ (test 1.8%, 6.8%, 14.8%, 23.8%) in the card and `/framingham/score-card`; server-ml 39 passed
 - [x] server-ml: `POST /framingham/simulate` scores up to 20 named input sets per call (same fields as `/predict`)
 - [x] server-api checkpoint 2: intake → 8-rule card inputs (cholesterol exact/category, diastolic exact else missing, BMI from height + weight else weight category); new factors (cholesterol, diastolic BP, weight); `card_version` in the explanation; history adds `score_card_version` (method names unchanged); diastolic 100+ merged into the `blood_pressure` factor (action-plan driver); BP category not missing and never counted as 100+. Frontend: trend and "previous" compare only the same card version (old-card results tagged "Older score" with card bands), outcome label from the card, icons/labels for cholesterol and weight. Real server-ml check: 200, no 422. server-api 741 passed; frontend type check, lint, build pass
 - [x] server-api checkpoint 3: simulator scored only by the card (`services/simulator.py`, 2 server-ml calls per scenario); response keeps the old fields and adds `baseline_risk`, `scenario_risk`, `best_achievable_risk` + `best_achievable.with_your_doctor`, `delta_pp`, `small_crossing(s)` (BMI ±1, diastolic ±5, cholesterol ±10), `card_lines`, `unscored_changes`, ranked changes (points, then distance to cut-off, then fixed order); diagnoses fixed in scenarios; 503 `SCORING_UNAVAILABLE` for simulator and assessment save (screening formula `patient_risk.py` deleted). Checked end to end against a real server-ml
 - [x] Checkpoint 4 frontend (coded; type check, lint, build pass; not yet clicked through in a browser): sticky risk hero (now vs scenario, band pills, `delta_pp` in percentage points, natural frequency, best achievable + "with your doctor" sub-label, high-band calibration caveat); locked fixed factors (sex, age, hypertension diagnosis, diabetes history); 5 tracks with clinical goal + score milestone (smoking quit/keep only, BMI goal 23 / milestone 25 or weight group without height, diastolic goal from CPG / milestone 100, cholesterol slider when exact else steps, blood sugar steps or "manage with your doctor"); small-crossing notes; presets only for lines that apply (stage 2 BP "with your doctor"); collapsible guidance cards (CPG figures, salt without the unverified mmHg figure); factor warnings inline, general warnings as a hero badge; ranked "where to start" in percentage points; Compare re-scores old saved scenarios via `normaliseInputs`; Kaggle copy and SHAP chart removed. New payload shapes checked against a real server-ml
 - [x] Removed the Kaggle patient model (`non_domain_dataset.py`, `non_domain_model.py`, train/tune scripts, `/predict/non-domain*`, `NON_DOMAIN_MODEL.md`, README section, `ml_client` simulate call, 6 tests)
-- [ ] Tests (lever points, ties, small crossings, category inputs, Risk Explorer = simulator baseline, server-ml-down error, history separation), re-run offline action-plan eval, browser check, FR-06 status + report section
+- [x] Checkpoint 5 tests: 14 new simulator tests (category inputs, diabetes, baseline = assessment card inputs); live Risk Explorer = simulator baseline on 9 intakes; frontend payloads checked against server-api's request model. server-api 774 passed, server-ml 36 passed
+- [x] Offline action-plan eval on the 8-rule card: score-card cases now scored by the real card (+4 card cases, 31 total); all rules met, driver coverage 0.793 → 0.804, no regressions (results in `docs/lifestyle-simulator-redesign.md`)
+- [x] FR-06-01 to FR-06-06 status recorded in the design doc
+- [ ] Browser check of the simulator (cases in Next actions)
+- [ ] Report section (patient 8-rule vs clinician 6-rule card boundary)
 
 ### 4. Appointments backend
 Phases: 1 schema + slot engine, 2 server-api endpoints, 3 frontend switch-over.
@@ -136,7 +140,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - Branch migrations squashed into one file after `main`'s; `main`'s migrations left untouched because teammates may have applied them. Deliberate exception to "don't edit applied migrations".
 
 ## Known issues and blockers
-- Offline eval (27 cases): legacy and slots give identical results (without the AI both use the same templates): 27/27 cases meet every rule, personal value 100%, word limits 87%, driver coverage 79%. The slots gains (merged drivers, barrier techniques) only show with the AI; the planner alone covers 84/87 drivers.
+- Offline eval (31 cases, 5 scored by the 8-rule card): legacy and slots give identical results (without the AI both use the same templates): 31/31 cases meet every rule, personal value 100%, word limits 88%, driver coverage 80%. The slots gains (merged drivers, barrier techniques) only show with the AI; the planner alone covers 84/87 drivers.
 - Planner: with start small (3 items) and many drivers, the only habits slot is the high-risk check-up, which takes no merges, so smoking/alcohol can stay uncovered (4/6 in `many_drivers_start_small`). In `medicine_yes` the required smoking habit loses its slot to the medicine item (existing compose behaviour); the planner merges smoking into the BP habit instead.
 - Stage 5 phase 3 UI not yet clicked through in a browser (server-api was not running this session).
 - "Cleared on" in standing instructions shows the directive's `updated_at` (last save), not a separate clearance date; no column for it.
@@ -157,7 +161,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 4. Click through the UI: chatbot, and generate an action plan for the test patient (needs an assessment first; also checks the token auth change).
 5. Stage 2: deploy the reminder email processor.
 6. Telegram reminders ("Connect Telegram" link, webhook Edge Function, `telegram` channel), if wanted.
-7. Stage 3: browser check of the new simulator (test patient: smoker 10+/day, stage 2 BP, exact cholesterol, no height, unknown diastolic, diagnosed diabetes, old saved scenario in Compare, server-ml down); then the tests item, offline action-plan eval re-run, FR-06 status + report section; verify the CPG figures.
+7. Stage 3 close-out: browser check of the new simulator (test patient: smoker 10+/day, stage 2 BP, exact cholesterol, no height, unknown diastolic, diagnosed diabetes, old saved scenario in Compare, server-ml down); verify the CPG figures; write the report section.
 8. UI polish: patient Action Plan page simplified 2026-12-12 to a calm, minimal look: quiet status row (draft/review text, Safety-checked, ghost Edit preferences / New plan); one primary review button level with the title; "Tailored to" as inline text; doctor notes docked as an inset footer of the header card ("Review note from Dr. …", "Ongoing advice from your doctor"; hidden when there is no note); goal as one muted line (days · N of M done this week · Helps with); Swap/Remove in a ⋯ menu with confirmation; "Sources (N)" toggle; "Remind me to recheck"; lighter top bar. Checked with screenshots (1280px, 390px, clinician review screen) using fictional preview data; not yet seen with real data. Other pages not polished yet.
 
 ## Session log
@@ -183,3 +187,4 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-13 (later): Stage 3 checkpoint 3: simulator backend on the 8-rule card (best achievable, percentage points, small crossings, tie-broken ranking), no fallback formula, Kaggle model removed. server-ml 36 passed, server-api 757 passed; end-to-end check against a real server-ml. Frontend not touched.
 - 2026-12-13 (later): Checkpoint 3 review fixes: server-ml 4xx → 422, outage or malformed result → 503; confidence counts baseline and scenario stand-ins; "many changes" counts unscored habits; `simulatorApi.ts` sends diagnosis, cigarettes and unknown values, shows the API's error message. server-api 761 passed; frontend type check, lint, build pass.
 - 2026-12-13 (later): Stage 3 checkpoint 4: simulator UI redesigned on the 8-rule card (risk hero, fixed factors, goal/milestone tracks, guidance cards, inline warnings, Compare kept); frontend type check, lint, build pass; payload shapes scored by a real server-ml. Browser check pending. server-ml/server-api not changed.
+- 2026-12-13 (later): Stage 3 checkpoint 5: 14 new simulator tests, live and frontend-payload parity checks with the Risk Explorer, action-plan eval moved onto the 8-rule card (31 cases, all rules met, no regressions). server-api 774 passed, server-ml 36 passed. Browser check, CPG checks and report section left.

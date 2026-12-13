@@ -1,6 +1,6 @@
 # Lifestyle simulator redesign (stage 3)
 
-Status: Option A (strict dataset-only). Backend done (checkpoints 1–3); UI coded 2026-12-13 (checkpoint 4), browser check pending. Requirements FR-06-01 to FR-06-06. Card evidence: `fasterrisk-card-size-comparison.md`.
+Status: Option A (strict dataset-only). Backend (checkpoints 1–3), UI (checkpoint 4) and tests/eval (checkpoint 5) done 2026-12-13; browser check, CPG `VERIFY` items and the report section outstanding. Requirements FR-06-01 to FR-06-06. Card evidence: `fasterrisk-card-size-comparison.md`.
 
 ## Scope
 
@@ -93,3 +93,20 @@ Glucose type is no longer open (casual, see Card).
 - Category inputs (cholesterol, BP, blood sugar), diabetes and stage 2 BP wording, guidance cards change no number.
 - server-ml and server-api tests; frontend type check, lint, build; browser check with the test patient.
 - Update FR-06-01 to FR-06-06 status and the report section (patient vs clinician card boundary).
+
+## Verification results (checkpoint 5, 2026-12-13)
+
+| Requirement | What it covers | Status |
+|---|---|---|
+| FR-06-01 | Interactive levers: only the 5 changeable card rules | Implemented, tested (server-api) |
+| FR-06-02 | Safety warnings tied to their factor | Implemented, tested |
+| FR-06-03 | "Where to start" ranking (points, then distance to cut-off, then fixed order) | Implemented, tested |
+| FR-06-04 | Current vs simulated risk, band, percentage points | Implemented; browser check pending |
+| FR-06-05 | Best achievable estimate, "with your doctor" | Implemented, tested; browser check pending |
+| FR-06-06 | Compare saved scenarios (browser only, up to 6) | Implemented; old saves re-mapped by `normaliseInputs` (checked offline) |
+
+- server-api `tests/test_simulator.py` (32): lever points, ties, small crossings (BMI, diastolic), category inputs (cholesterol, BP, weight without height, blood sugar with and without diagnosed diabetes), best achievable, fixed inputs, server-ml down/4xx/5xx, and simulator baseline = assessment card inputs for 6 intake shapes. History separation is in `tests/test_score_card.py`. server-api 774 passed, server-ml 36 passed.
+- Live check against a real server-ml: Risk Explorer (`/framingham/predict`) and simulator baseline (`/framingham/simulate`) gave the same risk and band on 9 intakes.
+- Frontend payload check (bundled `simulatorApi.ts`, fake fetch): payloads for 6 intake shapes, a scenario and an old saved scenario all pass server-api's request model; every baseline sends the same card inputs and missing list as the Risk Explorer.
+- Offline action-plan eval: score-card cases are now scored by the 8-rule card (`card_scored` in `scripts/eval_action_plans.py`) instead of a hand-written 6-rule-style explanation; 4 new card cases (stage 2 diastolic, cholesterol + weight, light smoker, diabetes + diagnosed hypertension). 27 → 31 cases, all rules met (96/96 must, 144/144 must-not), driver coverage 0.793 → 0.804 (the new cases are fully covered; existing cases unchanged), limit violations 0; slots generator identical offline. In `score_card_assessment` the drivers change from BP + smoking to smoking + weight (diastolic 92 without a diagnosis is not a card line); BP still appears in the plan from the reading.
+
