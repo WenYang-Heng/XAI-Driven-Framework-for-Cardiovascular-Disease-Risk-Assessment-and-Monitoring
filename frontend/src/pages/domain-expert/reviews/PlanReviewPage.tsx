@@ -4,7 +4,7 @@ import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck,
 import { Button } from "../../../components/ui/Button";
 import { Card } from "../../../components/ui/Card";
 import { SURFACE } from "../../../components/ui/surface";
-import { categoryStyle } from "../../patient/action-plan/categoryStyle";
+import { alsoHelpsWithText, categoryStyle } from "../../patient/action-plan/categoryStyle";
 import { DoctorChip, DriverChip, MoreDetails, PillarHeading, SafetyChip } from "../../patient/action-plan/PlanCard";
 import { goalLabel, sentenceCase } from "../../patient/action-plan/progress";
 import { ReviewChip, type ReviewChipKind } from "../../patient/action-plan/ReviewStatus";
@@ -438,6 +438,7 @@ function asPlanItem(item: ReviewItem): PlanItem {
       ? { target: item.goal.target, sessionsPerWeek: item.goal.sessions_per_week, suggestedDays: item.goal.suggested_days ?? [] }
       : null,
     helpsWith: [],
+    alsoCovers: item.also_covers ?? [],
     templateId: item.template_id ?? null,
     title: item.title,
     priority: "Supportive",
@@ -515,6 +516,7 @@ function ItemCard({
           {item.reason}
         </p>
       ) : null}
+      {alsoHelpsWithText(item.also_covers) ? <p className="mt-1 text-sm text-slate-500">{alsoHelpsWithText(item.also_covers)}</p> : null}
 
       <section className="mt-4 rounded-2xl bg-slate-50 p-4" aria-label="Goal">
         <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-800">Goal</p>

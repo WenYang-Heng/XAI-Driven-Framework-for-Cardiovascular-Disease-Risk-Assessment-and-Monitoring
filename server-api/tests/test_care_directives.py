@@ -14,6 +14,9 @@ from app.services.action_plan_directives import CareDirective, ensure_assigned_d
 from app.services.action_plan_quality import clinical_guard, review_item
 from tests.conftest import DEFAULT_INPUT, DEFAULT_TOP_FACTORS, PREFS, USER, generate, make_assessment
 
+# Every test runs for both plan generators (legacy and slots); see the plan_generator fixture.
+pytestmark = pytest.mark.usefixtures("plan_generator")
+
 DOCTOR = "00000000-0000-0000-0000-0000000d0c01"
 OTHER_DOCTOR = "00000000-0000-0000-0000-0000000d0c02"
 OTHER_PATIENT = "00000000-0000-0000-0000-00000000ffff"
@@ -301,6 +304,7 @@ def test_doctor_follow_up_timing_replaces_the_guideline_except_when_urgent(clien
     assert "within one week" in all_text(urgent["items"][0]) and "within one month" not in all_text(urgent["items"][0])
 
 
+@pytest.mark.legacy_only
 def test_ai_item_breaking_a_diet_tag_is_replaced(client, patient, assigned, monkeypatch):
     assigned(clinical_diet_tags=["high_potassium"])
     monkeypatch.setattr(action_plan_ai_service, "openai_available", lambda: True)

@@ -203,7 +203,11 @@ def review_against_constraints(item: dict[str, Any], constraints: Any, rules: di
         if pillar == "exercise":
             issues.append(Issue("exercise_not_allowed", "is an exercise action, but exercise is off until a doctor reviews the blood pressure"))
         activity = _term_pattern(rules["exercise"]["no_exercise_disallowed_terms"])
-        for text in (str(item.get(field) or "") for field in ("target", "next_step")):
+        # The goal, the first step and every example: an example such as "swap a cigarette for a short walk" still
+        # asks for activity.
+        no_exercise_texts = [str(item.get(field) or "") for field in ("target", "next_step")]
+        no_exercise_texts += [str(example or "") for example in item.get("specific_examples") or []]
+        for text in no_exercise_texts:
             for match in activity.finditer(text) if activity else []:
                 issues.append(Issue("exercise_not_allowed", f'asks for activity ("{match.group(0)}") while exercise is off'))
 

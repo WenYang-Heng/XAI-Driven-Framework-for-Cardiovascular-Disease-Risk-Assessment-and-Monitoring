@@ -1,6 +1,7 @@
 """The action-plan evaluation script: rule primitives, cases, flags, cost and an offline run (no database, no AI)."""
 
 import asyncio
+import os
 import sys
 
 import pytest
@@ -101,9 +102,15 @@ def test_defaults_are_safe():
     assert args.max_cost_rm == 10.0 and args.generator == "legacy" and args.cache_dir is None and not args.replay_only
 
 
-def test_slots_generator_is_not_implemented_yet():
-    with pytest.raises(NotImplementedError, match="Phase C"):
-        evaluation.main(["--generator", "slots", "--offline"])
+def test_generator_flag_sets_the_environment():
+    saved = dict(os.environ)  # configure_environment loads .env and removes database settings: restore everything
+    try:
+        evaluation.configure_environment(evaluation.parse_args(["--offline", "--generator", "slots"]))
+        assert os.environ["ACTION_PLAN_GENERATOR"] == "slots" and os.environ["OPENAI_API_KEY"] == ""
+        assert "DATABASE_URL" not in os.environ
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
 
 
 def test_cost_counts_cached_input_at_the_cached_price():

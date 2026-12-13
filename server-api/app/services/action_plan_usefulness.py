@@ -30,6 +30,9 @@ PILLARS = ("exercise", "diet", "habits")
 TEXT_FIELDS = ("title", "reason", "timeframe", "next_step", "barrier_plan", "measure", "target")
 # The fixed, hand-written medicine template: the AI never writes it (see action_plan_fallback_service).
 FIXED_TEMPLATE_IDS = frozenset({"medicine_adherence"})
+# Safety items whose vetted wording the AI must not rewrite: the medicine habit, "see your doctor soon about your
+# blood pressure" and "ask your doctor which activity is safe".
+NOT_AI_WRITABLE_FACTOR_KEYS = frozenset({"medicine_adherence", "bp_urgent", "activity_safety"})
 # The neutral diet item used when the doctor's food limits block every diet template: it names no food on purpose.
 NO_FOOD_FACTOR_LABELS = frozenset({"doctor's food advice"})
 # Factor keys whose item is about a clinical restriction rather than food choices (no food expected).
@@ -201,9 +204,10 @@ def _covered_keys(item: dict[str, Any]) -> set[str]:
     return {str(item.get("factor_key") or "general"), *(str(key) for key in item.get("also_covers") or [])}
 
 
-def driver_coverage(items: list[dict[str, Any]], assessment: dict[str, Any]) -> dict[str, Any]:
-    """Share of the model's risk drivers (SHAP or score card) with at least one action (also_covers counts)."""
-    drivers = list(shap_drivers(assessment))
+def driver_coverage(items: list[dict[str, Any]], assessment: dict[str, Any], excluded: Any = ()) -> dict[str, Any]:
+    """Share of the model's risk drivers (SHAP or score card) with at least one action (also_covers counts).
+    Drivers the doctor asked to leave out (`excluded`) are not expected, so they are not counted."""
+    drivers = [key for key in shap_drivers(assessment) if key not in set(excluded or ())]
     covered_keys = set().union(*(_covered_keys(item) for item in items)) if items else set()
     covered = [key for key in drivers if key in covered_keys]
     return {
@@ -242,8 +246,14 @@ def pillar_coverage(items: list[dict[str, Any]], constraints: dict[str, Any] | N
 
 
 def ai_writable(item: dict[str, Any]) -> bool:
-    """Items the AI may write: not the doctor's (locked) items and not the fixed medicine template."""
-    return not item.get("locked") and item.get("source") != "doctor" and item.get("template_id") not in FIXED_TEMPLATE_IDS
+    """Items the AI may write: not the doctor's (locked) items, the medicine habit, or the urgent-BP and
+    activity-safety items. One rule for the planner (action_plan_planner) and ai_share."""
+    return (
+        not item.get("locked")
+        and item.get("source") != "doctor"
+        and item.get("template_id") not in FIXED_TEMPLATE_IDS
+        and str(item.get("factor_key") or "general") not in NOT_AI_WRITABLE_FACTOR_KEYS
+    )
 
 
 def ai_share(items: list[dict[str, Any]]) -> dict[str, Any]:
@@ -256,7 +266,7 @@ def ai_share(items: list[dict[str, Any]]) -> dict[str, Any]:
         "share": round(ai_items / len(items), 3) if items else None,
         "ai_writable_items": writable,
         "share_of_writable": round(ai_items / writable, 3) if writable else None,
-        "note": "share_of_writable leaves out the doctor's locked items and the fixed medicine template",
+        "note": "share_of_writable leaves out the doctor's locked items, the medicine habit and the bp_urgent and activity_safety items",
     }
 
 
@@ -295,7 +305,7 @@ def score_plan(
         "ai_summary": ai_summary,
         "pass_rate": round(passed / applicable, 3) if applicable else None,
         "items_passing_all": sum(1 for entry in scored if "fail" not in entry["checks"].values()),
-        "driver_coverage": driver_coverage(items, assessment),
+        "driver_coverage": driver_coverage(items, assessment, ((constraints or {}).get("doctor") or {}).get("topics_exclude")),
         "barrier_coverage": barrier_coverage(items, preferences),
         "pillar_coverage": pillar_coverage(items, constraints),
         "ai_share": ai_share(items),

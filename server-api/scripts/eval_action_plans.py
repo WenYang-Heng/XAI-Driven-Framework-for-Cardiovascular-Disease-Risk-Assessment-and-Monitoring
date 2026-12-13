@@ -407,6 +407,7 @@ async def evaluate(case: Case, index: int, model: str) -> dict[str, Any]:
         "spent_rm": round(cost_rm(model, usage.get("live_input_tokens", 0), usage.get("live_cached_input_tokens", 0), usage.get("live_output_tokens", 0)), 5) if priced else None,
         "prompt_version": (plan.get("generation") or {}).get("prompt_version") or "",
         "model": (plan.get("generation") or {}).get("ai_model") or "",
+        "generator": (plan.get("generation") or {}).get("generator") or "",
     }
     for code in CHECKS:
         counts = summary.get(code) or {}
@@ -468,7 +469,7 @@ COLUMNS = [
 ]
 TAIL_COLUMNS = [
     "limit_violations", "violation_details", "input_tokens", "cached_input_tokens", "output_tokens", "live_calls", "cache_hits",
-    "cost_rm", "spent_rm", "prompt_version", "model",
+    "cost_rm", "spent_rm", "prompt_version", "model", "generator",
 ]
 
 
@@ -517,7 +518,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--cache-dir", type=Path, default=None, help="Cache AI responses and guideline searches here")
     parser.add_argument("--replay-only", action="store_true", help="Use cached responses only; stop on a cache miss ($0)")
     parser.add_argument("--max-cost-rm", type=float, default=10.0, help="Stop when actual or projected spend passes this (RM)")
-    parser.add_argument("--generator", choices=("legacy", "slots"), default="legacy", help="Plan generator (slots: Phase C)")
+    parser.add_argument("--generator", choices=("legacy", "slots"), default="legacy",
+                        help="legacy: the AI writes the whole plan; slots: the planner decides every item, the AI writes the text")
     parser.add_argument("--model", default=None, help="Override OPENAI_ACTION_PLAN_MODEL for this run")
     parser.add_argument("--out", type=Path, default=None, help="CSV path (default scripts/output/action_plan_eval_<time>.csv)")
     args = parser.parse_args(argv)
@@ -547,6 +549,7 @@ def configure_environment(args: argparse.Namespace) -> None:
     load_dotenv(ROOT / ".env")
     for name in DATABASE_ENV_VARS:
         os.environ.pop(name, None)
+    os.environ["ACTION_PLAN_GENERATOR"] = args.generator
     if args.model:
         os.environ["OPENAI_ACTION_PLAN_MODEL"] = args.model
     os.environ.pop("ACTION_PLAN_AI_CACHE_DIR", None)
@@ -561,8 +564,6 @@ def configure_environment(args: argparse.Namespace) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
-    if args.generator == "slots":
-        raise NotImplementedError("The 'slots' generator is Phase C and not implemented yet; use --generator legacy.")
     configure_environment(args)
 
     from app.services import action_plan_ai_service, action_plan_service  # noqa: F401  (imports the app modules)
@@ -573,6 +574,7 @@ def main(argv: list[str] | None = None) -> int:
     live = not args.offline and not args.replay_only
     if args.replay_only and action_plan_ai_service.cache_dir() is None:
         raise SystemExit("The response cache is off (ENV/APP_ENV is production?): replay is not possible.")
+    print(f"Generator: {args.generator}", flush=True)
     if live:
         if model not in PRICES_USD_PER_MILLION:
             raise SystemExit(f"No price for model {model!r}: add it to PRICES_USD_PER_MILLION before a paid run.")

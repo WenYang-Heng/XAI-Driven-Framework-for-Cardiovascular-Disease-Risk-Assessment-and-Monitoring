@@ -176,24 +176,51 @@ barriers:
   # Every barrier the user picks must be addressed by at least one action: the action is tagged "Helps with"
   # that barrier and its barrier plan must contain the tactic (one of `keywords`, checked by
   # action_plan_quality). `tactic` is the hand-written sentence added when no action covers the barrier.
+  # `techniques`: behaviour change techniques for the barrier, numbered as in the BCT Taxonomy v1 (Michie et al.,
+  # 2013, Ann Behav Med 46:81-95); `hint` is how an action applies it. `best_pillars`: where the barrier's
+  # techniques fit best, in order (the planner gives each barrier to an item in the first pillar that has one;
+  # barriers with the fewest best pillars are placed first, so a narrow one is not crowded out by a broad one).
   busy:
     tactic: "Short on time? Do the smallest version and attach it to something you already do, like after lunch."
     keywords: [routine, smallest, short, quick, after, before, while, already do, minutes]
+    best_pillars: [exercise, habits]
+    techniques:
+      - {bct: "1.4", name: "Action planning", hint: "Name the exact time and place, tied to something already in the day (after lunch, after Subuh)."}
+      - {bct: "8.7", name: "Graded tasks", hint: "Start with the smallest version that still counts, such as 5 minutes."}
+      - {bct: "8.3", name: "Habit formation", hint: "Do it in the same place at the same time so it becomes automatic."}
   low_energy:
     tactic: "Low on energy? Pick the easiest example and do it at the time of day you usually feel best."
     keywords: [easiest, easy, gentle, feel best, energy, rest, slowly]
+    best_pillars: [diet, habits, exercise]
+    techniques:
+      - {bct: "8.7", name: "Graded tasks", hint: "Begin with the easiest example and build up slowly."}
+      - {bct: "1.2", name: "Problem solving", hint: "Plan it for the time of day energy is usually highest; on low days do a lighter version."}
   cost:
     tactic: "Watching costs? Walking, home cooking and the free BP machines at pharmacies cost little or nothing."
     keywords: [free, low-cost, cheap, cheaper, cost, costs, budget, little or nothing, at home]
+    best_pillars: [diet, exercise]
+    techniques:
+      - {bct: "1.2", name: "Problem solving", hint: "Name a free or low-cost option: home cooking, walking, free BP machines at pharmacies or clinics."}
+      - {bct: "4.1", name: "Instruction on how to perform the behaviour", hint: "Say exactly how to do it cheaply, such as cooking a larger batch with less oil and salt."}
   forgetful:
     tactic: "Tend to forget? Use Remind me on this action to get a reminder at a set time."
     keywords: [remind, reminder, reminders, alarm, phone, calendar, note, routine]
     # The app sets a reminder for each repeating action right after the plan is made (user can remove it).
     reminders_on_by_default: true
+    best_pillars: [habits, exercise]
+    techniques:
+      - {bct: "7.1", name: "Prompts/cues", hint: "Use Remind me or a phone alarm at a set time."}
+      - {bct: "12.5", name: "Adding objects to the environment", hint: "Leave a visible cue in place, such as walking shoes by the door or the BP monitor on the table."}
+      - {bct: "8.3", name: "Habit formation", hint: "Link it to a fixed daily routine, such as after brushing teeth."}
   motivation:
     tactic: "Losing motivation? Track it each day and tell a friend or family member your goal."
     keywords: [track, friend, family, partner, reward, buddy, together, progress, goal]
-  source: "Prototype design choice: one practical tactic per barrier"
+    best_pillars: [exercise, diet, habits]
+    techniques:
+      - {bct: "2.3", name: "Self-monitoring of behaviour", hint: "Tick off each day it is done and look back at the week."}
+      - {bct: "3.1", name: "Social support (unspecified)", hint: "Tell a friend or family member the goal, or do it together."}
+      - {bct: "10.9", name: "Self-reward", hint: "Plan a small, healthy reward after a week of keeping to it."}
+  source: "Prototype design choice: one practical tactic per barrier; technique codes from BCT Taxonomy v1 (Michie et al., 2013)"  # verify
 
 
 reassessment:
@@ -328,18 +355,20 @@ usefulness:
     - tembikai
     - pineapple
     - nanas
-  # Word limits per item field. The prompt's length rules are built from these numbers
-  # (action_plan_ai_service), so the prompt and this check cannot drift apart.
-  # specific_examples is the limit for each example; target is the goal line.
+  # Word limits per item field, used by this check and by the slots prompt's length rules
+  # (action_plan_ai_service._system_prompt_slots), so they cannot drift apart. The legacy prompt keeps its own
+  # original limits (LEGACY_WORD_LIMITS) so its requests stay unchanged. specific_examples is the limit for each
+  # example; target is the goal line. Loosened 2026-12-13: food swaps ("X instead of Y") and barrier plans with
+  # a behaviour change technique need more room than the first limits allowed.
   word_limits:
-    title: 6
+    title: 10
     summary: 20
     reason: 35
-    next_step: 15
-    barrier_plan: 20
+    next_step: 18
+    barrier_plan: 35
     measure: 8
     timeframe: 5
-    specific_examples: 8
+    specific_examples: 18
     target: 8
   # Activity groups for goal_mismatch: the goal (target) and the first step (next_step) should be about the same
   # thing. A next step that names no group (e.g. "set a phone reminder") is a preparation step and passes.

@@ -60,6 +60,12 @@ export function categoryStyle(factorKey: string): CategoryStyle {
   return CATEGORY_STYLES[factorKey] ?? GENERAL;
 }
 
+/** "Also helps with: Cholesterol, Blood sugar" for an action that covers other risk factors too; null if none. */
+export function alsoHelpsWithText(factorKeys: string[] | undefined): string | null {
+  const labels = [...new Set((factorKeys ?? []).map((key) => categoryStyle(key).label))];
+  return labels.length ? `Also helps with: ${labels.join(", ")}` : null;
+}
+
 export type PillarStyle = {
   label: string;
   icon: LucideIcon;

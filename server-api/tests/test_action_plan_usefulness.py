@@ -241,15 +241,23 @@ def test_score_plan_counts_and_holds_no_item_text():
 # ---------- prompt and service wiring ----------
 
 
-def test_prompt_length_rules_come_from_the_same_limits(monkeypatch):
+def test_slots_prompt_length_rules_come_from_the_same_limits(monkeypatch):
     limits = usefulness.word_limits()
-    prompt = action_plan_ai_service._system_prompt()
+    prompt = action_plan_ai_service._system_prompt_slots()
     assert f"- title: at most {limits['title']} words." in prompt
-    assert f"next_step: at most {limits['next_step']} words." in prompt
-    assert f"No more than {limits['target']} words" in prompt
-    monkeypatch.setattr(action_plan_ai_service, "word_limits", lambda: {**limits, "title": 9, "target": 11})
-    changed = action_plan_ai_service._system_prompt()
-    assert "- title: at most 9 words." in changed and "No more than 11 words" in changed
+    assert f"- next_step: at most {limits['next_step']} words." in prompt
+    assert f"each at most {limits['specific_examples']} words" in prompt
+    monkeypatch.setattr(action_plan_ai_service, "word_limits", lambda: {**limits, "title": 9, "barrier_plan": 40})
+    changed = action_plan_ai_service._system_prompt_slots()
+    assert "- title: at most 9 words." in changed and "barrier_plan: at most 40 words" in changed
+
+
+def test_legacy_prompt_keeps_its_original_limits(monkeypatch):
+    prompt = action_plan_ai_service._system_prompt()
+    assert "- title: at most 6 words. summary: one sentence, at most 20 words." in prompt
+    assert "No more than 8 words" in prompt
+    monkeypatch.setattr(action_plan_ai_service, "word_limits", lambda: {"title": 99})
+    assert action_plan_ai_service._system_prompt() == prompt
 
 
 def test_generated_plan_stores_usefulness_and_token_counts(client, patient):
