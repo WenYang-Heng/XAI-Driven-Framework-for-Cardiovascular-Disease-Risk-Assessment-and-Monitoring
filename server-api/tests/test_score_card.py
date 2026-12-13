@@ -252,14 +252,22 @@ def test_assessment_is_scored_by_the_card(monkeypatch):
     assert "fallback_reason" not in body
 
 
-def test_assessment_falls_back_to_the_screening_formula_when_server_ml_is_down(monkeypatch):
+def test_assessment_is_not_saved_when_server_ml_is_down(monkeypatch):
     async def unavailable(req):
         raise ConnectionError("server-ml unreachable")
 
+    saved = []
+
+    async def save(*args):
+        saved.append(args)
+
     monkeypatch.setattr(ml_client, "predict_score_card_patient_risk", unavailable)
-    body = TestClient(app).post("/api/patient-assessments", json=BODY).json()
-    assert body["prediction"]["prediction_method"] != "fasterrisk_score_card"
-    assert body["fallback_reason"] == "server-ml unreachable"
+    monkeypatch.setattr(storage, "save_patient_assessment", save)
+    response = TestClient(app).post("/api/patient-assessments", json=BODY)
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "SCORING_UNAVAILABLE"
+    assert "unreachable" not in response.text  # internal errors are not shown
+    assert saved == []
 
 
 # --- action plans ---

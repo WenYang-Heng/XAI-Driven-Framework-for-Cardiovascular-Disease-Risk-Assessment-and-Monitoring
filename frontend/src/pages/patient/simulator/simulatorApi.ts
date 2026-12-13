@@ -24,6 +24,17 @@ export type FixedInputs = {
   sex: "female" | "male";
   heightCm: number | null;
   diabetesHistory: string;
+  diagnosedHypertension: "yes" | "no" | "unsure" | null;
+  /** How much the patient smokes, from the assessment; sent only while the scenario keeps smoking. */
+  cigarettesPerDay: "under_10" | "10_or_more" | null;
+  /**
+   * Values the assessment did not have. The controls still start from a placeholder number (so they never
+   * show NaN), but the API is told the value is unknown until the patient moves that control, so the score
+   * uses the same stand-ins as the Risk Explorer instead of a made-up reading.
+   */
+  unknown: { systolic: boolean; diastolic: boolean; weight: boolean };
+  bpCategory: "normal" | "above_normal" | "well_above_normal" | null;
+  weightCategory: "healthy" | "overweight" | "obese" | "unsure";
 };
 
 export type SimulationPoint = {
@@ -130,12 +141,25 @@ export function inputsFromAssessment(item: AssessmentHistoryItem, userId: string
       ? "low"
       : "high";
 
+  const bpCategory = item.bp_category;
+  const weightCategory = item.weight_category;
   const fixed: FixedInputs = {
     userId,
     age: Number(item.age ?? 45),
     sex: item.sex === "male" || item.sex === 1 || item.sex === "1" ? "male" : "female",
     heightCm: numberOrNull(item.height_cm),
     diabetesHistory: item.diabetes_history ?? "unsure",
+    diagnosedHypertension: item.diagnosed_hypertension ?? null,
+    cigarettesPerDay: item.smoking_status === "yes" ? item.cigarettes_per_day ?? null : null,
+    unknown: {
+      systolic: numberOrNull(item.systolic_bp) === null,
+      diastolic: numberOrNull(item.diastolic_bp) === null,
+      weight: numberOrNull(item.weight) === null,
+    },
+    bpCategory:
+      bpCategory === "normal" || bpCategory === "above_normal" || bpCategory === "well_above_normal" ? bpCategory : null,
+    weightCategory:
+      weightCategory === "healthy" || weightCategory === "overweight" || weightCategory === "obese" ? weightCategory : "unsure",
   };
   const inputs: ScenarioInputs = {
     systolicBp: Math.round(systolic),
@@ -155,16 +179,25 @@ function numberOrNull(value: unknown): number | null {
   return typeof number === "number" && Number.isFinite(number) ? number : null;
 }
 
-function toPayload(fixed: FixedInputs, inputs: ScenarioInputs) {
+/** `start` is the baseline: a placeholder value the patient has not moved is sent as unknown. */
+function toPayload(fixed: FixedInputs, inputs: ScenarioInputs, start: ScenarioInputs) {
+  const systolicUnknown = fixed.unknown.systolic && inputs.systolicBp === start.systolicBp;
+  const diastolicUnknown = fixed.unknown.diastolic && inputs.diastolicBp === start.diastolicBp;
+  const weightUnknown = fixed.unknown.weight && inputs.weightKg === start.weightKg;
+  const bpUnknown = systolicUnknown && diastolicUnknown;
+
   return {
     user_id: fixed.userId,
     age: fixed.age,
     sex: fixed.sex,
     height_cm: fixed.heightCm,
-    bp_input_type: "exact",
-    systolic_bp: inputs.systolicBp,
-    diastolic_bp: inputs.diastolicBp,
-    bp_category: null,
+    bp_input_type: bpUnknown ? (fixed.bpCategory ? "category" : "unknown") : "exact",
+    // Systolic is not on the score card; a placeholder only feeds the safety checks.
+    systolic_bp: bpUnknown ? null : inputs.systolicBp,
+    diastolic_bp: bpUnknown || diastolicUnknown ? null : inputs.diastolicBp,
+    bp_category: bpUnknown ? fixed.bpCategory : null,
+    diagnosed_hypertension: fixed.diagnosedHypertension,
+    cigarettes_per_day: inputs.smoking ? fixed.cigarettesPerDay : null,
     cholesterol_input_type: inputs.cholesterol === "unknown" ? "unknown" : "category",
     total_cholesterol: null,
     cholesterol_category: inputs.cholesterol === "unknown" ? null : inputs.cholesterol,
@@ -172,8 +205,8 @@ function toPayload(fixed: FixedInputs, inputs: ScenarioInputs) {
     diabetes_history: fixed.diabetesHistory,
     smoking_status: inputs.smoking ? "yes" : "no",
     activity_level: inputs.activityLevel,
-    weight: inputs.weightKg,
-    weight_category: "unsure",
+    weight: weightUnknown ? null : inputs.weightKg,
+    weight_category: weightUnknown ? fixed.weightCategory : "unsure",
     alcohol_intake: inputs.alcohol ? "yes" : "no",
   };
 }
@@ -187,11 +220,22 @@ export async function simulateScenario(
   const response = await fetch(`${API_BASE_URL}/api/patient-assessments/simulate`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ baseline: toPayload(fixed, baseline), scenario: toPayload(fixed, scenario) }),
+    body: JSON.stringify({ baseline: toPayload(fixed, baseline, baseline), scenario: toPayload(fixed, scenario, baseline) }),
     signal,
   });
   if (!response.ok) {
-    throw new Error("The simulator could not score this scenario. Please try again.");
+    throw new Error((await errorMessage(response)) ?? "The simulator could not score this scenario. Please try again.");
   }
   return response.json();
+}
+
+/** The API's patient-facing message (`detail.message`, e.g. on 503 SCORING_UNAVAILABLE), if it sent one. */
+async function errorMessage(response: Response): Promise<string | null> {
+  try {
+    const body = (await response.json()) as { detail?: { message?: unknown } };
+    const message = body?.detail?.message;
+    return typeof message === "string" && message ? message : null;
+  } catch {
+    return null;
+  }
 }

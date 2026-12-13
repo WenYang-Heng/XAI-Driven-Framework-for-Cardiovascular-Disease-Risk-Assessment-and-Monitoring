@@ -8,10 +8,6 @@ from app.schemas import (
     ModelMetricsResponse,
     ModelName,
     ModelScoresResponse,
-    NonDomainPredictionRequest,
-    NonDomainPredictionResponse,
-    NonDomainSimulationRequest,
-    NonDomainSimulationResponse,
     RiskPredictionRequest,
     RiskPredictionResponse,
     ScoreCardResponse,
@@ -25,7 +21,6 @@ from app.services.risk_model import (
     predict_risk,
     score_all_models,
 )
-from app.services.non_domain_model import comparison_table, predict_non_domain_risk, simulate_non_domain_risk
 
 
 router = APIRouter(tags=["prediction"])
@@ -34,16 +29,6 @@ router = APIRouter(tags=["prediction"])
 @router.post("/predict", response_model=RiskPredictionResponse)
 def predict(request: RiskPredictionRequest) -> RiskPredictionResponse:
     return predict_risk(request)
-
-
-@router.post("/predict/non-domain", response_model=NonDomainPredictionResponse)
-def predict_non_domain(request: NonDomainPredictionRequest) -> NonDomainPredictionResponse:
-    return predict_non_domain_risk(request)
-
-
-@router.post("/predict/non-domain/simulate", response_model=NonDomainSimulationResponse)
-def simulate_non_domain(request: NonDomainSimulationRequest) -> NonDomainSimulationResponse:
-    return simulate_non_domain_risk(request)
 
 
 @router.post("/predict/scores", response_model=ModelScoresResponse)
@@ -59,11 +44,6 @@ def global_shap(request: GlobalShapRequest) -> GlobalShapResponse:
 @router.get("/models", response_model=ModelListResponse)
 def models() -> ModelListResponse:
     return list_models()
-
-
-@router.get("/models/non-domain/comparison")
-def non_domain_model_comparison() -> dict[str, str]:
-    return {"table": comparison_table()}
 
 
 @router.get("/models/fasterrisk/score-card", response_model=ScoreCardResponse)
