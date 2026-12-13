@@ -405,6 +405,31 @@ class FraminghamScoreToRisk(BaseModel):
     risk: float
 
 
+class FraminghamScoreBand(BaseModel):
+    level: Literal["low", "moderate", "high"]
+    min_points: int
+    max_points: int | None = Field(None, description="None for the open-ended top band")
+
+
+class FraminghamGroupStats(BaseModel):
+    patients: int
+    events: int
+    rate: float
+    ci_low: float
+    ci_high: float
+
+
+class FraminghamScoreGroup(BaseModel):
+    """Observed 10-year event rate for a range of totals, on training and test patients."""
+
+    label: str
+    min_points: int
+    max_points: int | None = None
+    band: Literal["low", "moderate", "high"]
+    training: FraminghamGroupStats
+    test: FraminghamGroupStats
+
+
 class FraminghamScoreCardResponse(BaseModel):
     name: str
     description: str
@@ -414,11 +439,13 @@ class FraminghamScoreCardResponse(BaseModel):
     multiplier: float
     items: list[FraminghamCardItem]
     score_to_risk: list[FraminghamScoreToRisk]
+    bands: list[FraminghamScoreBand] = Field(default_factory=list)
+    score_groups: list[FraminghamScoreGroup] = Field(default_factory=list)
     metrics: dict[str, float]
 
 
 class FraminghamRiskResponse(BaseModel):
     total_points: int
-    risk: float = Field(..., ge=0, le=1, description="Estimated 10-year CHD risk")
+    risk: float = Field(..., ge=0, le=1, description="Estimated 10-year risk (the card's outcome)")
     risk_level: Literal["low", "moderate", "high"]
     breakdown: list[FraminghamCardLine]

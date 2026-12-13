@@ -7,8 +7,10 @@ type RiskScoreCardProps = {
   /** 0-1 */
   risk: number;
   level: RiskLevel;
-  /** True when scored by the FasterRisk score (10-year coronary heart disease). */
+  /** True when scored by a FasterRisk score card. */
   isScoreCard: boolean;
+  /** The card's outcome, e.g. "10-year chance of a heart attack or stroke". */
+  outcome?: string;
   lastAssessedAt?: string | null;
 };
 
@@ -30,7 +32,7 @@ const LEVEL_THEME: Record<RiskLevel, { label: string; badge: string; message: st
   },
 };
 
-export function RiskScoreCard({ risk, level, isScoreCard, lastAssessedAt }: RiskScoreCardProps) {
+export function RiskScoreCard({ risk, level, isScoreCard, outcome, lastAssessedAt }: RiskScoreCardProps) {
   const theme = LEVEL_THEME[level];
   const percent = isScoreCard ? wholePercent(risk) : Math.round(risk * 1000) / 10;
   const bands = isScoreCard ? SCORE_CARD_BANDS : OLDER_MODEL_BANDS;
@@ -41,7 +43,7 @@ export function RiskScoreCard({ risk, level, isScoreCard, lastAssessedAt }: Risk
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <p className="text-sm font-semibold text-slate-950 md:text-base">
-              {isScoreCard ? "Estimated 10-year chance of coronary heart disease" : "Probability of developing cardiovascular disease"}
+              {isScoreCard ? `Estimated ${outcome ?? "10-year risk"}` : "Probability of developing cardiovascular disease"}
             </p>
             <strong className="mt-2 block text-4xl font-semibold tracking-tight text-slate-950 md:text-5xl">{percent}%</strong>
             <span className={`mt-3 inline-flex w-fit rounded-full px-4 py-1.5 text-sm font-bold ${theme.badge}`}>

@@ -17,7 +17,9 @@ from pathlib import Path
 from app.schemas import (
     FraminghamRiskRequest,
     FraminghamRiskResponse,
+    FraminghamScoreBand,
     FraminghamScoreCardResponse,
+    FraminghamScoreGroup,
     FraminghamCardItem,
     FraminghamCardLine,
     FraminghamScoreToRisk,
@@ -58,15 +60,33 @@ def risk_level(risk: float) -> str:
     return "high"
 
 
+def score_range(card: dict) -> range:
+    points = [item["points"] for item in card["items"]]
+    return range(sum(p for p in points if p < 0), sum(p for p in points if p > 0) + 1)
+
+
 def score_to_risk_table(card: dict) -> list[FraminghamScoreToRisk]:
     """Risk for every total a patient could get, from lowest to highest."""
-    points = [item["points"] for item in card["items"]]
-    lowest = sum(p for p in points if p < 0)
-    highest = sum(p for p in points if p > 0)
     return [
         FraminghamScoreToRisk(total_points=total, risk=round(points_to_risk(total, card), 4))
-        for total in range(lowest, highest + 1)
+        for total in score_range(card)
     ]
+
+
+def score_bands(card: dict) -> list[FraminghamScoreBand]:
+    """Points that make up each risk band, derived from the card and the 10% / 20% cut-offs.
+
+    Risk rises with points, so each band is one run of totals and always agrees with risk_level().
+    """
+    bands: list[FraminghamScoreBand] = []
+    for total in score_range(card):
+        level = risk_level(points_to_risk(total, card))
+        if bands and bands[-1].level == level:
+            bands[-1].max_points = total
+        else:
+            bands.append(FraminghamScoreBand(level=level, min_points=total, max_points=total))
+    bands[-1].max_points = None  # the top band is open-ended
+    return bands
 
 
 def get_score_card() -> FraminghamScoreCardResponse:
@@ -80,6 +100,8 @@ def get_score_card() -> FraminghamScoreCardResponse:
         multiplier=card["multiplier"],
         items=[FraminghamCardItem(**item) for item in card["items"]],
         score_to_risk=score_to_risk_table(card),
+        bands=score_bands(card),
+        score_groups=[FraminghamScoreGroup(**group) for group in card.get("score_groups", [])],
         metrics=card["metrics"],
     )
 
@@ -116,11 +138,14 @@ def predict_framingham_risk(request: FraminghamRiskRequest) -> FraminghamRiskRes
 
 def print_score_card(card: dict) -> None:
     """Print the card in a human-readable form (used by the training script)."""
-    print("Framingham 10-year CHD risk score card")
+    print(f"Framingham score card: {card['outcome']}")
     print("-" * 60)
     for number, item in enumerate(card["items"], start=1):
         print(f"{number:>2}. {item['label']:<45} {item['points']:+d} points")
     print("-" * 60)
-    print("Total points -> 10-year CHD risk")
+    print("Total points -> 10-year risk")
     for row in score_to_risk_table(card):
         print(f"{row.total_points:>4} -> {row.risk:6.1%}")
+    print("Bands: " + ", ".join(
+        f"{band.level} {band.min_points}{'+' if band.max_points is None else f'-{band.max_points}'}" for band in score_bands(card)
+    ))

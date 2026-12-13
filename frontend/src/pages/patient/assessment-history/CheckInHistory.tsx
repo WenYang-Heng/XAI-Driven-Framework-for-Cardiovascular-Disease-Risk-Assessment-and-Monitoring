@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Line, LineChart, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Badge } from "../../../components/ui/Badge";
 import { Card, CardHeader } from "../../../components/ui/Card";
-import { isScoreCardMethod, methodTag, wholePercent } from "../risk-explorer/scoreCard";
+import { currentCardVersion, isComparable, isScoreCardMethod, methodTag, wholePercent } from "../risk-explorer/scoreCard";
 import type { AssessmentHistoryItem } from "./AssessmentHistoryPage";
 
 type CheckInHistoryProps = {
@@ -19,7 +19,8 @@ type CheckInHistoryProps = {
  * Only results from the current score are compared; older-model results are listed but tagged.
  */
 export function CheckInHistory({ items, onView, onDelete }: CheckInHistoryProps) {
-  const comparable = items.filter((item) => isScoreCardMethod(item.prediction_method));
+  const version = currentCardVersion(items);
+  const comparable = items.filter((item) => isComparable(item, version));
 
   return (
     <>
@@ -104,15 +105,18 @@ function EndLabel({ x, y, value, show }: { x?: number | string; y?: number | str
 
 function CheckInList({ items, onView, onDelete }: CheckInHistoryProps) {
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const version = currentCardVersion(items);
 
   return (
     <Card className="p-6">
       <CardHeader title="All check-ins" subtitle="Newest first." />
       <ul className="mt-4 grid gap-2">
         {items.map((item, index) => {
-          const tag = methodTag(item.prediction_method);
-          const previous = tag ? undefined : items.slice(index + 1).find((other) => isScoreCardMethod(other.prediction_method));
-          const percent = tag ? Math.round(Number(item.risk_score) * 1000) / 10 : wholePercent(Number(item.risk_score));
+          const tag = methodTag(item, version);
+          const previous = tag ? undefined : items.slice(index + 1).find((other) => isComparable(other, version));
+          const percent = isScoreCardMethod(item.prediction_method)
+            ? wholePercent(Number(item.risk_score))
+            : Math.round(Number(item.risk_score) * 1000) / 10;
           const confirming = confirmingId === item.assessment_id;
 
           return (
