@@ -3,9 +3,9 @@
 Single running plan for the FYP. Read this at the start of every session ("continue with PLAN.md") and update it at the end.
 Percentages are rough estimates of remaining work, not measurements.
 
-Last updated: 2026-12-12 · Branch: `dev-wy` (includes the merge; pushed to `origin/dev-wy`)
+Last updated: 2026-12-13 · Branch: `dev-wy` (includes the merge; pushed to `origin/dev-wy`)
 
-## Overall progress: ~77%
+## Overall progress: ~78%
 
 | Stage | Status | Progress |
 |---|---|---|
@@ -14,7 +14,7 @@ Last updated: 2026-12-12 · Branch: `dev-wy` (includes the merge; pushed to `ori
 | 2. Reminder notifications | In-app notifications done; email repeats fixed for local timezones; email processor not deployed | 80% |
 | 3. Lifestyle simulator on Framingham | Old version works on separate patient model; redesign not started | 40% |
 | 4. Appointments backend | Phases 1–3 coded: frontend on the real API (mock off by default), legacy demo reminders deleted; manual browser check and hours-editor UI pending | 90% |
-| 5. Action plan accuracy (clinician review) | Phases 1–3 coded and tested (UI not yet clicked through in a browser); phase 4 (eval) pending | 75% |
+| 5. Action plan accuracy (clinician review) | Phases 1–3 coded and tested (UI not yet clicked through in a browser); phase 4 A1–A3 (offline measurement) done, A4 baseline next | 80% |
 | 6. Chatbot guideline corpus | Hybrid search + eval done; 6 PDFs missing | 85% |
 | 7. Viva preparation | Slides exist (untracked `.pptx`) | ? |
 
@@ -86,7 +86,12 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - [x] Phase 2 edge cases: doctor items get structural/acute checks only (no AI-only checks); `ok` verdicts only for `reviewed`/`reviewed_with_changes`, never twice; `acknowledged_safety_flags` saved as sent; clearance `none` below 180/110 confirmed as `doctor_instruction`. `constraints.doctor` gains `why` + caps (kept out of the AI prompt). 6 new/updated tests; server-api 542 passed; offline eval 0 violations
 - [x] Phase 3 UI coded: `/reviews` queue (tabs, sidebar count, Home card) and `/reviews/:planId` (patient context, edit/add/remove with reason codes, finish review, standing instructions slide-over with unsaved-change guard); patient review status line + "Ask my doctor", "From your doctor" note, doctor lines in "Why these limits?", locked cards, no-exercise note by reason. Type check, lint, build pass
 - [ ] Phase 3 browser check (doctor + patient test accounts, live DB): request review → queue → edit/add/remove → finish → patient sees status, note, locked card; standing instructions → regenerate; 409 with no doctor
-- [ ] Phase 4 (budget RM 5, target ≈ RM 1.20): 10 synthetic profiles covering key cases (very high BP, "yes" safety answer, doctor "no exercise", diet limits, start small, smoker, missing values) with must/must-not rules; build and debug offline first (free); then baseline (10) vs + fixes incl. directives (10), best-of-3 with a scorer on 5 hard profiles; cache AI responses to disk so re-scoring is free; log real token usage on the first run; `gpt-4.1-mini` only; reason-code counts
+- [ ] Phase 4 (budget RM 5, target ≈ RM 1.20, `gpt-4.1-mini` only): measure, then improve generation
+  - [x] A1 usefulness checks, score only (`action_plan_usefulness.py`: personal value, local food, vague, word limits, goal/step match; driver/barrier/pillar coverage, AI share); prompt length rules built from the same limits (prompt hash unchanged)
+  - [x] A2 27 eval cases (17 existing + 10 new) with must/must-not rules (`scripts/eval_rules.py`); flags `--cases`, `--cache-dir`, `--replay-only`, `--max-cost-rm`, `--generator`, `--model`; database blocked in the script
+  - [x] A3 one path for AI calls with a disk cache (also caches guideline retrieval; off in production) and token counts per plan (`metadata.ai_usage`, counts only); prices checked 2026-12-13
+  - [ ] A4 baseline run with the real AI (user runs it)
+  - [ ] Fix the template gaps found offline (after A4, phases C/D): smoking template suggests "a short walk" when exercise is off; templates break the AI's word limits (swap examples, titles, barrier plans with appended tactics); BP home check, weight-exercise and activity items don't quote the patient's value
 
 ### 6. Chatbot guideline corpus
 - [x] Hybrid BM25 + dense retrieval, citations, app-help knowledge, streaming UI
@@ -112,6 +117,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - Branch migrations squashed into one file after `main`'s; `main`'s migrations left untouched because teammates may have applied them. Deliberate exception to "don't edit applied migrations".
 
 ## Known issues and blockers
+- Offline eval (templates, 27 cases): 25/27 cases meet every rule; the 2 failures are the smoking template's "short walk" when exercise is off (the exercise-off check only reads target and next step). Usefulness: word limits 5% pass, personal value 73%, driver coverage 79%. Not fixed yet.
 - Stage 5 phase 3 UI not yet clicked through in a browser (server-api was not running this session).
 - "Cleared on" in standing instructions shows the directive's `updated_at` (last save), not a separate clearance date; no column for it.
 - Supabase was paused; restarted and fully migrated 2026-12-12 (plus `016_reminder_timezone.sql` later that day). There is no migration history table: migrations are applied by hand, so check the live schema before applying new ones.
@@ -124,7 +130,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - Test clinician and patient have no data yet, so patient/assessment detail pages were not exercised.
 
 ## Next actions
-1. Stage 5: user review of phase 3; browser check with the test doctor and patient (see checklist); then phase 4 (eval set, reason-code counts).
+1. Stage 5: run the A4 baseline (`python -m scripts.eval_action_plans --cache-dir eval_cache` from server-api; set an OpenAI usage limit first); user review of phase 3 and its browser check (see checklist).
 2. Stage 4: manual browser check of the real appointments flow; restore the hours & time-off editor UI.
 3. Browser-check the Login Enter-key fix.
 4. Click through the UI: chatbot, and generate an action plan for the test patient (needs an assessment first; also checks the token auth change).
@@ -143,3 +149,4 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-12 (later): Stage 5 redefined as clinician review of action plans (design in `docs/action-plan-clinician-review.md`). Phase 1 done: migration 018 (applied live after read-only checks), token auth on action plans, standing instructions with acute safety overrides and clinical diet tags; 30 new tests (server-api 518 passed).
 - 2026-12-12 (later): Stage 5 phase 2: clinician review/edit/directive endpoints, locked doctor items with carry-over, "Ask my doctor to review"; phase 1 edge cases tested; 19 new tests (server-api 537 passed).
 - 2026-12-12 (later): Stage 5 phase 2 edge-case fixes (doctor items skip AI checks, `ok` verdict rules, explicit acknowledgements; server-api 542 passed) and phase 3 UI (clinician review queue/screen, standing instructions, patient review status, doctor note, locked cards); type check, lint, build pass. Browser check pending.
+- 2026-12-13: Stage 5 phase 4 A1–A3: usefulness scoring, 27-case eval with must/must-not rules, AI response cache and token log; offline run found 3 template gaps (above). server-api 607 passed. No paid API calls.
