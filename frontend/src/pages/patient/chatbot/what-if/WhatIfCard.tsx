@@ -1,7 +1,10 @@
-import type { ReactNode } from "react";
-import { ArrowRight, ChevronDown, Info, Loader2, OctagonAlert, Pin, PinOff, Plus, RotateCcw, TriangleAlert, X } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ArrowRight, ChevronDown, Info, Loader2, OctagonAlert, Pin, PinOff, Plus, RotateCcw, SlidersHorizontal, TriangleAlert, X } from "lucide-react";
 import { RiskPill } from "../../risk-display";
-import type { ChatbotChip, ChatbotWhatIf, ChatbotWhatIfTurn } from "../chatbotApi";
+import type { ChatbotChip, ChatbotWhatIf, ChatbotWhatIfTurn, WhatIfLevers } from "../chatbotApi";
+import { FineTunePanel } from "./FineTunePanel";
+import { PeopleGrid } from "./PeopleGrid";
+import { useFineTune } from "./useFineTune";
 import { DOCTOR_NAMES, HABIT_NAMES, HOW_TO_REACH, LEVER_NAMES } from "./whatIfText";
 
 type WhatIfCardProps = {
@@ -21,6 +24,12 @@ type WhatIfCardProps = {
   onRemoveLever: (lever: string) => void;
   onReset: () => void;
   onTogglePin: () => void;
+  /** Signed-in patient, to load the saved values fine-tune starts from. */
+  userId?: string;
+  /** Pin a fine-tuned result into Pin & Compare (no chat message). */
+  onPinTuned: (whatIf: ChatbotWhatIf) => void;
+  /** Ask the assistant how to reach the fine-tuned levers (one chat message). */
+  onAskTuned: (levers: WhatIfLevers) => void;
 };
 
 const DELTA_TONE = {
@@ -35,14 +44,23 @@ const DELTA_TONE = {
  * Every number is the server's (whole percentages, percentage points); nothing is calculated here.
  */
 export function WhatIfCard(props: WhatIfCardProps) {
-  const { whatIf, turn, isLatest, isCurrent, cleared, pinned, canPin, busy, pendingChip } = props;
+  const { turn, isLatest, isCurrent, cleared, pinned, canPin, busy, pendingChip } = props;
   const interactive = isLatest && isCurrent && !cleared;
+  // Fine-tune: latest card only. Older cards always show the numbers they were given (frozen).
+  const [tuning, setTuning] = useState(false);
+  const tune = useFineTune(props.whatIf, props.userId, interactive && tuning);
+  const tuneOn = interactive && (tuning || tune.dirty);
+  const whatIf = tuneOn && tune.live ? tune.live : props.whatIf;
+  const tuneFailed = tuneOn && tune.failed;
+  const tunePending = tuneOn && tune.pending;
   const warnings = [...whatIf.warnings].sort((a, b) => (a.severity === "danger" ? -1 : 0) - (b.severity === "danger" ? -1 : 0));
   const danger = warnings.some((warning) => warning.severity === "danger");
   const levers = Object.keys(whatIf.levers);
   const changeFor = (lever: string) => whatIf.changes.find((change) => change.lever === lever);
   const targetLabel = whatIf.best_achievable_only ? "Best achievable" : "With these changes";
   // An unsafe scenario is never something to build on: no "+" changes on it, and its change is shown neutrally.
+  // While fine-tuning, the card's own chips (built on its original levers) step aside.
+  const chipsShown = !tuneOn;
   const stackChips = danger ? [] : (turn?.chips ?? []).filter((chip) => chip.from_chip);
   const questionChips = (turn?.chips ?? []).filter((chip) => !chip.from_chip);
   const doctorNote = whatIf.best_achievable_only && whatIf.with_your_doctor.length
@@ -89,6 +107,8 @@ export function WhatIfCard(props: WhatIfCardProps) {
             <li className="inline-flex min-h-[32px] items-center rounded-full bg-cyan-50 px-3 text-xs font-semibold text-cyan-800">
               Every changeable factor
             </li>
+          ) : !levers.length ? (
+            <li className="inline-flex min-h-[32px] items-center rounded-full bg-slate-100 px-3 text-xs font-semibold text-slate-600">Your current values</li>
           ) : (
             levers.map((lever) => {
               const change = changeFor(lever);
@@ -96,12 +116,12 @@ export function WhatIfCard(props: WhatIfCardProps) {
               return (
                 <li key={lever} className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full bg-cyan-50 pl-3 text-xs font-semibold text-cyan-800">
                   <span className="min-w-0 truncate py-1.5">{label}</span>
-                  {interactive && levers.length > 1 ? (
+                  {interactive && (tuning ? tune.ready : levers.length > 1) ? (
                     <button
                       type="button"
                       aria-label={`Remove the ${LEVER_NAMES[lever] ?? lever} change`}
-                      disabled={busy}
-                      onClick={() => props.onRemoveLever(lever)}
+                      disabled={busy && !tuning}
+                      onClick={() => (tuning ? tune.setLever(lever, null) : props.onRemoveLever(lever))}
                       className="grid h-[44px] w-9 shrink-0 place-items-center rounded-full text-cyan-700 hover:text-cyan-950 disabled:opacity-40"
                     >
                       <X aria-hidden="true" className="h-3.5 w-3.5" />
@@ -138,22 +158,63 @@ export function WhatIfCard(props: WhatIfCardProps) {
             <RiskPill level={whatIf.baseline_band} compact />
           </div>
           <ArrowRight aria-hidden="true" className="mb-8 h-5 w-5 shrink-0 text-slate-400" />
-          <div className="grid gap-1">
-            <span className="text-xs font-medium text-slate-500">{targetLabel}</span>
-            <span className="text-[28px] font-bold leading-8 tabular-nums text-slate-950">{whatIf.scenario_label}</span>
-            <RiskPill level={whatIf.scenario_band} />
-          </div>
-          <span className={`mb-0.5 inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums ring-1 ${DELTA_TONE[danger ? 0 : whatIf.change_direction]}`}>
-            {whatIf.change_text}
-          </span>
+          {tuneFailed ? (
+            <div className="grid gap-1" role="status">
+              <span className="text-xs font-medium text-slate-500">{targetLabel}</span>
+              <span className="text-sm font-semibold leading-8 text-slate-700">Can't be worked out right now</span>
+              <button type="button" onClick={tune.retry} className="inline-flex min-h-[44px] items-center gap-1.5 justify-self-start rounded-full border border-slate-200 px-3 text-slate-700 hover:bg-slate-50">
+                <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+                <span className="text-xs font-semibold">Try again</span>
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="grid gap-1" aria-busy={tunePending}>
+                <span className="text-xs font-medium text-slate-500">{targetLabel}</span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className={`text-[28px] font-bold leading-8 tabular-nums text-slate-950 motion-safe:transition-opacity ${tunePending ? "opacity-50" : ""}`} data-scenario-label>
+                    {whatIf.scenario_label}
+                  </span>
+                  {/* Always takes its space, so the number never shifts when the spinner appears. */}
+                  <Loader2 aria-hidden="true" className={`h-4 w-4 shrink-0 text-cyan-700 motion-safe:animate-spin ${tunePending ? "visible" : "invisible"}`} />
+                </span>
+                <RiskPill level={whatIf.scenario_band} />
+              </div>
+              <span
+                data-change-text
+                className={`mb-0.5 inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums ring-1 ${DELTA_TONE[danger ? 0 : whatIf.change_direction]}`}
+              >
+                {whatIf.change_text}
+              </span>
+            </>
+          )}
         </div>
-        <EstimateBar whatIf={whatIf} />
+        {tuneFailed ? null : <EstimateBar whatIf={whatIf} />}
       </div>
+      {tuneOn ? (
+        <p className="sr-only" aria-live="polite">
+          {tune.live && !tunePending
+            ? `Updated: ${targetLabel.toLowerCase()} ${whatIf.scenario_label}, ${whatIf.scenario_band} risk. ${whatIf.change_text}.${danger ? " Some numbers are outside a safe range." : ""}`
+            : tuneFailed
+              ? "The estimate can't be worked out right now."
+              : ""}
+        </p>
+      ) : null}
 
-      {/* 4. Natural frequency. */}
-      <p className="border-t border-slate-100 bg-slate-50 px-4 py-2.5 text-sm leading-5 text-slate-700">
-        {whatIf.natural_frequency} with these values would have a heart attack or stroke in the next 10 years.
-      </p>
+      {/* 4. Natural frequency, with the optional 100-people grid. */}
+      {tuneFailed ? null : (
+        <>
+          <p className="border-t border-slate-100 bg-slate-50 px-4 py-2.5 text-sm leading-5 text-slate-700" data-natural-frequency>
+            {whatIf.natural_frequency} with these values would have a heart attack or stroke in the next 10 years.
+          </p>
+          <PeopleGrid
+            nowPercentage={whatIf.baseline_percentage}
+            newPercentage={whatIf.scenario_percentage}
+            band={whatIf.scenario_band}
+            unsafe={danger}
+          />
+        </>
+      )}
 
       {unscored.length ? (
         <p className="flex items-start gap-2 border-t border-slate-100 px-4 py-2.5 text-xs leading-5 text-teal-800">
@@ -170,8 +231,37 @@ export function WhatIfCard(props: WhatIfCardProps) {
         </p>
       ) : null}
 
+      {/* Fine-tune: latest card only; numbers from /simulate, no chat message. */}
+      {interactive ? (
+        <div className="border-t border-slate-100">
+          <button
+            type="button"
+            aria-expanded={tuning}
+            onClick={() => setTuning((value) => !value)}
+            className="flex min-h-[44px] w-full items-center justify-between gap-2 px-4 text-left text-slate-700 hover:bg-slate-50"
+          >
+            <span className="inline-flex items-center gap-2">
+              <SlidersHorizontal aria-hidden="true" className="h-4 w-4 text-cyan-700" />
+              <span className="text-sm font-semibold">Fine-tune</span>
+              {tune.dirty ? <span className="rounded-full bg-cyan-50 px-2 py-0.5 text-[11px] font-semibold text-cyan-800">Adjusted</span> : null}
+            </span>
+            <ChevronDown aria-hidden="true" className={`h-4 w-4 text-slate-400 motion-safe:transition ${tuning ? "rotate-180" : ""}`} />
+          </button>
+          {tuning ? (
+            <FineTunePanel
+              tune={tune}
+              danger={danger}
+              busy={busy}
+              canPin={canPin}
+              onPin={() => tune.live && props.onPinTuned(tune.live)}
+              onAsk={() => props.onAskTuned(tune.levers)}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
       {/* 5. One-tap changes: latest card only, so older results stay as they were. */}
-      {interactive && (stackChips.length || questionChips.length) ? (
+      {interactive && chipsShown && (stackChips.length || questionChips.length) ? (
         <div className="grid gap-2 border-t border-slate-100 px-4 py-3">
           <div className="flex flex-wrap gap-2">
             {stackChips.map((chip) => (
