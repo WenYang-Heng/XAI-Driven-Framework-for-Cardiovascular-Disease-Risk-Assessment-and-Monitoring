@@ -544,7 +544,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
   );
 
   const currentCategory = latestPrediction ? categoryFromLevel(latestPrediction.risk_level) : riskCategory(currentRisk);
-  const chatbotPageContext = useMemo<ChatbotPageContext>(() => {
+  const pageChatbotContext = useMemo<ChatbotPageContext>(() => {
     const topFactors = personalizedRiskFactors.map((factor) => factor.name);
     // Used for data-aware starter questions in the chatbot ("How can I manage …, my #2 risk driver?").
     const modifiableFactors = personalizedRiskFactors.filter((factor) => factor.type === "Modifiable").map((factor) => factor.name);
@@ -643,6 +643,12 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
     reminders,
     simulatorSummary,
   ]);
+
+  const chatbotPageContext = useMemo<ChatbotPageContext>(() => ({
+    ...pageChatbotContext,
+    // On every page: what-if follow-ups are tied to this assessment (a retake starts them fresh).
+    latest_assessment_id: latestAssessmentId ?? assessmentHistory[0]?.assessment_id ?? null,
+  }), [pageChatbotContext, latestAssessmentId, assessmentHistory]);
 
   useEffect(() => {
     if (!userId) {
@@ -790,6 +796,8 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
     } else if (action === "new_reminder") {
       setOpenReminderForm(true);
       changePage("reminders");
+    } else if (action === "open_risk_explorer") {
+      changePage("risk");
     } else {
       changePage("action");
     }

@@ -1,54 +1,13 @@
 import { useState } from "react";
 import { ArrowRight, ChevronDown, Loader2, Target } from "lucide-react";
+import { RiskPill, describeChange, formatPercent, naturalFrequency } from "../../risk-display";
 import type { RiskLevel, SimulationResult, SimulationWarning } from "../simulatorApi";
 import { WarningItem } from "./SafetyPanel";
-
-export const RISK_PILL: Record<RiskLevel, { label: string; className: string }> = {
-  low: { label: "Low", className: "border-emerald-200 bg-emerald-50 text-emerald-800" },
-  moderate: { label: "Moderate", className: "border-amber-200 bg-amber-50 text-amber-900" },
-  high: { label: "High", className: "border-red-200 bg-red-50 text-red-800" },
-};
 
 const DOCTOR_LABELS: Record<string, string> = {
   glucose: "blood sugar",
   blood_pressure: "stage 2 blood pressure",
 };
-
-/** Whole percent, as on the Risk Explorer (the card is a rough guide; decimals would suggest false precision). */
-export function formatPercent(value: number) {
-  return value < 0.5 ? "<1%" : `${Math.round(value)}%`;
-}
-
-/** "About 15 out of 100 people" for lower-numeracy readers; below 0.5% says fewer than 1. */
-export function naturalFrequency(percentage: number) {
-  const people = Math.round(percentage);
-  return percentage < 0.5 ? "Fewer than 1 out of 100 people" : `About ${people} out of 100 people`;
-}
-
-/**
- * The change between two estimates in whole percentage points, worked out from the rounded figures shown
- * on the page so the numbers always add up (e.g. 85% -> 30% is "55 percentage points lower"). A real change
- * smaller than one point says "Less than 1 percentage point".
- */
-export function describeChange(fromPercentage: number, toPercentage: number) {
-  const whole = Math.round(toPercentage) - Math.round(fromPercentage);
-  const exact = toPercentage - fromPercentage;
-  if (Math.abs(exact) < 0.05) return { text: "No change on this score", direction: 0 as const };
-  const direction = exact < 0 ? (-1 as const) : (1 as const);
-  const word = direction < 0 ? "lower" : "higher";
-  if (whole === 0) return { text: `Less than 1 percentage point ${word}`, direction };
-  const size = Math.abs(whole);
-  return { text: `${size} percentage ${size === 1 ? "point" : "points"} ${word}`, direction };
-}
-
-export function RiskPill({ level }: { level: RiskLevel }) {
-  const pill = RISK_PILL[level];
-  return (
-    <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${pill.className}`}>
-      {pill.label} risk
-    </span>
-  );
-}
 
 /**
  * Sticky summary: current vs simulated 10-year chance of a heart attack or stroke, the change in

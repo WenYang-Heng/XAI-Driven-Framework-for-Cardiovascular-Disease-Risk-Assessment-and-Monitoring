@@ -1,5 +1,5 @@
 import type { Category, ScenarioInputs, SimulationChange } from "../simulatorApi";
-import { describeChange } from "./RiskHero";
+import { describeChange } from "../../risk-display";
 
 const CATEGORY_WORDS: Record<Category, string> = {
   normal: "normal",
