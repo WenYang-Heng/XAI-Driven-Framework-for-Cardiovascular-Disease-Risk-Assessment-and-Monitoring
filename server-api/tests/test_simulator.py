@@ -216,3 +216,75 @@ def test_unscored_habits_count_towards_many_changes():
     body = simulate({"weight": 70, "total_cholesterol": 210}, scenario).json()
     assert len(body["changes"]) == 2 and len(body["unscored_changes"]) == 2
     assert "many_changes" in {w["code"] for w in body["safety_warnings"]}
+
+
+# --- category inputs ---
+
+
+def test_cholesterol_category_step_below_the_cut_off_removes_its_points():
+    category = {"cholesterol_input_type": "category", "total_cholesterol": None}
+    body = simulate({**category, "cholesterol_category": "above_normal"}, {**category, "cholesterol_category": "normal"}).json()
+    change = body["changes"][0]
+    assert change["lever"] == "cholesterol" and change["points_removed"] == 2
+    assert change["small_crossing"] is False  # categories are never small crossings
+
+
+def test_cholesterol_category_step_that_stays_above_the_cut_off_changes_nothing():
+    category = {"cholesterol_input_type": "category", "total_cholesterol": None}
+    body = simulate({**category, "cholesterol_category": "well_above_normal"}, {**category, "cholesterol_category": "above_normal"}).json()
+    assert body["changes"][0]["points_removed"] == 0
+    assert body["delta_pp"] == 0
+
+
+def test_bp_category_is_never_counted_as_100_plus_or_missing():
+    category = {"bp_input_type": "category", "systolic_bp": None, "diastolic_bp": None}
+    body = simulate({**category, "bp_category": "well_above_normal"}, {**category, "bp_category": "normal"}).json()
+    assert "diastolic_bp" not in body["missing_inputs"]
+    assert body["changes"][0]["points_removed"] == 0
+    assert not next(line for line in body["card_lines"] if line["field"] == "diaBP")["baseline_applies"]
+
+
+def test_weight_category_is_used_without_a_height():
+    no_height = {"height_cm": None, "weight": None}
+    body = simulate({**no_height, "weight_category": "overweight"}, {**no_height, "weight_category": "healthy"}).json()
+    assert body["changes"][0]["lever"] == "weight" and body["changes"][0]["points_removed"] == 2
+    assert "bmi" not in body["missing_inputs"]
+
+
+def test_blood_sugar_out_of_the_diabetes_range_removes_its_points():
+    body = simulate({"glucose_category": "well_above_normal"}, {"glucose_category": "above_normal"}).json()
+    assert body["changes"][0]["points_removed"] == 5
+    assert body["best_achievable"]["with_your_doctor"] == []  # not diagnosed
+
+
+def test_diagnosed_diabetes_keeps_the_blood_sugar_line_and_needs_a_doctor():
+    diabetes = {"diabetes_history": "yes", "glucose_category": "well_above_normal"}
+    body = simulate(diabetes, {**diabetes, "glucose_category": "normal"}).json()
+    assert body["changes"][0]["points_removed"] == 0  # the diagnosis keeps the line on
+    assert body["best_achievable"]["with_your_doctor"] == ["glucose"]
+    assert body["best_achievable"]["total_points"] == body["baseline"]["total_points"] - 5
+
+
+# --- same number as the Risk Explorer ---
+
+
+@pytest.mark.parametrize(
+    "intake",
+    [
+        {},
+        {"smoking_status": "yes", "cigarettes_per_day": "under_10", "diagnosed_hypertension": "yes"},
+        {"cholesterol_input_type": "category", "total_cholesterol": None, "cholesterol_category": "well_above_normal"},
+        {"bp_input_type": "category", "systolic_bp": None, "diastolic_bp": None, "bp_category": "above_normal"},
+        {"bp_input_type": "unknown", "systolic_bp": None, "diastolic_bp": None, "height_cm": None, "weight": None},
+        {"diabetes_history": "yes", "glucose_category": "unknown", "weight_category": "obese", "height_cm": None, "weight": None},
+    ],
+)
+def test_simulator_baseline_uses_the_same_card_inputs_as_the_assessment(fake_server_ml, intake):
+    from app.models import PatientAssessmentRequest
+    from app.services import score_card
+
+    body = simulate(intake, intake).json()
+    expected, missing = score_card.card_inputs(PatientAssessmentRequest(**{**BASE, **intake}))
+    assert fake_server_ml[0]["baseline"] == expected
+    assert body["baseline_risk"] == card(expected)["risk"]
+    assert body["missing_inputs"] == missing

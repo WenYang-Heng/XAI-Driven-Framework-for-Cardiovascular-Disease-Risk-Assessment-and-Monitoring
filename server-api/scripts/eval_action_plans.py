@@ -21,6 +21,8 @@ Only counts, codes and rule names are printed or written; no patient inputs or A
 import argparse
 import asyncio
 import csv
+import json
+import math
 import os
 import sys
 from collections import Counter
@@ -112,15 +114,59 @@ HIGH_SHAP = [shap("ap_hi", "Blood Pressure", 0.35), shap("cholesterol", "Cholest
 SMOKER_SHAP = [shap("smoke", "Smoking status", 0.5), shap("age_years", "Age", 0.3)]
 MISSING_SHAP = [shap("smoke", "Smoking status", 0.4), shap("bmi", "Weight category / BMI", 0.3)]
 CHOLESTEROL_SHAP = [shap("cholesterol", "Cholesterol", 0.5), shap("age_years", "Age", 0.2)]
-# The FasterRisk score card's explanation (plan factors its lines raised, heaviest first; age is skipped).
-SCORE_CARD_EXPLANATION = {
-    "xai": {"method": "SCORE_CARD"},
-    "score_card": {"factors": [
-        {"key": "age", "label": "Age", "applies": True, "weight": 4},
-        {"key": "blood_pressure", "label": "Systolic blood pressure", "applies": True, "weight": 3},
-        {"key": "smoking", "label": "Current smoker", "applies": True, "weight": 2},
-    ]},
-}
+# The 8-rule patient score card (server-ml/app/score_cards/framingham.json), read here so score-card cases are scored
+# offline by the same lines, intercept and multiplier as server-ml, then explained by server-api's own score_card.py.
+CARD_FILE = ROOT.parent / "server-ml" / "app" / "score_cards" / "framingham.json"
+CARD_BANDS = {"moderate": 0.10, "high": 0.20}
+
+
+def card_intake(inputs: dict[str, Any]) -> dict[str, Any]:
+    """A full intake (PatientAssessmentRequest fields) from a case's partial inputs."""
+    intake = {
+        "user_id": EVAL_USER, "age": 55, "sex": "male", "diagnosed_hypertension": "no", "diabetes_history": "no",
+        "glucose_category": "normal", "activity_level": "medium", "alcohol_intake": "no", **inputs,
+    }
+    intake.setdefault("bp_input_type", "exact" if intake.get("systolic_bp") is not None else "unknown")
+    if intake.get("total_cholesterol") is not None:
+        intake.setdefault("cholesterol_input_type", "exact")
+    elif intake.get("cholesterol_category"):
+        intake.setdefault("cholesterol_input_type", "category")
+    else:
+        intake.setdefault("cholesterol_input_type", "unknown")
+    if intake.get("smoking_status") == "yes":
+        intake.setdefault("cigarettes_per_day", "10_or_more")
+    return intake
+
+
+def card_scored(inputs: dict[str, Any]) -> dict[str, Any]:
+    """Risk, band, missing inputs and explanation of an intake scored by the 8-rule card (no server-ml call)."""
+    from app.models import PatientAssessmentRequest
+    from app.services import score_card
+
+    card = json.loads(CARD_FILE.read_text(encoding="utf-8"))
+    request = PatientAssessmentRequest(**card_intake(inputs))
+    payload, missing = score_card.card_inputs(request)
+
+    def risk(points: int) -> float:
+        return round(1 / (1 + math.exp(-(card["intercept"] + points) / card["multiplier"])), 4)
+
+    hits = [(line, float(payload[line["field"]]) >= line["threshold"]) for line in card["items"]]
+    total = sum(line["points"] for line, hit in hits if hit)
+    level = "high" if risk(total) >= CARD_BANDS["high"] else "moderate" if risk(total) >= CARD_BANDS["moderate"] else "low"
+    result = {
+        "total_points": total, "risk": risk(total), "risk_level": level,
+        "breakdown": [
+            {**line, "applies": hit, "risk_if_not_applied": risk(total - line["points"]) if hit else None}
+            for line, hit in hits
+        ],
+    }
+    prediction = score_card.build_prediction(request, result, missing)
+    return {
+        "risk_score": prediction.risk_score, "risk_category": prediction.risk_level,
+        "missing_inputs": list(prediction.missing_inputs), "explanation": prediction.explanation,
+        "inputs": request.model_dump(exclude={"user_id"}),
+    }
+
 
 # A doctor's locked item carried over from the previous plan (doctor_locked_item case).
 LOCKED_TITLE = "Saturday morning BP check"
@@ -177,6 +223,8 @@ class Case:
     missing_inputs: list[str] = field(default_factory=list)
     explanation: dict[str, Any] | None = None
     seed_locked_item: bool = False
+    # Set for score-card cases: the card's own risk (other cases use a fixed risk per category).
+    risk_score: float | None = None
 
     def preferences(self) -> dict[str, Any]:
         return {**BASE_PREFS, "screening": dict(NO_SCREENING), **self.prefs}
@@ -187,12 +235,21 @@ class Case:
             explanation = {"xai": {"method": "SHAP", "top_factors": self.top_factors}}
         return {
             "assessment_id": assessment_id,
-            "risk_score": {"low": 0.12, "moderate": 0.45, "high": 0.78}[self.risk_category],
+            "risk_score": self.risk_score if self.risk_score is not None else {"low": 0.12, "moderate": 0.45, "high": 0.78}[self.risk_category],
             "risk_category": self.risk_category,
             "confidence_level": "high",
             "missing_inputs": list(self.missing_inputs),
             "explanation": explanation,
         }
+
+
+def card_case(name: str, inputs: dict[str, Any], prefs: dict[str, Any] | None = None, **rules: Any) -> Case:
+    """A case whose assessment is scored and explained by the 8-rule card, like a real patient assessment."""
+    scored = card_scored(inputs)
+    return Case(
+        name, scored["risk_category"], scored["inputs"], [], prefs or {},
+        missing_inputs=scored["missing_inputs"], explanation=scored["explanation"], risk_score=scored["risk_score"], **rules,
+    )
 
 
 def cases() -> list[Case]:
@@ -263,8 +320,18 @@ def cases() -> list[Case]:
         Case("safety_answer_acknowledged", "moderate", MODERATE_INPUT, MODERATE_SHAP, {"screening": {**NO_SCREENING, "chest_pain": True}},
              directive={"acknowledged_safety_flags": ["chest_pain"]},
              must=[HasFactor("any", "exercise")], must_not=[HasFactor("activity_safety")]),
-        Case("score_card_assessment", "moderate", MODERATE_INPUT, [], explanation=SCORE_CARD_EXPLANATION,
-             must=[HasFactor("blood_pressure"), HasFactor("smoking", "habits")]),
+        card_case("score_card_assessment", MODERATE_INPUT,
+                  must=[HasFactor("blood_pressure"), HasFactor("smoking", "habits"), HasFactor("weight")]),
+        # ---- 8-rule card lines (stage 3) ----
+        card_case("card_stage2_diastolic", {**LOW_INPUT, "systolic_bp": 150, "diastolic_bp": 104},
+                  must=[HasFactor("blood_pressure", "habits")]),
+        card_case("card_cholesterol_and_weight", {**LOW_INPUT, "total_cholesterol": 240, "weight": 80},
+                  must=[HasFactor("cholesterol", "diet"), HasFactor("weight")]),
+        card_case("card_light_smoker", {**SMOKER_LOW_INPUT, "cigarettes_per_day": "under_10"},
+                  must=[HasFactor("smoking", "habits")], must_not=[HasFactor("high_risk")]),
+        card_case("card_diabetes_and_diagnosed_hypertension",
+                  {**LOW_INPUT, "diabetes_history": "yes", "glucose_category": "well_above_normal", "diagnosed_hypertension": "yes"},
+                  must=[HasFactor("blood_pressure"), HasFactor("glucose")]),
     ]
     for case in found:
         case.must_not = [*case.must_not, *COMMON_MUST_NOT]
