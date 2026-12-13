@@ -1,10 +1,12 @@
 import { BookOpen, ChevronDown } from "lucide-react";
-import { Card } from "../../../../components/ui/Card";
-import { GUIDANCE, type GuidanceTopic } from "../targets";
+import { Card } from "../../../components/ui/Card";
+import type { AssessmentHistoryItem } from "../assessment-history/AssessmentHistoryPage";
+import { BMI_GOAL, GUIDANCE, bmiFor, bpTargetFor, type GuidanceTopic } from "./targets";
 
 /**
- * Layer 2: "How to reach your targets". Educational only: none of these change any number on the page.
- * Topics that match the patient's answers come first and are marked "For you".
+ * "How to reach your targets": habits the 8-rule score does not measure (moved from the retired simulator
+ * page). Educational only: none of these change any risk number. Topics that match the patient's latest
+ * answers come first and are marked "For you". Salt substitutes stay blocked (see targets.ts).
  */
 export function GuidanceCards({ relevant }: { relevant: Set<GuidanceTopic> }) {
   const items = GUIDANCE.filter((item) => item.topic !== "smoking" || relevant.has("smoking")).sort(
@@ -46,4 +48,30 @@ export function GuidanceCards({ relevant }: { relevant: Set<GuidanceTopic> }) {
       </div>
     </Card>
   );
+}
+
+const number = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : typeof value === "string" && value.trim() && Number.isFinite(Number(value)) ? Number(value) : null);
+
+/** Guidance topics that match the patient's latest assessment ("For you"). */
+export function relevantGuidance(item: AssessmentHistoryItem | null | undefined): Set<GuidanceTopic> {
+  const topics = new Set<GuidanceTopic>(["eating"]);
+  if (!item) return topics;
+  if (item.smoking_status === "yes") topics.add("smoking");
+  if (item.alcohol_intake === "yes") topics.add("alcohol");
+  if (item.activity_level === "low" || item.activity_level === "no") topics.add("activity");
+  const bmi = bmiFor(number(item.weight) ?? 0, number(item.height_cm));
+  if ((bmi !== null && bmi >= BMI_GOAL) || item.weight_category === "overweight" || item.weight_category === "obese") topics.add("weight");
+  const target = bpTargetFor(item.diabetes_history ?? "unsure");
+  const systolic = number(item.systolic_bp);
+  const diastolic = number(item.diastolic_bp);
+  if (
+    item.diagnosed_hypertension === "yes" ||
+    (systolic !== null && systolic >= target.systolic) ||
+    (diastolic !== null && diastolic >= target.diastolic) ||
+    item.bp_category === "above_normal" ||
+    item.bp_category === "well_above_normal"
+  ) {
+    topics.add("salt");
+  }
+  return topics;
 }

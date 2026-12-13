@@ -365,7 +365,7 @@ def test_cut_offs_match_the_score_card_file():
 
 
 def test_targets_match_the_frontend_copy():
-    source = (ROOT / "frontend" / "src" / "pages" / "patient" / "simulator" / "targets.ts").read_text(encoding="utf-8")
+    source = (ROOT / "frontend" / "src" / "pages" / "patient" / "action-plan" / "targets.ts").read_text(encoding="utf-8")
     assert f"BMI_GOAL = {patient_targets.BMI_GOAL:g}" in source
     for name, value in (("diastolic", 100), ("bmi", 25), ("cholesterol", 200)):
         assert re.search(rf"{name}: {value}\b", source)

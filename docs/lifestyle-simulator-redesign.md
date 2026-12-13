@@ -1,6 +1,6 @@
 # Lifestyle simulator redesign (stage 3)
 
-Status: Option A (strict dataset-only). Backend (checkpoints 1–3), UI (checkpoint 4) and tests/eval (checkpoint 5) done 2026-12-13; browser check passed (38/38); CPG `VERIFY` items and the report section outstanding. Requirements FR-06-01 to FR-06-06. Card evidence: `fasterrisk-card-size-comparison.md`.
+Status: Option A (strict dataset-only). Backend (checkpoints 1–3) and tests/eval (checkpoint 5) done and still in use. **The UI (checkpoint 4, the What-If Simulator page) is superseded** by what-if questions in the chatbot (`chatbot-what-if.md`, stage 3b) and was removed on 2026-12-13; the backend scoring engine (`simulator.py`, `simulation_safety.py`, `/api/patient-assessments/simulate`) is unchanged and now serves the chat and the Risk Explorer best achievable. CPG `VERIFY` items and the report section outstanding. Requirements FR-06-01 to FR-06-06. Card evidence: `fasterrisk-card-size-comparison.md`.
 
 ## Scope
 
@@ -39,7 +39,10 @@ Glucose: confirmed casual serum glucose (NHLBI BioLINCC Framingham Teaching Data
 - Every safety warning carries the factor key (already true for factor-specific warnings).
 - History: stored assessments record the scoring method. Old ones came from the old patient card (6 rules, 10-year CHD outcome; not the clinician's 6-rule card); label them or show them apart so the trend chart does not mix cards.
 
-## UI
+## UI (superseded)
+
+> Superseded 2026-12-13 by `chatbot-what-if.md`: the simulator page below was built (checkpoint 4, browser-checked) and then removed. What carried over: best achievable (Risk Explorer card and chat), "where to start" ranking, safety warnings, small-crossing notes and the high-band caveat (chat what-if card), Compare (in-chat Pin & Compare, up to 3), and the guidance cards with `targets.ts` (Action Plan, "How to reach your targets", still not scored; salt substitutes blocked; `VERIFY` on < 140/90 kept). The design below is kept as a record.
+
 
 - **Risk hero (sticky):** current vs simulated risk, band, change in percentage points, best achievable marker (sub-label "includes blood sugar and stage 2 BP targets reached with your doctor" where relevant); calibration caveat for the high band (the card over-predicts there: about 34% predicted vs 24% observed on the test set); educational disclaimer.
 - **Fixed factors:** sex, age 50+, diagnosed hypertension in a locked, muted summary. Copy: controlling blood pressure still lowers real-world risk even though the diagnosis line stays on the card.
@@ -96,14 +99,16 @@ Glucose type is no longer open (casual, see Card).
 
 ## Verification results (checkpoint 5, 2026-12-13)
 
+Requirement status as of the chat what-if (stage 3b). Numbering follows the user's brief (FR-06-02 = Compare); the earlier version of this table had Compare as FR-06-06 and safety warnings as FR-06-02. Check against the report before quoting.
+
 | Requirement | What it covers | Status |
 |---|---|---|
-| FR-06-01 | Interactive levers: only the 5 changeable card rules | Implemented, tested (server-api) |
-| FR-06-02 | Safety warnings tied to their factor | Implemented, tested |
-| FR-06-03 | "Where to start" ranking (points, then distance to cut-off, then fixed order) | Implemented, tested |
-| FR-06-04 | Current vs simulated risk, band, percentage points | Implemented; browser check passed |
-| FR-06-05 | Best achievable estimate, "with your doctor" | Implemented, tested; browser check passed |
-| FR-06-06 | Compare saved scenarios (browser only, up to 6) | Implemented; old saves re-mapped by `normaliseInputs` (checked offline) |
+| FR-06-01 | What-ifs on the 5 changeable card rules only | Chat parser + scenario builder (server-api), tested; browser-checked |
+| FR-06-02 | Compare scenarios | In-chat Pin & Compare (up to 3 pinned results, Now + A/B/C panel); browser-checked at 1440 and 375 px |
+| FR-06-03 | "Where to start" ranking (points, then distance to cut-off, then fixed order) | Simulator ranking, shown in the what-if card drawer; tested |
+| FR-06-04 | Current vs what-if risk, band, percentage points | What-if card (whole %, percentage points, natural frequency); tested; browser-checked |
+| FR-06-05 | Best achievable estimate, "with your doctor" | Chat card and Risk Explorer card; tested |
+| FR-06-06 | Safety warnings tied to their factor | Banner at the top of the what-if card; tested |
 
 - server-api `tests/test_simulator.py` (32): lever points, ties, small crossings (BMI, diastolic), category inputs (cholesterol, BP, weight without height, blood sugar with and without diagnosed diabetes), best achievable, fixed inputs, server-ml down/4xx/5xx, and simulator baseline = assessment card inputs for 6 intake shapes. History separation is in `tests/test_score_card.py`. server-api 774 passed, server-ml 36 passed.
 - Live check against a real server-ml: Risk Explorer (`/framingham/predict`) and simulator baseline (`/framingham/simulate`) gave the same risk and band on 9 intakes.

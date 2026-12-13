@@ -72,13 +72,13 @@
       "source_name": "CardioXAI app guide"
     },
     {
-      "id": "app_simulator",
+      "id": "app_what_if",
       "kind": "app_help",
-      "topic": "what_if_simulator",
-      "pages": ["what_if_simulator"],
-      "keywords": ["simulator", "what-if", "what if", "scenario", "projected", "projection", "different number", "why is it different"],
-      "content": "The What-If Simulator lets you try hypothetical changes, such as lower blood pressure or stopping smoking, and see how a risk model's estimate responds. It uses a different, more detailed model than the Risk Explorer, so its number can differ from your Risk Explorer estimate. Scenarios are illustrations, not predictions of what will happen.",
-      "safe_response_hint": "Stress that scenarios are hypothetical.",
+      "topic": "what_if_questions",
+      "pages": ["assessment_result", "action_plan", "unknown"],
+      "keywords": ["simulator", "what-if", "what if", "scenario", "projected", "projection", "best I could reach", "compare scenarios"],
+      "content": "You can ask the Virtual Care Navigator what-if questions, such as 'What if I quit smoking and lose 5 kg?'. It works out the change on your own risk score (the same one as the Risk Explorer) and shows a card with your estimate now and with the changes, the difference in percentage points, and the best you could reach. You can add or remove changes, pin up to three results and compare them. Habits the score does not measure, such as walking or salt, get guidance instead of a number. On the Risk Explorer, 'Ask what if' opens the chat with suggestions. Scenarios are estimates, not predictions of what will happen.",
+      "safe_response_hint": "Stress that scenarios are hypothetical estimates from the patient's own score.",
       "source_name": "CardioXAI app guide"
     },
     {

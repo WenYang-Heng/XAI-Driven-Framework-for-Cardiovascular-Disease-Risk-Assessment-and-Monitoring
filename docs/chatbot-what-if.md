@@ -1,6 +1,6 @@
 # Chatbot what-if (replaces the What-If Simulator page)
 
-Status: proposed 2026-12-13, not started. Replaces the standalone simulator page from `lifestyle-simulator-redesign.md`; the scoring backend stays.
+Status: phases 1–4 done 2026-12-13 (parser, chatbot wiring, chat UI, simulator page removed); phase 5 (evaluation) next. Replaces the standalone simulator page from `lifestyle-simulator-redesign.md`; the scoring backend stays unchanged.
 
 ## Why
 
@@ -121,7 +121,7 @@ Rules added to the system prompt: quote only numbers from the block; no relative
 
 ## Requirements
 
-FR-06 is rewritten as "what-if questions in the virtual assistant, scored by the patient's risk score": FR-06-01 changeable rules only, FR-06-02 safety warnings, FR-06-03 where to start, FR-06-04 current vs what-if estimate in percentage points, FR-06-05 best achievable, FR-06-06 follow-up what-ifs (replaces Compare).
+FR-06 is rewritten as "what-if questions in the virtual assistant, scored by the patient's risk score": FR-06-01 changeable rules only, FR-06-02 Compare as in-chat Pin & Compare (up to 3), FR-06-03 where to start, FR-06-04 current vs what-if estimate in percentage points, FR-06-05 best achievable (chat and Risk Explorer), FR-06-06 safety warnings. Status table: `lifestyle-simulator-redesign.md` (numbering to check against the report).
 
 ## Open questions
 

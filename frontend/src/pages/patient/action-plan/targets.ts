@@ -1,9 +1,9 @@
 /**
- * Clinical goals and score-card cut-offs for the simulator tracks (design: docs/lifestyle-simulator-redesign.md).
+ * Clinical goals, score-card cut-offs and "How to reach your targets" guidance for patient pages.
+ * Server copy: server-api/app/services/patient_targets.py (a test keeps the two in step).
  *
- * Each track shows two marks: the clinical goal (what the patient aims for) and the card cut-off
- * (the "milestone" where a line of the 8-rule score switches off). They are different on purpose:
- * the card only knows a few cut-offs, but real risk falls gradually towards the goal.
+ * The clinical goal is what the patient aims for; the card cut-off is the "score milestone" where a line of
+ * the 8-rule score switches off. They differ on purpose: real risk falls gradually towards the goal.
  */
 
 /** Card cut-offs (server-ml `score_cards/framingham.json`, 8-rule patient card). */

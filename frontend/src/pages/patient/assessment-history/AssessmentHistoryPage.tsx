@@ -1,6 +1,7 @@
 import { ArrowRight } from "lucide-react";
 import { Button } from "../../../components/ui/Button";
 import { Card } from "../../../components/ui/Card";
+import { BestAchievableCard } from "../risk-explorer/BestAchievableCard";
 import { RiskScoreCard } from "../risk-explorer/RiskScoreCard";
 import { ScoreCardFactors } from "../risk-explorer/ScoreCardFactors";
 import { TopRiskFactors } from "../risk-explorer/TopRiskFactors";
@@ -77,6 +78,8 @@ export type XaiTopFactor = {
 };
 
 type AssessmentHistoryPageProps = {
+  /** Signed-in user, for the best achievable estimate (simulator endpoint). */
+  userId?: string;
   items: AssessmentHistoryItem[];
   selectedAssessmentId?: string | null;
   hasAssessment: boolean;
@@ -89,6 +92,7 @@ type AssessmentHistoryPageProps = {
 };
 
 export function AssessmentHistoryPage({
+  userId,
   items,
   selectedAssessmentId,
   hasAssessment,
@@ -160,6 +164,9 @@ export function AssessmentHistoryPage({
               <TopRiskFactors factors={riskFactors} />
             )}
           </div>
+
+          {/* Best achievable is only for results on the current 8-rule card (older cards have no simulator). */}
+          {scoreCard?.card_version && userId ? <BestAchievableCard assessment={current} userId={userId} /> : null}
 
           <CheckInHistory items={items} onView={onViewAssessment} onDelete={onDeleteAssessment} />
         </>

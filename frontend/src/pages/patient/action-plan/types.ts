@@ -1,3 +1,4 @@
+import type { AssessmentHistoryItem } from "../assessment-history/AssessmentHistoryPage";
 import type { LucideIcon } from "lucide-react";
 import type { ReminderRecord } from "../reminders/reminderApi";
 
@@ -9,6 +10,8 @@ export type ActionPlanPageProps = {
   onRemindersChanged?: () => void;
   /** Opens appointment booking, pre-filled with why the visit is needed and a suggested latest date. */
   onBookAppointment?: (request: { reason: string; suggestBefore: Date }) => void;
+  /** Latest assessment, to mark which "How to reach your targets" topics apply ("For you"). */
+  guidanceAssessment?: AssessmentHistoryItem | null;
 };
 
 /** A factor the model's SHAP explanation says raises this user's estimate (rank 1 = strongest). */

@@ -11,12 +11,6 @@ export function guidedQuestionsForContext(context: ChatbotPageContext, lastAssis
 
 function baseQuestionsForPage(page: string) {
   switch (page) {
-    case "what_if_simulator":
-      return [
-        "Why did my projected risk change?",
-        "Which change should I start with?",
-        "Is this scenario realistic for me?",
-      ];
     case "assessment_result":
       return [
         "What does my risk score mean?",
