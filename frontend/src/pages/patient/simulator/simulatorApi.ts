@@ -1,20 +1,29 @@
 import { API_BASE_URL } from "../../domain-expert/constants";
-import type { AssessmentHistoryItem, XaiTopFactor } from "../assessment-history/AssessmentHistoryPage";
+import type { AssessmentHistoryItem } from "../assessment-history/AssessmentHistoryPage";
 
 export type Category = "normal" | "above_normal" | "well_above_normal" | "unknown";
 export type ActivityLevel = "low" | "medium" | "high";
 export type RiskLevel = "low" | "moderate" | "high";
 
-/** The modifiable inputs the patient risk model actually uses. */
+export type WeightCategory = "healthy" | "overweight" | "obese" | "unsure";
+
+/**
+ * The inputs a scenario can change: only the 5 changeable lines of the 8-rule score card
+ * (smoking 10+ a day, diastolic BP 100+, BMI 25+, total cholesterol 200+, blood sugar 126+).
+ * Systolic BP is not on the card; it is kept for the BP target and the safety checks.
+ */
 export type ScenarioInputs = {
   systolicBp: number;
   diastolicBp: number;
+  /** Used when height is known (BMI from height + weight). */
   weightKg: number;
+  /** Used when height is unknown: the card then reads BMI from this category. */
+  weightCategory: WeightCategory;
+  /** Exact total cholesterol (mg/dL) when the assessment had one; otherwise null and `cholesterol` is used. */
+  cholesterolMgdl: number | null;
   cholesterol: Category;
   glucose: Category;
   smoking: boolean;
-  activityLevel: ActivityLevel;
-  alcohol: boolean;
 };
 
 /** Inputs that cannot change in a what-if scenario. */
@@ -34,13 +43,16 @@ export type FixedInputs = {
    */
   unknown: { systolic: boolean; diastolic: boolean; weight: boolean };
   bpCategory: "normal" | "above_normal" | "well_above_normal" | null;
-  weightCategory: "healthy" | "overweight" | "obese" | "unsure";
+  /** Habits the card does not use: sent unchanged (they are guidance only, never a control). */
+  activityLevel: "low" | "medium" | "high";
+  alcohol: boolean;
 };
 
 export type SimulationPoint = {
   risk_score: number;
   risk_percentage: number;
   risk_category: RiskLevel;
+  total_points?: number | null;
 };
 
 export type SimulationChange = {
@@ -50,6 +62,39 @@ export type SimulationChange = {
   to_value: string;
   risk_score_alone: number;
   risk_change_alone: number;
+  points_removed: number;
+  /** Where to start: 1 = first (most points removed; ties by distance to the cut-off, then a fixed order). */
+  rank: number;
+  small_crossing: boolean;
+};
+
+export type SimulationCrossing = {
+  lever: string;
+  field: string;
+  label: string;
+  threshold: number;
+  from_value: number;
+  to_value: number;
+};
+
+export type SimulationBest = {
+  risk_score: number;
+  risk_percentage: number;
+  risk_category: RiskLevel;
+  total_points: number;
+  /** Factors only reachable with a doctor: "blood_pressure" (diastolic 100+), "glucose" (diagnosed diabetes). */
+  with_your_doctor: string[];
+};
+
+export type SimulationCardLine = {
+  factor: string;
+  field: string;
+  label: string;
+  threshold: number;
+  points: number;
+  modifiable: boolean;
+  baseline_applies: boolean;
+  scenario_applies: boolean;
 };
 
 export type SimulationPathwayStep = {
@@ -58,12 +103,6 @@ export type SimulationPathwayStep = {
   risk_score: number;
   risk_percentage: number;
   risk_change: number;
-};
-
-export type SimulationContribution = {
-  label: string;
-  baseline: number;
-  scenario: number;
 };
 
 export type SimulationWarning = {
@@ -75,19 +114,25 @@ export type SimulationWarning = {
 };
 
 export type SimulationResult = {
-  prediction_source: "ml_model" | "screening_fallback";
-  fallback_reason?: string | null;
+  prediction_source: "score_card";
+  card_version: string | null;
   baseline: SimulationPoint;
   scenario: SimulationPoint;
   risk_change: number;
+  baseline_risk: number;
+  scenario_risk: number;
+  best_achievable_risk: number;
+  best_achievable: SimulationBest;
+  delta_pp: number;
+  small_crossing: boolean;
+  small_crossings: SimulationCrossing[];
+  card_lines: SimulationCardLine[];
+  unscored_changes: string[];
   changes: SimulationChange[];
   pathway: SimulationPathwayStep[];
-  contributions: SimulationContribution[];
-  contribution_method: string | null;
   risk_thresholds: { moderate?: number; high?: number };
   model_name: string | null;
   safety_warnings: SimulationWarning[];
-  scenario_top_factors: XaiTopFactor[];
   confidence_level: "low" | "medium" | "high";
   missing_inputs: string[];
   disclaimer: string;
@@ -135,7 +180,7 @@ export function inputsFromAssessment(item: AssessmentHistoryItem, userId: string
     125;
   // Same estimate server-api uses when diastolic is missing.
   const diastolic = numberOrNull(item.diastolic_bp) ?? Math.round(Math.max(40, Math.min(140, systolic * 0.65)));
-  const activity = item.activity_level === "low" || item.activity_level === "medium" || item.activity_level === "high"
+  const activityLevel = item.activity_level === "low" || item.activity_level === "medium" || item.activity_level === "high"
     ? item.activity_level
     : item.activity_level === "no"
       ? "low"
@@ -143,6 +188,7 @@ export function inputsFromAssessment(item: AssessmentHistoryItem, userId: string
 
   const bpCategory = item.bp_category;
   const weightCategory = item.weight_category;
+  const exactCholesterol = item.cholesterol_input_type === "exact" ? numberOrNull(item.total_cholesterol) : null;
   const fixed: FixedInputs = {
     userId,
     age: Number(item.age ?? 45),
@@ -158,21 +204,43 @@ export function inputsFromAssessment(item: AssessmentHistoryItem, userId: string
     },
     bpCategory:
       bpCategory === "normal" || bpCategory === "above_normal" || bpCategory === "well_above_normal" ? bpCategory : null,
-    weightCategory:
-      weightCategory === "healthy" || weightCategory === "overweight" || weightCategory === "obese" ? weightCategory : "unsure",
+    activityLevel,
+    alcohol: item.alcohol_intake === "yes",
   };
   const inputs: ScenarioInputs = {
     systolicBp: Math.round(systolic),
     diastolicBp: Math.round(diastolic),
     weightKg: Math.round(numberOrNull(item.weight) ?? 70),
+    weightCategory:
+      weightCategory === "healthy" || weightCategory === "overweight" || weightCategory === "obese" ? weightCategory : "unsure",
+    cholesterolMgdl: exactCholesterol === null ? null : Math.round(exactCholesterol),
     cholesterol: cholesterolCategory(item),
     glucose: glucoseCategory(item),
     smoking: item.smoking_status === "yes",
-    activityLevel: activity,
-    alcohol: item.alcohol_intake === "yes",
   };
   return { fixed, inputs, hasWeight: numberOrNull(item.weight) !== null };
 }
+
+/**
+ * A saved scenario on the current baseline. Older saves (before the 8-rule card) carry activity and
+ * alcohol and lack the newer fields: only the fields a scenario can still change are taken over.
+ */
+export function normaliseInputs(saved: Partial<ScenarioInputs> | null | undefined, baseline: ScenarioInputs): ScenarioInputs {
+  const next = { ...baseline };
+  if (!saved || typeof saved !== "object") return next;
+  if (typeof saved.systolicBp === "number") next.systolicBp = saved.systolicBp;
+  if (typeof saved.diastolicBp === "number") next.diastolicBp = saved.diastolicBp;
+  if (typeof saved.weightKg === "number") next.weightKg = saved.weightKg;
+  if (saved.weightCategory && WEIGHT_CATEGORIES.includes(saved.weightCategory)) next.weightCategory = saved.weightCategory;
+  if (typeof saved.cholesterolMgdl === "number" && baseline.cholesterolMgdl !== null) next.cholesterolMgdl = saved.cholesterolMgdl;
+  if (saved.cholesterol && asCategory(saved.cholesterol)) next.cholesterol = saved.cholesterol;
+  if (saved.glucose && asCategory(saved.glucose)) next.glucose = saved.glucose;
+  // Smoking can only be stopped, never started.
+  if (typeof saved.smoking === "boolean") next.smoking = baseline.smoking && saved.smoking;
+  return next;
+}
+
+const WEIGHT_CATEGORIES: WeightCategory[] = ["healthy", "overweight", "obese", "unsure"];
 
 function numberOrNull(value: unknown): number | null {
   const number = typeof value === "string" ? Number(value) : value;
@@ -183,8 +251,11 @@ function numberOrNull(value: unknown): number | null {
 function toPayload(fixed: FixedInputs, inputs: ScenarioInputs, start: ScenarioInputs) {
   const systolicUnknown = fixed.unknown.systolic && inputs.systolicBp === start.systolicBp;
   const diastolicUnknown = fixed.unknown.diastolic && inputs.diastolicBp === start.diastolicBp;
-  const weightUnknown = fixed.unknown.weight && inputs.weightKg === start.weightKg;
   const bpUnknown = systolicUnknown && diastolicUnknown;
+  // Without a height the card reads BMI from the weight category, so the category is the control.
+  const usesWeightKg = fixed.heightCm !== null;
+  const weightUnknown = !usesWeightKg || (fixed.unknown.weight && inputs.weightKg === start.weightKg);
+  const exactCholesterol = inputs.cholesterolMgdl !== null;
 
   return {
     user_id: fixed.userId,
@@ -198,16 +269,16 @@ function toPayload(fixed: FixedInputs, inputs: ScenarioInputs, start: ScenarioIn
     bp_category: bpUnknown ? fixed.bpCategory : null,
     diagnosed_hypertension: fixed.diagnosedHypertension,
     cigarettes_per_day: inputs.smoking ? fixed.cigarettesPerDay : null,
-    cholesterol_input_type: inputs.cholesterol === "unknown" ? "unknown" : "category",
-    total_cholesterol: null,
-    cholesterol_category: inputs.cholesterol === "unknown" ? null : inputs.cholesterol,
+    cholesterol_input_type: exactCholesterol ? "exact" : inputs.cholesterol === "unknown" ? "unknown" : "category",
+    total_cholesterol: exactCholesterol ? inputs.cholesterolMgdl : null,
+    cholesterol_category: exactCholesterol || inputs.cholesterol === "unknown" ? null : inputs.cholesterol,
     glucose_category: inputs.glucose,
     diabetes_history: fixed.diabetesHistory,
     smoking_status: inputs.smoking ? "yes" : "no",
-    activity_level: inputs.activityLevel,
+    activity_level: fixed.activityLevel,
     weight: weightUnknown ? null : inputs.weightKg,
-    weight_category: weightUnknown ? fixed.weightCategory : "unsure",
-    alcohol_intake: inputs.alcohol ? "yes" : "no",
+    weight_category: weightUnknown ? inputs.weightCategory : "unsure",
+    alcohol_intake: fixed.alcohol ? "yes" : "no",
   };
 }
 

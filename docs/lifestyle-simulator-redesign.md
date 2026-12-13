@@ -1,6 +1,6 @@
 # Lifestyle simulator redesign (stage 3)
 
-Status: planned 2026-12-13 (Option A: strict dataset-only), not started. Requirements FR-06-01 to FR-06-06. Card evidence: `fasterrisk-card-size-comparison.md`.
+Status: Option A (strict dataset-only). Backend done (checkpoints 1–3); UI coded 2026-12-13 (checkpoint 4), browser check pending. Requirements FR-06-01 to FR-06-06. Card evidence: `fasterrisk-card-size-comparison.md`.
 
 ## Scope
 
