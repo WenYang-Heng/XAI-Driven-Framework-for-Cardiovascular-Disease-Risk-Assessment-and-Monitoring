@@ -324,12 +324,17 @@ def test_fixed_inputs_never_change():
 # --- chips ---
 
 
-def test_weight_chips_are_personalised():
-    chips = clarification_chips([Clarification("weight", "vague")], [], baseline())
-    labels = [chip.label for chip in chips]
-    assert labels[0] == "Lose 5 kg (to 77 kg)"
-    assert any(label.startswith("Reach BMI below 25 (") for label in labels)
-    assert any(label.startswith("Reach BMI below 23 (") for label in labels)
+def test_weight_chips_put_the_clinical_goal_first_and_label_the_score_milestone():
+    # 82 kg at 170 cm is BMI 28.4: both the goal (23) and the score milestone (25) apply.
+    labels = [chip.label for chip in clarification_chips([Clarification("weight", "vague")], [], baseline())]
+    assert labels == ["Goal: BMI below 23 (66.1 kg)", "Score milestone: BMI below 25 (71.9 kg)", "Lose 5 kg (to 77 kg)"]
+
+
+def test_between_23_and_25_only_the_clinical_goal_is_offered():
+    # 70 kg at 170 cm is BMI 24.2: already below the score milestone, still above the Malaysian goal.
+    labels = [chip.label for chip in clarification_chips([Clarification("weight", "vague")], [], baseline(weight=70))]
+    assert labels == ["Goal: BMI below 23 (66.1 kg)", "Lose 5 kg (to 65 kg)"]
+    assert not any("25" in label for label in labels)
 
 
 def test_every_chip_message_parses_cleanly():
