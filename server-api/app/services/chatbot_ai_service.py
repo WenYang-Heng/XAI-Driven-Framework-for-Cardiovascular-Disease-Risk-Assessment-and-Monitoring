@@ -27,12 +27,13 @@ def generate_ai_reply(
     conversation_history: list[ChatbotHistoryMessage],
     suggested_questions: list[str],
     retrieved_knowledge: list[dict[str, Any]] | None = None,
+    what_if_block: str | None = None,
 ) -> dict[str, Any]:
     client = _client(OPENAI_TIMEOUT_SECONDS)
     started_at = time.perf_counter()
     response = client.responses.create(
         model=chatbot_model(),
-        input=build_input_messages(message, page_context, conversation_history, suggested_questions, retrieved_knowledge),
+        input=build_input_messages(message, page_context, conversation_history, suggested_questions, retrieved_knowledge, what_if_block),
         max_output_tokens=MAX_OUTPUT_TOKENS,
     )
     latency_ms = int((time.perf_counter() - started_at) * 1000)
@@ -52,12 +53,13 @@ def stream_ai_reply(
     conversation_history: list[ChatbotHistoryMessage],
     suggested_questions: list[str],
     retrieved_knowledge: list[dict[str, Any]] | None = None,
+    what_if_block: str | None = None,
 ) -> Iterator[str]:
     """Yield the reply's text as the model writes it. Raises before the first piece if OpenAI is unavailable."""
     client = _client(STREAM_TIMEOUT_SECONDS)
     stream = client.responses.create(
         model=chatbot_model(),
-        input=build_input_messages(message, page_context, conversation_history, suggested_questions, retrieved_knowledge),
+        input=build_input_messages(message, page_context, conversation_history, suggested_questions, retrieved_knowledge, what_if_block),
         max_output_tokens=MAX_OUTPUT_TOKENS,
         stream=True,
     )
@@ -77,26 +79,25 @@ def build_input_messages(
     conversation_history: list[ChatbotHistoryMessage],
     suggested_questions: list[str],
     retrieved_knowledge: list[dict[str, Any]] | None = None,
+    what_if_block: str | None = None,
 ) -> list[dict[str, str]]:
+    context: dict[str, Any] = {
+        "page_context": page_context,
+        "trusted_knowledge": _format_knowledge(retrieved_knowledge or []),
+        "suggested_questions": suggested_questions,
+        "instruction": (
+            "Use the page context and trusted knowledge to answer the user's next message safely and simply. "
+            "Items with kind 'app_help' describe how this app works. Items with kind 'guideline' are "
+            "excerpts from clinical practice guidelines written for clinicians: restate them in plain "
+            "language and cite each one you rely on by its exact cite_as name in brackets."
+        ),
+    }
+    if what_if_block:
+        # Worked out by the app from the patient's own score before this call; the only numbers to quote.
+        context["what_if"] = what_if_block
     input_messages: list[dict[str, str]] = [
         {"role": "system", "content": _system_prompt()},
-        {
-            "role": "user",
-            "content": json.dumps(
-                {
-                    "page_context": page_context,
-                    "trusted_knowledge": _format_knowledge(retrieved_knowledge or []),
-                    "suggested_questions": suggested_questions,
-                    "instruction": (
-                        "Use the page context and trusted knowledge to answer the user's next message safely and simply. "
-                        "Items with kind 'app_help' describe how this app works. Items with kind 'guideline' are "
-                        "excerpts from clinical practice guidelines written for clinicians: restate them in plain "
-                        "language and cite each one you rely on by its exact cite_as name in brackets."
-                    ),
-                },
-                default=str,
-            ),
-        },
+        {"role": "user", "content": json.dumps(context, default=str)},
     ]
 
     for item in conversation_history[-6:]:
@@ -146,6 +147,16 @@ Safety rules:
 - If the user describes urgent symptoms such as chest pain, severe breathlessness, fainting or stroke signs, tell them to seek emergency care now (nearest emergency department or emergency services). Do not quote an emergency phone number.
 - Do not invent user data. If context is missing, say that you do not have enough information.
 - Do not claim that the estimate is exact.
+
+What-if questions:
+- When the context has a "what_if" block, the app has already worked out the estimate from the patient's own risk score. Quote only numbers that appear in that block; never calculate, estimate or round any other risk number.
+- Use absolute risk only: whole percentages and "percentage points". Never describe a change as a relative percentage (for example "40% lower risk" or "halves your risk").
+- Say "chance of a heart attack or stroke" and "estimate"; never "CHD", "ASCVD" or a diagnosis.
+- When a what-if card is shown, reply in 2-3 short sentences: what the change means and one practical next step. Do not list every number; the card shows them.
+- If the block lists a danger warning, do not present the scenario as a goal.
+- Habits listed as "not measured by this score" get guideline advice with citations and no number.
+- Salt substitutes are not recommended in this app; never suggest them.
+- If the block says the estimate is unavailable or the patient needs to take the assessment, say so briefly and give no number.
 
 Response style:
 - Use simple, warm language. Keep most replies under 120 words.

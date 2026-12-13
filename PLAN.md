@@ -74,7 +74,7 @@ Design: `docs/lifestyle-simulator-redesign.md` (FR-06-01 to FR-06-06).
 
 ### 3b. Chatbot what-if (replaces the simulator page; `docs/chatbot-what-if.md`)
 - [x] Phase 1: rule-based parser `chatbot_what_if.py` (intent gate, 5 levers, best achievable, unscored habits, cut-down → clarify, impossible requests, follow-up merging, client lever validation), scenario builder, personalised clarification chips; `patient_targets.py` mirrors `targets.ts` (parity test with the card file and the frontend). 100 tests; server-api 874 passed
-- [ ] Phase 2: chatbot wiring (optional auth, `what_if` in `/message` and `/stream`, prompt block, template fallback, score-based chips)
+- [x] Phase 2: chatbot wiring: optional sign-in (`optional_actor`: no token → normal chatbot, bad token → 401, auth outage → signed out); latest assessment loaded on the server (current card only); `simulate()` + safety warnings awaited in the async route before streaming (no `asyncio.run`); `what_if` card (whole %, percentage points, natural frequency, best achievable, `assessment_id`) and `what_if_turn` (status, chips, unscored, salt substitute) in `/message` and `/stream`; prompt block with number-quoting and 2-3 sentence rules, one AI call; template fallback; unscored-only turns skip the simulator. 24 endpoint tests + live check on uvicorn with real server-ml; server-api 900 passed, `test_chatbot.py` unchanged
 - [ ] Phase 3: chat UI (`WhatIfCard`, pin & compare, chips); pause for review before phase 4
 - [ ] Phase 4: remove the simulator page; best achievable on the Risk Explorer; guidance cards to the Action Plan
 - [ ] Phase 5: parser eval, chatbot eval re-run, browser check
@@ -155,6 +155,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - Supabase was paused; restarted and fully migrated 2026-12-12 (plus `016_reminder_timezone.sql` later that day). There is no migration history table: migrations are applied by hand, so check the live schema before applying new ones.
 - Risk Explorer and simulator share the 8-rule card. Unentered diastolic/weight show "Not entered" and are sent as unknown until the patient moves the slider. Clinician (6 rules) and patient (8 rules) estimates differ by design. With server-ml down, assessments and the simulator return 503 (no fallback); the simulator shows the API message.
 - Simulator BP goal uses the general < 140/90 target (marked VERIFY in `simulator/targets.ts`); age 80+ < 150/90 not used until verified in the CPG PDF.
+- Chatbot what-ifs need the session token; the frontend does not send it yet (phase 3), so the running app answers what-if questions as before (no card). The general system prompt gained what-if rules: re-run the chatbot eval in phase 5.
 - Chatbot fallback (used only when OpenAI is unavailable) answered "How can I lower my blood pressure?" with text about the check-in questions; no sources shown.
 - Action plan "Tailor your plan" dialog looked clipped on the left at step 5 (1440px wide); not yet confirmed by hand.
 - Admin monitoring shows hard-coded demo numbers for ~10 s while the real data loads (labelled only "Loading"); should show a loading state instead of fake values.
@@ -170,7 +171,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 5. Stage 2: deploy the reminder email processor.
 6. Telegram reminders ("Connect Telegram" link, webhook Edge Function, `telegram` channel), if wanted.
 7. Stage 3 close-out: verify the CPG figures; write the report section.
-8. Chatbot what-if (stage 3b): phase 2 wiring next; it changes FR-06, so write the stage 3 report section after it.
+8. Chatbot what-if (stage 3b): phase 3 chat UI next (send the session token, render `what_if`/`what_if_turn`); pause for review before phase 4. It changes FR-06, so write the stage 3 report section after it.
 9. UI polish: patient Action Plan page simplified 2026-12-12 to a calm, minimal look: quiet status row (draft/review text, Safety-checked, ghost Edit preferences / New plan); one primary review button level with the title; "Tailored to" as inline text; doctor notes docked as an inset footer of the header card ("Review note from Dr. …", "Ongoing advice from your doctor"; hidden when there is no note); goal as one muted line (days · N of M done this week · Helps with); Swap/Remove in a ⋯ menu with confirmation; "Sources (N)" toggle; "Remind me to recheck"; lighter top bar. Checked with screenshots (1280px, 390px, clinician review screen) using fictional preview data; not yet seen with real data. Other pages not polished yet.
 
 ## Session log
@@ -199,3 +200,4 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-13 (later): Stage 3 checkpoint 5: 14 new simulator tests, live and frontend-payload parity checks with the Risk Explorer, action-plan eval moved onto the 8-rule card (31 cases, all rules met, no regressions). server-api 774 passed, server-ml 36 passed. Browser check, CPG checks and report section left.
 - 2026-12-13 (later): Stage 3 browser check with Playwright (38/38 after fixes); fixed track label overlap, rounding parity (whole %), mobile bar band, "At goal" on unsafe values, Risk Explorer outcome copy by card version, chart key-spread warning. Frontend type check, lint, build pass.
 - 2026-12-13 (later): Stage 3b phase 1: what-if parser, scenario builder and chips (100 tests, server-api 874 passed); committed. Browser-check fixes from earlier still uncommitted.
+- 2026-12-13 (later): Stage 3b phase 2: chatbot what-if wiring (optional auth, card and turn payloads, prompt block, fallback, chips); fixed a doctor note leaking from the best achievable into scenario replies; signed-out chat falls through to the normal chatbot. server-api 900 passed.
