@@ -4,15 +4,10 @@ import { Badge } from "../../../../components/ui/Badge";
 import { Button } from "../../../../components/ui/Button";
 import { Card } from "../../../../components/ui/Card";
 import type { SavedScenario } from "../savedScenarios";
-import { simulateScenario, type FixedInputs, type RiskLevel, type ScenarioInputs, type SimulationResult } from "../simulatorApi";
+import { normaliseInputs, simulateScenario, type FixedInputs, type ScenarioInputs, type SimulationResult } from "../simulatorApi";
+import { RiskPill, formatPercent } from "./RiskHero";
 import { RiskBand, thresholdsOf } from "./RiskVisuals";
 import { WarningItem } from "./SafetyPanel";
-
-const RISK_BADGE: Record<RiskLevel, { label: string; tone: "green" | "amber" | "red" }> = {
-  low: { label: "Low Risk", tone: "green" },
-  moderate: { label: "Moderate Risk", tone: "amber" },
-  high: { label: "High Risk", tone: "red" },
-};
 
 type Scored = { status: "loading" } | { status: "done"; result: SimulationResult } | { status: "error" };
 
@@ -43,7 +38,7 @@ export function CompareView({
     const controller = new AbortController();
     setScored(Object.fromEntries(scenarios.map((scenario) => [scenario.id, { status: "loading" } as Scored])));
     for (const scenario of scenarios) {
-      simulateScenario(fixed, baseline, scenario.inputs, controller.signal)
+      simulateScenario(fixed, baseline, normaliseInputs(scenario.inputs, baseline), controller.signal)
         .then((result) => setScored((current) => ({ ...current, [scenario.id]: { status: "done", result } })))
         .catch(() => {
           if (!controller.signal.aborted) setScored((current) => ({ ...current, [scenario.id]: { status: "error" } }));
@@ -61,7 +56,7 @@ export function CompareView({
         <h3 className="text-lg font-bold tracking-tight text-slate-950">No saved scenarios yet</h3>
         <p className="max-w-xl leading-7 text-slate-600">
           Build a scenario in Explore and choose <strong>Save scenario</strong>. Save a few different plans, such as
-          "blood pressure first" or "weight and activity", to compare them here.
+          "blood pressure first" or "weight and cholesterol", to compare them here.
         </p>
         <Button onClick={onGoExplore}>
           Go to Explore
@@ -113,18 +108,24 @@ export function CompareView({
                 <>
                   <div className="flex items-end justify-between gap-3">
                     <div>
-                      <p className="text-xs font-semibold text-slate-500">Now → projected</p>
+                      <p className="text-xs font-semibold text-slate-500">Now → with these changes</p>
                       <p className="text-2xl font-bold tracking-tight text-slate-950">
-                        {result.baseline.risk_percentage}% <span className="text-slate-400">→</span> {result.scenario.risk_percentage}%
+                        {formatPercent(result.baseline.risk_percentage)} <span className="text-slate-400">→</span>{" "}
+                        {formatPercent(result.scenario.risk_percentage)}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {Math.abs(result.delta_pp) < 0.05
+                          ? "No change on this score"
+                          : `${Math.abs(result.delta_pp)} percentage points ${result.delta_pp < 0 ? "lower" : "higher"}`}
                       </p>
                     </div>
-                    <Badge tone={RISK_BADGE[result.scenario.risk_category].tone}>{RISK_BADGE[result.scenario.risk_category].label}</Badge>
+                    <RiskPill level={result.scenario.risk_category} />
                   </div>
                   <RiskBand current={result.baseline.risk_percentage} projected={result.scenario.risk_percentage} thresholds={thresholdsOf(result)} />
                 </>
               ) : (
                 <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
-                  Could not re-score this scenario. When saved it was {scenario.snapshot.scenarioPercentage}%.
+                  Could not re-score this scenario. When saved it was {formatPercent(scenario.snapshot.scenarioPercentage)}.
                 </p>
               )}
 

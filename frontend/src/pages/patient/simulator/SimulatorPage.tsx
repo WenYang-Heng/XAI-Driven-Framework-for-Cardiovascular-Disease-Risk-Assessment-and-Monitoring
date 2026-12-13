@@ -1,47 +1,36 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import {
-  Activity,
-  Bookmark,
-  Check,
-  ChevronDown,
-  Cigarette,
-  ClipboardList,
-  Droplets,
-  HeartPulse,
-  Loader2,
-  RotateCcw,
-  Scale,
-  SlidersHorizontal,
-  Stethoscope,
-  Wine,
-} from "lucide-react";
-import type { LucideIcon } from "lucide-react";
-import { Badge } from "../../../components/ui/Badge";
+import { Bookmark, Check, ChevronDown, Cigarette, ClipboardList, Droplets, HeartPulse, Loader2, RotateCcw, Scale, Stethoscope } from "lucide-react";
 import { Button } from "../../../components/ui/Button";
 import { Card, CardHeader } from "../../../components/ui/Card";
 import type { AssessmentHistoryItem } from "../assessment-history/AssessmentHistoryPage";
-import { SCORE_CARD_METHOD } from "../risk-explorer/scoreCard";
 import { CompareView } from "./components/CompareView";
-import { Headline, ThingsToCheck, WhereToStart } from "./components/PlainView";
-import { RiskBand, RiskIconArray, thresholdsOf } from "./components/RiskVisuals";
-import { WarningItem } from "./components/SafetyPanel";
-import { ContributionChart, PathwayChart } from "./components/SimulatorCharts";
+import { ControlCard, Segmented, Track } from "./components/FactorControls";
+import { FixedFactors } from "./components/FixedFactors";
+import { GuidanceCards } from "./components/GuidanceCards";
+import { WhereToStart, actionPhrase } from "./components/PlainView";
+import { RiskHero, RiskPill, formatPercent } from "./components/RiskHero";
+import { RiskIconArray } from "./components/RiskVisuals";
+import { PathwayChart } from "./components/SimulatorCharts";
 import { MAX_SAVED_SCENARIOS, useSavedScenarios, type SavedScenario } from "./savedScenarios";
 import {
   inputsFromAssessment,
+  normaliseInputs,
   simulateScenario,
   type Category,
   type FixedInputs,
   type RiskLevel,
   type ScenarioInputs,
   type SimulationResult,
-  type SimulationWarning,
+  type WeightCategory,
 } from "./simulatorApi";
+import { BMI_GOAL, CARD_CUT_OFFS, bmiFor, bpTargetFor, weightForBmi, type GuidanceTopic } from "./targets";
 
 export type SimulatorSummary = {
   current_risk_percentage: number;
   projected_risk_percentage: number;
+  best_achievable_percentage: number;
+  /** Scenario minus current, in percentage points (absolute, never relative). */
   risk_change_points: number;
   current_category: RiskLevel;
   projected_category: RiskLevel;
@@ -77,23 +66,19 @@ const CATEGORY_LABELS: Record<Category, string> = {
   unknown: "Not sure",
 };
 
-const RISK_LABELS: Record<RiskLevel, { label: string; tone: "green" | "amber" | "red" }> = {
-  low: { label: "Low Risk", tone: "green" },
-  moderate: { label: "Moderate Risk", tone: "amber" },
-  high: { label: "High Risk", tone: "red" },
+const WEIGHT_LABELS: Record<WeightCategory, string> = {
+  healthy: "Healthy weight",
+  overweight: "Overweight",
+  obese: "Obese",
+  unsure: "Not sure",
 };
 
-// Slider limits match what the risk model accepts; warnings flag unsafe values inside them.
+// Slider limits stay inside what server-api accepts; safety warnings flag unsafe values inside them.
 const LIMITS = {
   systolic: { min: 80, max: 220 },
   diastolic: { min: 40, max: 130 },
   weight: { min: 30, max: 200 },
-};
-
-// Healthy ranges shown as a green band under the sliders (common adult reference values).
-const HEALTHY = {
-  systolic: { min: 90, max: 120 },
-  diastolic: { min: 60, max: 80 },
+  cholesterol: { min: 100, max: 400 },
 };
 
 const DEBOUNCE_MS = 350;
@@ -123,8 +108,8 @@ export function SimulatorPage({ assessment, userId, isLoading, onStartAssessment
           <div>
             <h3 className="text-lg font-bold tracking-tight text-slate-950">Complete a risk assessment first</h3>
             <p className="mt-2 max-w-xl leading-7 text-slate-600">
-              The simulator starts from your own saved health information, then lets you explore how changing
-              blood pressure, weight, smoking, activity and other factors may affect your estimated risk.
+              The simulator starts from your own saved health information, then lets you explore how changing blood pressure,
+              weight, cholesterol, blood sugar and smoking may affect your estimated risk.
             </p>
           </div>
           <Button onClick={onStartAssessment}>Start assessment</Button>
@@ -134,14 +119,7 @@ export function SimulatorPage({ assessment, userId, isLoading, onStartAssessment
   }
 
   // Keyed so the scenario resets whenever a different assessment becomes the baseline.
-  return (
-    <Simulator
-      key={assessment.assessment_id}
-      assessment={assessment}
-      userId={userId}
-      onSummaryChange={onSummaryChange}
-    />
-  );
+  return <Simulator key={assessment.assessment_id} assessment={assessment} userId={userId} onSummaryChange={onSummaryChange} />;
 }
 
 function Simulator({
@@ -153,10 +131,7 @@ function Simulator({
   userId: string;
   onSummaryChange?: (summary: SimulatorSummary | null) => void;
 }) {
-  const { fixed, inputs: baseline, hasWeight } = useMemo(
-    () => inputsFromAssessment(assessment, userId),
-    [assessment, userId],
-  );
+  const { fixed, inputs: baseline } = useMemo(() => inputsFromAssessment(assessment, userId), [assessment, userId]);
   const [tab, setTab] = useState<Tab>("explore");
   const [scenario, setScenario] = useState<ScenarioInputs>(baseline);
   const [result, setResult] = useState<SimulationResult | null>(null);
@@ -164,6 +139,8 @@ function Simulator({
   const [isScoring, setIsScoring] = useState(true);
   const [showDetails, setShowDetails] = useState(false);
   const saved = useSavedScenarios(userId);
+  const usesWeightKg = fixed.heightCm !== null;
+  const bpTarget = bpTargetFor(fixed.diabetesHistory);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -193,16 +170,17 @@ function Simulator({
     onSummaryChange?.({
       current_risk_percentage: result.baseline.risk_percentage,
       projected_risk_percentage: result.scenario.risk_percentage,
-      risk_change_points: toPoints(result.risk_change),
+      best_achievable_percentage: result.best_achievable.risk_percentage,
+      risk_change_points: result.delta_pp,
       current_category: result.baseline.risk_category,
       projected_category: result.scenario.risk_category,
       changes: result.changes.map((change) => ({
         change: change.label,
         from: change.from_value,
         to: change.to_value,
-        effect_alone_points: toPoints(change.risk_change_alone),
+        effect_alone_points: Math.round(change.risk_change_alone * 1000) / 10,
       })),
-      best_first_order: result.pathway.map((step) => step.label),
+      best_first_order: [...result.changes].sort((a, b) => a.rank - b.rank).map((change) => change.label),
       safety_warnings: result.safety_warnings
         .filter((warning) => warning.severity !== "info")
         .map((warning) => `${warning.title}: ${warning.message}`),
@@ -212,17 +190,12 @@ function Simulator({
 
   const update = <Key extends keyof ScenarioInputs>(key: Key, value: ScenarioInputs[Key]) =>
     setScenario((current) => ({ ...current, [key]: value }));
-
   const setSystolic = (value: number) =>
     setScenario((current) => ({ ...current, systolicBp: value, diastolicBp: Math.min(current.diastolicBp, value - 10) }));
   const setDiastolic = (value: number) =>
     setScenario((current) => ({ ...current, diastolicBp: value, systolicBp: Math.max(current.systolicBp, value + 10) }));
 
-  const presets = useMemo(() => buildPresets(baseline, fixed), [baseline, fixed]);
-  const [isFineTuneOpen, setIsFineTuneOpen] = useState(presets.length === 0);
-  const healthyWeight = fixed.heightCm
-    ? { min: Math.round(18.5 * (fixed.heightCm / 100) ** 2), max: Math.round(24.9 * (fixed.heightCm / 100) ** 2) }
-    : null;
+  const presets = useMemo(() => buildPresets(baseline, fixed, bpTarget), [baseline, fixed, bpTarget]);
   const isPresetActive = (preset: Preset) => {
     const applied = preset.apply(scenario);
     return (
@@ -236,19 +209,46 @@ function Simulator({
         ? { ...current, ...Object.fromEntries(preset.fields.map((field) => [field, baseline[field]])) }
         : preset.apply(current),
     );
-  const isChanged = <Key extends keyof ScenarioInputs>(key: Key) => scenario[key] !== baseline[key];
-  const hasChanges = (Object.keys(baseline) as (keyof ScenarioInputs)[]).some(isChanged);
-  const savedPercentage = Math.round(Number(assessment.risk_score ?? 0) * 1000) / 10;
+  const isChanged = (...keys: (keyof ScenarioInputs)[]) => keys.some((key) => scenario[key] !== baseline[key]);
+  const hasChanges = (Object.keys(baseline) as (keyof ScenarioInputs)[]).some((key) => isChanged(key));
+
   // Only show warnings once they match the inputs on screen (results are debounced).
   const warnings = result && !isScoring ? result.safety_warnings : [];
-  const leverWarnings = (lever: string) =>
-    warnings.filter((warning) => warning.lever === lever && warning.severity !== "info");
-  const isUnsafe = warnings.some((warning) => warning.severity === "danger");
+  const leverWarnings = (lever: string) => warnings.filter((warning) => warning.lever === lever && warning.severity !== "info");
+  const generalWarnings = warnings.filter((warning) => warning.lever === null && warning.severity !== "info");
+  const crossingsFor = (lever: string) => (result && !isScoring ? result.small_crossings.filter((crossing) => crossing.lever === lever) : []);
+  const lineStatus = (factor: string) => {
+    const line = result?.card_lines.find((item) => item.factor === factor && item.modifiable);
+    if (!line) return undefined;
+    return line.scenario_applies
+      ? { text: "Raising your score", tone: "raises" as const }
+      : { text: "Below the score's cut-off", tone: "clear" as const };
+  };
+
+  const baselineBmi = bmiFor(baseline.weightKg, fixed.heightCm);
+  const relevantGuidance = useMemo(() => {
+    const topics = new Set<GuidanceTopic>(["eating"]);
+    if (baseline.smoking) topics.add("smoking");
+    if (fixed.alcohol) topics.add("alcohol");
+    if (fixed.activityLevel === "low") topics.add("activity");
+    if ((baselineBmi !== null && baselineBmi >= BMI_GOAL) || baseline.weightCategory === "overweight" || baseline.weightCategory === "obese") {
+      topics.add("weight");
+    }
+    if (fixed.diagnosedHypertension === "yes" || baseline.systolicBp >= bpTarget.systolic || baseline.diastolicBp >= bpTarget.diastolic) {
+      topics.add("salt");
+    }
+    return topics;
+  }, [baseline, fixed, baselineBmi, bpTarget]);
 
   const loadScenario = (item: SavedScenario) => {
-    setScenario(item.inputs);
+    setScenario(normaliseInputs(item.inputs, baseline));
     setTab("explore");
   };
+
+  const diastolicUnknown = fixed.unknown.diastolic && scenario.diastolicBp === baseline.diastolicBp;
+  const systolicUnknown = fixed.unknown.systolic && scenario.systolicBp === baseline.systolicBp;
+  const weightUnknown = fixed.unknown.weight && scenario.weightKg === baseline.weightKg;
+  const diabetesDiagnosed = fixed.diabetesHistory === "yes";
 
   return (
     <section className="grid gap-6">
@@ -283,12 +283,11 @@ function Simulator({
         <>
           <div className="grid gap-6 pb-24 xl:grid-cols-[1.1fr_0.9fr] xl:pb-0">
             <div className="grid content-start gap-6">
+              {result ? <FixedFactors fixed={fixed} lines={result.card_lines} /> : null}
+
               {presets.length ? (
                 <Card className="grid gap-4 p-6">
-                  <CardHeader
-                    title="Start with a suggestion"
-                    subtitle="Tap one or more to add them to your scenario. Tap again to remove it."
-                  />
+                  <CardHeader title="Start with a suggestion" subtitle="Tap one or more to add them to your scenario. Tap again to remove it." />
                   <div className="grid gap-3 sm:grid-cols-2">
                     {presets.map((preset) => {
                       const active = isPresetActive(preset);
@@ -299,9 +298,7 @@ function Simulator({
                           aria-pressed={active}
                           onClick={() => togglePreset(preset)}
                           className={`rounded-[20px] border p-4 text-left transition ${
-                            active
-                              ? "border-cyan-500 bg-cyan-50 ring-2 ring-cyan-100"
-                              : "border-slate-200 bg-white hover:border-cyan-200 hover:bg-cyan-50"
+                            active ? "border-cyan-500 bg-cyan-50 ring-2 ring-cyan-100" : "border-slate-200 bg-white hover:border-cyan-200 hover:bg-cyan-50"
                           }`}
                         >
                           <span className="flex items-start justify-between gap-3">
@@ -323,165 +320,245 @@ function Simulator({
                 </Card>
               ) : null}
 
-              <Card className="p-6">
-                <button
-                  type="button"
-                  aria-expanded={isFineTuneOpen}
-                  onClick={() => setIsFineTuneOpen((open) => !open)}
-                  className="flex w-full items-center justify-between gap-3 text-left"
-                >
-                  <span className="flex items-center gap-3">
-                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-cyan-50 text-cyan-700">
-                      <SlidersHorizontal aria-hidden="true" className="h-5 w-5" />
-                    </span>
-                    <span>
-                      <span className="block text-lg font-bold tracking-tight text-slate-950">Fine-tune my own numbers</span>
-                      <span className="block text-sm text-slate-500">Set your own blood pressure, weight and habits.</span>
-                    </span>
-                  </span>
-                  <ChevronDown aria-hidden="true" className={`h-5 w-5 shrink-0 text-slate-500 transition ${isFineTuneOpen ? "rotate-180" : ""}`} />
-                </button>
+              <Card className="grid gap-4 p-6">
+                <CardHeader
+                  title="What you can change on this score"
+                  subtitle="Each track shows your clinical goal and the score's cut-off (the point where the estimate changes)."
+                />
 
-              {isFineTuneOpen ? (
-              <div className="mt-5 grid gap-5">
-              <ControlSection title="Health numbers">
                 <ControlCard
-                  icon={HeartPulse}
-                  label="Blood pressure"
-                  changed={isChanged("systolicBp") || isChanged("diastolicBp")}
-                  was={`${baseline.systolicBp}/${baseline.diastolicBp} mmHg`}
-                  warnings={leverWarnings("blood_pressure")}
+                  icon={Cigarette}
+                  label="Smoking"
+                  status={baseline.smoking ? lineStatus("smoking") : undefined}
+                  changed={isChanged("smoking")}
+                  was="smoking"
+                  warnings={leverWarnings("smoking")}
                 >
-                  <RangeRow label="Top number (systolic)" value={scenario.systolicBp} min={LIMITS.systolic.min} max={Math.max(LIMITS.systolic.max, baseline.systolicBp)} unit="mmHg" healthy={HEALTHY.systolic} onChange={setSystolic} />
-                  <RangeRow label="Bottom number (diastolic)" value={scenario.diastolicBp} min={LIMITS.diastolic.min} max={Math.max(LIMITS.diastolic.max, baseline.diastolicBp)} unit="mmHg" healthy={HEALTHY.diastolic} onChange={setDiastolic} />
-                  <small className="text-slate-500">The green band shows a healthy range for most adults, between 90/60 and 120/80.</small>
+                  {baseline.smoking ? (
+                    <>
+                      <Segmented
+                        label="Smoking"
+                        value={scenario.smoking ? "keep" : "quit"}
+                        options={[{ value: "quit", label: "Quit" }, { value: "keep", label: "Keep smoking" }]}
+                        onChange={(value) => update("smoking", value === "keep")}
+                      />
+                      {fixed.cigarettesPerDay !== "10_or_more" ? (
+                        <p className="text-xs leading-5 text-slate-500">
+                          This score only counts 10 or more cigarettes a day, so quitting may not change the number here. Quitting
+                          still lowers your real-world risk.
+                        </p>
+                      ) : null}
+                    </>
+                  ) : (
+                    <p className="text-sm text-slate-600">You do not smoke. Keep it that way.</p>
+                  )}
                 </ControlCard>
+
                 <ControlCard
                   icon={Scale}
                   label="Weight"
-                  changed={isChanged("weightKg")}
-                  was={`${baseline.weightKg} kg`}
+                  status={lineStatus("weight")}
+                  changed={isChanged("weightKg", "weightCategory")}
+                  was={usesWeightKg ? (fixed.unknown.weight ? "not entered" : `${baseline.weightKg} kg`) : WEIGHT_LABELS[baseline.weightCategory]}
                   warnings={leverWarnings("weight")}
+                  crossings={crossingsFor("weight")}
                 >
-                  <RangeRow
-                    label="Body weight"
-                    value={scenario.weightKg}
-                    min={Math.min(LIMITS.weight.min, baseline.weightKg)}
-                    max={Math.max(LIMITS.weight.max, baseline.weightKg)}
-                    unit="kg"
-                    healthy={healthyWeight ?? undefined}
-                    onChange={(value) => update("weightKg", value)}
+                  {usesWeightKg && fixed.heightCm ? (
+                    <>
+                      <Track
+                        label="Body weight"
+                        value={scenario.weightKg}
+                        min={Math.min(LIMITS.weight.min, baseline.weightKg)}
+                        max={Math.max(LIMITS.weight.max, baseline.weightKg)}
+                        unit="kg"
+                        goal={{ value: weightForBmi(BMI_GOAL, fixed.heightCm), label: `Goal: BMI ${BMI_GOAL}` }}
+                        milestone={{ value: weightForBmi(CARD_CUT_OFFS.bmi, fixed.heightCm), label: `Score milestone: BMI ${CARD_CUT_OFFS.bmi}` }}
+                        display={(value) =>
+                          weightUnknown ? "Not entered" : `${value} kg · BMI ${Math.round((bmiFor(value, fixed.heightCm) ?? 0) * 10) / 10}`
+                        }
+                        onChange={(value) => update("weightKg", value)}
+                      />
+                      <p className="text-xs leading-5 text-slate-500">
+                        Goal: BMI below {BMI_GOAL} (Malaysian target), about {weightForBmi(BMI_GOAL, fixed.heightCm)} kg at{" "}
+                        {fixed.heightCm} cm. The score itself only counts BMI {CARD_CUT_OFFS.bmi} or more. Weight changes BMI only here,
+                        not blood pressure.
+                      </p>
+                      {fixed.unknown.weight ? (
+                        <p className="text-xs leading-5 text-amber-700">
+                          No weight was saved with your assessment, so the score leaves it out until you move the slider.
+                        </p>
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      <Segmented
+                        label="Weight"
+                        value={scenario.weightCategory}
+                        options={weightOptions(baseline.weightCategory)}
+                        onChange={(value) => update("weightCategory", value)}
+                      />
+                      <p className="text-xs leading-5 text-slate-500">
+                        Your height was not saved, so weight is shown as a group. Add your height in a new assessment to use a slider.
+                      </p>
+                    </>
+                  )}
+                </ControlCard>
+
+                <ControlCard
+                  icon={HeartPulse}
+                  label="Blood pressure"
+                  status={lineStatus("blood_pressure")}
+                  changed={isChanged("systolicBp", "diastolicBp")}
+                  was={
+                    systolicUnknown && fixed.unknown.diastolic
+                      ? "not entered"
+                      : `${fixed.unknown.systolic ? "?" : baseline.systolicBp}/${fixed.unknown.diastolic ? "?" : baseline.diastolicBp} mmHg`
+                  }
+                  warnings={leverWarnings("blood_pressure")}
+                  crossings={crossingsFor("blood_pressure")}
+                >
+                  <Track
+                    label="Bottom number (diastolic)"
+                    value={scenario.diastolicBp}
+                    min={LIMITS.diastolic.min}
+                    max={Math.max(LIMITS.diastolic.max, baseline.diastolicBp)}
+                    unit="mmHg"
+                    goal={{ value: bpTarget.diastolic, label: `Goal: below ${bpTarget.diastolic}` }}
+                    milestone={{ value: CARD_CUT_OFFS.diastolic, label: `Score milestone: ${CARD_CUT_OFFS.diastolic}` }}
+                    display={(value) => (diastolicUnknown ? "Not entered" : `${value} mmHg`)}
+                    onChange={setDiastolic}
                   />
-                  {healthyWeight ? (
-                    <small className="text-slate-500">
-                      A healthy weight for your height ({fixed.heightCm} cm) is about {healthyWeight.min}–{healthyWeight.max} kg.
-                    </small>
+                  <Track
+                    label="Top number (systolic)"
+                    value={scenario.systolicBp}
+                    min={LIMITS.systolic.min}
+                    max={Math.max(LIMITS.systolic.max, baseline.systolicBp)}
+                    unit="mmHg"
+                    goal={{ value: bpTarget.systolic, label: `Goal: below ${bpTarget.systolic}` }}
+                    display={(value) => (systolicUnknown ? "Not entered" : `${value} mmHg`)}
+                    onChange={setSystolic}
+                  />
+                  <p className="text-xs leading-5 text-slate-500">
+                    Target {bpTarget.label} mmHg. {bpTarget.source} The score uses only the bottom number (100 or more counts);
+                    the top number is shown for your target and the safety checks.
+                  </p>
+                  {fixed.unknown.diastolic ? (
+                    <p className="text-xs leading-5 text-amber-700">
+                      No bottom number was saved, so the score counts it as below 100 until you move the slider.
+                    </p>
                   ) : null}
-                  {!hasWeight ? <small className="text-amber-700">No weight was saved with your assessment, so 70 kg is used as a starting point.</small> : null}
+                  {!fixed.unknown.diastolic && baseline.diastolicBp >= CARD_CUT_OFFS.diastolic ? (
+                    <p className="text-xs font-semibold leading-5 text-slate-700">
+                      A bottom number of 100 or more is stage 2 blood pressure: lowering it is done with your doctor, usually with treatment.
+                    </p>
+                  ) : null}
                 </ControlCard>
-                <ControlCard icon={Stethoscope} label="Cholesterol" changed={isChanged("cholesterol")} was={CATEGORY_LABELS[baseline.cholesterol]}>
-                  <Segmented value={scenario.cholesterol} options={categoryOptions(baseline.cholesterol)} onChange={(value) => update("cholesterol", value)} />
-                </ControlCard>
-                <ControlCard icon={Droplets} label="Blood sugar" changed={isChanged("glucose")} was={CATEGORY_LABELS[baseline.glucose]}>
-                  <Segmented value={scenario.glucose} options={categoryOptions(baseline.glucose)} onChange={(value) => update("glucose", value)} />
-                </ControlCard>
-              </ControlSection>
 
-              <ControlSection title="Daily habits">
-                <ControlCard icon={Cigarette} label="Smoking" changed={isChanged("smoking")} was={baseline.smoking ? "Smoker" : "Non-smoker"}>
-                  <Segmented
-                    value={scenario.smoking ? "yes" : "no"}
-                    options={[{ value: "no", label: "Non-smoker" }, { value: "yes", label: "Smoker" }]}
-                    onChange={(value) => update("smoking", value === "yes")}
-                  />
+                <ControlCard
+                  icon={Stethoscope}
+                  label="Cholesterol"
+                  status={lineStatus("cholesterol")}
+                  changed={isChanged("cholesterolMgdl", "cholesterol")}
+                  was={baseline.cholesterolMgdl !== null ? `${baseline.cholesterolMgdl} mg/dL` : CATEGORY_LABELS[baseline.cholesterol]}
+                  warnings={leverWarnings("cholesterol")}
+                  crossings={crossingsFor("cholesterol")}
+                >
+                  {scenario.cholesterolMgdl !== null && baseline.cholesterolMgdl !== null ? (
+                    <Track
+                      label="Total cholesterol"
+                      value={scenario.cholesterolMgdl}
+                      min={Math.min(LIMITS.cholesterol.min, baseline.cholesterolMgdl)}
+                      max={Math.max(LIMITS.cholesterol.max, baseline.cholesterolMgdl)}
+                      unit="mg/dL"
+                      milestone={{ value: CARD_CUT_OFFS.cholesterol, label: `Score milestone: ${CARD_CUT_OFFS.cholesterol}` }}
+                      display={(value) => `${value} mg/dL (${(value / 38.67).toFixed(1)} mmol/L)`}
+                      onChange={(value) => update("cholesterolMgdl", value)}
+                    />
+                  ) : (
+                    <Segmented
+                      label="Cholesterol"
+                      value={scenario.cholesterol}
+                      options={categoryOptions(baseline.cholesterol)}
+                      onChange={(value) => update("cholesterol", value)}
+                    />
+                  )}
+                  <p className="text-xs leading-5 text-slate-500">
+                    The score counts total cholesterol of 200 mg/dL (5.2 mmol/L) or more. Your doctor may set a target based on
+                    your other risks.
+                  </p>
                 </ControlCard>
-                <ControlCard icon={Activity} label="Physical activity" changed={isChanged("activityLevel")} was={baseline.activityLevel === "low" ? "Not regularly active" : "Regularly active"}>
-                  <Segmented
-                    value={scenario.activityLevel === "low" ? "low" : "active"}
-                    options={[{ value: "low", label: "Not regularly active" }, { value: "active", label: "Regularly active" }]}
-                    onChange={(value) =>
-                      update("activityLevel", value === "low" ? "low" : baseline.activityLevel === "low" ? "high" : baseline.activityLevel)
-                    }
-                  />
-                </ControlCard>
-                <ControlCard icon={Wine} label="Alcohol" changed={isChanged("alcohol")} was={baseline.alcohol ? "Drinks alcohol" : "No alcohol"}>
-                  <Segmented
-                    value={scenario.alcohol ? "yes" : "no"}
-                    options={[{ value: "no", label: "No alcohol" }, { value: "yes", label: "Drinks alcohol" }]}
-                    onChange={(value) => update("alcohol", value === "yes")}
-                  />
-                </ControlCard>
-              </ControlSection>
 
-              <p className="rounded-2xl bg-slate-50 p-4 text-sm leading-6 text-slate-500">
-                Your age ({fixed.age}), sex{fixed.heightCm ? ` and height (${fixed.heightCm} cm)` : ""} also affect your estimate but cannot be changed here.
-              </p>
-              </div>
-              ) : null}
-            </Card>
+                <ControlCard
+                  icon={Droplets}
+                  label="Blood sugar"
+                  status={lineStatus("glucose")}
+                  changed={isChanged("glucose")}
+                  was={CATEGORY_LABELS[baseline.glucose]}
+                  warnings={leverWarnings("glucose")}
+                >
+                  {diabetesDiagnosed ? (
+                    <p className="rounded-xl bg-slate-50 px-3 py-2 text-sm leading-6 text-slate-600">
+                      You have diagnosed diabetes, so blood sugar is managed with your doctor rather than changed here. The best
+                      achievable estimate assumes it is brought below the diabetes range with your doctor.
+                    </p>
+                  ) : (
+                    <>
+                      <Segmented
+                        label="Blood sugar"
+                        value={scenario.glucose}
+                        options={categoryOptions(baseline.glucose)}
+                        onChange={(value) => update("glucose", value)}
+                      />
+                      <p className="text-xs leading-5 text-slate-500">
+                        The score only counts "well above normal" (the diabetes range, 126 mg/dL or 7.0 mmol/L or more on a casual
+                        reading). Talk to your doctor about any high reading.
+                      </p>
+                    </>
+                  )}
+                </ControlCard>
+              </Card>
+
+              <GuidanceCards relevant={relevantGuidance} />
             </div>
 
             <Card className="self-start p-6 xl:sticky xl:top-6">
-              <div className="flex items-start justify-between gap-3">
-                <h3 className="text-xl font-bold tracking-tight text-slate-950">Your result</h3>
-                {isScoring ? <Loader2 className="h-5 w-5 shrink-0 animate-spin text-cyan-700" aria-label="Updating" /> : null}
-              </div>
-
-              {error && !result ? (
-                <div className="mt-5 rounded-2xl border border-red-100 bg-red-50 p-4 text-sm text-red-700">{error}</div>
+              {error && !result ? <div className="rounded-2xl border border-red-100 bg-red-50 p-4 text-sm text-red-700">{error}</div> : null}
+              {!result && !error ? (
+                <div className="flex h-40 items-center justify-center text-slate-400">
+                  <Loader2 aria-label="Scoring" className="h-6 w-6 animate-spin" />
+                </div>
               ) : null}
 
               {result ? (
-                <div className={`mt-4 grid gap-5 transition-opacity ${isScoring ? "opacity-60" : ""}`}>
-                  <Headline result={result} baseline={baseline} scenario={scenario} hasChanges={hasChanges} />
+                <div className="grid gap-5">
+                  {error ? <p className="rounded-2xl border border-red-100 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
+                  <RiskHero result={result} hasChanges={hasChanges} isScoring={isScoring} generalWarnings={generalWarnings} />
 
-                  {isUnsafe ? (
+                  {warnings.some((warning) => warning.severity === "danger") ? (
                     <p className="rounded-2xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800">
                       Some numbers in this scenario are outside a safe range, so this is not a target to aim for.
                     </p>
                   ) : null}
 
-                  <RiskIconArray
-                    current={result.baseline.risk_percentage}
-                    projected={result.scenario.risk_percentage}
-                    category={result.scenario.risk_category}
-                  />
-
-                  <WhereToStart changes={result.changes} baseline={baseline} scenario={scenario} />
-
-                  <ThingsToCheck warnings={warnings} />
+                  <div className={`transition-opacity ${isScoring ? "opacity-60" : ""}`}>
+                    <WhereToStart changes={result.changes} baseline={baseline} scenario={scenario} usesWeightKg={usesWeightKg} />
+                  </div>
 
                   <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-start">
                     <SaveScenario
                       key={JSON.stringify(scenario)}
                       disabled={!hasChanges || isScoring}
                       isFull={saved.isFull}
-                      defaultName={defaultScenarioName(result, saved.scenarios.length)}
+                      defaultName={defaultScenarioName(result, baseline, scenario, usesWeightKg, saved.scenarios.length)}
                       onSave={(name) => saved.save(name, assessment.assessment_id, scenario, result)}
                       onOpenCompare={() => setTab("compare")}
                     />
                     <Button variant="ghost" aria-expanded={showDetails} onClick={() => setShowDetails((open) => !open)}>
-                      {showDetails ? "Hide technical details" : "Show technical details"}
+                      {showDetails ? "Hide details" : "Show details"}
                       <ChevronDown aria-hidden="true" className={`h-4 w-4 transition ${showDetails ? "rotate-180" : ""}`} />
                     </Button>
                   </div>
-
-                  <div className="grid gap-1.5 border-t border-slate-100 pt-4 text-xs leading-5 text-slate-500">
-                    {result.prediction_source === "screening_fallback" ? (
-                      <p className="font-semibold text-amber-700">
-                        The risk model is unavailable right now, so a simpler formula is used and these numbers are rougher than usual.
-                      </p>
-                    ) : null}
-                    <p>
-                      {result.disclaimer} Talk to a healthcare professional before changing any treatment or medication.
-                      {assessment.prediction_method === SCORE_CARD_METHOD
-                        ? " The simulator uses a more detailed model than your Risk Explorer estimate (it includes weight, cholesterol and activity), so the two numbers can differ."
-                        : Math.abs(savedPercentage - result.baseline.risk_percentage) >= 1
-                          ? ` Your saved assessment showed ${savedPercentage}%; the simulator re-scores your current values so both numbers are comparable.`
-                          : ""}{" "}
-                      Questions? Ask the virtual assistant, which can see this scenario.
-                    </p>
-                  </div>
+                  <p className="text-xs leading-5 text-slate-500">Questions? Ask the virtual assistant, which can see this scenario.</p>
                 </div>
               ) : null}
             </Card>
@@ -489,59 +566,29 @@ function Simulator({
 
           {result && showDetails ? (
             <div className={`grid gap-6 transition-opacity xl:grid-cols-2 ${isScoring ? "opacity-60" : ""}`}>
-              <Card className="grid content-start gap-4 p-6 xl:col-span-2">
-                <CardHeader
-                  title="Where this sits on the model's risk bands"
-                  subtitle="The low, moderate and high bands use the model's own cut-offs."
-                />
-                <RiskBand
-                  current={result.baseline.risk_percentage}
-                  projected={result.scenario.risk_percentage}
-                  thresholds={thresholdsOf(result)}
-                />
-              </Card>
-              {hasChanges ? (
               <Card className="grid content-start gap-4 p-6">
-                <CardHeader
-                  title="Best-first pathway"
-                  subtitle="Your changes in order of their effect on their own, biggest first. Each bar is re-scored with all earlier changes included."
-                />
-                <PathwayChart baseline={result.baseline} scenario={result.scenario} pathway={result.pathway} />
-                {result.pathway.length > 1 ? (
-                  <p className="text-sm leading-6 text-slate-600">
-                    Starting with <strong className="text-slate-900">{result.pathway[0].label.toLowerCase()}</strong> has the
-                    largest effect. Effects can overlap, so later steps may add less than they would on their own.
-                  </p>
-                ) : null}
+                <CardHeader title="Out of 100 people" subtitle="People with these values, over the next 10 years." />
+                <RiskIconArray current={result.baseline.risk_percentage} projected={result.scenario.risk_percentage} category={result.scenario.risk_category} />
               </Card>
+
+              <Card className="grid content-start gap-4 p-6">
+                <CardHeader title="Score lines" subtitle="Which of the score's rules apply now and in this scenario." />
+                <CardLinesTable result={result} />
+              </Card>
+
+              {result.pathway.length ? (
+                <Card className="grid content-start gap-4 p-6 xl:col-span-2">
+                  <CardHeader
+                    title="Step by step"
+                    subtitle="Your changes added one at a time, in the 'where to start' order. Each bar is re-scored with the earlier changes included."
+                  />
+                  <PathwayChart baseline={result.baseline} scenario={result.scenario} pathway={result.pathway} />
+                </Card>
               ) : null}
 
-              <Card className={`grid content-start gap-4 p-6 ${hasChanges ? "" : "xl:col-span-2"}`}>
-                <CardHeader
-                  title="Why the estimate changes"
-                  subtitle="How much each factor pushes the model's estimate up or down, now and in this scenario."
-                />
-                {result.contributions.length ? (
-                  <ContributionChart contributions={result.contributions} />
-                ) : (
-                  <p className="rounded-2xl bg-slate-50 p-4 text-sm leading-6 text-slate-600">
-                    A factor-by-factor breakdown is not available for the current model.
-                  </p>
-                )}
-                {result.scenario_top_factors.length ? (
-                  <ul className="grid gap-2">
-                    {result.scenario_top_factors.slice(0, 3).map((factor) => (
-                      <li key={factor.feature} className="flex items-start gap-3 rounded-2xl bg-slate-50 p-3 text-sm leading-6 text-slate-600">
-                        <Badge tone={factor.direction === "increased_risk" ? "amber" : "green"} className="mt-0.5 shrink-0">
-                          {factor.direction === "increased_risk" ? "Raises" : "Lowers"}
-                        </Badge>
-                        <span>{factor.plain_language}</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
+              <div className="xl:col-span-2">
                 <MethodNote result={result} />
-              </Card>
+              </div>
             </div>
           ) : null}
 
@@ -556,9 +603,10 @@ function PageIntro() {
   return (
     <div className="max-w-3xl">
       <p className="text-sm font-semibold text-cyan-700">What-if simulator</p>
-      <h2 className="mt-2 text-3xl font-bold tracking-tight text-slate-950 md:text-4xl">Explore how changes may affect your risk</h2>
+      <h2 className="mt-2 text-3xl font-bold tracking-tight text-slate-950 md:text-4xl">See what you can change</h2>
       <p className="mt-4 text-base leading-7 text-slate-600">
-        Adjust your health numbers and habits to see how the risk model's estimate could change. This is an estimate to support planning, not a prediction of what will happen.
+        Try changes to your health numbers and see how your estimated 10-year chance of a heart attack or stroke could change. It
+        uses the same score as your Risk Explorer. It supports planning; it is not a prediction of what will happen.
       </p>
     </div>
   );
@@ -571,9 +619,7 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
       role="tab"
       aria-selected={active}
       onClick={onClick}
-      className={`h-9 rounded-xl px-4 text-sm font-semibold transition ${
-        active ? "bg-white text-cyan-700 shadow-sm" : "text-slate-500 hover:text-slate-800"
-      }`}
+      className={`h-9 rounded-xl px-4 text-sm font-semibold transition ${active ? "bg-white text-cyan-700 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}
     >
       {children}
     </button>
@@ -637,107 +683,147 @@ function SaveScenario({
         <Bookmark aria-hidden="true" className="h-4 w-4" />
         Save scenario
       </Button>
-      {isFull ? (
-        <p className="text-xs text-slate-500">You can keep up to {MAX_SAVED_SCENARIOS} scenarios. Delete one in Compare to save another.</p>
-      ) : null}
+      {isFull ? <p className="text-xs text-slate-500">You can keep up to {MAX_SAVED_SCENARIOS} scenarios. Delete one in Compare to save another.</p> : null}
     </div>
   );
 }
 
+function CardLinesTable({ result }: { result: SimulationResult }) {
+  return (
+    <table className="w-full text-left text-sm">
+      <thead className="text-xs text-slate-500">
+        <tr>
+          <th className="pb-2 font-semibold">Rule</th>
+          <th className="pb-2 font-semibold">Now</th>
+          <th className="pb-2 font-semibold">Scenario</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-slate-100">
+        {result.card_lines.map((line) => (
+          <tr key={`${line.field}-${line.threshold}`} className={line.modifiable ? "" : "text-slate-400"}>
+            <td className="py-2 pr-3">
+              {line.label}
+              {line.modifiable ? null : <span className="ml-1 text-xs">(fixed)</span>}
+            </td>
+            <td className="py-2 pr-3">{line.baseline_applies ? "Applies" : "—"}</td>
+            <td className={`py-2 ${line.baseline_applies !== line.scenario_applies ? "font-semibold text-cyan-800" : ""}`}>
+              {line.scenario_applies ? "Applies" : "—"}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 function MethodNote({ result }: { result: SimulationResult }) {
-  const thresholds = thresholdsOf(result);
-  const method =
-    result.contribution_method === "SHAP"
-      ? "SHAP (TreeExplainer)"
-      : result.contribution_method === "LINEAR_SHAP"
-        ? "linear SHAP (coefficient × standardised input)"
-        : result.contribution_method === "COEFFICIENT"
-          ? "model coefficients × input"
-          : null;
+  const moderate = Math.round((result.risk_thresholds.moderate ?? 0.1) * 100);
+  const high = Math.round((result.risk_thresholds.high ?? 0.2) * 100);
   return (
     <details className="rounded-2xl border border-slate-200 bg-white p-4 text-sm leading-6 text-slate-600">
       <summary className="cursor-pointer font-semibold text-slate-900">How this is calculated</summary>
       <ul className="mt-2 grid list-disc gap-1 pl-5">
         <li>
-          Model: {result.model_name ?? "patient risk model"}
-          {result.prediction_source === "ml_model" ? ", trained on a public cardiovascular dataset (about 70,000 records)." : "."}
+          {result.model_name ?? "Points-based score"}, learned from the Framingham Heart Study teaching dataset (about 3,700 adults)
+          to estimate the 10-year chance of a heart attack, death from heart disease, or stroke. The same score is used by your
+          Risk Explorer.
         </li>
-        <li>Current and projected values are scored by the same model, so the comparison is like-for-like.</li>
-        <li>Each change's own effect is found by applying only that change to your current values and re-scoring.</li>
-        <li>The pathway applies changes one at a time, biggest single effect first, and re-scores at every step.</li>
-        {method ? <li>Factor bars use {method}. Only direction and relative size are meaningful.</li> : null}
+        <li>Each rule adds points when it applies; the total points give the estimate. Your current values and the scenario are scored the same way.</li>
+        <li>Only five rules can change here: smoking 10+ a day, bottom blood pressure 100+, BMI 25+, total cholesterol 200+ and blood sugar in the diabetes range.</li>
+        <li>Because the score uses cut-offs, a change only moves the number when it crosses one. Real risk changes more gradually.</li>
+        <li>"Best achievable" sets every changeable rule below its cut-off and keeps your age, sex and diagnoses.</li>
         <li>
-          Risk bands: low below {Math.round(thresholds.moderate * 100)}%, moderate from {Math.round(thresholds.moderate * 100)}%, high from{" "}
-          {Math.round(thresholds.high * 100)}%. These are prototype cut-offs, not clinical thresholds.
+          Risk bands: low below {moderate}%, moderate from {moderate}%, high from {high}%. In the high band the score tends to
+          overestimate (about 34% predicted vs 24% observed on test data).
         </li>
-        <li>Safety warnings use common screening cut-offs (e.g. below 90/60 mmHg, BMI below 18.5) and are not medical advice.</li>
+        <li>Lifestyle habits such as diet, salt, alcohol, activity, sleep and stress are not in this score; see "How to reach your targets".</li>
+        <li>Safety warnings use common screening cut-offs and are not medical advice.</li>
       </ul>
     </details>
   );
 }
 
-function buildPresets(baseline: ScenarioInputs, fixed: FixedInputs): Preset[] {
+function buildPresets(baseline: ScenarioInputs, fixed: FixedInputs, bpTarget: ReturnType<typeof bpTargetFor>): Preset[] {
   const presets: Preset[] = [];
 
-  if (baseline.systolicBp > 120 || baseline.diastolicBp > 80) {
-    presets.push({
-      id: "bp",
-      title: "Blood pressure near 120/80",
-      desc: "A common target for many adults; your clinician may set a different one.",
-      fields: ["systolicBp", "diastolicBp"],
-      apply: (current) => ({ ...current, systolicBp: Math.min(baseline.systolicBp, 120), diastolicBp: Math.min(baseline.diastolicBp, 80) }),
-    });
-  }
-  if (baseline.smoking) {
+  if (baseline.smoking && fixed.cigarettesPerDay === "10_or_more") {
     presets.push({
       id: "smoking",
       title: "Stop smoking",
-      desc: "See the estimated effect of becoming smoke-free.",
+      desc: "See the estimated effect of becoming smoke-free. mQuit services can help.",
       fields: ["smoking"],
       apply: (current) => ({ ...current, smoking: false }),
     });
   }
-  if (baseline.activityLevel === "low") {
+  if (!fixed.unknown.diastolic && baseline.diastolicBp >= CARD_CUT_OFFS.diastolic) {
     presets.push({
-      id: "activity",
-      title: "Become regularly active",
-      desc: "For example, around 150 minutes of brisk walking a week.",
-      fields: ["activityLevel"],
-      apply: (current) => ({ ...current, activityLevel: "high" }),
+      id: "bp",
+      title: `Blood pressure to ${bpTarget.label}, with your doctor`,
+      desc: "A bottom number of 100 or more is stage 2 blood pressure, which is usually lowered with your doctor's treatment.",
+      fields: ["systolicBp", "diastolicBp"],
+      apply: (current) => ({
+        ...current,
+        systolicBp: Math.min(baseline.systolicBp, bpTarget.systolic - 1),
+        diastolicBp: Math.min(baseline.diastolicBp, bpTarget.diastolic - 1),
+      }),
     });
   }
-  const bmi = bmiFor(baseline.weightKg, fixed.heightCm);
-  if (bmi !== null && bmi >= 25) {
+  if (fixed.heightCm && !fixed.unknown.weight) {
+    const bmi = bmiFor(baseline.weightKg, fixed.heightCm);
+    if (bmi !== null && bmi >= CARD_CUT_OFFS.bmi) {
+      const target = Math.floor(weightForBmi(CARD_CUT_OFFS.bmi - 0.1, fixed.heightCm));
+      presets.push({
+        id: "weight",
+        title: `Reach ${target} kg (BMI below ${CARD_CUT_OFFS.bmi})`,
+        desc: `About ${Math.round(baseline.weightKg - target)} kg less. Your longer-term goal is BMI below ${BMI_GOAL}.`,
+        fields: ["weightKg"],
+        apply: (current) => ({ ...current, weightKg: target }),
+      });
+    }
+  } else if (!fixed.heightCm && (baseline.weightCategory === "overweight" || baseline.weightCategory === "obese")) {
     presets.push({
       id: "weight",
-      title: "Lose 5% of body weight",
-      desc: `About ${Math.round(baseline.weightKg * 0.05)} kg, a gradual and achievable goal for many people.`,
-      fields: ["weightKg"],
-      apply: (current) => ({ ...current, weightKg: Math.round(baseline.weightKg * 0.95) }),
+      title: "Reach a healthy weight",
+      desc: "See the effect of moving to a healthy weight.",
+      fields: ["weightCategory"],
+      apply: (current) => ({ ...current, weightCategory: "healthy" }),
     });
   }
-  if (baseline.cholesterol === "above_normal" || baseline.cholesterol === "well_above_normal") {
-    const improved: Category = baseline.cholesterol === "well_above_normal" ? "above_normal" : "normal";
+  if (baseline.cholesterolMgdl !== null && baseline.cholesterolMgdl >= CARD_CUT_OFFS.cholesterol) {
     presets.push({
       id: "cholesterol",
-      title: "Improve cholesterol one level",
-      desc: `From ${CATEGORY_LABELS[baseline.cholesterol].toLowerCase()} to ${CATEGORY_LABELS[improved].toLowerCase()}.`,
+      title: "Cholesterol below 200 mg/dL",
+      desc: `From ${baseline.cholesterolMgdl} mg/dL. Diet, activity and, if your doctor advises, medicine can help.`,
+      fields: ["cholesterolMgdl"],
+      apply: (current) => ({ ...current, cholesterolMgdl: CARD_CUT_OFFS.cholesterol - 1 }),
+    });
+  } else if (baseline.cholesterolMgdl === null && (baseline.cholesterol === "above_normal" || baseline.cholesterol === "well_above_normal")) {
+    presets.push({
+      id: "cholesterol",
+      title: "Cholesterol to normal",
+      desc: `From ${CATEGORY_LABELS[baseline.cholesterol].toLowerCase()} to normal.`,
       fields: ["cholesterol"],
-      apply: (current) => ({ ...current, cholesterol: improved }),
+      apply: (current) => ({ ...current, cholesterol: "normal" }),
+    });
+  }
+  if (fixed.diabetesHistory !== "yes" && baseline.glucose === "well_above_normal") {
+    presets.push({
+      id: "glucose",
+      title: "Blood sugar below the diabetes range",
+      desc: "A reading in the diabetes range needs a check with your doctor.",
+      fields: ["glucose"],
+      apply: (current) => ({ ...current, glucose: "above_normal" }),
     });
   }
   return presets;
 }
 
-function defaultScenarioName(result: SimulationResult, count: number) {
-  const labels = result.pathway.slice(0, 2).map((step) => step.label.split(" /")[0]);
-  if (!labels.length) return `Scenario ${count + 1}`;
-  return result.pathway.length > 2 ? `${labels.join(" + ")} + more` : labels.join(" + ");
-}
-
-function bmiFor(weightKg: number, heightCm: number | null) {
-  if (!heightCm) return null;
-  return weightKg / (heightCm / 100) ** 2;
+function defaultScenarioName(result: SimulationResult, baseline: ScenarioInputs, scenario: ScenarioInputs, usesWeightKg: boolean, count: number) {
+  const ranked = [...result.changes].sort((a, b) => a.rank - b.rank);
+  if (!ranked.length) return `Scenario ${count + 1}`;
+  const first = actionPhrase(ranked[0].lever, baseline, scenario, usesWeightKg);
+  const name = first.charAt(0).toUpperCase() + first.slice(1);
+  return ranked.length > 1 ? `${name} + ${ranked.length - 1} more` : name;
 }
 
 function categoryOptions(baseline: Category) {
@@ -749,155 +835,29 @@ function categoryOptions(baseline: Category) {
   return baseline === "unknown" ? [...options, { value: "unknown" as const, label: CATEGORY_LABELS.unknown }] : options;
 }
 
-function toPoints(scoreChange: number) {
-  return Math.round(scoreChange * 1000) / 10;
+function weightOptions(baseline: WeightCategory) {
+  const options: { value: WeightCategory; label: string }[] = [
+    { value: "healthy", label: WEIGHT_LABELS.healthy },
+    { value: "overweight", label: WEIGHT_LABELS.overweight },
+    { value: "obese", label: WEIGHT_LABELS.obese },
+  ];
+  return baseline === "unsure" ? [...options, { value: "unsure" as const, label: WEIGHT_LABELS.unsure }] : options;
 }
 
 /** Small bar pinned to the bottom on narrow screens so the result stays visible while adjusting. */
 function MobileResultBar({ result, hasChanges, isScoring }: { result: SimulationResult; hasChanges: boolean; isScoring: boolean }) {
-  const next = RISK_LABELS[result.scenario.risk_category];
   return (
     <div className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 py-3 pl-4 pr-20 backdrop-blur xl:hidden">
-      <div aria-live="polite" className="flex items-center gap-3 text-sm">
+      <div aria-live="polite" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
         <span className="text-slate-500">{hasChanges ? "Estimated risk" : "Your estimated risk"}</span>
         <strong className="text-slate-950">
-          {hasChanges ? `${result.baseline.risk_percentage}% → ${result.scenario.risk_percentage}%` : `${result.baseline.risk_percentage}%`}
+          {hasChanges
+            ? `${formatPercent(result.baseline.risk_percentage)} → ${formatPercent(result.scenario.risk_percentage)}`
+            : formatPercent(result.baseline.risk_percentage)}
         </strong>
-        <Badge tone={next.tone}>{next.label}</Badge>
+        <RiskPill level={result.scenario.risk_category} />
         {isScoring ? <Loader2 aria-label="Updating" className="h-4 w-4 animate-spin text-cyan-700" /> : null}
       </div>
     </div>
   );
 }
-
-function ControlSection({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="grid gap-3 rounded-[20px] border border-slate-200 bg-slate-50 p-4">
-      <h3 className="font-bold tracking-tight text-slate-900">{title}</h3>
-      <div className="grid gap-3 2xl:grid-cols-2">{children}</div>
-    </section>
-  );
-}
-
-function ControlCard({
-  icon: Icon,
-  label,
-  changed,
-  was,
-  warnings = [],
-  children,
-}: {
-  icon: LucideIcon;
-  label: string;
-  changed: boolean;
-  was: string;
-  warnings?: SimulationWarning[];
-  children: ReactNode;
-}) {
-  const border = warnings.some((warning) => warning.severity === "danger")
-    ? "border-red-300"
-    : warnings.length
-      ? "border-amber-300"
-      : changed
-        ? "border-cyan-300"
-        : "border-transparent";
-  return (
-    <div className={`grid content-start gap-3 rounded-2xl border bg-white p-4 ${border}`}>
-      <div className="flex items-start justify-between gap-3">
-        <span className="flex items-center gap-2 font-bold text-slate-700">
-          <Icon className="h-4 w-4 text-cyan-700" />
-          {label}
-        </span>
-        {changed ? <Badge tone="cyan">Was {was}</Badge> : null}
-      </div>
-      {children}
-      {warnings.map((warning) => (
-        <WarningItem key={warning.code} warning={warning} compact />
-      ))}
-    </div>
-  );
-}
-
-function RangeRow({
-  label,
-  value,
-  min,
-  max,
-  unit,
-  healthy,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  unit: string;
-  healthy?: { min: number; max: number };
-  onChange: (value: number) => void;
-}) {
-  const position = (number: number) => `${((Math.max(min, Math.min(max, number)) - min) / (max - min)) * 100}%`;
-  const inHealthyRange = healthy ? value >= healthy.min && value <= healthy.max : null;
-  return (
-    <label className="grid gap-1.5">
-      <span className="flex justify-between gap-3 text-sm">
-        <span className="text-slate-500">{label}</span>
-        <strong className="flex items-center gap-1.5 text-slate-950">
-          {inHealthyRange ? <span className="text-xs font-semibold text-emerald-700">Healthy range</span> : null}
-          {value} {unit}
-        </strong>
-      </span>
-      <input
-        className="w-full accent-cyan-700"
-        type="range"
-        min={min}
-        max={max}
-        step={1}
-        value={value}
-        onChange={(event) => onChange(Number(event.target.value))}
-      />
-      {healthy ? (
-        <span aria-hidden="true" className="relative mx-2 h-1.5 rounded-full bg-slate-100">
-          <span
-            className="absolute inset-y-0 rounded-full bg-emerald-400"
-            style={{ left: position(healthy.min), width: `calc(${position(healthy.max)} - ${position(healthy.min)})` }}
-          />
-        </span>
-      ) : null}
-    </label>
-  );
-}
-
-function Segmented<Value extends string>({
-  value,
-  options,
-  onChange,
-}: {
-  value: Value;
-  options: { value: Value; label: string }[];
-  onChange: (value: Value) => void;
-}) {
-  return (
-    <div className="flex flex-wrap gap-2" role="radiogroup">
-      {options.map((option) => {
-        const selected = option.value === value;
-        return (
-          <button
-            key={option.value}
-            type="button"
-            role="radio"
-            aria-checked={selected}
-            onClick={() => onChange(option.value)}
-            className={`rounded-xl border px-3 py-1.5 text-sm font-semibold transition ${
-              selected
-                ? "border-cyan-700 bg-cyan-700 text-white"
-                : "border-slate-200 bg-white text-slate-600 hover:border-cyan-200 hover:bg-cyan-50"
-            }`}
-          >
-            {option.label}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-

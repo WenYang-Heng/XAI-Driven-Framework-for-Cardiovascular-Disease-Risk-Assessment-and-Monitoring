@@ -1,7 +1,8 @@
 import { User } from "lucide-react";
 import type { RiskLevel, SimulationResult } from "../simulatorApi";
 
-const DEFAULT_THRESHOLDS = { moderate: 0.31, high: 0.71 };
+// 8-rule score card bands (10% and 20%), used when a result carries none.
+const DEFAULT_THRESHOLDS = { moderate: 0.1, high: 0.2 };
 
 const RISK_TEXT: Record<RiskLevel, string> = {
   low: "text-emerald-600",
@@ -16,7 +17,7 @@ export function thresholdsOf(result: Pick<SimulationResult, "risk_thresholds">) 
   };
 }
 
-/** 100 people: filled = estimated to have CVD under the scenario; green outline = the difference vs now. */
+/** 100 people: filled = estimated to have a heart attack or stroke in 10 years under the scenario; green outline = the difference vs now. */
 export function RiskIconArray({
   current,
   projected,
@@ -64,12 +65,12 @@ export function RiskIconArray({
       </div>
       <figcaption className="grid gap-1.5 text-sm leading-6 text-slate-600">
         <span>
-          If 100 people had these values, the model would expect about{" "}
-          <strong className="text-slate-950">{next}</strong> of them to have cardiovascular disease
+          If 100 people had these values, the score would expect about{" "}
+          <strong className="text-slate-950">{next}</strong> of them to have a heart attack or stroke in the next 10 years
           {now !== next ? <> (compared with {now} with your current values)</> : null}.
         </span>
         <span className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
-          <Legend className={RISK_TEXT[category]} filled label="Estimated to have CVD" />
+          <Legend className={RISK_TEXT[category]} filled label="Heart attack or stroke" />
           {avoided ? <Legend className="text-emerald-400" label={`${avoided} fewer than now`} /> : null}
           {added ? <Legend className="text-red-400" filled label={`${added} more than now`} /> : null}
         </span>
