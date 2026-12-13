@@ -811,6 +811,11 @@ class ChatbotMessageRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=500)
     page_context: dict[str, Any] = Field(default_factory=lambda: {"page": "unknown"})
     conversation_history: list[ChatbotHistoryMessage] = Field(default_factory=list, max_length=6)
+    # The last what-if card's levers, sent back for follow-ups ("also", "instead", or a card chip).
+    # Re-validated on the server; never trusted as patient data.
+    what_if_levers: dict[str, Any] | None = None
+    # True when the message comes from a what-if chip (merges with what_if_levers without "also").
+    from_chip: bool = False
 
 
 class ChatbotSource(BaseModel):
@@ -821,10 +826,69 @@ class ChatbotSource(BaseModel):
     region: str = ""
 
 
+class ChatbotChip(BaseModel):
+    """A tappable suggestion. `from_chip` tells the client to send it with from_chip=true (a what-if chip)."""
+
+    label: str
+    message: str
+    from_chip: bool = True
+
+
+class ChatbotWhatIfChange(BaseModel):
+    lever: str
+    label: str
+    from_value: str
+    to_value: str
+    change_text: str = Field(..., description="This change on its own, e.g. '9 percentage points lower'")
+    rank: int
+    small_crossing: bool = False
+
+
+class ChatbotWhatIf(BaseModel):
+    """A scored what-if card. Every number comes from the simulator (8-rule score), shown as whole percentages."""
+
+    assessment_id: str
+    card_version: str | None = None
+    levers: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    best_achievable_only: bool = False
+    baseline_percentage: int
+    scenario_percentage: int
+    best_percentage: int
+    baseline_label: str = Field(..., description="'85%', or '<1%' below half a percent")
+    scenario_label: str
+    best_label: str
+    baseline_band: PatientRiskLevel
+    scenario_band: PatientRiskLevel
+    best_band: PatientRiskLevel
+    change_text: str = Field(..., description="Change in percentage points, worked out from the shown whole percentages")
+    change_direction: Literal[-1, 0, 1]
+    natural_frequency: str
+    changes: list[ChatbotWhatIfChange] = Field(default_factory=list)
+    with_your_doctor: list[str] = Field(default_factory=list)
+    small_crossings: list[PatientSimulationCrossing] = Field(default_factory=list)
+    warnings: list[PatientSimulationWarning] = Field(default_factory=list)
+    high_band_caveat: bool = False
+    notes: list[str] = Field(default_factory=list)
+    disclaimer: str
+
+
+class ChatbotWhatIfTurn(BaseModel):
+    """What happened to a what-if message, also when there is no card (unscored habits, clarification, errors)."""
+
+    status: Literal["card", "unscored", "clarify", "no_assessment", "unavailable", "no_change"]
+    assessment_id: str | None = None
+    chips: list[ChatbotChip] = Field(default_factory=list)
+    unscored: list[str] = Field(default_factory=list)
+    salt_substitute: bool = False
+    notes: list[str] = Field(default_factory=list)
+
+
 class ChatbotMessageResponse(BaseModel):
     reply: str
     suggested_questions: list[str]
     sources: list[ChatbotSource] = Field(default_factory=list)
+    what_if: ChatbotWhatIf | None = None
+    what_if_turn: ChatbotWhatIfTurn | None = None
 
 
 class ReminderRequest(BaseModel):

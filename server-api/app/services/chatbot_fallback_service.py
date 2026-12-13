@@ -131,6 +131,53 @@ def generate_fallback_reply(
     )
 
 
+def what_if_reply(turn: dict[str, Any], card: dict[str, Any] | None) -> str:
+    """Reply for a what-if when the AI is unavailable. Numbers only from the card (which the chat also shows)."""
+    parts: list[str] = []
+    status = turn.get("status")
+    if card is not None:
+        if card.get("best_achievable_only"):
+            parts.append(
+                f"If every changeable factor on your score were below its cut-off, your estimated 10-year chance of a heart "
+                f"attack or stroke would be about {card['scenario_label']}, compared with {card['baseline_label']} now ({card['change_text'].lower()})."
+            )
+        else:
+            parts.append(
+                f"With these changes, your estimated 10-year chance of a heart attack or stroke would be about "
+                f"{card['scenario_label']}, compared with {card['baseline_label']} now ({card['change_text'].lower()})."
+            )
+        doctor = card.get("with_your_doctor") or []
+        notes = card.get("notes") or []
+        if card.get("best_achievable_only") and doctor:
+            # with_your_doctor belongs to the best achievable estimate, not to a tried scenario.
+            parts.append("Reaching this includes targets you would work on with your doctor.")
+        elif "bp_with_doctor" in notes:
+            parts.append("A bottom blood pressure number of 100 or more is lowered with your doctor.")
+        if any(warning.get("severity") == "danger" for warning in card.get("warnings") or []):
+            parts.append("Some numbers in this scenario are outside a safe range, so it is not a target to aim for.")
+        parts.append("This is an estimate from a points-based score, not a diagnosis.")
+    elif status == "unscored":
+        parts.append(
+            "These habits are not part of the 8-rule score, so they don't change the number here, but they still help your "
+            "heart and can help you reach your blood pressure and weight goals. Tap a suggestion below to see changes that do affect your score."
+        )
+    elif status == "clarify":
+        parts.append("I want to make sure I try the right change. Could you pick one of the options below?")
+    elif status == "no_assessment":
+        parts.append("Please take the risk assessment first, so I can try changes on your own estimate.")
+    elif status == "unavailable":
+        parts.append("Your risk estimate can't be worked out right now. Please try again in a few minutes.")
+    elif status == "no_change":
+        notes = turn.get("notes") or []
+        if "already_non_smoker" in notes:
+            parts.append("You don't smoke, so there's nothing to change there. Keep it that way.")
+        if "glucose_with_doctor" in notes:
+            parts.append("With diagnosed diabetes, blood sugar is managed with your doctor rather than changed here.")
+    if turn.get("salt_substitute"):
+        parts.append("Salt substitutes are not recommended here; cutting down on salt and salty sauces is the safer way to lower blood pressure.")
+    return " ".join(parts) or "I can help you try changes to your risk factors. Pick one of the suggestions below."
+
+
 def out_of_scope_reply() -> str:
     return (
         "I can only help with your CVD risk assessment, action plan, reminders, and how to use this app. "

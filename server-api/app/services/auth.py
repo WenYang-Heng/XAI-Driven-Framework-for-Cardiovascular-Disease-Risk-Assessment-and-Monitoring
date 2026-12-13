@@ -49,6 +49,24 @@ async def verified_actor(
 Session = Annotated[Actor, Depends(verified_actor)]
 
 
+async def optional_actor(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
+) -> Actor | None:
+    """For endpoints that also work signed out (the chatbot): no token -> None, a valid token -> the actor,
+    a bad or expired token -> 401. If the auth service itself is unreachable, carry on signed out."""
+    if credentials is None:
+        return None
+    try:
+        return await verified_actor(credentials)
+    except HTTPException as error:
+        if error.status_code == 503:
+            return None
+        raise
+
+
+OptionalSession = Annotated[Actor | None, Depends(optional_actor)]
+
+
 def require_clinician(actor: Session) -> Actor:
     if actor.role != "DOMAIN_EXPERT":
         raise HTTPException(403, "A clinician account is required.")

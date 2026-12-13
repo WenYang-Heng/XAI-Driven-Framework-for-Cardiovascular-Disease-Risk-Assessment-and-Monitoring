@@ -5,12 +5,48 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
-from app.models import ChatbotHistoryMessage
-from app.services import chatbot_ai_service, chatbot_fallback_service, chatbot_rag_service
+from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
+
+from app.models import (
+    ChatbotHistoryMessage,
+    ChatbotWhatIf,
+    ChatbotWhatIfTurn,
+    PatientAssessmentRequest,
+    PatientSimulationRequest,
+)
+from app.services import (
+    chatbot_ai_service,
+    chatbot_fallback_service,
+    chatbot_rag_service,
+    chatbot_what_if,
+    chatbot_what_if_view,
+    score_card,
+    simulation_safety,
+    simulator,
+    storage,
+)
+from app.services.auth import Actor
 from app.services.chatbot_citations import check_citations
+from app.services.chatbot_what_if import ParsedWhatIf
 
 
 MAX_HISTORY_MESSAGES = 6
+
+# Extra search words so a what-if also finds the matching guideline advice.
+WHAT_IF_TOPICS = {
+    "smoking": "stopping smoking and cardiovascular risk",
+    "weight": "weight loss and blood pressure",
+    "blood_pressure": "blood pressure target and lifestyle",
+    "cholesterol": "lowering cholesterol with diet",
+    "glucose": "blood sugar and diabetes control",
+    "activity": "physical activity 150 minutes a week",
+    "salt": "salt intake less than 5 g a day",
+    "diet": "healthy eating for blood pressure",
+    "alcohol": "alcohol and blood pressure",
+    "sleep": "sleep and heart health",
+    "stress": "stress and heart health",
+}
 OUT_OF_SCOPE_RESPONSE = chatbot_fallback_service.out_of_scope_reply()
 
 ALLOWED_TERMS = {
@@ -61,25 +97,35 @@ class PreparedTurn:
     retrieved_knowledge: list[dict[str, Any]]
     in_scope: bool
     started_at: float
+    # Set on what-if turns (docs/chatbot-what-if.md): worked out before the single AI call.
+    what_if: ChatbotWhatIf | None = None
+    what_if_turn: ChatbotWhatIfTurn | None = None
+    what_if_block: str | None = None
 
 
 async def generate_chatbot_message(
     message: str,
     page_context: dict[str, Any],
     conversation_history: list[ChatbotHistoryMessage],
+    actor: Actor | None = None,
+    what_if_levers: dict[str, Any] | None = None,
+    from_chip: bool = False,
 ) -> dict[str, Any]:
-    turn = _prepare_turn(message, page_context, conversation_history)
+    turn = await prepare_turn(message, page_context, conversation_history, actor, what_if_levers, from_chip)
     if not turn.in_scope:
         return _out_of_scope(turn)
 
     try:
         _log(f"using model={chatbot_ai_service.chatbot_model()}")
-        result = chatbot_ai_service.generate_ai_reply(
-            message=turn.message,
-            page_context=turn.context,
-            conversation_history=turn.history,
-            suggested_questions=turn.suggested_questions,
-            retrieved_knowledge=turn.retrieved_knowledge,
+        result = await run_in_threadpool(
+            lambda: chatbot_ai_service.generate_ai_reply(
+                message=turn.message,
+                page_context=turn.context,
+                conversation_history=turn.history,
+                suggested_questions=turn.suggested_questions,
+                retrieved_knowledge=turn.retrieved_knowledge,
+                what_if_block=turn.what_if_block,
+            )
         )
         reply = result["reply"] or _fallback_reply(turn)
         _log(
@@ -95,21 +141,11 @@ async def generate_chatbot_message(
     return _finish(turn, reply)
 
 
-def stream_chatbot_events(
-    message: str,
-    page_context: dict[str, Any],
-    conversation_history: list[ChatbotHistoryMessage],
-) -> Iterator[str]:
-    """Server-sent events for one reply: `delta` events with text as it is written, then one `done` event
-    carrying the final reply (citations checked), suggested questions and sources. The client replaces the
-    streamed text with the `done` reply. A plain generator: Starlette runs it in a worker thread."""
-    try:
-        turn = _prepare_turn(message, page_context, conversation_history)
-    except Exception as error:  # retrieval never raises, but never leave the client hanging
-        _log(f"stream_prepare_failed reason={_safe_reason(error)}")
-        yield _sse("error", {"detail": "Unable to generate chatbot reply."})
-        return
-
+def stream_chatbot_events(turn: PreparedTurn) -> Iterator[str]:
+    """Server-sent events for one prepared reply: `delta` events with text as it is written, then one `done`
+    event carrying the final reply (citations checked), suggested questions, sources and any what-if card.
+    The turn (retrieval, what-if scoring) is prepared in the async route first, so this plain generator only
+    streams the single AI call; Starlette runs it in a worker thread."""
     if not turn.in_scope:
         yield _sse("done", _out_of_scope(turn))
         return
@@ -123,6 +159,7 @@ def stream_chatbot_events(
             conversation_history=turn.history,
             suggested_questions=turn.suggested_questions,
             retrieved_knowledge=turn.retrieved_knowledge,
+            what_if_block=turn.what_if_block,
         ):
             pieces.append(delta)
             yield _sse("delta", {"text": delta})
@@ -135,20 +172,31 @@ def stream_chatbot_events(
     yield _sse("done", _finish(turn, reply))
 
 
-def _prepare_turn(
+async def prepare_turn(
     message: str,
     page_context: dict[str, Any],
     conversation_history: list[ChatbotHistoryMessage],
+    actor: Actor | None = None,
+    what_if_levers: dict[str, Any] | None = None,
+    from_chip: bool = False,
 ) -> PreparedTurn:
+    """Everything before the AI call. Raises chatbot_what_if.InvalidLevers for tampered follow-up levers."""
     started_at = time.perf_counter()
     context = _compact_page_context(page_context or {"page": "unknown"})
     history = conversation_history[-MAX_HISTORY_MESSAGES:]
     suggested_questions = _contextual_suggested_questions(context)
     previous_user_message = next((item.content for item in reversed(history) if item.role == "user"), None)
-    retrieved_knowledge = chatbot_rag_service.retrieve_knowledge(
-        message,
-        context,
-        previous_user_message=previous_user_message,
+
+    # What-ifs need the signed-in patient's own score; signed out, the chatbot answers as it always has.
+    parsed = chatbot_what_if.parse(message, previous_levers=what_if_levers, from_chip=from_chip) if actor else None
+    query = message
+    if parsed is not None:
+        topics = [WHAT_IF_TOPICS[key] for key in [*parsed.levers, *parsed.unscored] if key in WHAT_IF_TOPICS]
+        if topics:
+            query = f"{message}\n{'; '.join(topics)}"
+
+    retrieved_knowledge = await run_in_threadpool(
+        chatbot_rag_service.retrieve_knowledge, query, context, previous_user_message=previous_user_message
     )
 
     _log(
@@ -161,16 +209,92 @@ def _prepare_turn(
     )
     _log(f"rag hits={len(retrieved_knowledge)} sources={hit_labels}")
 
-    in_scope = _is_in_scope(message, suggested_questions, history, retrieved_knowledge)
-    return PreparedTurn(
+    turn = PreparedTurn(
         message=message.strip(),
         context=context,
         history=history,
         suggested_questions=suggested_questions,
         retrieved_knowledge=retrieved_knowledge,
-        in_scope=in_scope,
+        in_scope=True,
         started_at=started_at,
     )
+    if parsed is None:
+        turn.in_scope = _is_in_scope(message, suggested_questions, history, retrieved_knowledge)
+        return turn
+
+    # A what-if is always about the patient's heart health, so it skips the scope check.
+    card, what_if_turn = await _resolve_what_if(parsed, actor)
+    turn.what_if, turn.what_if_turn = card, what_if_turn
+    turn.what_if_block = chatbot_what_if_view.prompt_block(what_if_turn, card)
+    _log(
+        f"what_if status={what_if_turn.status} levers={','.join(sorted(parsed.levers)) or '-'} "
+        f"best={int(parsed.best_achievable)} unscored={','.join(parsed.unscored) or '-'} "
+        f"ms={int((time.perf_counter() - started_at) * 1000)}"
+    )
+    return turn
+
+
+async def _resolve_what_if(parsed: ParsedWhatIf, actor: Actor) -> tuple[ChatbotWhatIf | None, ChatbotWhatIfTurn]:
+    """Score the what-if with the simulator (never any other formula) or say why there is no number."""
+    def turn(status: str, **fields: Any) -> ChatbotWhatIfTurn:
+        return ChatbotWhatIfTurn(status=status, unscored=list(parsed.unscored), salt_substitute=parsed.salt_substitute, **fields)
+
+    baseline, assessment_id, older = await _latest_baseline(actor.id)
+    clarify_chips = [
+        chatbot_what_if_view.chip(item)
+        for item in chatbot_what_if.clarification_chips(parsed.clarify, parsed.impossible, baseline)
+    ]
+
+    if not parsed.needs_score:
+        if parsed.clarify or parsed.impossible:
+            return None, turn("clarify", assessment_id=assessment_id, chips=clarify_chips)
+        # Only habits the score does not use: guidance, plus chips for changes that do affect the score.
+        return None, turn("unscored", assessment_id=assessment_id, chips=chatbot_what_if_view.score_line_chips(baseline))
+
+    if baseline is None or assessment_id is None:
+        return None, turn("no_assessment", notes=["older_score"] if older else [])
+
+    best_only = parsed.best_achievable
+    build = chatbot_what_if.to_scenario({} if best_only else parsed.levers, baseline)
+    clarify_chips += [chatbot_what_if_view.chip(item) for item in chatbot_what_if.clarification_chips(build.clarify, [], baseline)]
+    if build.scenario is None and not best_only:
+        if build.clarify or clarify_chips:
+            return None, turn("clarify", assessment_id=assessment_id, chips=clarify_chips, notes=build.notes)
+        return None, turn("no_change", assessment_id=assessment_id, notes=build.notes, chips=chatbot_what_if_view.score_line_chips(baseline))
+
+    scenario = baseline if best_only or build.scenario is None else build.scenario
+    request = PatientSimulationRequest(baseline=baseline, scenario=scenario)
+    try:
+        result = await simulator.simulate(request)
+    except (simulator.ScoringUnavailable, simulator.ScoringRejected):
+        return None, turn("unavailable", assessment_id=assessment_id)
+    warnings = simulation_safety.assess_scenario(baseline, scenario, result)
+
+    card = chatbot_what_if_view.build_card(
+        result, warnings, {key: parsed.levers[key] for key in build.applied}, assessment_id, build.notes, best_only
+    )
+    chips = clarify_chips + chatbot_what_if_view.follow_up_chips(baseline, card)
+    return card, turn("card", assessment_id=assessment_id, chips=chips[:5], notes=build.notes)
+
+
+async def _latest_baseline(user_id: str) -> tuple[PatientAssessmentRequest | None, str | None, bool]:
+    """The patient's latest assessment as simulator input, if it was scored by the current card.
+
+    Returns (baseline, assessment_id, older_score). Loaded for the signed-in user only, never from the request.
+    """
+    history = await run_in_threadpool(storage.patient_assessment_history, user_id)
+    if not history:
+        return None, None, False
+    latest = history[0]
+    if score_card.card_version_of(latest) != score_card.CARD_VERSION:
+        return None, None, True
+    fields = {key: latest.get(key) for key in PatientAssessmentRequest.model_fields if key != "user_id" and latest.get(key) is not None}
+    sex = str(fields.get("sex", "")).lower()
+    fields["sex"] = "male" if sex in {"male", "1", "m"} else "female"
+    try:
+        return PatientAssessmentRequest(user_id=user_id, **fields), str(latest["assessment_id"]), False
+    except (ValidationError, KeyError):
+        return None, None, False
 
 
 def _out_of_scope(turn: PreparedTurn) -> dict[str, Any]:
@@ -180,15 +304,30 @@ def _out_of_scope(turn: PreparedTurn) -> dict[str, Any]:
 
 
 def _fallback_reply(turn: PreparedTurn) -> str:
+    if turn.what_if_turn is not None:
+        return chatbot_fallback_service.what_if_reply(
+            turn.what_if_turn.model_dump(), turn.what_if.model_dump() if turn.what_if else None
+        )
     return chatbot_fallback_service.generate_fallback_reply(turn.message, turn.context, turn.retrieved_knowledge)
 
 
 def _finish(turn: PreparedTurn, reply: str) -> dict[str, Any]:
     checked_reply, sources = check_citations(reply, turn.retrieved_knowledge)
-    suggested_questions = _next_suggested_questions(checked_reply, turn.suggested_questions, turn.context)
+    if turn.what_if_turn is not None:
+        # What-if turns suggest the chips (stack a change, clarify, or the score's own levers).
+        chip_messages = [item.message for item in turn.what_if_turn.chips]
+        suggested_questions = _unique_questions([*chip_messages, *turn.suggested_questions])[:5]
+    else:
+        suggested_questions = _next_suggested_questions(checked_reply, turn.suggested_questions, turn.context)
     if checked_reply != reply.strip():
         _log("citations_corrected")
-    return {"reply": checked_reply, "suggested_questions": suggested_questions, "sources": sources}
+    return {
+        "reply": checked_reply,
+        "suggested_questions": suggested_questions,
+        "sources": sources,
+        "what_if": turn.what_if.model_dump() if turn.what_if else None,
+        "what_if_turn": turn.what_if_turn.model_dump() if turn.what_if_turn else None,
+    }
 
 
 def _sse(event: str, payload: dict[str, Any]) -> str:
