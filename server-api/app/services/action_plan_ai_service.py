@@ -1,5 +1,12 @@
+import hashlib
 import json
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from app.models import ActionPlanItemPayload, ActionPlanPayload
@@ -8,6 +15,7 @@ from app.services.action_plan_constraints import PROMPT_EXCLUDE
 from app.services.action_plan_pillars import PILLARS, allowed_pillars
 from app.services.action_plan_lifestyle import lifestyle_topics
 from app.services.action_plan_quality import allowed_numbers, corpus_numbers
+from app.services.action_plan_usefulness import word_limits
 from app.services.food_swaps import select_food_swaps
 from app.services.guideline_sources import MALAYSIAN_SOURCE_IDS
 from app.services.action_plan_factors import RiskFactor, bp_follow_up, ordered_factors, shap_drivers, without_excluded
@@ -52,6 +60,173 @@ def _client() -> Any:
     except ImportError as error:
         raise RuntimeError("openai package is not installed") from error
     return OpenAI(api_key=os.getenv("OPENAI_API_KEY"), timeout=OPENAI_TIMEOUT_SECONDS)
+
+
+# ---------- One path for every AI call: disk cache (evaluation only) and token usage ----------
+#
+# ACTION_PLAN_AI_CACHE_DIR: a folder for cached responses, used only outside production. Meant for the synthetic
+# evaluation (scripts/eval_action_plans.py): re-scoring a run then costs nothing. Never point it at real patients.
+# ACTION_PLAN_AI_CACHE_MODE=replay: never call the API; a request that is not cached raises AICacheMiss.
+CACHE_DIR_ENV = "ACTION_PLAN_AI_CACHE_DIR"
+CACHE_MODE_ENV = "ACTION_PLAN_AI_CACHE_MODE"
+# Request fields that change between identical requests; left out of the cache key if a caller ever sets them.
+VOLATILE_REQUEST_KEYS = frozenset({"metadata", "user", "store", "prompt_cache_key", "safety_identifier"})
+
+
+class AICacheMiss(RuntimeError):
+    """Replay-only mode and the response is not cached. Never caught by the fallbacks: a replay run must stop."""
+
+
+def _production() -> bool:
+    value = os.getenv("ENV") or os.getenv("APP_ENV") or os.getenv("FASTAPI_ENV") or "development"
+    return value.strip().lower() in {"production", "prod"}
+
+
+def cache_dir() -> Path | None:
+    """The response cache folder, or None (not set, or running in production)."""
+    folder = os.getenv(CACHE_DIR_ENV)
+    if not folder or _production():
+        return None
+    return Path(folder)
+
+
+def replay_only() -> bool:
+    return cache_dir() is not None and os.getenv(CACHE_MODE_ENV, "").strip().lower() == "replay"
+
+
+def _cache_key(kind: str, payload: dict[str, Any]) -> str:
+    stable = {key: value for key, value in payload.items() if key not in VOLATILE_REQUEST_KEYS}
+    canonical = json.dumps({"kind": kind, **stable}, sort_keys=True, default=str, ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _cache_read(kind: str, key: str) -> Any | None:
+    folder = cache_dir()
+    path = folder / f"{kind}-{key}.json" if folder else None
+    if path is None or not path.exists():
+        return None
+    with path.open(encoding="utf-8") as file:
+        return json.load(file)
+
+
+def _cache_write(kind: str, key: str, value: Any) -> None:
+    folder = cache_dir()
+    if folder is None:
+        return
+    folder.mkdir(parents=True, exist_ok=True)
+    temporary = folder / f"{kind}-{key}.json.tmp"
+    temporary.write_text(json.dumps(value, default=str, ensure_ascii=False), encoding="utf-8")
+    temporary.replace(folder / f"{kind}-{key}.json")
+
+
+@dataclass
+class AIUsage:
+    """Token counts for one plan (or swap). Counts only: never any prompt or response text."""
+
+    calls: int = 0
+    cache_hits: int = 0
+    input_tokens: int = 0
+    cached_input_tokens: int = 0
+    output_tokens: int = 0
+    # The part sent to the API in this run (cache hits cost nothing).
+    live_calls: int = 0
+    live_input_tokens: int = 0
+    live_cached_input_tokens: int = 0
+    live_output_tokens: int = 0
+
+    def add(self, usage: dict[str, int], live: bool) -> None:
+        self.calls += 1
+        self.input_tokens += usage.get("input_tokens", 0)
+        self.cached_input_tokens += usage.get("cached_input_tokens", 0)
+        self.output_tokens += usage.get("output_tokens", 0)
+        if live:
+            self.live_calls += 1
+            self.live_input_tokens += usage.get("input_tokens", 0)
+            self.live_cached_input_tokens += usage.get("cached_input_tokens", 0)
+            self.live_output_tokens += usage.get("output_tokens", 0)
+        else:
+            self.cache_hits += 1
+
+    def as_dict(self) -> dict[str, int]:
+        return asdict(self)
+
+
+_current_usage: ContextVar[AIUsage | None] = ContextVar("action_plan_ai_usage", default=None)
+
+
+@contextmanager
+def track_usage() -> Iterator[AIUsage]:
+    """Adds up the tokens of every AI call made inside the block."""
+    usage = AIUsage()
+    token = _current_usage.set(usage)
+    try:
+        yield usage
+    finally:
+        _current_usage.reset(token)
+
+
+def _usage_counts(usage: Any) -> dict[str, int]:
+    """input/cached/output token counts from a Responses API usage object (or a cached dict)."""
+    if usage is None:
+        return {"input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0}
+    if isinstance(usage, dict):
+        return {key: int(usage.get(key) or 0) for key in ("input_tokens", "cached_input_tokens", "output_tokens")}
+    details = getattr(usage, "input_tokens_details", None)
+    return {
+        "input_tokens": int(getattr(usage, "input_tokens", 0) or 0),
+        "cached_input_tokens": int(getattr(details, "cached_tokens", 0) or 0),
+        "output_tokens": int(getattr(usage, "output_tokens", 0) or 0),
+    }
+
+
+def _record(usage: dict[str, int], live: bool) -> None:
+    tracker = _current_usage.get()
+    if tracker is not None:
+        tracker.add(usage, live)
+
+
+def _require_ai() -> None:
+    """Fail fast before any retrieval or prompt building when the AI cannot be called (no key), unless every
+    response will come from the cache (replay-only)."""
+    if not replay_only():
+        _client()
+
+
+def _create(**request: Any) -> Any:
+    """Every action-plan AI call goes through here: cached when ACTION_PLAN_AI_CACHE_DIR is set (not in
+    production), and its token usage is added to the current track_usage() block."""
+    key = _cache_key("response", request) if cache_dir() else None
+    if key:
+        cached = _cache_read("response", key)
+        if cached is not None:
+            usage = _usage_counts(cached.get("usage"))
+            _record(usage, live=False)
+            return SimpleNamespace(output_text=cached["output_text"], usage=usage)
+        if replay_only():
+            raise AICacheMiss(f"response not cached ({key[:12]})")
+    response = _client().responses.create(**request)
+    usage = _usage_counts(getattr(response, "usage", None))
+    _record(usage, live=True)
+    if key:
+        _cache_write("response", key, {"output_text": response.output_text, "usage": usage})
+    return response
+
+
+def _search_guidelines(queries: dict[str, str], per_query: int, source_ids: Any) -> dict[str, list[dict[str, Any]]]:
+    """Guideline retrieval, cached like AI responses: it embeds the queries with an OpenAI call, so a replay run
+    must not repeat it (and must get the same excerpts, or every request would miss the cache)."""
+    payload = {"queries": queries, "per_query": per_query, "source_ids": sorted(source_ids or [])}
+    key = _cache_key("guideline_search", payload) if cache_dir() else None
+    if key:
+        cached = _cache_read("retrieval", key)
+        if cached is not None:
+            return cached
+        if replay_only():
+            raise AICacheMiss(f"guideline search not cached ({key[:12]})")
+    hits = chatbot_rag_service.search_guidelines(queries, per_query=per_query, source_ids=source_ids)
+    if key:
+        _cache_write("retrieval", key, hits)
+    return hits
 
 
 def _shared_context(
@@ -156,13 +331,13 @@ def generate_ai_action_plan(
     constraints: Any = None,
 ) -> tuple[ActionPlanPayload, set[str]]:
     """The plan, plus every number the quality check may accept (from excerpts, follow-up and inputs)."""
-    client = _client()
+    _require_ai()
     factors = without_excluded(ordered_factors(assessment, assessment_input), constraints)
     topics = lifestyle_topics(assessment_input, preferences, constraints)
     excerpts = _guideline_excerpts([*factors, *topics])
     factor_keys = _factor_keys(factors, constraints) + [topic.key for topic in topics]
 
-    response = client.responses.create(
+    response = _create(
         model=action_plan_model(),
         temperature=temperature(),
         input=[
@@ -204,7 +379,7 @@ def generate_ai_alternative_item(
 
     `feedback` lists problems the quality check found in a previous attempt, so the AI can avoid them.
     """
-    client = _client()
+    _require_ai()
     all_factors = [
         *without_excluded(ordered_factors(assessment, assessment_input), constraints),
         *lifestyle_topics(assessment_input, preferences, constraints),
@@ -221,7 +396,7 @@ def generate_ai_alternative_item(
     if feedback:
         context["fix_these_problems"] = feedback
 
-    response = client.responses.create(
+    response = _create(
         model=action_plan_model(),
         temperature=temperature(),
         input=[
@@ -306,9 +481,7 @@ Replacement task:
 def _guideline_excerpts(factors: list) -> list[dict[str, Any]]:
     """Retrieve guideline passages for each flagged factor and give each a short ref (G1, G2, ...)."""
     queries = {factor.key: factor.guideline_query for factor in factors} or {"general": GENERAL_GUIDELINE_QUERY}
-    hits_by_factor = chatbot_rag_service.search_guidelines(
-        queries, per_query=EXCERPTS_PER_FACTOR, source_ids=MALAYSIAN_SOURCE_IDS
-    )
+    hits_by_factor = _search_guidelines(queries, EXCERPTS_PER_FACTOR, MALAYSIAN_SOURCE_IDS)
 
     excerpts: list[dict[str, Any]] = []
     seen: set[str] = set()
@@ -361,7 +534,7 @@ def _input_context(assessment_input: dict[str, Any]) -> dict[str, Any]:
 
 
 def _system_prompt() -> str:
-    return """
+    prompt = """
 You write practical cardiovascular self-management action plans for general (non-clinician) users in Malaysia.
 The input contains the user's screening result, their health inputs, the risk factors flagged from those inputs,
 and excerpts from Malaysian clinical practice guidelines (each with a ref such as "G1").
@@ -406,15 +579,11 @@ Content rules:
   weight unless an item covers it).
 - Write reason in plain language and connect it to the user's own value from flagged_factors.
 
-Length rules (the app shows these on small cards; be brief and plain, no filler):
-- title: at most 6 words. summary: one sentence, at most 20 words.
-- reason: at most 2 short sentences (about 35 words). next_step: at most 15 words.
-- barrier_plan: at most 20 words. measure: at most 8 words. timeframe: at most 5 words.
-- specific_examples: 3 or 4 items, each at most 8 words.
+<<LENGTH_RULES>>
 
 Goal rules (the app shows each action as one simple goal the user ticks off on the days they do it):
 - target: one short, concrete habit with its size, e.g. "10-minute brisk walk", "plain water instead of one
-  sweet drink", "2 home BP readings". No more than 8 words, in sentence case. A one-off task starts with a
+  sweet drink", "2 home BP readings". No more than <<TARGET_WORDS>> words, in sentence case. A one-off task starts with a
   verb, e.g. "Complete 1 doctor consultation".
 - sessions_per_week: how many times a week (1 to 7). Start small means 2 to 3; a one-off task (such as
   booking a check-up) is 1.
@@ -462,6 +631,20 @@ Safety rules:
 - Encourage professional follow-up for high risk, readings at or above guideline thresholds, or unclear values.
 Return only JSON matching the schema.
 """.strip()
+    limits = word_limits()
+    return prompt.replace("<<LENGTH_RULES>>", _length_rules(limits)).replace("<<TARGET_WORDS>>", str(limits["target"]))
+
+
+def _length_rules(limits: dict[str, int]) -> str:
+    """The prompt's length rules, from the same word limits the usefulness check uses (rules file)."""
+    return (
+        "Length rules (the app shows these on small cards; be brief and plain, no filler):\n"
+        f"- title: at most {limits['title']} words. summary: one sentence, at most {limits['summary']} words.\n"
+        f"- reason: at most 2 short sentences (about {limits['reason']} words). next_step: at most {limits['next_step']} words.\n"
+        f"- barrier_plan: at most {limits['barrier_plan']} words. measure: at most {limits['measure']} words. "
+        f"timeframe: at most {limits['timeframe']} words.\n"
+        f"- specific_examples: 3 or 4 items, each at most {limits['specific_examples']} words."
+    )
 
 
 def _action_plan_schema(factor_keys: list[str], pillars: list[str] | None = None, barriers: list[str] | None = None) -> dict[str, Any]:

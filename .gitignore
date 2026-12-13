@@ -20,6 +20,9 @@ ENV/
 !.env.example
 
 # FastAPI and local runtime files
+# Action-plan AI response caches (synthetic evaluation runs; ACTION_PLAN_AI_CACHE_DIR)
+eval_cache/
+.ai_cache/
 *.log
 logs/
 tmp/

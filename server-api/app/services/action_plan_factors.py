@@ -4,7 +4,7 @@ Thresholds follow the Malaysian Hypertension CPG 2018 where it gives one (Table 
 130/85 mmHg; Table 3-E: follow-up timing). Cholesterol and glucose use the app's own input categories.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 # Order = default priority when a plan has to be cut down to five items.
@@ -28,6 +28,9 @@ class RiskFactor:
     detail: str
     # Question used to retrieve guideline excerpts for this factor.
     guideline_query: str
+    # Lower-case strings that count as the patient's own value for this factor (see personal_terms). Empty when
+    # the value is unknown, so a usefulness check cannot fail an item for not quoting a value nobody has.
+    personal_terms: tuple[str, ...] = ()
 
 
 def flagged_factors(assessment: dict[str, Any], assessment_input: dict[str, Any]) -> list[RiskFactor]:
@@ -110,7 +113,89 @@ def flagged_factors(assessment: dict[str, Any], assessment_input: dict[str, Any]
             "home blood pressure measurement technique and recording readings",
         )
 
-    return [found[key] for key in FACTOR_ORDER if key in found]
+    return [
+        replace(found[key], personal_terms=tuple(personal_terms(key, assessment, assessment_input)))
+        for key in FACTOR_ORDER
+        if key in found
+    ]
+
+
+_CATEGORY_TERMS = {
+    "above_normal": ["above normal", "above-normal"],
+    "well_above_normal": ["well above normal", "above normal", "above-normal"],
+}
+_MISSING_INPUT_TERMS = {
+    "systolic_bp": ["blood pressure", "bp"],
+    "diastolic_bp": ["blood pressure", "bp"],
+    "total_cholesterol": ["cholesterol"],
+    "cholesterol_category": ["cholesterol"],
+    "glucose_category": ["blood sugar", "glucose"],
+    "weight": ["weight"],
+    "height_cm": ["height"],
+}
+
+
+def personal_terms(factor_key: str, assessment: dict[str, Any], assessment_input: dict[str, Any]) -> list[str]:
+    """Lower-case strings that show an item talks about *this* patient's value for a factor.
+
+    e.g. blood pressure 145/92 -> ["145/92", "145"]; smoker -> ["smoker", "smoke", ...]; BMI 31.8 ->
+    ["31.8", "bmi 32", "obese", ...]. Used only to score plans (action_plan_usefulness), never to block one.
+    Returns [] when the patient's value is unknown. "bp_urgent" uses the blood pressure reading.
+    """
+    terms: list[str] = []
+    if factor_key == "high_risk":
+        score = _number(assessment.get("risk_score"))
+        if score is not None:
+            terms.append(f"{round(score * 100)}%")
+        terms += ["high risk", "high estimated", "estimated risk is high", "estimate is high", "high estimate"]
+    elif factor_key in ("blood_pressure", "bp_urgent"):
+        systolic = _number(assessment_input.get("systolic_bp"))
+        diastolic = _number(assessment_input.get("diastolic_bp"))
+        if systolic is not None:
+            terms += ([f"{systolic:g}/{diastolic:g}"] if diastolic is not None else []) + [f"{systolic:g}"]
+        else:
+            terms += _CATEGORY_TERMS.get(str(assessment_input.get("bp_category")), [])
+            if assessment_input.get("diagnosed_hypertension") == "yes":
+                terms += ["diagnosed", "diagnosis of high blood pressure"]
+    elif factor_key == "smoking":
+        if assessment_input.get("smoking_status") == "yes":
+            terms += ["smoker", "smoke", "smokes", "smoking", "cigarette", "cigarettes"]
+    elif factor_key == "cholesterol":
+        cholesterol = _number(assessment_input.get("total_cholesterol"))
+        if cholesterol is not None:
+            terms.append(f"{cholesterol:g}")
+        terms += _CATEGORY_TERMS.get(str(assessment_input.get("cholesterol_category")), [])
+        if terms:
+            terms += ["high cholesterol", "raised cholesterol"]
+    elif factor_key == "glucose":
+        terms += _CATEGORY_TERMS.get(str(assessment_input.get("glucose_category")), [])
+        diabetes = assessment_input.get("diabetes_history")
+        if diabetes == "yes":
+            terms.append("diabetes")
+        elif diabetes == "prediabetes":
+            terms.append("prediabetes")
+        if terms:
+            terms += ["high blood sugar", "raised blood sugar"]
+    elif factor_key == "activity":
+        if assessment_input.get("activity_level") == "low":
+            terms += ["low activity", "low physical activity", "activity level is low", "activity is low",
+                      "not very active", "not active", "inactive", "little activity", "low level of activity"]
+    elif factor_key == "weight":
+        category = assessment_input.get("weight_category")
+        weight = _number(assessment_input.get("weight"))
+        height = _number(assessment_input.get("height_cm"))
+        if weight and height:
+            bmi = weight / (height / 100) ** 2
+            terms += [f"{bmi:.1f}", f"bmi {bmi:.0f}", f"bmi of {bmi:.0f}", f"bmi about {bmi:.0f}", f"{weight:g} kg", f"{weight:g}kg"]
+        if category in {"overweight", "obese"} or terms:
+            terms += ["overweight", "obese", "obesity", "above a healthy weight"]
+    elif factor_key == "alcohol":
+        if assessment_input.get("alcohol_intake") == "yes":
+            terms += ["drink alcohol", "drinks alcohol", "drinking alcohol", "you drink", "your drinking", "alcohol you drink"]
+    elif factor_key == "missing_inputs":
+        for item in assessment.get("missing_inputs") or []:
+            terms += _MISSING_INPUT_TERMS.get(str(item), [_words(item)])
+    return list(dict.fromkeys(term.lower() for term in terms if term))
 
 
 # Model features (as named in the SHAP explanation) -> the plan factor they belong to.

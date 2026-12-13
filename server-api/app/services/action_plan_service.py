@@ -11,6 +11,7 @@ from app.services import (
     action_plan_fallback_service,
     action_plan_goals,
     action_plan_quality,
+    action_plan_usefulness,
     storage,
 )
 from app.services.action_plan_constraints import PlanConstraints, build_constraints, rules
@@ -83,25 +84,34 @@ async def generate_action_plan(
         "care_directive": action_plan_directives.snapshot(directive_row),
     }
 
-    try:
-        plan, numbers_allowed = action_plan_ai_service.generate_ai_action_plan(
-            assessment, assessment_input, preferences, constraints
-        )
-        items, quality = _quality_review(
-            [item.model_dump() for item in plan.items], numbers_allowed, assessment, assessment_input, preferences, constraints
-        )
-        plan = plan.model_copy(update={"items": [ActionPlanItemPayload(**item) for item in items]})
-    except Exception as error:
-        print(f"[action-plan] ai_unavailable reason={type(error).__name__}: {error}", file=sys.stderr, flush=True)
-        generated_by = "rule_based"
-        ai_model = None
-        metadata = {**metadata, "fallback_used": True, "fallback_reason": str(error), "ai_model": None}
-        plan = action_plan_fallback_service.generate_fallback_plan(assessment, assessment_input, preferences, constraints)
-        # Templates are written and cited by hand, so they are vetted rather than machine-checked.
-        quality = {"checked": True, "method": "vetted_templates", "auto_fixed": 0, "replaced": []}
+    with action_plan_ai_service.track_usage() as ai_usage:
+        try:
+            plan, numbers_allowed = action_plan_ai_service.generate_ai_action_plan(
+                assessment, assessment_input, preferences, constraints
+            )
+            items, quality = _quality_review(
+                [item.model_dump() for item in plan.items], numbers_allowed, assessment, assessment_input, preferences, constraints
+            )
+            plan = plan.model_copy(update={"items": [ActionPlanItemPayload(**item) for item in items]})
+        except action_plan_ai_service.AICacheMiss:
+            raise  # replay-only evaluation: stop instead of quietly using templates
+        except Exception as error:
+            print(f"[action-plan] ai_unavailable reason={type(error).__name__}: {error}", file=sys.stderr, flush=True)
+            generated_by = "rule_based"
+            ai_model = None
+            metadata = {**metadata, "fallback_used": True, "fallback_reason": str(error), "ai_model": None}
+            plan = action_plan_fallback_service.generate_fallback_plan(assessment, assessment_input, preferences, constraints)
+            # Templates are written and cited by hand, so they are vetted rather than machine-checked.
+            quality = {"checked": True, "method": "vetted_templates", "auto_fixed": 0, "replaced": []}
     metadata["quality"] = quality
+    # Token counts only (no text): what this plan cost, for the evaluation and cost tracking.
+    metadata["ai_usage"] = ai_usage.as_dict()
 
     normalised_plan = _normalise_plan(plan, assessment, assessment_input, preferences, constraints, carried).model_dump()
+    # Score only: how specific and personal the final plan is (never changes it). Codes and counts, no text.
+    metadata["quality"]["usefulness"] = action_plan_usefulness.score_plan(
+        normalised_plan["items"], assessment, assessment_input, preferences, constraints.model_dump()
+    )
     extras = [_pop_extras(item, _session_cap(item, preferences, constraints)) for item in normalised_plan["items"]]
 
     saved = await storage.save_action_plan(
@@ -320,6 +330,8 @@ def _quality_review(
             candidate_clean, _ = action_plan_quality.strip_refs({**candidate.model_dump(), "pillar": pillar})
             if not action_plan_quality.review_item(candidate_clean, candidate_numbers, constraints):
                 replacement = candidate_clean
+        except action_plan_ai_service.AICacheMiss:
+            raise
         except Exception as error:
             print(f"[action-plan] quality_rewrite_failed {type(error).__name__}: {error}", file=sys.stderr, flush=True)
         how = "rewritten"

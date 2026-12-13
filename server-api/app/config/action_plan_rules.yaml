@@ -203,3 +203,157 @@ reassessment:
     moderate: 6
     high: 3
   source: "Prototype design choice: the CVD Prevention CPG 2017 (p.30) advises review 'at regular intervals' without a fixed interval"  # verify
+
+# Usefulness checks (services/action_plan_usefulness.py). They only SCORE plans for evaluation; they never block,
+# change or replace an item. Lists are a prototype starting point, not clinical rules.
+usefulness:
+  # Generic advice that tells the user nothing specific (matched as whole words, case-insensitive).
+  vague_phrases:
+    - eat healthy
+    - eat healthier
+    - eat healthily
+    - healthy diet
+    - eat well
+    - exercise more
+    - be active
+    - be more active
+    - stay active
+    - move more
+    - reduce stress
+    - manage stress
+    - live a healthy lifestyle
+    - healthy lifestyle
+    - make better choices
+    - make healthy choices
+    - take care of yourself
+    - look after your health
+    - try your best
+  # Longer phrases where a vague phrase is not generic advice (e.g. a question for the doctor). Text inside these
+  # is ignored by the vague check.
+  vague_allowed_contexts:
+    - safe to be active
+    - safe to be more active
+    - often to be active
+    - how to be active
+  # Malaysian dishes, drinks, sauces and fruit. Merged at runtime with the dishes in data/malaysian_food_swaps.json.
+  local_foods:
+    - nasi lemak
+    - nasi goreng
+    - nasi kandar
+    - nasi campur
+    - nasi minyak
+    - nasi kerabu
+    - roti canai
+    - roti kosong
+    - roti telur
+    - chapati
+    - thosai
+    - dosa
+    - idli
+    - dhal
+    - murtabak
+    - mee goreng
+    - mee rebus
+    - mee sup
+    - mee hoon
+    - bihun
+    - kuey teow
+    - char kuey teow
+    - laksa
+    - wantan mee
+    - yong tau foo
+    - popiah
+    - satay
+    - rendang
+    - gulai
+    - asam pedas
+    - ayam bakar
+    - ikan bakar
+    - ikan bilis
+    - ikan masin
+    - kembung
+    - tempeh
+    - tauhu
+    - tofu
+    - ulam
+    - pucuk paku
+    - kangkung
+    - sayur
+    - kuih
+    - karipap
+    - keropok
+    - cendol
+    - ais kacang
+    - pisang goreng
+    - kuah
+    - kuah kacang
+    - santan
+    - sambal
+    - sambal belacan
+    - belacan
+    - budu
+    - cincalok
+    - kicap
+    - soy sauce
+    - oyster sauce
+    - teh tarik
+    - teh o
+    - teh-o
+    - teh kurang manis
+    - kopi
+    - kopi o
+    - kopi-o
+    - milo
+    - sirap
+    - sirap bandung
+    - air kosong
+    - kurang manis
+    - suku-suku separuh
+    - quarterquarterhalf
+    - brown rice
+    - beras perang
+    - papaya
+    - betik
+    - guava
+    - jambu
+    - pisang
+    - rambutan
+    - mangosteen
+    - manggis
+    - durian
+    - starfruit
+    - belimbing
+    - mango
+    - watermelon
+    - tembikai
+    - pineapple
+    - nanas
+  # Word limits per item field. The prompt's length rules are built from these numbers
+  # (action_plan_ai_service), so the prompt and this check cannot drift apart.
+  # specific_examples is the limit for each example; target is the goal line.
+  word_limits:
+    title: 6
+    summary: 20
+    reason: 35
+    next_step: 15
+    barrier_plan: 20
+    measure: 8
+    timeframe: 5
+    specific_examples: 8
+    target: 8
+  # Activity groups for goal_mismatch: the goal (target) and the first step (next_step) should be about the same
+  # thing. A next step that names no group (e.g. "set a phone reminder") is a preparation step and passes.
+  activity_groups:
+    aerobic: [walk, walks, walking, brisk, steps, step count, stairs, staircase, cycle, cycling, swim, swimming, jog, jogging, dance, dancing, aerobic, shoes, trainers, park, treadmill]
+    strength: [strength, squat, squats, push-up, push-ups, wall push, chair stand, chair stands, resistance, band, weights, dumbbell, lunges]
+    movement_break: [sitting, sit, stand up, stand, standing, movement break, stretch, stretching, break from sitting]
+    food: [salt, salty, garam, sodium, kicap, soy sauce, sauce, gravy, kuah, sambal, msg, seasoning, rice, nasi, vegetables, vegetable, sayur, ulam, plate, portion, portions, fried, oil, santan, fish, ikan, tempeh, tofu, tauhu, whole grain, wholemeal, brown rice, fruit, fruits, kuih, snack, snacks, meal, meals, lunch, dinner, breakfast, cook, cooking, food, foods, noodles, mee]
+    drinks: [sugar, sugary, sweet, sweetened, drink, drinks, water, teh, kopi, tea, coffee, milo, sirap, soft drink, kurang manis, kosong, condensed milk, bottle]
+    bp_monitor: [bp, blood pressure, reading, readings, monitor, cuff, pharmacy machine]
+    smoking: [smoke, smoking, cigarette, cigarettes, rokok, vape, vaping, quit, nicotine, mquit, quitline, lighter]
+    alcohol: [alcohol, beer, wine, liquor, drink-free, alcohol-free]
+    doctor: [doctor, clinic, klinik, appointment, visit, check-up, checkup, consultation, healthcare provider, nurse, pharmacist]
+    sleep: [sleep, bed, bedtime, wake, nap]
+    stress: [breathe, breathing, breath, relax, relaxation, stress, calm, prayer, mindful, mindfulness]
+    medicine: [medicine, medicines, medication, pill, pills, tablet, tablets, pillbox]
+    plan_review: [review, plan, checklist, tick]
