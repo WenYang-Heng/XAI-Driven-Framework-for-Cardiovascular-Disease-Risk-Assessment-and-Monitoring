@@ -67,8 +67,10 @@ export function ControlCard({
 }
 
 /**
- * A slider with two marks: the clinical goal (green) and the score cut-off ("score milestone", slate).
+ * A slider with two marks: the clinical goal (green, label above the bar) and the score cut-off
+ * ("score milestone", slate, label below the bar), so the two labels never overlap however close they are.
  * `display` turns the slider value into what is shown, e.g. weight in kg with its BMI.
+ * `unsafe` hides the "At goal" badge (e.g. a value below a safe range is never shown as reaching the goal).
  */
 export function Track({
   label,
@@ -80,6 +82,7 @@ export function Track({
   goal,
   milestone,
   display,
+  unsafe = false,
   onChange,
 }: {
   label: string;
@@ -91,10 +94,11 @@ export function Track({
   goal?: Mark;
   milestone?: Mark;
   display?: (value: number) => ReactNode;
+  unsafe?: boolean;
   onChange: (value: number) => void;
 }) {
-  const position = (number: number) => `${((Math.max(min, Math.min(max, number)) - min) / (max - min)) * 100}%`;
-  const reachedGoal = goal ? value < goal.value : false;
+  const share = (number: number) => ((Math.max(min, Math.min(max, number)) - min) / (max - min)) * 100;
+  const reachedGoal = goal && !unsafe ? value < goal.value : false;
   return (
     <label className="grid gap-1.5">
       <span className="flex justify-between gap-3 text-sm">
@@ -114,26 +118,41 @@ export function Track({
         onChange={(event) => onChange(Number(event.target.value))}
       />
       {goal || milestone ? (
-        <span aria-hidden="true" className="relative mx-2 h-9">
-          <span className="absolute inset-x-0 top-1 h-1.5 rounded-full bg-slate-100" />
+        <span aria-hidden="true" className={`relative mx-2 block ${goal && milestone ? "h-11" : "h-7"}`}>
           {goal ? (
-            <>
-              <span className="absolute top-1 h-1.5 rounded-l-full bg-emerald-300" style={{ left: 0, width: position(goal.value) }} />
-              <TickLabel left={position(goal.value)} className="text-emerald-700" text={goal.label} />
-            </>
+            <span className="absolute inset-x-0 top-0 h-4">
+              <MarkLabel share={share(goal.value)} className="text-emerald-700" text={goal.label} />
+            </span>
           ) : null}
-          {milestone ? <TickLabel left={position(milestone.value)} className="text-slate-500" text={milestone.label} dashed /> : null}
+          <span className={`absolute inset-x-0 ${goal ? "top-[18px]" : "top-1"} h-1.5 rounded-full bg-slate-100`}>
+            {goal ? <span className="absolute inset-y-0 left-0 rounded-l-full bg-emerald-300" style={{ width: `${share(goal.value)}%` }} /> : null}
+            {goal ? <Tick share={share(goal.value)} className="bg-emerald-600" /> : null}
+            {milestone ? <Tick share={share(milestone.value)} className="bg-slate-400" /> : null}
+          </span>
+          {milestone ? (
+            <span className={`absolute inset-x-0 ${goal ? "top-[28px]" : "top-[12px]"} h-4`}>
+              <MarkLabel share={share(milestone.value)} className="text-slate-500" text={milestone.label} />
+            </span>
+          ) : null}
         </span>
       ) : null}
     </label>
   );
 }
 
-function TickLabel({ left, text, className, dashed = false }: { left: string; text: string; className: string; dashed?: boolean }) {
+function Tick({ share, className }: { share: number; className: string }) {
+  return <span className={`absolute -top-1 h-3.5 w-0.5 -translate-x-1/2 ${className}`} style={{ left: `${share}%` }} />;
+}
+
+/** A mark's label, centred on its tick but kept inside the track near either end. */
+function MarkLabel({ share, text, className }: { share: number; text: string; className: string }) {
+  const align = share < 15 ? "translate-x-0" : share > 85 ? "-translate-x-full" : "-translate-x-1/2";
   return (
-    <span className="absolute top-0 -translate-x-1/2" style={{ left }}>
-      <span className={`mx-auto block h-3.5 w-0.5 ${dashed ? "bg-slate-400" : "bg-emerald-600"}`} />
-      <span className={`mt-0.5 block whitespace-nowrap text-[11px] font-semibold ${className}`}>{text}</span>
+    <span
+      className={`absolute top-0 whitespace-nowrap text-[11px] font-semibold leading-4 ${align} ${className}`}
+      style={{ left: `${share}%` }}
+    >
+      {text}
     </span>
   );
 }

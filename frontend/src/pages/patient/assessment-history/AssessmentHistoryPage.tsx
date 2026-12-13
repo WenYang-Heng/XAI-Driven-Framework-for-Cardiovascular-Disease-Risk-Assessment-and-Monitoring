@@ -151,6 +151,7 @@ export function AssessmentHistoryPage({
               level={current.risk_category}
               isScoreCard={Boolean(scoreCard)}
               outcome={scoreCard?.outcome}
+              cardVersion={scoreCard?.card_version}
               lastAssessedAt={current.assessed_at ?? current.created_at}
             />
             {scoreCard ? (

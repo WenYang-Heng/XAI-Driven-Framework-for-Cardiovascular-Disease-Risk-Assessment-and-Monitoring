@@ -64,8 +64,9 @@ function TrendChart({ items }: { items: AssessmentHistoryItem[] }) {
               stroke="#0891b2"
               strokeWidth={2}
               isAnimationActive={false}
-              dot={(props) => <CheckInDot key={props.index} {...props} isLast={props.index === last} />}
-              label={(props) => <EndLabel key={props.index} {...props} show={props.index === 0 || props.index === last} />}
+              // Recharts passes `key` inside props: take it out so it is not spread into JSX.
+              dot={({ key: _key, ...props }) => <CheckInDot key={props.index} {...props} isLast={props.index === last} />}
+              label={({ key: _key, ...props }) => <EndLabel key={props.index} {...props} show={props.index === 0 || props.index === last} />}
               activeDot={{ r: 6 }}
             />
           </LineChart>
