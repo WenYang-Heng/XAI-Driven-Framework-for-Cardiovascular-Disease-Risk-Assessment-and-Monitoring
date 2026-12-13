@@ -6,6 +6,7 @@ import { Button } from "../../../components/ui/Button";
 import { SURFACE } from "../../../components/ui/surface";
 import { createReminder, deleteReminder } from "../reminders/reminderApi";
 import { fetchActionPlan, generateActionPlan, removeActionItem, requestReview, swapActionItem } from "./actionPlanApi";
+import { GuidanceCards, relevantGuidance } from "./GuidanceCards";
 import { defaultReminderFor, ItemReminder, remindersFor } from "./ItemReminder";
 import { ActionPlanSkeleton, ActionPlanTable } from "./PlanCard";
 import { PlanHeader } from "./PlanHeader";
@@ -15,7 +16,7 @@ import type { ActionPlanPageProps, ActionPlanPreferences, GeneratedActionPlan, G
 
 type Message = { tone: "success" | "error"; text: string };
 
-export function ActionPlanPage({ userId, assessmentId, reminders = [], onRemindersChanged, onBookAppointment }: ActionPlanPageProps) {
+export function ActionPlanPage({ userId, assessmentId, reminders = [], onRemindersChanged, onBookAppointment, guidanceAssessment }: ActionPlanPageProps) {
   const [plan, setPlan] = useState<GeneratedActionPlan | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isLoadingPlan, setIsLoadingPlan] = useState(false);
@@ -245,6 +246,9 @@ export function ActionPlanPage({ userId, assessmentId, reminders = [], onReminde
         <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
         Self-management support, not medical advice.
       </p>
+
+      {/* Habits the score does not measure: guidance only, never a number (moved from the retired simulator). */}
+      <GuidanceCards relevant={relevantGuidance(guidanceAssessment)} />
 
       {userId ? (
         <PreferencesQuestionnaire

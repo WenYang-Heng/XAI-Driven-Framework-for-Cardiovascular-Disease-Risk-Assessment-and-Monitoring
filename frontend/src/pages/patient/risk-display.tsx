@@ -2,7 +2,7 @@ import { AlertTriangle, CircleCheck, OctagonAlert } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 /**
- * Shared risk display for patient pages (Risk Explorer, simulator, chat what-if cards): whole percentages,
+ * Shared risk display for patient pages (Risk Explorer best achievable, chat what-if cards): whole percentages,
  * changes in percentage points (never relative %), natural frequencies, and band pills that pair colour
  * with text and an icon (WCAG 1.4.1). server-api's chatbot_what_if_view.py uses the same rules.
  */

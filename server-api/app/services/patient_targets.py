@@ -1,5 +1,5 @@
 """Clinical goals and score-card cut-offs for patient what-ifs (server copy of the frontend's
-`frontend/src/pages/patient/simulator/targets.ts`; keep the two in step, a test checks both).
+`frontend/src/pages/patient/action-plan/targets.ts`; keep the two in step, a test checks both).
 
 The goal is what the patient aims for; the cut-off is where a line of the 8-rule score switches off.
 """

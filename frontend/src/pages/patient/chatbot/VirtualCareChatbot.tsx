@@ -57,13 +57,12 @@ const PAGE_LABELS: Record<string, string> = {
   assessment_form: "Health check-in",
   assessment_result: "Risk Explorer",
   action_plan: "Action Plan",
-  what_if_simulator: "What-If Simulator",
   reminders: "Reminders",
   appointments: "Appointments",
 };
 
 export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAction?: (action: ChatAction) => void }) {
-  const { pageContext } = useChatbotContext();
+  const { pageContext, openRequest } = useChatbotContext();
   const owner = userId ?? "anonymous";
   const stored = useMemo(() => loadConversation(owner), [owner]);
   const [isOpen, setIsOpen] = useState(false);
@@ -76,6 +75,8 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
   const [pendingChip, setPendingChip] = useState<string | null>(null);
   const [compareOpen, setCompareOpen] = useState(false);
   const [showNewResult, setShowNewResult] = useState(false);
+  /** What-if chips a page asked to offer when it opened the chat (Risk Explorer "Ask what if…"). */
+  const [starterChips, setStarterChips] = useState<ChatbotChip[]>([]);
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -142,7 +143,16 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
 
   useEffect(() => {
     if (isOpen) inputRef.current?.focus();
+    else setStarterChips([]);
   }, [isOpen]);
+
+  // A page asked to open the chat (with what-if chips to offer).
+  useEffect(() => {
+    if (!openRequest) return;
+    setIsOpen(true);
+    setStarterChips(openRequest.chips);
+    forceScrollRef.current = true;
+  }, [openRequest]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -248,8 +258,15 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
     }
   };
 
-  const sendChip = (chip: ChatbotChip) =>
-    void sendMessage(chip.message, chip.from_chip ? { fromChip: true, chipLabel: chip.label } : { levers: null, chipLabel: chip.label });
+  const sendChip = (chip: ChatbotChip) => {
+    setStarterChips([]);
+    // Starter chips begin a new scenario; card chips build on the last one.
+    const starter = starterChips.includes(chip);
+    void sendMessage(
+      chip.message,
+      chip.from_chip && !starter ? { fromChip: true, chipLabel: chip.label } : { levers: null, fromChip: chip.from_chip, chipLabel: chip.label },
+    );
+  };
 
   const removeLever = (messageId: string, lever: string) => {
     const card = messages.find((message) => message.id === messageId)?.whatIf;
@@ -492,7 +509,25 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         ) : null}
 
         <div className="shrink-0 border-t border-slate-100 bg-white px-4 pb-4 pt-3 sm:px-5">
-          {!isLoading && guidedQuestions.length ? (
+          {!isLoading && starterChips.length ? (
+            <div className="mb-2 grid gap-1.5">
+              <p className="text-xs font-semibold text-slate-600">Try a what-if on your own score</p>
+              <div className="flex flex-wrap gap-2" role="list" aria-label="What-if suggestions">
+                {starterChips.map((chip) => (
+                  <button
+                    key={chip.message}
+                    type="button"
+                    role="listitem"
+                    onClick={() => sendChip(chip)}
+                    className="inline-flex min-h-[44px] items-center rounded-full border border-cyan-200 bg-white px-3 text-cyan-800 transition-colors hover:bg-cyan-50"
+                  >
+                    <span className="text-xs font-semibold">{chip.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
+          {!isLoading && !starterChips.length && guidedQuestions.length ? (
             <div
               role="list"
               aria-label="Suggested questions"

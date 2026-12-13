@@ -7,7 +7,6 @@ import {
   ClipboardList,
   HeartPulse,
   LogOut,
-  TrendingDown,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Button } from "../../components/ui/Button";
@@ -26,13 +25,11 @@ import { VirtualCareChatbot } from "./chatbot/VirtualCareChatbot";
 import { RemindersPage } from "./reminders/RemindersPage";
 import { ReminderNotifier } from "./reminders/ReminderNotifier";
 import { fetchReminders, type ReminderRecord } from "./reminders/reminderApi";
-import { SimulatorPage, type SimulatorSummary } from "./simulator/SimulatorPage";
 
 type PatientTab =
   | "assessment"
   | "risk"
   | "action"
-  | "simulator"
   | "reminders"
   | "appointments"
   | "navigator";
@@ -85,7 +82,6 @@ type CurrentUser = {
 const navItems: NavItem[] = [
   { id: "risk", label: "Risk Explorer", icon: HeartPulse },
   { id: "action", label: "Action Plan", icon: ClipboardList },
-  { id: "simulator", label: "What-If Simulator", icon: TrendingDown },
   { id: "reminders", label: "Reminders", icon: Bell },
   { id: "appointments", label: "Appointments", icon: CalendarDays },
 ];
@@ -502,6 +498,11 @@ function normalizeYesNo(value: unknown, fallback: "yes" | "no"): "yes" | "no" {
 
 export function PatientDashboard({ currentUser, onLogout }: { currentUser?: CurrentUser | null; onLogout?: () => void }) {
   const [activePage, setActivePage] = useState<PatientTab>("risk");
+
+  // The What-If Simulator page was replaced by what-ifs in the chat: drop its saved scenarios once.
+  useEffect(() => {
+    clearRetiredSimulatorScenarios();
+  }, []);
   const [assessmentStep, setAssessmentStep] = useState(0);
   const [assessment, setAssessment] = useState<AssessmentForm>(() => createAssessmentDraft());
   const [hasAssessment, setHasAssessment] = useState(false);
@@ -513,7 +514,6 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
   const [assessmentError, setAssessmentError] = useState<string | null>(null);
   const [isAssessmentLoading, setIsAssessmentLoading] = useState(false);
   const [isAssessmentHistoryLoading, setIsAssessmentHistoryLoading] = useState(Boolean(currentUser?.id));
-  const [simulatorSummary, setSimulatorSummary] = useState<SimulatorSummary | null>(null);
   const userId = currentUser?.id;
   const [bookingRequest, setBookingRequest] = useState<FollowUpRequest | null>(null);
   const [openReminderForm, setOpenReminderForm] = useState(false);
@@ -600,14 +600,6 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
       };
     }
 
-    if (activePage === "simulator") {
-      return {
-        page: "what_if_simulator",
-        note: "Hypothetical scenario scored by the risk model; not a new measurement or a guaranteed outcome.",
-        ...(simulatorSummary ?? { scenario: "not built yet" }),
-      };
-    }
-
     if (activePage === "reminders") {
       return {
         page: "reminders",
@@ -641,7 +633,6 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
     latestPrediction,
     personalizedRiskFactors,
     reminders,
-    simulatorSummary,
   ]);
 
   const chatbotPageContext = useMemo<ChatbotPageContext>(() => ({
@@ -840,6 +831,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
             ) : null}
             {activePage === "risk" ? (
               <AssessmentHistoryPage
+                userId={userId}
                 items={assessmentHistory}
                 selectedAssessmentId={latestAssessmentId}
                 hasAssessment={hasAssessment}
@@ -854,21 +846,13 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
               <ActionPlanPage
                 userId={userId}
                 assessmentId={latestAssessmentId ?? assessmentHistory[0]?.assessment_id ?? null}
+                guidanceAssessment={assessmentHistory.find((item) => item.assessment_id === latestAssessmentId) ?? assessmentHistory[0] ?? null}
                 reminders={reminders}
                 onRemindersChanged={refreshReminders}
                 onBookAppointment={(request) => {
                   setBookingRequest(request);
                   changePage("appointments");
                 }}
-              />
-            ) : null}
-            {activePage === "simulator" ? (
-              <SimulatorPage
-                assessment={assessmentHistory.find((item) => item.assessment_id === latestAssessmentId) ?? assessmentHistory[0] ?? null}
-                userId={userId}
-                isLoading={isAssessmentHistoryLoading}
-                onStartAssessment={startNewAssessment}
-                onSummaryChange={setSimulatorSummary}
               />
             ) : null}
             {activePage === "reminders" ? (
@@ -1162,4 +1146,21 @@ function SuggestionButton({ children }: { children: React.ReactNode }) {
       {children}
     </button>
   );
+}
+
+const RETIRED_SIMULATOR_PREFIX = "cardioxai.simulator.scenarios.v1:";
+const RETIRED_SIMULATOR_CLEARED = "cardioxai.simulator.cleared";
+
+/** Removes scenarios saved by the retired What-If Simulator page (browser storage only), once per browser. */
+function clearRetiredSimulatorScenarios() {
+  try {
+    if (window.localStorage.getItem(RETIRED_SIMULATOR_CLEARED)) return;
+    for (let index = window.localStorage.length - 1; index >= 0; index -= 1) {
+      const key = window.localStorage.key(index);
+      if (key?.startsWith(RETIRED_SIMULATOR_PREFIX)) window.localStorage.removeItem(key);
+    }
+    window.localStorage.setItem(RETIRED_SIMULATOR_CLEARED, "1");
+  } catch {
+    // Storage unavailable: nothing to clear.
+  }
 }
