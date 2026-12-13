@@ -166,128 +166,6 @@ class RiskPredictionResponse(BaseModel):
     xai: XaiExplanation
 
 
-NonDomainCategory = Literal["normal", "above_normal", "well_above_normal", "unknown"]
-YesNo = Literal["yes", "no"]
-
-
-class NonDomainPredictionRequest(BaseModel):
-    age: int = Field(..., ge=18, le=120, examples=[45])
-    sex: Literal["female", "male"] = Field(..., examples=["male"])
-    height_cm: float = Field(..., ge=120, le=220, examples=[170])
-    weight_kg: float = Field(..., ge=30, le=200, examples=[75])
-    systolic_bp: float = Field(..., ge=80, le=220, examples=[130])
-    diastolic_bp: float = Field(..., ge=40, le=140, examples=[85])
-    cholesterol_category: NonDomainCategory = Field("unknown", examples=["normal"])
-    glucose_category: NonDomainCategory = Field("unknown", examples=["normal"])
-    smoking_status: YesNo = Field("no", examples=["no"])
-    physical_activity: YesNo = Field("yes", examples=["yes"])
-    alcohol_intake: YesNo = Field("no", examples=["no"])
-
-    @model_validator(mode="after")
-    def validate_blood_pressure(self) -> "NonDomainPredictionRequest":
-        if self.diastolic_bp >= self.systolic_bp:
-            raise ValueError("diastolic_bp must be lower than systolic_bp")
-        return self
-
-
-class NonDomainTopFactor(BaseModel):
-    feature: str
-    user_friendly_label: str
-    direction: Literal["increased_risk", "decreased_risk"]
-    importance: float
-    importance_percentage: float | None = None
-    plain_language: str
-    input_value: float
-
-
-class NonDomainExplanation(BaseModel):
-    method: str
-    top_factors: list[NonDomainTopFactor]
-    supporting_method: str | None = None
-    lime_top_factors: list[NonDomainTopFactor] | None = None
-    consistency_note: str | None = None
-    fallback_reason: str | None = None
-    lime_fallback_reason: str | None = None
-
-
-class NonDomainPredictionResponse(BaseModel):
-    risk_score: float = Field(..., ge=0, le=1)
-    risk_percentage: float = Field(..., ge=0, le=100)
-    risk_category: Literal["low", "moderate", "high"]
-    confidence_level: Literal["low", "medium", "high"]
-    estimated_inputs: dict[str, float | int]
-    missing_inputs: list[str]
-    explanation: NonDomainExplanation
-    model_used: str
-    disclaimer: str
-
-
-class NonDomainSimulationRequest(BaseModel):
-    baseline: NonDomainPredictionRequest
-    scenario: NonDomainPredictionRequest
-
-    @model_validator(mode="after")
-    def validate_fixed_inputs(self) -> "NonDomainSimulationRequest":
-        for field in ("age", "sex", "height_cm"):
-            if getattr(self.baseline, field) != getattr(self.scenario, field):
-                raise ValueError(f"{field} cannot change between baseline and scenario")
-        return self
-
-
-class NonDomainSimulationPoint(BaseModel):
-    risk_score: float = Field(..., ge=0, le=1)
-    risk_percentage: float = Field(..., ge=0, le=100)
-    risk_category: Literal["low", "moderate", "high"]
-
-
-class NonDomainSimulationChange(BaseModel):
-    lever: str
-    label: str
-    from_value: str
-    to_value: str
-    risk_score_alone: float = Field(..., ge=0, le=1)
-    risk_change_alone: float
-
-
-class NonDomainPathwayStep(BaseModel):
-    """Risk after applying this change on top of all earlier steps (best-first order)."""
-
-    lever: str
-    label: str
-    risk_score: float = Field(..., ge=0, le=1)
-    risk_percentage: float = Field(..., ge=0, le=100)
-    risk_change: float
-
-
-class NonDomainContribution(BaseModel):
-    """Signed contribution of one factor group to the model output.
-
-    Units follow the explainer (probability for random forests, log-odds for boosted and
-    linear models), so compare values within one response, not across models.
-    """
-
-    label: str
-    baseline: float
-    scenario: float
-
-
-class NonDomainSimulationResponse(BaseModel):
-    baseline: NonDomainSimulationPoint
-    scenario: NonDomainSimulationPoint
-    risk_change: float
-    changes: list[NonDomainSimulationChange]
-    pathway: list[NonDomainPathwayStep] = Field(default_factory=list)
-    contributions: list[NonDomainContribution] = Field(default_factory=list)
-    contribution_method: str | None = None
-    risk_thresholds: dict[str, float] = Field(default_factory=dict)
-    model_name: str | None = None
-    scenario_explanation: NonDomainExplanation
-    confidence_level: Literal["low", "medium", "high"]
-    missing_inputs: list[str]
-    model_used: str
-    disclaimer: str
-
-
 class BatchPredictionRowResult(BaseModel):
     row_number: int
     risk_score: float | None = None
@@ -449,3 +327,32 @@ class FraminghamRiskResponse(BaseModel):
     risk: float = Field(..., ge=0, le=1, description="Estimated 10-year risk (the card's outcome)")
     risk_level: Literal["low", "moderate", "high"]
     breakdown: list[FraminghamCardLine]
+
+
+MAX_SIMULATION_SCENARIOS = 20
+
+
+class FraminghamScenario(BaseModel):
+    name: str = Field(..., min_length=1, max_length=64, examples=["baseline"])
+    inputs: FraminghamRiskRequest
+
+
+class FraminghamSimulationRequest(BaseModel):
+    """Several named input sets scored by the same card in one call (what-if simulation)."""
+
+    scenarios: list[FraminghamScenario] = Field(..., min_length=1, max_length=MAX_SIMULATION_SCENARIOS)
+
+    @model_validator(mode="after")
+    def unique_names(self) -> "FraminghamSimulationRequest":
+        names = [scenario.name for scenario in self.scenarios]
+        if len(names) != len(set(names)):
+            raise ValueError("scenario names must be unique")
+        return self
+
+
+class FraminghamScenarioResult(FraminghamRiskResponse):
+    name: str
+
+
+class FraminghamSimulationResponse(BaseModel):
+    results: list[FraminghamScenarioResult]

@@ -166,3 +166,34 @@ def test_predict_with_saved_card_scores_a_full_patient(monkeypatch):
     assert body["total_points"] == 3 + 4 + 2 + 2 + 2  # male, age 50+, smoking, cholesterol, BMI
     assert body["risk_level"] == "moderate"
     framingham_score.load_score_card.cache_clear()
+
+
+def test_simulate_scores_each_named_input_set_with_the_card():
+    response = client.post("/framingham/simulate", json={"scenarios": [
+        {"name": "baseline", "inputs": {"male": 1, "age": 60, "sysBP": 150}},
+        {"name": "scenario", "inputs": {"male": 1, "age": 60, "sysBP": 130}},
+    ]})
+
+    assert response.status_code == 200
+    results = response.json()["results"]
+    assert [r["name"] for r in results] == ["baseline", "scenario"]
+    assert [r["total_points"] for r in results] == [6, 5]
+    single = client.post("/framingham/predict", json={"male": 1, "age": 60, "sysBP": 130}).json()
+    assert {k: results[1][k] for k in single} == single  # same answer as /predict
+
+
+def test_simulate_names_the_set_with_missing_inputs():
+    response = client.post("/framingham/simulate", json={"scenarios": [
+        {"name": "baseline", "inputs": {"male": 1, "age": 60, "sysBP": 150}},
+        {"name": "best", "inputs": {"male": 1}},
+    ]})
+
+    assert response.status_code == 422
+    assert response.json()["detail"].startswith("best: Missing inputs")
+
+
+def test_simulate_rejects_duplicate_names_and_too_many_sets():
+    one = {"name": "a", "inputs": {"male": 1, "age": 60, "sysBP": 150}}
+    assert client.post("/framingham/simulate", json={"scenarios": [one, one]}).status_code == 422
+    many = [{**one, "name": f"s{i}"} for i in range(21)]
+    assert client.post("/framingham/simulate", json={"scenarios": many}).status_code == 422

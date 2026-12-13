@@ -16,9 +16,6 @@ from app.schemas import (
     ModelInfo,
     ModelListResponse,
     ModelMetricsResponse,
-    NonDomainExplanation,
-    NonDomainPredictionResponse,
-    NonDomainTopFactor,
     RiskPredictionResponse,
     ShapExplanation,
     XaiExplanation,
@@ -106,146 +103,6 @@ def test_predict_returns_risk_score(monkeypatch):
     assert response.json()["xai"]["summary"]
 
 
-def test_non_domain_predict_returns_patient_friendly_response(monkeypatch):
-    from app.routers import predict
-
-    monkeypatch.setattr(
-        predict,
-        "predict_non_domain_risk",
-        lambda request: NonDomainPredictionResponse(
-            risk_score=0.16,
-            risk_percentage=16.0,
-            risk_category="moderate",
-            confidence_level="medium",
-            estimated_inputs={"glucose": 1},
-            missing_inputs=["glucose"],
-            explanation=NonDomainExplanation(
-                method="FEATURE_IMPORTANCE",
-                top_factors=[
-                    NonDomainTopFactor(
-                        feature="ap_hi",
-                        user_friendly_label="Systolic blood pressure",
-                        direction="increased_risk",
-                        importance=0.4,
-                        plain_language="Systolic blood pressure increased your estimated risk in this prediction.",
-                        input_value=130,
-                    )
-                ],
-            ),
-            model_used="non_domain_cvd_model",
-            disclaimer="This result is an estimate and is not a medical diagnosis.",
-        ),
-    )
-
-    response = client.post("/predict/non-domain", json=_non_domain_payload())
-
-    assert response.status_code == 200
-    assert response.json()["risk_score"] == 0.16
-    assert response.json()["risk_percentage"] == 16.0
-    assert response.json()["explanation"]["top_factors"][0]["user_friendly_label"] == "Systolic blood pressure"
-
-
-def test_non_domain_simulation_scores_baseline_scenario_and_each_change(monkeypatch):
-    import numpy as np
-    from sklearn.impute import SimpleImputer
-    from sklearn.linear_model import LogisticRegression
-    from sklearn.pipeline import Pipeline
-
-    from app.services import non_domain_model
-
-    feature_columns = ["age_years", "gender", "bmi", "ap_hi", "ap_lo", "cholesterol", "gluc", "smoke", "active", "alco"]
-    rng = np.random.default_rng(0)
-    features = pd.DataFrame(
-        {
-            "age_years": rng.integers(30, 70, 400),
-            "gender": rng.integers(1, 3, 400),
-            "bmi": rng.uniform(18, 38, 400),
-            "ap_hi": rng.uniform(100, 180, 400),
-            "ap_lo": rng.uniform(60, 110, 400),
-            "cholesterol": rng.integers(1, 4, 400),
-            "gluc": rng.integers(1, 4, 400),
-            "smoke": rng.integers(0, 2, 400),
-            "active": rng.integers(0, 2, 400),
-            "alco": rng.integers(0, 2, 400),
-        }
-    )
-    logits = 0.06 * (features["ap_hi"] - 130) + 1.2 * features["smoke"] - 0.8 * features["active"]
-    labels = (logits + rng.normal(0, 0.5, 400) > 0).astype(int)
-    model = Pipeline([("imputer", SimpleImputer()), ("classifier", LogisticRegression(max_iter=2000))])
-    model.fit(features[feature_columns], labels)
-    monkeypatch.setattr(non_domain_model, "_load_artifacts", lambda: (model, {"feature_columns": feature_columns}))
-
-    baseline = {**_non_domain_payload(), "systolic_bp": 160, "diastolic_bp": 95, "smoking_status": "yes", "physical_activity": "no"}
-    scenario = {**baseline, "systolic_bp": 120, "diastolic_bp": 80, "smoking_status": "no"}
-
-    response = client.post("/predict/non-domain/simulate", json={"baseline": baseline, "scenario": scenario})
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["scenario"]["risk_score"] < body["baseline"]["risk_score"]
-    assert body["risk_change"] < 0
-    levers = {change["lever"]: change for change in body["changes"]}
-    assert set(levers) == {"blood_pressure", "smoking"}
-    assert levers["blood_pressure"]["from_value"] == "160/95 mmHg"
-    assert all(change["risk_change_alone"] < 0 for change in body["changes"])
-    assert body["scenario_explanation"]["top_factors"]
-
-    # Best-first pathway: same order as the single-change ranking, re-scored cumulatively,
-    # ending exactly at the scenario score.
-    pathway = body["pathway"]
-    assert [step["lever"] for step in pathway] == [change["lever"] for change in body["changes"]]
-    assert pathway[0]["risk_score"] == body["changes"][0]["risk_score_alone"]
-    assert pathway[-1]["risk_score"] == body["scenario"]["risk_score"]
-    running = body["baseline"]["risk_score"]
-    for step in pathway:
-        assert abs(step["risk_change"] - (step["risk_score"] - running)) < 1e-3
-        running = step["risk_score"]
-
-    assert body["risk_thresholds"] == {"moderate": 0.31, "high": 0.71}
-    contributions = {item["label"]: item for item in body["contributions"]}
-    assert body["contribution_method"] == "COEFFICIENT"
-    assert contributions["Smoking status"]["scenario"] < contributions["Smoking status"]["baseline"]
-
-
-def test_non_domain_simulation_pathway_is_empty_without_changes(monkeypatch):
-    import numpy as np
-    from sklearn.impute import SimpleImputer
-    from sklearn.linear_model import LogisticRegression
-    from sklearn.pipeline import Pipeline
-    from sklearn.preprocessing import StandardScaler
-
-    from app.services import non_domain_model
-
-    feature_columns = ["age_years", "gender", "bmi", "ap_hi", "ap_lo", "cholesterol", "gluc", "smoke", "active", "alco"]
-    rng = np.random.default_rng(1)
-    features = pd.DataFrame({column: rng.uniform(0, 1, 200) for column in feature_columns})
-    labels = (features["smoke"] + rng.normal(0, 0.2, 200) > 0.5).astype(int)
-    model = Pipeline(
-        [("imputer", SimpleImputer()), ("scaler", StandardScaler()), ("classifier", LogisticRegression())]
-    )
-    model.fit(features[feature_columns], labels)
-    monkeypatch.setattr(non_domain_model, "_load_artifacts", lambda: (model, {"feature_columns": feature_columns}))
-
-    payload = _non_domain_payload()
-    response = client.post("/predict/non-domain/simulate", json={"baseline": payload, "scenario": payload})
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["changes"] == []
-    assert body["pathway"] == []
-    assert body["contribution_method"] == "LINEAR_SHAP"
-    assert all(item["baseline"] == item["scenario"] for item in body["contributions"])
-
-
-def test_non_domain_simulation_rejects_changing_fixed_inputs():
-    baseline = _non_domain_payload()
-    scenario = {**baseline, "age": 30}
-
-    response = client.post("/predict/non-domain/simulate", json={"baseline": baseline, "scenario": scenario})
-
-    assert response.status_code == 422
-
-
 def test_model_metrics_returns_metrics(monkeypatch):
     from app.routers import predict
 
@@ -275,38 +132,6 @@ def test_model_metrics_returns_metrics(monkeypatch):
 
     assert response.status_code == 200
     assert response.json()["accuracy"] == 0.85
-
-
-def test_non_domain_dataset_missing_file_has_clear_message(tmp_path):
-    from app.services.non_domain_dataset import NonDomainDatasetError, load_raw_cardio_dataset
-
-    missing_path = tmp_path / "cardio_train.csv"
-
-    try:
-        load_raw_cardio_dataset(missing_path)
-    except NonDomainDatasetError as exc:
-        assert "place cardio_train.csv" in str(exc)
-        assert str(missing_path) in str(exc)
-    else:
-        raise AssertionError("Expected missing Kaggle dataset error")
-
-
-def test_non_domain_cleaning_removes_unrealistic_bp_rows():
-    from app.services.non_domain_dataset import clean_cardio_dataset
-
-    dataframe = pd.DataFrame(
-        [
-            _cardio_row(ap_hi=130, ap_lo=80, cardio=1),
-            _cardio_row(ap_hi=70, ap_lo=80, cardio=0),
-            _cardio_row(ap_hi=130, ap_lo=150, cardio=0),
-        ]
-    )
-
-    cleaned, metadata = clean_cardio_dataset(dataframe)
-
-    assert len(cleaned) == 1
-    assert metadata["rows_after_cleaning"] == 1
-    assert metadata["class_balance"] == {"1": 1}
 
 
 def test_global_shap_returns_ranked_feature_importance(monkeypatch):
@@ -493,39 +318,6 @@ def _prediction_payload() -> dict:
         "bmi": 27.5,
         "heart_rate": 75,
         "glucose": 85,
-    }
-
-
-def _non_domain_payload() -> dict:
-    return {
-        "age": 45,
-        "sex": "male",
-        "height_cm": 170,
-        "weight_kg": 75,
-        "systolic_bp": 130,
-        "diastolic_bp": 85,
-        "cholesterol_category": "normal",
-        "glucose_category": "unknown",
-        "smoking_status": "no",
-        "physical_activity": "yes",
-        "alcohol_intake": "no",
-    }
-
-
-def _cardio_row(ap_hi: int, ap_lo: int, cardio: int) -> dict:
-    return {
-        "age": 45 * 365,
-        "gender": 2,
-        "height": 170,
-        "weight": 75,
-        "ap_hi": ap_hi,
-        "ap_lo": ap_lo,
-        "cholesterol": 1,
-        "gluc": 1,
-        "smoke": 0,
-        "active": 1,
-        "alco": 0,
-        "cardio": cardio,
     }
 
 

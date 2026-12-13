@@ -317,57 +317,36 @@ Invoke-RestMethod `
 
 CSV, XLSX, and XLS uploads are supported. Invalid rows return row-level errors instead of failing the entire upload.
 
-## Non-Domain Expert Model
-
-The service also includes a separate patient-friendly model path for the Kaggle Cardiovascular Disease Dataset.
-
-Expected dataset path:
-
-```text
-server-ml/app/data/raw/cardio_train.csv
-```
-
-Train and compare models:
-
-```powershell
-python -m app.scripts.train_non_domain_model
-```
-
-Prediction endpoint:
-
-```text
-POST /predict/non-domain
-```
-
-See [NON_DOMAIN_MODEL.md](NON_DOMAIN_MODEL.md) for dataset setup, cleaning rules, model comparison, XAI behavior, and limitations.
-
 ## Framingham Risk Score Card (FasterRisk)
 
-Patient (general-user) assessments are scored by an **interpretable points-based score** for 10-year coronary heart disease (CHD), trained on the Framingham Heart Study with [FasterRisk](https://github.com/jiachangliu/FasterRisk) (Liu et al., NeurIPS 2022). The card was built by Yen Hua Shen on `feature/framingham-fasterrisk`; only the card was brought over (not that branch's Framingham ML models or admin monitoring).
+Patient (general-user) assessments and the Lifestyle Simulator are scored by an **interpretable points-based score** for 10-year cardiovascular disease (first MI, fatal CHD or stroke), trained on the Framingham Heart Study with [FasterRisk](https://github.com/jiachangliu/FasterRisk) (Liu et al., NeurIPS 2022). It uses the same outcome and 80/20 split as the clinician models, with 8 rules (the clinician card has 6; see `docs/fasterrisk-card-size-comparison.md`).
 
 ```text
- 1. Male                                          +2 points
- 2. Age 45 or older                               +3 points
- 3. Age 55 or older                               +3 points
- 4. Smokes 10+ cigarettes a day                   +2 points
- 5. Diagnosed with hypertension                   +3 points
- 6. Glucose 126 mg/dL or higher                   +5 points
+ 1. Male                                          +3 points
+ 2. Age 50 or older                               +4 points
+ 3. Smokes 10+ cigarettes a day                   +2 points
+ 4. Diagnosed with hypertension                   +3 points
+ 5. Total cholesterol 200 mg/dL or higher         +2 points
+ 6. Diastolic BP 100 mmHg or higher               +3 points
+ 7. BMI 25 or higher (overweight)                 +2 points
+ 8. Glucose 126 mg/dL or higher                   +5 points
 
 risk = 1 / (1 + exp(-(intercept + total_points) / multiplier))
 ```
 
-The card is the whole model, so the explanation is exact. Test AUC 0.687 (logistic regression on 14 raw inputs: 0.700); 3,751 rows, 80/20 stratified split.
+The card is the whole model, so the explanation is exact. Test AUC 0.735 (logistic regression on 14 raw inputs: 0.744); 3,730 complete rows. Bands: low 0-10 points (< 10%), moderate 11-13, high 14+ (>= 20%).
 
 | File | Purpose |
 | --- | --- |
 | `app/score_cards/framingham.json` | The trained card (committed, human-readable) |
 | `app/services/framingham_score.py` | Scores a patient from the JSON card (no FasterRisk needed at runtime) |
-| `app/services/framingham_dataset.py` | Training data (`data/raw/framingham.csv`, downloaded on first use) and candidate rules |
+| `app/services/framingham_dataset.py` | Candidate rules (training data comes from `app/services/dataset.py`, the clinician split) |
 | `scripts/train_framingham_score.py` | Retrains the card (`--sweep` compares 3-10 lines, `--k N` picks a size) |
 | `app/routers/framingham.py` | API endpoints |
 
 - `GET /framingham/score-card`: lines and points, a total-points-to-risk table, metrics
 - `POST /framingham/predict`: total points, risk, risk level (low < 10%, moderate 10-20%, high >= 20%) and a line-by-line breakdown. Each line that applies also has `risk_if_not_applied`, the exact estimate without that line (used for "what if" messages).
+- `POST /framingham/simulate`: scores up to 20 named input sets in one call (baseline, scenario, best achievable, single changes, pathway steps), each with the same fields as `/predict`. Used by the server-api Lifestyle Simulator.
 
 To retrain, install FasterRisk **without** its dependencies (it pins old pandas/scikit-learn):
 

@@ -484,7 +484,9 @@ class PatientSimulationRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_fixed_inputs(self) -> "PatientSimulationRequest":
-        for field in ("user_id", "age", "sex", "height_cm"):
+        # Diagnoses are fixed too: the card counts a hypertension diagnosis, and a diabetes diagnosis
+        # is managed with a doctor (it only counts as removable in the best achievable estimate).
+        for field in ("user_id", "age", "sex", "height_cm", "diagnosed_hypertension", "diabetes_history"):
             if getattr(self.baseline, field) != getattr(self.scenario, field):
                 raise ValueError(f"{field} cannot change between baseline and scenario")
         return self
@@ -494,6 +496,7 @@ class PatientSimulationPoint(BaseModel):
     risk_score: float = Field(..., ge=0, le=1)
     risk_percentage: float = Field(..., ge=0, le=100)
     risk_category: PatientRiskLevel
+    total_points: int | None = None
 
 
 class PatientSimulationChange(BaseModel):
@@ -503,6 +506,41 @@ class PatientSimulationChange(BaseModel):
     to_value: str
     risk_score_alone: float = Field(..., ge=0, le=1)
     risk_change_alone: float
+    points_removed: int = 0
+    rank: int = Field(1, ge=1, description="Where to start: most points removed first; ties by distance to the cut-off, then a fixed order")
+    small_crossing: bool = False
+
+
+class PatientSimulationCrossing(BaseModel):
+    """A card line that flipped on a small change, e.g. BMI 25.1 -> 24.9."""
+
+    lever: str
+    field: str
+    label: str
+    threshold: float
+    from_value: float
+    to_value: float
+
+
+class PatientSimulationBest(BaseModel):
+    """Every changeable card line below its cut-off; sex, age and a hypertension diagnosis stay."""
+
+    risk_score: float = Field(..., ge=0, le=1)
+    risk_percentage: float = Field(..., ge=0, le=100)
+    risk_category: PatientRiskLevel
+    total_points: int
+    with_your_doctor: list[str] = Field(default_factory=list, description="Factors that need a doctor to reach (diabetes, diastolic 100+)")
+
+
+class PatientSimulationCardLine(BaseModel):
+    factor: str
+    field: str
+    label: str
+    threshold: float
+    points: int
+    modifiable: bool
+    baseline_applies: bool
+    scenario_applies: bool
 
 
 class PatientSimulationPathwayStep(BaseModel):
@@ -531,11 +569,20 @@ class PatientSimulationWarning(BaseModel):
 
 class PatientSimulationResponse(BaseModel):
     success: bool = True
-    prediction_source: Literal["ml_model", "screening_fallback"]
-    fallback_reason: str | None = None
+    prediction_source: Literal["score_card"] = "score_card"
+    card_version: str | None = None
     baseline: PatientSimulationPoint
     scenario: PatientSimulationPoint
     risk_change: float
+    baseline_risk: float = Field(..., ge=0, le=1)
+    scenario_risk: float = Field(..., ge=0, le=1)
+    best_achievable_risk: float = Field(..., ge=0, le=1)
+    best_achievable: PatientSimulationBest
+    delta_pp: float = Field(..., description="Scenario minus baseline, in percentage points")
+    small_crossing: bool = False
+    small_crossings: list[PatientSimulationCrossing] = Field(default_factory=list)
+    card_lines: list[PatientSimulationCardLine] = Field(default_factory=list)
+    unscored_changes: list[str] = Field(default_factory=list, description="Changed habits the card does not use")
     changes: list[PatientSimulationChange]
     pathway: list[PatientSimulationPathwayStep] = Field(default_factory=list)
     contributions: list[PatientSimulationContribution] = Field(default_factory=list)

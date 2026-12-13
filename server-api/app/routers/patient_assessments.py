@@ -1,34 +1,39 @@
 from fastapi import APIRouter, HTTPException, Query
 
 from app.models import PatientAssessmentRequest, PatientSimulationRequest, PatientSimulationResponse
-from app.services import ml_client, patient_risk, score_card, simulation_safety, storage
+from app.services import ml_client, score_card, simulation_safety, simulator, storage
 
 
 router = APIRouter(prefix="/api/patient-assessments", tags=["patient assessments"])
 
+# No fallback formula: a number from a different model would not match the Risk Explorer.
+SCORING_UNAVAILABLE = {
+    "code": "SCORING_UNAVAILABLE",
+    "message": "Your risk estimate can't be worked out right now. Please try again in a few minutes.",
+}
+SCENARIO_REJECTED = {
+    "code": "INVALID_INPUT",
+    "message": "This scenario can't be scored. Please check the values and try again.",
+}
+
 
 @router.post("")
 async def create_patient_assessment(request: PatientAssessmentRequest) -> dict:
-    fallback_reason = None
     try:
         prediction = await ml_client.predict_score_card_patient_risk(request)
     except Exception as error:
-        fallback_reason = str(error)
-        prediction = patient_risk.predict_patient_risk(request)
+        raise HTTPException(status_code=503, detail=SCORING_UNAVAILABLE) from error
     assessment_id, assessment_input_id = await storage.save_patient_assessment(
         request.model_dump(),
         prediction.model_dump(),
     )
 
-    response = {
+    return {
         "success": True,
         "assessment_id": assessment_id,
         "assessment_input_id": assessment_input_id,
         "prediction": prediction.model_dump(),
     }
-    if fallback_reason:
-        response["fallback_reason"] = fallback_reason
-    return response
 
 
 @router.get("/history/{user_id}")
@@ -51,8 +56,10 @@ async def delete_patient_assessment(assessment_id: str, user_id: str = Query(...
 async def simulate_patient_assessment(request: PatientSimulationRequest) -> PatientSimulationResponse:
     """Score a what-if scenario against the patient's current inputs. Nothing is saved."""
     try:
-        result = await ml_client.simulate_non_domain_patient_risk(request)
-    except Exception as error:
-        result = patient_risk.simulate_patient_risk(request, fallback_reason=str(error))
+        result = await simulator.simulate(request)
+    except simulator.ScoringRejected as error:
+        raise HTTPException(status_code=422, detail=SCENARIO_REJECTED) from error
+    except simulator.ScoringUnavailable as error:
+        raise HTTPException(status_code=503, detail=SCORING_UNAVAILABLE) from error
     result.safety_warnings = simulation_safety.assess_scenario(request.baseline, request.scenario, result)
     return result

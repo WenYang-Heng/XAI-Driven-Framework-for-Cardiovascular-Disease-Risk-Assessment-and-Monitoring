@@ -10,7 +10,8 @@ Thresholds are deliberately conservative screening cut-offs, not clinical advice
 - Underweight: BMI below 18.5 (WHO classification).
 - Large weight loss: more than 10% of current body weight.
 - Large blood pressure drop: systolic more than 40 mmHg below the current reading.
-- Many changes at once: four or more factors changed together.
+- Many changes at once: four or more factors changed together, counting habits the score does
+  not use (activity, alcohol): they are still changes to keep up.
 """
 
 from app.models import PatientAssessmentRequest, PatientSimulationResponse, PatientSimulationWarning
@@ -35,14 +36,15 @@ def assess_scenario(
     warnings += _blood_pressure_warnings(baseline, scenario)
     warnings += _weight_warnings(baseline, scenario)
 
-    if len(result.changes) >= MANY_CHANGES:
+    changed = len(result.changes) + len(result.unscored_changes)
+    if changed >= MANY_CHANGES:
         warnings.append(
             PatientSimulationWarning(
                 code="many_changes",
                 severity="caution",
                 title="A lot to change at once",
                 message=(
-                    f"This scenario changes {len(result.changes)} things together. Many changes at once can be hard "
+                    f"This scenario changes {changed} things together. Many changes at once can be hard "
                     "to keep up; starting with the one or two with the biggest effect is often more realistic."
                 ),
             )
