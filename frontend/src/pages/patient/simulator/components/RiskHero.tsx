@@ -14,15 +14,31 @@ const DOCTOR_LABELS: Record<string, string> = {
   blood_pressure: "stage 2 blood pressure",
 };
 
-/** One decimal, without a trailing ".0" (the card's estimates are rough; more digits would suggest precision). */
+/** Whole percent, as on the Risk Explorer (the card is a rough guide; decimals would suggest false precision). */
 export function formatPercent(value: number) {
-  return `${Math.round(value * 10) / 10}%`;
+  return value < 0.5 ? "<1%" : `${Math.round(value)}%`;
 }
 
 /** "About 15 out of 100 people" for lower-numeracy readers; below 0.5% says fewer than 1. */
 export function naturalFrequency(percentage: number) {
   const people = Math.round(percentage);
   return percentage < 0.5 ? "Fewer than 1 out of 100 people" : `About ${people} out of 100 people`;
+}
+
+/**
+ * The change between two estimates in whole percentage points, worked out from the rounded figures shown
+ * on the page so the numbers always add up (e.g. 85% -> 30% is "55 percentage points lower"). A real change
+ * smaller than one point says "Less than 1 percentage point".
+ */
+export function describeChange(fromPercentage: number, toPercentage: number) {
+  const whole = Math.round(toPercentage) - Math.round(fromPercentage);
+  const exact = toPercentage - fromPercentage;
+  if (Math.abs(exact) < 0.05) return { text: "No change on this score", direction: 0 as const };
+  const direction = exact < 0 ? (-1 as const) : (1 as const);
+  const word = direction < 0 ? "lower" : "higher";
+  if (whole === 0) return { text: `Less than 1 percentage point ${word}`, direction };
+  const size = Math.abs(whole);
+  return { text: `${size} percentage ${size === 1 ? "point" : "points"} ${word}`, direction };
 }
 
 export function RiskPill({ level }: { level: RiskLevel }) {
@@ -54,7 +70,7 @@ export function RiskHero({
   const now = result.baseline;
   const next = result.scenario;
   const best = result.best_achievable;
-  const delta = result.delta_pp;
+  const change = describeChange(now.risk_percentage, next.risk_percentage);
   const shown = hasChanges ? next : now;
   const doctor = best.with_your_doctor.map((factor) => DOCTOR_LABELS[factor]).filter(Boolean);
   const inHighBand = now.risk_category === "high" || next.risk_category === "high";
@@ -80,13 +96,13 @@ export function RiskHero({
             <>
               <ArrowRight
                 aria-hidden="true"
-                className={`h-6 w-6 ${delta < 0 ? "text-emerald-600" : delta > 0 ? "text-red-500" : "text-slate-400"}`}
+                className={`h-6 w-6 ${change.direction < 0 ? "text-emerald-600" : change.direction > 0 ? "text-red-500" : "text-slate-400"}`}
               />
               <Figure label="With these changes" percentage={next.risk_percentage} level={next.risk_category} emphasised />
             </>
           ) : null}
         </div>
-        {hasChanges ? <DeltaLine delta={delta} /> : null}
+        {hasChanges ? <DeltaLine change={change} /> : null}
         <p className="text-center text-sm leading-6 text-slate-600">
           {naturalFrequency(shown.risk_percentage)} with {hasChanges ? "these" : "your current"} values would have a heart
           attack or stroke in the next 10 years.
@@ -140,17 +156,9 @@ function Figure({ label, percentage, level, emphasised = false }: { label: strin
   );
 }
 
-function DeltaLine({ delta }: { delta: number }) {
-  const size = Math.round(Math.abs(delta) * 10) / 10;
-  if (size < 0.05) {
-    return <p className="text-center text-sm font-semibold text-slate-600">No change on this score</p>;
-  }
-  const unit = size === 1 ? "percentage point" : "percentage points";
-  return (
-    <p className={`text-center text-sm font-semibold ${delta < 0 ? "text-emerald-700" : "text-red-700"}`}>
-      {size} {unit} {delta < 0 ? "lower" : "higher"}
-    </p>
-  );
+function DeltaLine({ change }: { change: ReturnType<typeof describeChange> }) {
+  const tone = change.direction < 0 ? "text-emerald-700" : change.direction > 0 ? "text-red-700" : "text-slate-600";
+  return <p className={`text-center text-sm font-semibold ${tone}`}>{change.text}</p>;
 }
 
 /** Low / moderate / high scale with markers for now, the scenario and the best achievable estimate. */

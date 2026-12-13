@@ -11,6 +11,8 @@ type RiskScoreCardProps = {
   isScoreCard: boolean;
   /** The card's outcome, e.g. "10-year chance of a heart attack or stroke". */
   outcome?: string;
+  /** Which card scored it; missing on results from the older 6-rule card (coronary heart disease outcome). */
+  cardVersion?: string;
   lastAssessedAt?: string | null;
 };
 
@@ -32,7 +34,7 @@ const LEVEL_THEME: Record<RiskLevel, { label: string; badge: string; message: st
   },
 };
 
-export function RiskScoreCard({ risk, level, isScoreCard, outcome, lastAssessedAt }: RiskScoreCardProps) {
+export function RiskScoreCard({ risk, level, isScoreCard, outcome, cardVersion, lastAssessedAt }: RiskScoreCardProps) {
   const theme = LEVEL_THEME[level];
   const percent = isScoreCard ? wholePercent(risk) : Math.round(risk * 1000) / 10;
   const bands = isScoreCard ? SCORE_CARD_BANDS : OLDER_MODEL_BANDS;
@@ -60,8 +62,10 @@ export function RiskScoreCard({ risk, level, isScoreCard, outcome, lastAssessedA
 
         {isScoreCard ? (
           <p className="mt-4 leading-7 text-slate-700">
-            About <strong className="text-slate-950">{percent} in 100</strong> people with similar answers develop coronary
-            heart disease, such as a heart attack, within 10 years.
+            About <strong className="text-slate-950">{percent} in 100</strong> people with similar answers{" "}
+            {cardVersion
+              ? "have a heart attack or stroke within 10 years."
+              : "develop coronary heart disease, such as a heart attack, within 10 years."}
           </p>
         ) : (
           <p className="mt-4 text-sm leading-6 text-slate-500">

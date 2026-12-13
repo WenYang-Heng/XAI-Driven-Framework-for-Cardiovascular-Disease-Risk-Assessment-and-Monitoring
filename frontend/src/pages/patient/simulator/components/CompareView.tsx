@@ -5,7 +5,7 @@ import { Button } from "../../../../components/ui/Button";
 import { Card } from "../../../../components/ui/Card";
 import type { SavedScenario } from "../savedScenarios";
 import { normaliseInputs, simulateScenario, type FixedInputs, type ScenarioInputs, type SimulationResult } from "../simulatorApi";
-import { RiskPill, formatPercent } from "./RiskHero";
+import { RiskPill, describeChange, formatPercent } from "./RiskHero";
 import { RiskBand, thresholdsOf } from "./RiskVisuals";
 import { WarningItem } from "./SafetyPanel";
 
@@ -114,9 +114,7 @@ export function CompareView({
                         {formatPercent(result.scenario.risk_percentage)}
                       </p>
                       <p className="text-xs text-slate-500">
-                        {Math.abs(result.delta_pp) < 0.05
-                          ? "No change on this score"
-                          : `${Math.abs(result.delta_pp)} percentage points ${result.delta_pp < 0 ? "lower" : "higher"}`}
+                        {describeChange(result.baseline.risk_percentage, result.scenario.risk_percentage).text}
                       </p>
                     </div>
                     <RiskPill level={result.scenario.risk_category} />

@@ -1,4 +1,5 @@
 import type { Category, ScenarioInputs, SimulationChange } from "../simulatorApi";
+import { describeChange } from "./RiskHero";
 
 const CATEGORY_WORDS: Record<Category, string> = {
   normal: "normal",
@@ -41,11 +42,6 @@ function capitalise(text: string) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-function percentagePoints(change: number) {
-  const size = Math.round(Math.abs(change) * 1000) / 10;
-  return `${size} percentage ${size === 1 ? "point" : "points"}`;
-}
-
 /**
  * "Where to start": the backend's ranking (most score points removed first; ties by how close the value
  * is to the cut-off, then a fixed order). Effects are absolute, in percentage points, each on its own.
@@ -55,7 +51,9 @@ export function WhereToStart({
   baseline,
   scenario,
   usesWeightKg,
+  baselinePercentage,
 }: {
+  baselinePercentage: number;
   changes: SimulationChange[];
   baseline: ScenarioInputs;
   scenario: ScenarioInputs;
@@ -84,7 +82,7 @@ export function WhereToStart({
                 {phrase(change)}
               </span>
               <span className="shrink-0 text-right text-xs font-semibold text-emerald-700">
-                {percentagePoints(change.risk_change_alone)} lower
+                {describeChange(baselinePercentage, change.risk_score_alone * 100).text}
                 <span className="block font-normal text-slate-500">on its own</span>
               </span>
             </li>

@@ -74,8 +74,8 @@ export function PathwayChart({
               if (!active || !item) return null;
               const text =
                 item.kind === "total"
-                  ? `${item.name}: ${item.level}%`
-                  : `After adding ${item.name.toLowerCase()}: ${item.level}%`;
+                  ? `${item.name}: ${Math.round(item.level)}%`
+                  : `After adding ${item.name.toLowerCase()}: ${Math.round(item.level)}%`;
               return <div className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm">{text}</div>;
             }}
           />
@@ -84,7 +84,7 @@ export function PathwayChart({
             {data.map((item, index) => (
               <Cell key={index} fill={WATERFALL_COLORS[item.kind]} />
             ))}
-            <LabelList dataKey="level" position="top" formatter={(value: unknown) => `${value}%`} style={{ fill: "#334155", fontSize: 11, fontWeight: 700 }} />
+            <LabelList dataKey="level" position="top" formatter={(value: unknown) => `${Math.round(Number(value))}%`} style={{ fill: "#334155", fontSize: 11, fontWeight: 700 }} />
           </Bar>
         </BarChart>
       </ResponsiveContainer>

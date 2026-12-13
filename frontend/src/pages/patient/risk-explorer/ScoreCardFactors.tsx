@@ -72,7 +72,7 @@ export function ScoreCardFactors({ card, risk }: ScoreCardFactorsProps) {
 
       {alsoChecked.length ? <AlsoChecked factors={alsoChecked} /> : null}
 
-      <AboutThisScore />
+      <AboutThisScore isCurrentCard={Boolean(card.card_version)} />
     </Card>
   );
 }
@@ -162,7 +162,7 @@ function AlsoChecked({ factors }: { factors: ScoreCardFactor[] }) {
   );
 }
 
-function AboutThisScore() {
+function AboutThisScore({ isCurrentCard }: { isCurrentCard: boolean }) {
   return (
     <details className="group mt-5 rounded-2xl border border-slate-200 bg-slate-50 text-sm leading-6 text-slate-600">
       <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 font-semibold text-slate-700">
@@ -170,12 +170,21 @@ function AboutThisScore() {
         About this estimate
         <ChevronDown aria-hidden="true" className="ml-auto h-4 w-4 transition group-open:rotate-180" />
       </summary>
-      <ul className="grid list-disc gap-1.5 px-4 pb-4 pl-9">
-        <li>Based on 6 questions from the Framingham Heart Study, a long-running study of heart health.</li>
-        <li>Estimates the chance of coronary heart disease in the next 10 years. A rough guide, not a precise prediction.</li>
-        <li>Blood sugar counts as high from 126 mg/dL ("well above normal").</li>
-        <li>Cholesterol, weight and activity aren't included but still matter. Your action plan and the What-if simulator cover them.</li>
-      </ul>
+      {isCurrentCard ? (
+        <ul className="grid list-disc gap-1.5 px-4 pb-4 pl-9">
+          <li>Based on 8 factors from the Framingham Heart Study, a long-running study of heart health.</li>
+          <li>Estimates the chance of a heart attack or stroke in the next 10 years. A rough guide, not a precise prediction.</li>
+          <li>Blood sugar counts as high from 126 mg/dL ("well above normal").</li>
+          <li>Activity, diet and alcohol aren't included but still matter. Your action plan and the What-if simulator cover them.</li>
+        </ul>
+      ) : (
+        <ul className="grid list-disc gap-1.5 px-4 pb-4 pl-9">
+          <li>Based on 6 questions from the Framingham Heart Study, a long-running study of heart health.</li>
+          <li>Estimates the chance of coronary heart disease in the next 10 years. A rough guide, not a precise prediction.</li>
+          <li>Blood sugar counts as high from 126 mg/dL ("well above normal").</li>
+          <li>Cholesterol, weight and activity aren't included but still matter. Your action plan and the What-if simulator cover them.</li>
+        </ul>
+      )}
     </details>
   );
 }

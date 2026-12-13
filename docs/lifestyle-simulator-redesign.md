@@ -1,6 +1,6 @@
 # Lifestyle simulator redesign (stage 3)
 
-Status: Option A (strict dataset-only). Backend (checkpoints 1–3), UI (checkpoint 4) and tests/eval (checkpoint 5) done 2026-12-13; browser check, CPG `VERIFY` items and the report section outstanding. Requirements FR-06-01 to FR-06-06. Card evidence: `fasterrisk-card-size-comparison.md`.
+Status: Option A (strict dataset-only). Backend (checkpoints 1–3), UI (checkpoint 4) and tests/eval (checkpoint 5) done 2026-12-13; browser check passed (38/38); CPG `VERIFY` items and the report section outstanding. Requirements FR-06-01 to FR-06-06. Card evidence: `fasterrisk-card-size-comparison.md`.
 
 ## Scope
 
@@ -101,8 +101,8 @@ Glucose type is no longer open (casual, see Card).
 | FR-06-01 | Interactive levers: only the 5 changeable card rules | Implemented, tested (server-api) |
 | FR-06-02 | Safety warnings tied to their factor | Implemented, tested |
 | FR-06-03 | "Where to start" ranking (points, then distance to cut-off, then fixed order) | Implemented, tested |
-| FR-06-04 | Current vs simulated risk, band, percentage points | Implemented; browser check pending |
-| FR-06-05 | Best achievable estimate, "with your doctor" | Implemented, tested; browser check pending |
+| FR-06-04 | Current vs simulated risk, band, percentage points | Implemented; browser check passed |
+| FR-06-05 | Best achievable estimate, "with your doctor" | Implemented, tested; browser check passed |
 | FR-06-06 | Compare saved scenarios (browser only, up to 6) | Implemented; old saves re-mapped by `normaliseInputs` (checked offline) |
 
 - server-api `tests/test_simulator.py` (32): lever points, ties, small crossings (BMI, diastolic), category inputs (cholesterol, BP, weight without height, blood sugar with and without diagnosed diabetes), best achievable, fixed inputs, server-ml down/4xx/5xx, and simulator baseline = assessment card inputs for 6 intake shapes. History separation is in `tests/test_score_card.py`. server-api 774 passed, server-ml 36 passed.

@@ -81,6 +81,9 @@ const LIMITS = {
   cholesterol: { min: 100, max: 400 },
 };
 
+// Lowest safe values, as in server-api's simulation_safety.py (LOW_SYSTOLIC, LOW_DIASTOLIC, UNDERWEIGHT_BMI).
+const SAFE_LIMITS = { systolic: 90, diastolic: 60, bmi: 18.5 };
+
 const DEBOUNCE_MS = 350;
 
 export function SimulatorPage({ assessment, userId, isLoading, onStartAssessment, onSummaryChange }: SimulatorPageProps) {
@@ -249,6 +252,11 @@ function Simulator({
   const systolicUnknown = fixed.unknown.systolic && scenario.systolicBp === baseline.systolicBp;
   const weightUnknown = fixed.unknown.weight && scenario.weightKg === baseline.weightKg;
   const diabetesDiagnosed = fixed.diabetesHistory === "yes";
+  // Below a safe range (same cut-offs as server-api's simulation_safety.py) or a danger warning: never "At goal".
+  const isDanger = (lever: string) => leverWarnings(lever).some((warning) => warning.severity === "danger");
+  const scenarioBmi = bmiFor(scenario.weightKg, fixed.heightCm);
+  const weightUnsafe = (scenarioBmi !== null && scenarioBmi < SAFE_LIMITS.bmi) || isDanger("weight") || leverWarnings("weight").some((warning) => warning.code === "underweight");
+  const bpUnsafe = scenario.systolicBp < SAFE_LIMITS.systolic || scenario.diastolicBp < SAFE_LIMITS.diastolic || isDanger("blood_pressure");
 
   return (
     <section className="grid gap-6">
@@ -373,6 +381,7 @@ function Simulator({
                         unit="kg"
                         goal={{ value: weightForBmi(BMI_GOAL, fixed.heightCm), label: `Goal: BMI ${BMI_GOAL}` }}
                         milestone={{ value: weightForBmi(CARD_CUT_OFFS.bmi, fixed.heightCm), label: `Score milestone: BMI ${CARD_CUT_OFFS.bmi}` }}
+                        unsafe={weightUnsafe}
                         display={(value) =>
                           weightUnknown ? "Not entered" : `${value} kg · BMI ${Math.round((bmiFor(value, fixed.heightCm) ?? 0) * 10) / 10}`
                         }
@@ -425,6 +434,7 @@ function Simulator({
                     unit="mmHg"
                     goal={{ value: bpTarget.diastolic, label: `Goal: below ${bpTarget.diastolic}` }}
                     milestone={{ value: CARD_CUT_OFFS.diastolic, label: `Score milestone: ${CARD_CUT_OFFS.diastolic}` }}
+                    unsafe={bpUnsafe}
                     display={(value) => (diastolicUnknown ? "Not entered" : `${value} mmHg`)}
                     onChange={setDiastolic}
                   />
@@ -435,6 +445,7 @@ function Simulator({
                     max={Math.max(LIMITS.systolic.max, baseline.systolicBp)}
                     unit="mmHg"
                     goal={{ value: bpTarget.systolic, label: `Goal: below ${bpTarget.systolic}` }}
+                    unsafe={bpUnsafe}
                     display={(value) => (systolicUnknown ? "Not entered" : `${value} mmHg`)}
                     onChange={setSystolic}
                   />
@@ -541,7 +552,13 @@ function Simulator({
                   ) : null}
 
                   <div className={`transition-opacity ${isScoring ? "opacity-60" : ""}`}>
-                    <WhereToStart changes={result.changes} baseline={baseline} scenario={scenario} usesWeightKg={usesWeightKg} />
+                    <WhereToStart
+                      changes={result.changes}
+                      baseline={baseline}
+                      scenario={scenario}
+                      usesWeightKg={usesWeightKg}
+                      baselinePercentage={result.baseline.risk_percentage}
+                    />
                   </div>
 
                   <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-start">
@@ -855,7 +872,8 @@ function MobileResultBar({ result, hasChanges, isScoring }: { result: Simulation
             ? `${formatPercent(result.baseline.risk_percentage)} → ${formatPercent(result.scenario.risk_percentage)}`
             : formatPercent(result.baseline.risk_percentage)}
         </strong>
-        <RiskPill level={result.scenario.risk_category} />
+        {/* No changes: the baseline band, never a band left over from an earlier scenario. */}
+        <RiskPill level={hasChanges ? result.scenario.risk_category : result.baseline.risk_category} />
         {isScoring ? <Loader2 aria-label="Updating" className="h-4 w-4 animate-spin text-cyan-700" /> : null}
       </div>
     </div>
