@@ -1,30 +1,24 @@
 {
-  "name": "framingham-fasterrisk",
-  "description": "Points-based 10-year coronary heart disease risk score learned with FasterRisk.",
+  "name": "framingham-fasterrisk-patient",
+  "description": "Points-based 10-year cardiovascular disease risk score learned with FasterRisk (patient card).",
   "dataset": "Framingham Heart Study",
-  "outcome": "10-year coronary heart disease (TenYearCHD)",
-  "trained_on": "2026-11-02",
-  "rows_used": 3751,
-  "intercept": -13.0,
-  "multiplier": 3.6130987794419225,
+  "outcome": "10-year cardiovascular disease (first MI, fatal CHD or stroke)",
+  "trained_on": "2026-12-13",
+  "rows_used": 3730,
+  "intercept": -18.0,
+  "multiplier": 3.511215102423168,
   "items": [
     {
       "field": "male",
       "threshold": 1,
       "label": "Male",
-      "points": 2
-    },
-    {
-      "field": "age",
-      "threshold": 45,
-      "label": "Age 45 or older",
       "points": 3
     },
     {
       "field": "age",
-      "threshold": 55,
-      "label": "Age 55 or older",
-      "points": 3
+      "threshold": 50,
+      "label": "Age 50 or older",
+      "points": 4
     },
     {
       "field": "cigsPerDay",
@@ -39,6 +33,24 @@
       "points": 3
     },
     {
+      "field": "totChol",
+      "threshold": 200,
+      "label": "Total cholesterol 200 mg/dL or higher",
+      "points": 2
+    },
+    {
+      "field": "diaBP",
+      "threshold": 100,
+      "label": "Diastolic BP 100 mmHg or higher",
+      "points": 3
+    },
+    {
+      "field": "BMI",
+      "threshold": 25,
+      "label": "BMI 25 or higher (overweight)",
+      "points": 2
+    },
+    {
       "field": "glucose",
       "threshold": 126,
       "label": "Glucose 126 mg/dL or higher",
@@ -46,9 +58,93 @@
     }
   ],
   "metrics": {
-    "train_auc": 0.7332,
-    "test_auc": 0.6865,
-    "baseline_logistic_regression_test_auc": 0.7003,
-    "test_size": 751
-  }
+    "train_auc": 0.7804,
+    "test_auc": 0.7354,
+    "baseline_logistic_regression_test_auc": 0.7444,
+    "test_size": 746,
+    "test_brier": 0.0798,
+    "test_expected_over_observed": 1.0434
+  },
+  "score_groups": [
+    {
+      "label": "0\u20135",
+      "min_points": 0,
+      "max_points": 5,
+      "band": "low",
+      "training": {
+        "patients": 876,
+        "events": 11,
+        "rate": 0.0126,
+        "ci_low": 0.007,
+        "ci_high": 0.0223
+      },
+      "test": {
+        "patients": 219,
+        "events": 4,
+        "rate": 0.0183,
+        "ci_low": 0.0071,
+        "ci_high": 0.046
+      }
+    },
+    {
+      "label": "6\u201310",
+      "min_points": 6,
+      "max_points": 10,
+      "band": "low",
+      "training": {
+        "patients": 1189,
+        "events": 73,
+        "rate": 0.0614,
+        "ci_low": 0.0491,
+        "ci_high": 0.0765
+      },
+      "test": {
+        "patients": 281,
+        "events": 19,
+        "rate": 0.0676,
+        "ci_low": 0.0437,
+        "ci_high": 0.1032
+      }
+    },
+    {
+      "label": "11\u201313",
+      "min_points": 11,
+      "max_points": 13,
+      "band": "moderate",
+      "training": {
+        "patients": 607,
+        "events": 91,
+        "rate": 0.1499,
+        "ci_low": 0.1237,
+        "ci_high": 0.1805
+      },
+      "test": {
+        "patients": 162,
+        "events": 24,
+        "rate": 0.1481,
+        "ci_low": 0.1016,
+        "ci_high": 0.211
+      }
+    },
+    {
+      "label": "14+",
+      "min_points": 14,
+      "max_points": null,
+      "band": "high",
+      "training": {
+        "patients": 312,
+        "events": 92,
+        "rate": 0.2949,
+        "ci_low": 0.247,
+        "ci_high": 0.3477
+      },
+      "test": {
+        "patients": 84,
+        "events": 20,
+        "rate": 0.2381,
+        "ci_low": 0.1597,
+        "ci_high": 0.3394
+      }
+    }
+  ]
 }

@@ -132,6 +132,9 @@ _MISSING_INPUT_TERMS = {
     "glucose_category": ["blood sugar", "glucose"],
     "weight": ["weight"],
     "height_cm": ["height"],
+    # Missing-input keys from the 8-rule score card (score_card.card_inputs).
+    "bmi": ["weight", "height", "bmi"],
+    "cholesterol": ["cholesterol"],
 }
 
 

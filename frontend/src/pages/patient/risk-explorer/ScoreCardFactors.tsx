@@ -1,4 +1,4 @@
-import { Check, ChevronDown, CircleHelp, Cigarette, Droplet, HeartPulse, Hourglass, Info, User } from "lucide-react";
+import { Check, ChevronDown, CircleHelp, Cigarette, Droplet, FlaskConical, HeartPulse, Hourglass, Info, Scale, User } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Card, CardHeader } from "../../../components/ui/Card";
 import { wholePercent, type ScoreCardExplanation, type ScoreCardFactor } from "./scoreCard";
@@ -10,7 +10,7 @@ type ScoreCardFactorsProps = {
 };
 
 /** Factors shown under "Also checked". Age and sex are left out: not raising it is not news. */
-const SHOWN_WHEN_ABSENT = new Set(["smoking", "blood_pressure", "glucose"]);
+const SHOWN_WHEN_ABSENT = new Set(["smoking", "blood_pressure", "cholesterol", "weight", "glucose"]);
 const FIXED_FACTORS = new Set(["age", "sex"]);
 
 const FACTOR_ICONS: Record<string, LucideIcon> = {
@@ -19,6 +19,8 @@ const FACTOR_ICONS: Record<string, LucideIcon> = {
   smoking: Cigarette,
   blood_pressure: HeartPulse,
   glucose: Droplet,
+  cholesterol: FlaskConical,
+  weight: Scale,
 };
 
 type Kind = "changeable" | "fixed" | "condition";
@@ -107,14 +109,18 @@ function RaisingFactor({ factor, rank, risk }: { factor: ScoreCardFactor; rank: 
 /** Positive wording for factors that are not adding to the estimate. */
 const CLEAR_LABELS: Record<string, string> = {
   smoking: "Not smoking",
-  blood_pressure: "No high blood pressure diagnosis",
+  blood_pressure: "No high blood pressure diagnosis or very high reading",
+  cholesterol: "Total cholesterol below 200 mg/dL",
+  weight: "BMI below 25",
   glucose: "Blood sugar below the diabetes range",
 };
 
 /** Same factors when an answer was unknown, or (smoking) below the score's 10-a-day line. */
 const UNCLEAR_LABELS: Record<string, string> = {
   smoking: "Smoking",
-  blood_pressure: "Blood pressure diagnosis not known",
+  blood_pressure: "Blood pressure not fully known",
+  cholesterol: "Cholesterol not known",
+  weight: "Height and weight not known",
   glucose: "Blood sugar not known",
 };
 

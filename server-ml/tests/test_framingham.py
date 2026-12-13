@@ -90,3 +90,79 @@ def test_saved_score_card_is_valid(monkeypatch):
 
     assert card.items
     assert all(-5 <= item.points <= 5 for item in card.items)
+
+
+def test_bands_follow_the_risk_cut_offs():
+    bands = client.get("/framingham/score-card").json()["bands"]
+
+    # Test card: 1 point -> 7.6%, 2 -> 11.9%, 3 -> 18.2%, 4 -> 26.9%.
+    assert bands == [
+        {"level": "low", "min_points": 0, "max_points": 1},
+        {"level": "moderate", "min_points": 2, "max_points": 3},
+        {"level": "high", "min_points": 4, "max_points": None},
+    ]
+
+
+def test_saved_card_is_the_8_rule_cvd_patient_card(monkeypatch):
+    monkeypatch.undo()
+    framingham_score.load_score_card.cache_clear()
+    card = framingham_score.get_score_card()
+
+    rules = {(item.field, item.threshold): item.points for item in card.items}
+    assert rules == {
+        ("male", 1): 3,
+        ("age", 50): 4,
+        ("cigsPerDay", 10): 2,
+        ("prevalentHyp", 1): 3,
+        ("totChol", 200): 2,
+        ("diaBP", 100): 3,
+        ("BMI", 25): 2,
+        ("glucose", 126): 5,
+    }
+    assert "cardiovascular disease" in card.outcome
+    assert [(b.level, b.min_points, b.max_points) for b in card.bands] == [
+        ("low", 0, 10), ("moderate", 11, 13), ("high", 14, None)
+    ]
+
+
+def test_saved_card_bands_agree_with_predictions(monkeypatch):
+    monkeypatch.undo()
+    framingham_score.load_score_card.cache_clear()
+    card = framingham_score.load_score_card()
+    bands = framingham_score.score_bands(card)
+
+    for total in framingham_score.score_range(card):
+        risk = framingham_score.points_to_risk(total, card)
+        band = next(b for b in bands if b.min_points <= total and (b.max_points is None or total <= b.max_points))
+        assert band.level == framingham_score.risk_level(risk)
+
+
+def test_saved_card_score_groups_cover_every_total_and_rise(monkeypatch):
+    monkeypatch.undo()
+    framingham_score.load_score_card.cache_clear()
+    card = framingham_score.get_score_card()
+    groups = card.score_groups
+    totals = list(framingham_score.score_range(framingham_score.load_score_card()))
+
+    assert groups[0].min_points == totals[0] and groups[-1].max_points is None
+    for previous, current in zip(groups, groups[1:]):
+        assert current.min_points == previous.max_points + 1
+    for split in ("training", "test"):
+        rates = [getattr(group, split).rate for group in groups]
+        assert rates == sorted(rates)
+        assert all(getattr(group, split).patients >= 80 for group in groups)
+    for group in groups:
+        band = next(b for b in card.bands if b.min_points <= group.min_points and (b.max_points is None or group.min_points <= b.max_points))
+        assert group.band == band.level
+
+
+def test_predict_with_saved_card_scores_a_full_patient(monkeypatch):
+    monkeypatch.undo()
+    framingham_score.load_score_card.cache_clear()
+    patient = {"male": 1, "age": 55, "cigsPerDay": 15, "prevalentHyp": 0, "totChol": 210, "diaBP": 85, "BMI": 27, "glucose": 90}
+
+    body = client.post("/framingham/predict", json=patient).json()
+
+    assert body["total_points"] == 3 + 4 + 2 + 2 + 2  # male, age 50+, smoking, cholesterol, BMI
+    assert body["risk_level"] == "moderate"
+    framingham_score.load_score_card.cache_clear()

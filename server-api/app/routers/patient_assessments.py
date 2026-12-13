@@ -1,7 +1,7 @@
 from fastapi import APIRouter, HTTPException, Query
 
 from app.models import PatientAssessmentRequest, PatientSimulationRequest, PatientSimulationResponse
-from app.services import ml_client, patient_risk, simulation_safety, storage
+from app.services import ml_client, patient_risk, score_card, simulation_safety, storage
 
 
 router = APIRouter(prefix="/api/patient-assessments", tags=["patient assessments"])
@@ -35,7 +35,7 @@ async def create_patient_assessment(request: PatientAssessmentRequest) -> dict:
 def list_patient_assessment_history(user_id: str) -> dict:
     return {
         "success": True,
-        "items": storage.patient_assessment_history(user_id),
+        "items": [score_card.tag_card_version(item) for item in storage.patient_assessment_history(user_id)],
     }
 
 

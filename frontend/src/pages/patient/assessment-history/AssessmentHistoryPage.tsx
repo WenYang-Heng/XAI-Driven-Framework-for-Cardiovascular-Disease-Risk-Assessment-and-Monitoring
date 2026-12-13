@@ -16,6 +16,8 @@ export type AssessmentHistoryItem = {
   risk_category: "low" | "moderate" | "high";
   confidence_level: "low" | "medium" | "high";
   prediction_method?: string;
+  /** Which score card scored it (null when not a score card); only results with the same version are compared. */
+  score_card_version?: string | null;
   age?: number | null;
   sex?: number | string | null;
   height_cm?: number | null;
@@ -148,6 +150,7 @@ export function AssessmentHistoryPage({
               risk={Number(current.risk_score ?? 0)}
               level={current.risk_category}
               isScoreCard={Boolean(scoreCard)}
+              outcome={scoreCard?.outcome}
               lastAssessedAt={current.assessed_at ?? current.created_at}
             />
             {scoreCard ? (
