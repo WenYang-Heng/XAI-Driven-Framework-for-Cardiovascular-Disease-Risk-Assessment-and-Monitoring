@@ -611,15 +611,18 @@ def _chips_for(item: Clarification, baseline: PatientAssessmentRequest | None) -
 
 
 def _weight_chips(baseline: PatientAssessmentRequest | None) -> list[Chip]:
+    """The Malaysian clinical goal (BMI below 23) comes first and is labelled as the goal; BMI 25 is labelled as
+    the score milestone (where the card's line switches off), so 25 is never presented as the clinical target."""
     if not baseline or not baseline.height_cm:
         return [Chip("Reach a healthy weight", "What if I get to a healthy weight?")]
     height = baseline.height_cm
+    bmi = bmi_for(baseline.weight, height)
     chips = []
+    if bmi is None or bmi >= BMI_GOAL:
+        chips.append(Chip(f"Goal: BMI below {BMI_GOAL:g} ({weight_for_bmi(BMI_GOAL - 0.1, height):g} kg)", f"What if I reach BMI {BMI_GOAL - 0.1:g}?"))
+    if bmi is None or bmi >= CARD_CUT_OFFS["bmi"]:
+        cut_off = CARD_CUT_OFFS["bmi"]
+        chips.append(Chip(f"Score milestone: BMI below {cut_off:g} ({weight_for_bmi(cut_off - 0.1, height):g} kg)", f"What if I reach BMI {cut_off - 0.1:g}?"))
     if baseline.weight:
         chips.append(Chip(f"Lose 5 kg (to {baseline.weight - 5:g} kg)", "What if I lose 5 kg?"))
-    bmi = bmi_for(baseline.weight, height)
-    if bmi is None or bmi >= CARD_CUT_OFFS["bmi"]:
-        chips.append(Chip(f"Reach BMI below 25 ({weight_for_bmi(24.9, height):g} kg)", "What if I reach BMI 24.9?"))
-    if bmi is None or bmi >= BMI_GOAL:
-        chips.append(Chip(f"Reach BMI below 23 ({weight_for_bmi(22.9, height):g} kg)", "What if I reach BMI 22.9?"))
     return chips
