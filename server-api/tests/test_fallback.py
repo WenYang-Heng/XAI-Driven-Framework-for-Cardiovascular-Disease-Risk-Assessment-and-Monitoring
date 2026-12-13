@@ -2,6 +2,10 @@ from app.services.action_plan_fallback_service import fallback_item_for, generat
 from app.services.action_plan_pillars import PILLARS
 from app.services.food_swaps import all_swaps
 from tests.conftest import DEFAULT_INPUT, DEFAULT_TOP_FACTORS, PREFS, make_assessment
+import pytest
+
+# Every test runs for both plan generators (legacy and slots); see the plan_generator fixture.
+pytestmark = pytest.mark.usefixtures("plan_generator")
 
 
 def pillars_of(plan) -> list[str]:

@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { Button } from "../../../components/ui/Button";
 import { SURFACE } from "../../../components/ui/surface";
-import { categoryStyle, PILLAR_ORDER, PILLAR_STYLES } from "./categoryStyle";
+import { alsoHelpsWithText, categoryStyle, PILLAR_ORDER, PILLAR_STYLES } from "./categoryStyle";
 import { countThisWeek, goalLabel, isOneOff, isSafetyRequired, sentenceCase, todayKey, type ProgressLog } from "./progress";
 import { noExerciseNote } from "./safetyMessages";
 import type { ActionPlanBarrier, Pillar, PlanItem, RiskDriver } from "./types";
@@ -222,6 +222,7 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
           {plan.reason}
         </p>
       ) : null}
+      {alsoHelpsWithText(plan.alsoCovers) ? <p className="mt-1 text-sm text-slate-500">{alsoHelpsWithText(plan.alsoCovers)}</p> : null}
 
       <GoalBox plan={plan} logged={logged} completed={completed} />
 

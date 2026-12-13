@@ -10,6 +10,9 @@ from app.services.action_plan_constraints import build_constraints, rules
 from app.services.action_plan_directives import CareDirective, save_directive
 from tests.conftest import DEFAULT_INPUT, PREFS, USER, generate, make_assessment
 
+# Every test runs for both plan generators (legacy and slots); see the plan_generator fixture.
+pytestmark = pytest.mark.usefixtures("plan_generator")
+
 DOCTOR = "00000000-0000-0000-0000-0000000d0c01"
 OTHER_DOCTOR = "00000000-0000-0000-0000-0000000d0c02"
 QUESTIONS = rules()["exercise"]["screening"]["questions"]
@@ -309,6 +312,7 @@ def test_book_visit_review_approves_no_items(client, patient, assigned, monkeypa
     assert [row["verdict"] for row in rows].count("ok") == len(plan["items"]) - 1
 
 
+@pytest.mark.legacy_only
 def test_patient_swap_after_review_marks_the_plan_changed(client, patient, assigned, monkeypatch):
     plan = generate(client)
     as_doctor(monkeypatch)

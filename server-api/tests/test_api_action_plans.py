@@ -7,6 +7,9 @@ from app.services import action_plan_ai_service, storage
 from app.services.action_plan_pillars import PILLARS
 from tests.conftest import PREFS, USER, generate
 
+# Every test runs for both plan generators (legacy and slots); see the plan_generator fixture.
+pytestmark = pytest.mark.usefixtures("plan_generator")
+
 
 def ai_item(factor_key: str, pillar: str, title: str, **extra) -> dict:
     base = dict(
@@ -75,6 +78,7 @@ def test_empty_barriers_are_rejected(client, patient):
     assert response.status_code == 422
 
 
+@pytest.mark.legacy_only
 def test_ai_plan_missing_a_pillar_is_topped_up(client, patient, stub_ai):
     stub_ai["items"] = [
         ai_item("smoking", "habits", "Quit smoking"),
@@ -87,6 +91,7 @@ def test_ai_plan_missing_a_pillar_is_topped_up(client, patient, stub_ai):
     assert len(exercise) == 1 and exercise[0]["factor_key"] == "weight"  # template for the weight factor
 
 
+@pytest.mark.legacy_only
 def test_ai_item_with_invalid_pillar_is_corrected(client, patient, stub_ai):
     stub_ai["items"] = [
         ai_item("smoking", "diet", "Quit smoking"),  # smoking is a habits factor
@@ -100,6 +105,7 @@ def test_ai_item_with_invalid_pillar_is_corrected(client, patient, stub_ai):
 # ---------- Quality review ----------
 
 
+@pytest.mark.legacy_only
 def test_quality_review_strips_rewrites_and_replaces(client, patient, stub_ai, monkeypatch):
     stub_ai["items"] = [
         ai_item("smoking", "habits", "Quit smoking", reason="Smoking adds most (G1)."),
@@ -136,6 +142,7 @@ def test_swap_without_ai_is_a_clear_503(client, patient):
     assert response.status_code == 503
 
 
+@pytest.mark.legacy_only
 def test_swap_keeps_id_factor_and_pillar(client, patient, monkeypatch):
     plan = generate(client)
     target = next(item for item in plan["items"] if item["pillar"] == "habits")

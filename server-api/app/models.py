@@ -675,6 +675,9 @@ class ActionPlanItemPayload(BaseModel):
     suggested_days: list[Weekday] = Field(default_factory=list, max_length=7)
     # Barriers from the questionnaire this action's barrier plan addresses ("Helps with" on the card).
     helps_with: list[ActionPlanBarrier] = Field(default_factory=list, max_length=5)
+    # Other risk drivers this action also addresses (merged by the planner so every driver has an action without
+    # going over the item cap). Stored with the other per-item extras in generation_metadata.item_meta.
+    also_covers: list[str] = Field(default_factory=list, max_length=4)
     # Set only on fixed, hand-written templates the AI must never write (e.g. "medicine_adherence").
     template_id: str | None = None
     # Who wrote the text: the AI, a vetted template, or the patient's doctor (stored in action_items.source).

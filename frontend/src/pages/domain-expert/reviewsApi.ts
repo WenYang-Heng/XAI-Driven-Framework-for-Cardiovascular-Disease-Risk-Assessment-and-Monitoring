@@ -51,6 +51,8 @@ export type ReviewItem = {
   template_id?: string | null;
   guideline_sources?: { source_name: string; page?: number | null; section?: string | null }[];
   driver?: { rank: number; label: string } | null;
+  /** Other risk factors this action also addresses (factor keys). */
+  also_covers?: string[];
 };
 
 export type DoctorLimits = {

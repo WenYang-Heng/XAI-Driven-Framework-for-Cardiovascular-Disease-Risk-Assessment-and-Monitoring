@@ -25,7 +25,7 @@ from app.services.action_plan_factors import (
 )
 from app.services.action_plan_goals import spread_days
 from app.services.action_plan_lifestyle import TOPICS, lifestyle_topics
-from app.services.action_plan_pillars import PILLARS, Pillar, allowed_pillars, compose_plan
+from app.services.action_plan_pillars import PILLARS, Pillar, allowed_pillars, compose_plan, resolve_pillar
 from app.services.food_swaps import swap_examples
 
 HYPERTENSION_CPG = "Malaysian Hypertension CPG 2018"
@@ -95,11 +95,49 @@ def generate_fallback_plan(
     assessment_input: dict[str, Any],
     preferences: dict[str, Any] | None = None,
     constraints: Any = None,
+    carried: list[dict[str, Any]] | None = None,
 ) -> ActionPlanPayload:
     preferences = preferences or {}
     risk_category = assessment.get("risk_category") or "moderate"
-    factors = without_excluded(ordered_factors(assessment, assessment_input), constraints)
+    first_pass = _select_templates(assessment, assessment_input, preferences, constraints)
+    items = finalise_items(
+        [dict(item) for item in first_pass], assessment, assessment_input, preferences, constraints, carried
+    )
+    return ActionPlanPayload(
+        title=f"{risk_category.title()} Risk Action Plan",
+        summary=_summary(first_pass),
+        items=items,
+        disclaimer=DISCLAIMER,
+    )
 
+
+def compose_template_items(
+    assessment: dict[str, Any],
+    assessment_input: dict[str, Any],
+    preferences: dict[str, Any] | None = None,
+    constraints: Any = None,
+    carried: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """The plan's items from vetted templates: the one item-selection path shared by the template plan and the
+    planner (action_plan_planner).
+
+    1. A template for every (flagged factor or everyday topic, pillar), composed into a plan (pillars covered,
+       SHAP order, start small, item cap) with every barrier covered.
+    2. finalise_items: required habits, the doctor's "include" topics, the doctor's food limits, the doctor's
+       locked items carried over, then composed again.
+    """
+    preferences = preferences or {}
+    first_pass = _select_templates(assessment, assessment_input, preferences, constraints)
+    return finalise_items(first_pass, assessment, assessment_input, preferences, constraints, carried)
+
+
+def _select_templates(
+    assessment: dict[str, Any],
+    assessment_input: dict[str, Any],
+    preferences: dict[str, Any],
+    constraints: Any = None,
+) -> list[dict[str, Any]]:
+    factors = without_excluded(ordered_factors(assessment, assessment_input), constraints)
     # Flagged factors first, then everyday topics that fit the plan (they fill any remaining room).
     topics = [*factors, *lifestyle_topics(assessment_input, preferences, constraints)]
     rank = {factor.key: index for index, factor in enumerate(topics)}
@@ -117,13 +155,113 @@ def generate_fallback_plan(
         closed_pillars={"exercise"} if constraints is not None and not constraints.exercise.allowed else set(),
     )
     cover_barriers(items, constraints)
+    return items
 
-    return ActionPlanPayload(
-        title=f"{risk_category.title()} Risk Action Plan",
-        summary=_summary(items),
-        items=items,
-        disclaimer=DISCLAIMER,
+
+ACTIVITY_QUESTION = "Ask your doctor which activities are safe for you"
+
+
+def finalise_items(
+    items: list[dict[str, Any]],
+    assessment: dict[str, Any],
+    assessment_input: dict[str, Any],
+    preferences: dict[str, Any] | None,
+    constraints: Any = None,
+    carried: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Make any list of candidate items (AI or template) a complete plan. Running it twice changes nothing.
+
+    - Leaves out topics the doctor excluded.
+    - Adds a vetted template for each required habit and each "include" topic the items do not cover.
+    - Applies the doctor's food limits and the salt-substitute rule (clinical_guard).
+    - Puts the doctor's locked items (`carried`) first, as written.
+    - Composes the plan: every open pillar covered, start small = one per pillar, else up to the item cap,
+      ordered by priority; a short restricted plan carries the "which activity is safe" question.
+    - Makes sure every barrier the user picked is covered.
+    """
+    # Late import: action_plan_quality is a leaf module, imported here to keep this module's imports unchanged.
+    from app.services import action_plan_quality
+
+    preferences = preferences or {}
+    factors = without_excluded(ordered_factors(assessment, assessment_input), constraints)
+    excluded = set(constraints.doctor.topics_exclude) if constraints is not None and constraints.doctor else set()
+    items = [item for item in items if item.get("factor_key") not in excluded]
+    # Flagged factors first, then everyday topics (they only fill room that is left).
+    keys = [factor.key for factor in factors] + [topic.key for topic in lifestyle_topics(assessment_input, preferences, constraints)]
+    required = list(constraints.habits.required_factor_keys) if constraints else []
+    included = list(constraints.doctor.topics_include) if constraints is not None and constraints.doctor else []
+    if "medicine_adherence" in required:
+        # Right after the follow-up items: a fixed, high-priority habit.
+        follow_ups = sum(1 for key in keys[:2] if key in ("high_risk", "bp_urgent"))
+        keys.insert(follow_ups, "medicine_adherence")
+    exercise_off = constraints is not None and not constraints.exercise.allowed
+    if "bp_urgent" in required:
+        keys.insert(0, "bp_urgent")  # see a doctor soon comes first
+    if "activity_safety" in required:
+        # Right after the high-risk follow-up (or first, if there is none).
+        keys.insert(1 if keys[:1] == ["high_risk"] else 0, "activity_safety")
+    rank = {key: index for index, key in enumerate(keys)}
+
+    # Required habits the items do not cover get their vetted template.
+    present = {(item.get("factor_key"), resolve_pillar(item.get("factor_key") or "general", item.get("pillar"))) for item in items}
+    for key in required:
+        if (key, "habits") not in present:
+            items.append(fallback_item_for(key, "habits", assessment, assessment_input, preferences, constraints))
+    # Topics the doctor asked for (only ones that apply): a vetted template when the items leave one out.
+    open_pillars = [pillar for pillar in PILLARS if not (exercise_off and pillar == "exercise")]
+    for key in included:
+        pillar = next((pillar for pillar in allowed_pillars(key) if pillar in open_pillars), None)
+        if pillar and not any(item.get("factor_key") == key for item in items):
+            items.append(fallback_item_for(key, pillar, assessment, assessment_input, preferences, constraints))
+    # The doctor's diet limits and the salt-substitute rule also apply to vetted templates.
+    items = [guarded for item in items if (guarded := action_plan_quality.clinical_guard(item, constraints)) is not None]
+    # The doctor's own items go first (they win a duplicate title) and skip the checks above: the doctor wrote them.
+    items = [dict(item) for item in carried or []] + items
+
+    def top_up(pillar: Pillar) -> dict[str, Any] | None:
+        """Fill an empty pillar: the most important flagged factor with a template for it, else prevention."""
+        for factor in factors:
+            if pillar in allowed_pillars(factor.key):
+                template = fallback_item_for(factor.key, pillar, assessment, assessment_input, preferences, constraints)
+                if template.get("factor_key") == factor.key:
+                    guarded = action_plan_quality.clinical_guard(template, constraints)
+                    if guarded is not None:
+                        return guarded
+        prevention = fallback_item_for("general", pillar, assessment, assessment_input, preferences, constraints)
+        guarded = action_plan_quality.clinical_guard(prevention, constraints)
+        if guarded is None:
+            # The doctor's food limits block every template for this pillar: a neutral item that names no food.
+            guarded = action_plan_quality.clinical_guard(last_resort_item(pillar, preferences, constraints), constraints)
+        return guarded
+
+    # Every pillar covered; start small = one per pillar; otherwise up to the cap; ordered by priority.
+    composed = compose_plan(
+        items,
+        rank,
+        start_small=preferences.get("readiness") == "start_small",
+        top_up=top_up,
+        max_items=constraints.max_items if constraints else 6,
+        required_keys={*required, *included},
+        closed_pillars={"exercise"} if exercise_off else set(),
     )
+    if "activity_safety" in required:
+        _ensure_activity_question([item for item in composed if not item.get("locked")])
+    cover_barriers(composed, constraints)
+    return composed
+
+
+def _ensure_activity_question(items: list[dict[str, Any]]) -> None:
+    """Restricted exercise: the plan must ask a doctor about safe activity.
+
+    The dedicated item does that; when a short plan has no room for it, the habits item (e.g. the high-risk
+    check-up) carries the question as its first example instead.
+    """
+    if any(item.get("factor_key") == "activity_safety" for item in items):
+        return
+    habits = next((item for item in items if item.get("pillar") == "habits"), None)
+    if habits is not None:
+        examples = [example for example in habits.get("specific_examples") or [] if example != ACTIVITY_QUESTION]
+        habits["specific_examples"] = [ACTIVITY_QUESTION, *examples][:4]
 
 
 def fallback_item_for(
@@ -168,7 +306,16 @@ def template_for(
     if not builder:
         return None
     item = builder(factor, assessment_input, preferences)
-    return _finish(item, f"{factor.key}:{pillar}", factor.key, pillar, preferences, constraints)
+    return _finish(item, f"{factor.key}:{pillar}", factor.key, pillar, preferences, constraints, _value_note(factor))
+
+
+def _value_note(factor: RiskFactor) -> str | None:
+    """A sentence with the patient's own value for an exercise factor (kept when the item is made light-only)."""
+    if factor.key == "weight":
+        return factor.detail
+    if factor.key == "activity":
+        return "You reported low physical activity."
+    return None
 
 
 def _finish(
@@ -178,6 +325,7 @@ def _finish(
     pillar: Pillar,
     preferences: dict[str, Any],
     constraints: Any = None,
+    value_note: str | None = None,
 ) -> dict[str, Any]:
     # Templates whose goal size comes from the rules file carry their own goal fields.
     target, sessions, days = GOALS.get(goal_key) or (item.pop("target"), item.pop("sessions_per_week"), item.pop("suggested_days"))
@@ -194,18 +342,30 @@ def _finish(
         "suggested_days": list(days),
     }
     if pillar == "exercise" and constraints is not None:
-        finished = _fit_exercise(finished, constraints.exercise)
+        finished = _fit_exercise(finished, constraints.exercise, value_note)
+    if constraints is not None and not getattr(constraints.exercise, "allowed", True) and pillar != "exercise":
+        finished = _without_activity_examples(finished)
     return finished
+
+
+def _without_activity_examples(item: dict[str, Any]) -> dict[str, Any]:
+    """Exercise is off (very high blood pressure, or the doctor said no exercise): drop examples that suggest
+    activity, e.g. the smoking template's "Swap one trigger for a short walk"."""
+    terms = rules()["exercise"]["no_exercise_disallowed_terms"]
+    pattern = re.compile(rf"(?<![\w-])(?:{'|'.join(re.escape(term) for term in sorted(terms, key=len, reverse=True))})(?![\w-])", re.IGNORECASE)
+    examples = [example for example in item.get("specific_examples") or [] if not pattern.search(str(example))]
+    return item if len(examples) == len(item.get("specific_examples") or []) else {**item, "specific_examples": examples}
 
 
 _MINUTES = re.compile(r"(\d+)(\s*-?\s*(?:minute|minutes|min)\b)(?!\s*(?:a|per|each|every)\s+week)", re.IGNORECASE)
 
 
-def _fit_exercise(item: dict[str, Any], exercise: Any) -> dict[str, Any]:
+def _fit_exercise(item: dict[str, Any], exercise: Any, value_note: str | None = None) -> dict[str, Any]:
     """Keep a vetted exercise template inside the plan's limits.
 
-    Restricted -> replaced by a light, easy-walk version. Otherwise session minutes are clamped to the time cap
-    and sessions to the readiness cap.
+    Restricted -> replaced by a light, easy-walk version (its reason still starts with the patient's own value,
+    `value_note`, when there is one). Otherwise session minutes are clamped to the time cap and sessions to the
+    readiness cap.
     """
     cap = exercise.max_minutes_per_session
     minutes = min(10, cap)
@@ -215,7 +375,7 @@ def _fit_exercise(item: dict[str, Any], exercise: Any) -> dict[str, Any]:
             "title": "Take easy short walks",
             "priority": "medium",
             "difficulty": "easy",
-            "reason": (
+            "reason": (f"{value_note} " if value_note else "") + (
                 "Your doctor asked you to keep activity light for now. Easy walks keep you moving within that."
                 if getattr(exercise, "restricted_reason", None) == "doctor_instruction"
                 else "Light activity is a safe start while your blood pressure or overall estimate is high. Ask your doctor before doing more."
@@ -341,7 +501,8 @@ def _salt_item(factor: RiskFactor, assessment_input: dict[str, Any], preferences
 def _bp_monitoring_item(factor: RiskFactor, assessment_input: dict[str, Any], preferences: dict[str, Any]) -> dict[str, Any]:
     timing = bp_follow_up(assessment_input)
     from_doctor = bool(timing) and assessment_input.get(DOCTOR_FOLLOW_UP_KEY) == timing
-    reason = "Home readings help confirm whether your blood pressure stays high."
+    reading = bp_reading(assessment_input)
+    reason = (f"Your reported reading was {reading}. " if reading else "") + "Home readings help confirm whether your blood pressure stays high."
     if from_doctor:
         reason += f" Your doctor asked for a blood pressure check {timing}."
     elif timing:
@@ -449,7 +610,7 @@ def _activity_item(factor: RiskFactor, assessment_input: dict[str, Any], prefere
         "factor": factor.label,
         "difficulty": "easy",
         "reason": (
-            "You reported low activity. The Malaysian hypertension guideline advises at least 150 minutes of "
+            "You reported low physical activity. The Malaysian hypertension guideline advises at least 150 minutes of "
             "moderate-intensity activity a week, built up from short sessions."
         ),
         "timeframe": "Start this week",
@@ -912,4 +1073,4 @@ def _summary(items: list[dict[str, Any]]) -> str:
     return f"Simple actions for exercise, diet and habits, focusing on {focus}."
 
 
-__all__ = ["PILLARS", "generate_fallback_plan", "fallback_item_for", "template_for"]
+__all__ = ["PILLARS", "compose_template_items", "finalise_items", "generate_fallback_plan", "fallback_item_for", "template_for"]

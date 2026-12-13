@@ -57,10 +57,22 @@ class HabitsConstraints(BaseModel):
     required_factor_keys: list[str]
 
 
+class BarrierTechnique(BaseModel):
+    """A behaviour change technique for a barrier (number and name from the BCT Taxonomy v1)."""
+
+    bct: str
+    name: str
+    hint: str
+
+
 class BarrierTactic(BaseModel):
     barrier: str
     tactic: str
     keywords: list[str]
+    # Behaviour change techniques for this barrier, and the pillars they fit best (in order). Used by the planner
+    # (action_plan_planner); left out of the legacy prompt (PROMPT_EXCLUDE).
+    techniques: list[BarrierTechnique] = []
+    best_pillars: list[Literal["exercise", "diet", "habits"]] = []
 
 
 class DoctorConstraints(BaseModel):
@@ -86,7 +98,12 @@ class DoctorConstraints(BaseModel):
 
 
 # Fields of PlanConstraints for the app only, left out of the AI's context.
-PROMPT_EXCLUDE: dict[str, Any] = {"why": True, "doctor": {"why", "max_minutes", "max_sessions"}}
+PROMPT_EXCLUDE: dict[str, Any] = {
+    "why": True,
+    "doctor": {"why", "max_minutes", "max_sessions"},
+    # Planner inputs (B3): not part of the legacy prompt, so its requests stay exactly as they were.
+    "barriers": {"__all__": {"techniques", "best_pillars"}},
+}
 
 
 class PlanConstraints(BaseModel):
@@ -170,7 +187,13 @@ def build_constraints(
     plan_rules = config["plan"]
     barrier_rules = config["barriers"]
     barriers = [
-        BarrierTactic(barrier=key, tactic=barrier_rules[key]["tactic"], keywords=list(barrier_rules[key]["keywords"]))
+        BarrierTactic(
+            barrier=key,
+            tactic=barrier_rules[key]["tactic"],
+            keywords=list(barrier_rules[key]["keywords"]),
+            techniques=[BarrierTechnique(**technique) for technique in barrier_rules[key].get("techniques") or []],
+            best_pillars=list(barrier_rules[key].get("best_pillars") or []),
+        )
         for key in dict.fromkeys(preferences.get("main_barriers") or [])
         if key in barrier_rules and isinstance(barrier_rules[key], dict)
     ]

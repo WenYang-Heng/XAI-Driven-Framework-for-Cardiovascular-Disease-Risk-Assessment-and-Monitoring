@@ -25,7 +25,20 @@ DEFAULT_ACTION_PLAN_MODEL = "gpt-4.1-mini"
 # Low temperature for consistent, reproducible plans (override with OPENAI_ACTION_PLAN_TEMPERATURE).
 DEFAULT_TEMPERATURE = 0.2
 # Bump when the prompt or output schema changes; saved with every plan (with a hash of the prompt text).
+# PROMPT_VERSION is the legacy whole-plan prompt (kept as it is: the A4 baseline measures it); SLOTS_PROMPT_VERSION
+# is the slot writer's prompt (ACTION_PLAN_GENERATOR=slots).
 PROMPT_VERSION = "action-plan-2026-12-12"
+SLOTS_PROMPT_VERSION = "action-plan-slots-2026-12-13"
+GENERATORS = ("legacy", "slots")
+# The legacy prompt's word limits, frozen so its requests stay byte-identical. The usefulness check and the slots
+# prompt read the current limits from the rules file (usefulness.word_limits).
+LEGACY_WORD_LIMITS = {
+    "title": 6, "summary": 20, "reason": 35, "next_step": 15, "barrier_plan": 20, "measure": 8, "timeframe": 5,
+    "specific_examples": 8, "target": 8,
+}
+# Slot ids the slots schema accepts. A fixed list (not one per patient) so the schema, and with it the start of
+# every request, is the same for every plan and OpenAI's prompt cache can reuse it. Ids are checked in Python.
+SLOT_IDS = tuple(f"slot_{number}" for number in range(1, 11))
 OPENAI_TIMEOUT_SECONDS = 45.0
 EXCERPTS_PER_FACTOR = 2
 MAX_EXCERPTS = 10
@@ -36,16 +49,25 @@ def action_plan_model() -> str:
     return os.getenv("OPENAI_ACTION_PLAN_MODEL", DEFAULT_ACTION_PLAN_MODEL)
 
 
+def plan_generator() -> str:
+    """ACTION_PLAN_GENERATOR: "legacy" (default; the AI writes the whole plan) or "slots" (the planner decides
+    every item and the AI writes only their text)."""
+    value = os.getenv("ACTION_PLAN_GENERATOR", "legacy").strip().lower()
+    return value if value in GENERATORS else "legacy"
+
+
 def temperature() -> float:
     return float(os.getenv("OPENAI_ACTION_PLAN_TEMPERATURE", DEFAULT_TEMPERATURE))
 
 
-def generation_settings() -> dict[str, Any]:
+def generation_settings(generator: str = "legacy") -> dict[str, Any]:
     """Saved in each plan's metadata so a plan can be traced to the prompt, model and settings that wrote it."""
-    import hashlib
-
-    digest = hashlib.sha256(_system_prompt().encode("utf-8")).hexdigest()[:12]
-    return {"prompt_version": f"{PROMPT_VERSION}+{digest}", "ai_model": action_plan_model(), "temperature": temperature()}
+    if generator == "slots":
+        version, prompt = SLOTS_PROMPT_VERSION, _system_prompt_slots()
+    else:
+        version, prompt = PROMPT_VERSION, _system_prompt()
+    digest = hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:12]
+    return {"prompt_version": f"{version}+{digest}", "ai_model": action_plan_model(), "temperature": temperature()}
 
 
 def openai_available() -> bool:
@@ -631,12 +653,12 @@ Safety rules:
 - Encourage professional follow-up for high risk, readings at or above guideline thresholds, or unclear values.
 Return only JSON matching the schema.
 """.strip()
-    limits = word_limits()
+    limits = LEGACY_WORD_LIMITS
     return prompt.replace("<<LENGTH_RULES>>", _length_rules(limits)).replace("<<TARGET_WORDS>>", str(limits["target"]))
 
 
 def _length_rules(limits: dict[str, int]) -> str:
-    """The prompt's length rules, from the same word limits the usefulness check uses (rules file)."""
+    """A prompt's length rules from a set of word limits (legacy: LEGACY_WORD_LIMITS; slots: the rules file)."""
     return (
         "Length rules (the app shows these on small cards; be brief and plain, no filler):\n"
         f"- title: at most {limits['title']} words. summary: one sentence, at most {limits['summary']} words.\n"
@@ -720,3 +742,231 @@ def _item_schema(factor_keys: list[str], pillars: list[str] | None = None, barri
             "source_refs",
         ],
     }
+
+
+# ---------- Slots generator (phase C3): the planner decides every item, the AI writes only the text ----------
+
+SLOT_TEXT_FIELDS = ("title", "factor", "difficulty", "reason", "timeframe", "specific_examples", "next_step",
+                    "barrier_plan", "measure", "target")
+# Constraint fields the slot writer does not need: the planner already applied the caps, required habits, barrier
+# assignment and the doctor's topics.
+SLOTS_PROMPT_EXCLUDE: dict[str, Any] = {
+    "why": True,
+    "barriers": True,
+    "habits": True,
+    "max_items": True,
+    "items_per_pillar": True,
+    "doctor": {"why", "max_minutes", "max_sessions", "topics_include", "topics_exclude", "review_flags", "follow_up_timing"},
+}
+
+
+def _system_prompt_slots() -> str:
+    limits = word_limits()
+    return f"""
+You write the text of practical cardiovascular self-management actions for general (non-clinician) users in
+Malaysia. The app has already decided every action: its slot, risk factor, pillar (exercise, diet or habits), goal,
+the barrier it must handle and how. You write only the wording, one entry per slot in `slots`, using its slot_id.
+
+Writing rules:
+- Write each slot's action about its factor. If also_covers is given, the action must also help with those
+  factors, and say so naturally in the reason (one action, not a list of separate tasks).
+- reason is shown as "Why this matters for you": connect it to the user's own value, quoting one of the slot's
+  patient_values when any are given (for example their reading, BMI or activity level).
+- target describes the slot's goal exactly as given: same activity, same size and count. next_step is one concrete
+  first step for this week that leads to that goal.
+- barrier_plan handles the slot's barrier using its technique (technique_hint); write it as a short, practical
+  sentence for this user, not the technique's name. If the slot has no barrier, give a realistic plan for the most
+  likely obstacle.
+- measure is a countable instruction in sentence case that starts with a verb (for example "Log your walks").
+- tone_example is the vetted wording of a similar action: match its brevity and tone, never copy it.
+- Be specific and local: name Malaysian foods, drinks, swaps and routines (less kuah, teh kurang manis, ulam,
+  brown rice, tempeh, fruit instead of kuih); prefer the swaps in local_food_swaps for diet slots. Avoid vague
+  advice such as "eat healthy" or "exercise more".
+- Use only the numbers in the slot's numbers_allowed for clinical figures (mmHg, kg, grams, drinks, %). Do not invent
+  figures. List the excerpt refs you used in source_refs (only refs given for that slot, or an empty list); never
+  write refs such as "(G1)" inside any text field.
+
+Length rules (the app shows these on small cards; be brief and plain, no filler):
+- title: at most {limits['title']} words. reason: at most 2 short sentences (about {limits['reason']} words).
+- next_step: at most {limits['next_step']} words. barrier_plan: at most {limits['barrier_plan']} words.
+- measure: at most {limits['measure']} words. timeframe: at most {limits['timeframe']} words. target: at most {limits['target']} words.
+- specific_examples: 3 or 4 items, each at most {limits['specific_examples']} words.
+
+Safety and limit rules (constraints holds the limits set by rules and the user's doctor; they are not negotiable):
+- This is a screening estimate, not a diagnosis. Do not diagnose disease or say the user "has" a condition.
+- Do not recommend, name, start, stop or change any medication or supplement, and do not write about medicines.
+- Never present alcohol as good for the heart; for people who drink, the advice is to cut down or avoid it.
+- Never suggest salt substitutes or potassium salt. Do not make emergency claims.
+- Exercise slots: describe intensity with constraints.exercise.intensity_description (the talk test); never give
+  heart-rate numbers, bpm or "% of max". If constraints.exercise.restricted is true, only light activity (easy
+  walking, gentle stretching); never brisk, jogging, running or vigorous activity.
+- If constraints.exercise.allowed is false, no slot may ask for any physical activity, in any field or example.
+- Diet: every food example must fit user_preferences.diets (halal: no pork, lard or alcohol; vegetarian: no meat,
+  poultry or fish). Never use a word in constraints.diet.forbidden_terms in a diet slot, or a word in
+  constraints.diet.clinical_forbidden_terms anywhere (the user's doctor asked them to avoid these).
+Return only JSON matching the schema.
+""".strip()
+
+
+def _slot_text_schema() -> dict[str, Any]:
+    """One slot's text. The same for every plan (fixed slot_id list), so it never busts the prompt cache."""
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {
+            "slot_id": {"type": "string", "enum": list(SLOT_IDS)},
+            "title": {"type": "string"},
+            "factor": {"type": "string"},
+            "difficulty": {"type": "string", "enum": ["easy", "moderate", "hard"]},
+            "reason": {"type": "string"},
+            "timeframe": {"type": "string"},
+            "specific_examples": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 4},
+            "next_step": {"type": "string"},
+            "barrier_plan": {"type": "string"},
+            "measure": {"type": "string"},
+            "target": {"type": "string"},
+            "source_refs": {"type": "array", "items": {"type": "string"}},
+        },
+        "required": ["slot_id", *SLOT_TEXT_FIELDS, "source_refs"],
+    }
+
+
+def _slots_schema() -> dict[str, Any]:
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {"items": {"type": "array", "items": _slot_text_schema(), "minItems": 1, "maxItems": len(SLOT_IDS)}},
+        "required": ["items"],
+    }
+
+
+def _slot_context(item: Any, factors: dict[str, RiskFactor]) -> dict[str, Any]:
+    """What the AI needs to write one slot (no structural decisions to make)."""
+    def label(key: str) -> str:
+        return factors[key].label if key in factors else key.replace("_", " ")
+
+    return {
+        "slot_id": item.slot_id,
+        "factor": label(item.factor_key),
+        "factor_details": [factors[key].detail for key in item.covered_keys if key in factors],
+        "also_covers": [label(key) for key in item.also_covers],
+        "patient_values": list(item.personal_terms),
+        "pillar": item.pillar,
+        "goal": {"target": item.target_size, "sessions_per_week": item.sessions_per_week, "suggested_days": item.suggested_days},
+        "barrier": PREFERENCE_TEXT["main_barriers"].get(item.barrier, item.barrier) if item.barrier else None,
+        "technique_hint": item.technique_hint,
+        "more_barriers": [
+            {"barrier": PREFERENCE_TEXT["main_barriers"].get(entry["barrier"], entry["barrier"]), "technique_hint": entry["technique_hint"]}
+            for entry in item.extra_barriers
+        ],
+        "guideline_excerpts": [{key: excerpt[key] for key in ("ref", "source", "page", "section", "text")} for excerpt in item.excerpts],
+        "numbers_allowed": sorted(item.numbers_allowed, key=lambda number: (float(number), number)),
+        "tone_example": item.template.get("title") or "",
+    }
+
+
+def _slots_request_context(slots: list[Any], context: dict[str, Any]) -> dict[str, Any]:
+    from app.services.action_plan_planner import factors_by_key
+
+    assessment = context["assessment"]
+    assessment_input = context["assessment_input"]
+    preferences = context.get("preferences")
+    constraints = context.get("constraints")
+    factors = factors_by_key(assessment, assessment_input, preferences or {}, constraints)
+    covered = list(dict.fromkeys(key for item in slots for key in item.covered_keys))
+    request: dict[str, Any] = {
+        "assessment": _assessment_context(assessment),
+        "user_preferences": _preferences_context(preferences),
+        "bp_follow_up_from_guideline": bp_follow_up(assessment_input),
+        "local_food_swaps": select_food_swaps(covered, (preferences or {}).get("diets") or [], limit=8),
+        "slots": [_slot_context(item, factors) for item in slots],
+    }
+    if constraints is not None:
+        request["constraints"] = constraints.model_dump(exclude=SLOTS_PROMPT_EXCLUDE)
+    return request
+
+
+def _slot_request(user_context: dict[str, Any], extra_instructions: str = "") -> dict[str, Any]:
+    system = _system_prompt_slots() + (f"\n\n{extra_instructions}" if extra_instructions else "")
+    return {
+        "model": action_plan_model(),
+        "temperature": temperature(),
+        "input": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": json.dumps(user_context, default=str, ensure_ascii=False)},
+        ],
+        "text": {"format": {"type": "json_schema", "name": "action_slots", "schema": _slots_schema(), "strict": True}},
+    }
+
+
+def parse_slot_texts(output_text: str, slots: list[Any]) -> dict[str, dict[str, Any]]:
+    """{slot_id: text} for the slots sent. An unknown slot_id, a slot_id that appears twice, or an entry with the
+    wrong shape is dropped, so that slot keeps its vetted template."""
+    try:
+        entries = json.loads(output_text).get("items") or []
+    except (ValueError, AttributeError):
+        return {}
+    by_id = {item.slot_id: item for item in slots}
+    counts: dict[str, int] = {}
+    for entry in entries:
+        if isinstance(entry, dict):
+            counts[str(entry.get("slot_id"))] = counts.get(str(entry.get("slot_id")), 0) + 1
+    texts: dict[str, dict[str, Any]] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        slot_id = str(entry.get("slot_id"))
+        if slot_id not in by_id or counts[slot_id] != 1:
+            continue
+        text = {field: entry.get(field) for field in SLOT_TEXT_FIELDS}
+        if not all(isinstance(text[field], str) and text[field].strip() for field in SLOT_TEXT_FIELDS if field != "specific_examples"):
+            continue
+        examples = text["specific_examples"]
+        if not isinstance(examples, list) or not all(isinstance(example, str) for example in examples):
+            continue
+        if text["difficulty"] not in ("easy", "moderate", "hard"):
+            continue
+        refs = {excerpt["ref"]: excerpt for excerpt in by_id[slot_id].excerpts}
+        text["guideline_sources"] = _sources_for_refs([ref for ref in entry.get("source_refs") or [] if ref in refs], refs)
+        texts[slot_id] = text
+    return texts
+
+
+def generate_ai_item_texts(planned: list[Any], context: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Text for every planned item the AI may write, in one call: {slot_id: text}. No writable items: {} and no
+    call at all. `context`: assessment, assessment_input, preferences, constraints."""
+    slots = [item for item in planned if item.ai_writable]
+    if not slots:
+        return {}
+    _require_ai()
+    response = _create(**_slot_request(_slots_request_context(slots, context)))
+    return parse_slot_texts(response.output_text, slots)
+
+
+def _slot_rewrite_instructions() -> str:
+    return """
+Rewrite task:
+- There is exactly ONE slot. Write new text for it, with a clearly different approach from replace_text (a different
+  activity, food swap or routine), keeping the same factor, goal and barrier. Do not repeat replace_text's title,
+  next_step or examples, and do not duplicate other_items_in_plan.
+- If fix_these_problems is present, a previous version broke the rules listed there; make sure this one does not.
+""".strip()
+
+
+def generate_ai_slot_rewrite(
+    item: Any,
+    context: dict[str, Any],
+    current: dict[str, Any],
+    other_titles: list[str],
+    feedback: list[str] | None = None,
+) -> dict[str, Any] | None:
+    """New text for one planned item (a quality rewrite or a patient's swap): its goal, barrier and also_covers stay
+    as planned. Returns the text, or None when the AI's answer was unusable."""
+    _require_ai()
+    user_context = _slots_request_context([item], context)
+    user_context["replace_text"] = {field: current.get(field) for field in ("title", "next_step", "specific_examples")}
+    user_context["other_items_in_plan"] = other_titles
+    if feedback:
+        user_context["fix_these_problems"] = feedback
+    response = _create(**_slot_request(user_context, _slot_rewrite_instructions()))
+    return parse_slot_texts(response.output_text, [item]).get(item.slot_id)

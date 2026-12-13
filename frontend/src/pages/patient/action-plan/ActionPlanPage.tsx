@@ -300,6 +300,7 @@ function mapGeneratedActionPlan(rawPlan: any): GeneratedActionPlan {
         guidelineSources: item.guideline_sources ?? [],
         templateId: item.template_id ?? null,
         helpsWith: item.helps_with ?? [],
+        alsoCovers: item.also_covers ?? [],
         source: item.source === "doctor" || item.source === "template" ? item.source : "ai",
         locked: item.locked === true,
       }),

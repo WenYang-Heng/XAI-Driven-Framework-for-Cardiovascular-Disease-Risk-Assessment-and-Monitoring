@@ -46,6 +46,8 @@ export type PlanItem = {
   goal: Goal | null;
   /** Barriers from the questionnaire this action's barrier plan addresses. */
   helpsWith: ActionPlanBarrier[];
+  /** Other risk factors this action also addresses (factor keys), when one action covers several. */
+  alsoCovers?: string[];
   /** Set on fixed, hand-written actions (e.g. "medicine_adherence"); these can't be swapped. */
   templateId?: string | null;
   title: string;

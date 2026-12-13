@@ -10,6 +10,7 @@ from app.services import (
     action_plan_directives,
     action_plan_fallback_service,
     action_plan_goals,
+    action_plan_planner,
     action_plan_quality,
     action_plan_usefulness,
     storage,
@@ -17,7 +18,7 @@ from app.services import (
 from app.services.action_plan_constraints import PlanConstraints, build_constraints, rules
 from app.services.action_plan_factors import DOCTOR_FOLLOW_UP_KEY, ordered_factors, shap_drivers, without_excluded
 from app.services.action_plan_lifestyle import lifestyle_topics
-from app.services.action_plan_pillars import Pillar, allowed_pillars, compose_plan, default_pillar, resolve_pillar
+from app.services.action_plan_pillars import allowed_pillars, default_pillar, resolve_pillar
 
 GOAL_FIELDS = ("target", "sessions_per_week", "suggested_days")
 
@@ -68,13 +69,16 @@ async def generate_action_plan(
     carried = [_carry_over(item) for item in _decorate(previous, with_review=False)["items"] if item.get("locked")] if previous else []
     generated_by = "ai_assisted"
     ai_model: str | None = action_plan_ai_service.action_plan_model()
+    generator = action_plan_ai_service.plan_generator()
     metadata: dict[str, Any] = {
+        # legacy: the AI writes the whole plan; slots: the planner decides every item, the AI writes the text.
+        "generator": generator,
         "fallback_used": False,
         "assessment_confidence": assessment.get("confidence_level"),
         # Used for the reassessment reminder (interval by risk tier in the rules file).
         "risk_category": assessment.get("risk_category"),
         # Reproducibility: which prompt and settings produced the AI items (overwritten below if the AI fails).
-        **action_plan_ai_service.generation_settings(),
+        **action_plan_ai_service.generation_settings(generator),
         "preferences": preferences,
         # Factors the model's SHAP explanation says raise the estimate, used to order and label items.
         "drivers": {key: asdict(driver) for key, driver in shap_drivers(assessment).items()},
@@ -86,13 +90,20 @@ async def generate_action_plan(
 
     with action_plan_ai_service.track_usage() as ai_usage:
         try:
-            plan, numbers_allowed = action_plan_ai_service.generate_ai_action_plan(
-                assessment, assessment_input, preferences, constraints
-            )
-            items, quality = _quality_review(
-                [item.model_dump() for item in plan.items], numbers_allowed, assessment, assessment_input, preferences, constraints
-            )
-            plan = plan.model_copy(update={"items": [ActionPlanItemPayload(**item) for item in items]})
+            if generator == "slots":
+                plan, quality, slots = _generate_slots(assessment, assessment_input, preferences, constraints, carried)
+                # Structure only (factor, pillar, barriers, merged drivers): no text.
+                metadata["slots"] = [item.summary() for item in slots]
+                if not any(item.source == "ai" for item in plan.items):
+                    generated_by = "rule_based"  # nothing the AI may write, or none of its text survived
+            else:
+                plan, numbers_allowed = action_plan_ai_service.generate_ai_action_plan(
+                    assessment, assessment_input, preferences, constraints
+                )
+                items, quality = _quality_review(
+                    [item.model_dump() for item in plan.items], numbers_allowed, assessment, assessment_input, preferences, constraints
+                )
+                plan = plan.model_copy(update={"items": [ActionPlanItemPayload(**item) for item in items]})
         except action_plan_ai_service.AICacheMiss:
             raise  # replay-only evaluation: stop instead of quietly using templates
         except Exception as error:
@@ -100,7 +111,7 @@ async def generate_action_plan(
             generated_by = "rule_based"
             ai_model = None
             metadata = {**metadata, "fallback_used": True, "fallback_reason": str(error), "ai_model": None}
-            plan = action_plan_fallback_service.generate_fallback_plan(assessment, assessment_input, preferences, constraints)
+            plan = action_plan_fallback_service.generate_fallback_plan(assessment, assessment_input, preferences, constraints, carried)
             # Templates are written and cited by hand, so they are vetted rather than machine-checked.
             quality = {"checked": True, "method": "vetted_templates", "auto_fixed": 0, "replaced": []}
     metadata["quality"] = quality
@@ -134,6 +145,58 @@ async def generate_action_plan(
     return _decorate({**saved, "generation_metadata": metadata})
 
 
+def _generate_slots(
+    assessment: dict[str, Any],
+    assessment_input: dict[str, Any],
+    preferences: dict[str, Any] | None,
+    constraints: PlanConstraints,
+    carried: list[dict[str, Any]],
+) -> tuple[ActionPlanPayload, dict[str, Any], list[action_plan_planner.PlannedItem]]:
+    """Slots generator: plan every item, have the AI write the text of the items it may write, check that text.
+
+    Rewrites and replacements keep the item's planned goal, barriers and merged drivers. Items the AI may not
+    write (the doctor's, the medicine habit, urgent BP, activity safety) keep their vetted text.
+    """
+    action_plan_ai_service._require_ai()  # no key: stop before retrieval, so the caller falls back at once
+    planned = action_plan_planner.plan_items(assessment, assessment_input, preferences, constraints, carried)
+    context = {"assessment": assessment, "assessment_input": assessment_input, "preferences": preferences, "constraints": constraints}
+    texts = action_plan_ai_service.generate_ai_item_texts(planned, context)
+    by_slot = {item.slot_id: item for item in planned}
+    merged = [action_plan_planner.merge_text(item, texts.get(item.slot_id)) for item in planned]
+    slot_key = action_plan_planner.SLOT_KEY
+
+    def rewrite(item: dict[str, Any], others: list[str], feedback: list[str]) -> tuple[dict[str, Any], set[str]] | None:
+        slot = by_slot[item[slot_key]]
+        text = action_plan_ai_service.generate_ai_slot_rewrite(slot, context, item, others, feedback)
+        return (action_plan_planner.merge_text(slot, text), slot.numbers_allowed) if text else None
+
+    reviewed, quality = _quality_review(
+        [item for item in merged if item["source"] == "ai"],
+        set(),
+        assessment,
+        assessment_input,
+        preferences,
+        constraints,
+        numbers_for=lambda item: by_slot[item[slot_key]].numbers_allowed,
+        rewrite=rewrite,
+        template_for=lambda item: action_plan_planner.merge_text(by_slot[item[slot_key]], None),
+    )
+    reviewed_by_slot = {item[slot_key]: item for item in reviewed}
+    items = [
+        reviewed_by_slot.get(item[slot_key]) if item["source"] == "ai" else item
+        for item in merged
+    ]
+    items = [item for item in items if item is not None]  # an exercise item removed when exercise is off
+    risk_category = assessment.get("risk_category") or "moderate"
+    payload = ActionPlanPayload(
+        title=f"{risk_category.title()} Risk Action Plan",
+        summary=action_plan_fallback_service._summary(items),
+        items=[ActionPlanItemPayload(**item) for item in items],
+        disclaimer=action_plan_fallback_service.DISCLAIMER,
+    )
+    return payload, quality, planned
+
+
 async def swap_action_item(action_plan_id: str, action_item_id: str, user_id: str) -> dict[str, Any]:
     """Replace one item with an AI-written alternative for the same risk factor, checked for safety."""
     plan, item = _plan_and_item(action_plan_id, action_item_id, user_id)
@@ -159,16 +222,19 @@ async def swap_action_item(action_plan_id: str, action_item_id: str, user_id: st
     alternative: dict[str, Any] | None = None
     feedback: list[str] | None = None
     try:
-        for _ in range(2):  # one retry, told what was wrong with the first attempt
-            candidate, numbers_allowed = action_plan_ai_service.generate_ai_alternative_item(
-                assessment, assessment_input, current, other_titles, preferences, feedback, constraints
-            )
-            cleaned, _ = action_plan_quality.strip_refs({**candidate.model_dump(), "pillar": current["pillar"]})
-            issues = action_plan_quality.review_item(cleaned, numbers_allowed, constraints)
-            if not issues:
-                alternative = cleaned
-                break
-            feedback = action_plan_quality.describe(issues)
+        if metadata.get("generator") == "slots":
+            alternative = _swap_slot(plan, item, meta, assessment, assessment_input, preferences, constraints, other_titles)
+        else:
+            for _ in range(2):  # one retry, told what was wrong with the first attempt
+                candidate, numbers_allowed = action_plan_ai_service.generate_ai_alternative_item(
+                    assessment, assessment_input, current, other_titles, preferences, feedback, constraints
+                )
+                cleaned, _ = action_plan_quality.strip_refs({**candidate.model_dump(), "pillar": current["pillar"]})
+                issues = action_plan_quality.review_item(cleaned, numbers_allowed, constraints)
+                if not issues:
+                    alternative = cleaned
+                    break
+                feedback = action_plan_quality.describe(issues)
     except Exception as error:
         print(f"[action-plan] swap_unavailable reason={type(error).__name__}: {error}", file=sys.stderr, flush=True)
         raise RuntimeError("Swapping needs the AI service, which is unavailable right now. Please try again later.") from error
@@ -180,6 +246,7 @@ async def swap_action_item(action_plan_id: str, action_item_id: str, user_id: st
     alternative["helps_with"] = list(dict.fromkeys([*(alternative.get("helps_with") or []), *(meta.get("helps_with") or [])]))
     action_plan_fallback_service.cover_barriers([alternative], _only_barriers(constraints, alternative["helps_with"]))
     alternative["status"] = "not_started"
+    alternative.pop(action_plan_planner.SLOT_KEY, None)
     extras = _pop_extras(alternative, _session_cap({**alternative, "pillar": current["pillar"]}, preferences, constraints))
     storage.update_action_item(action_plan_id, action_item_id, alternative)
 
@@ -188,6 +255,36 @@ async def swap_action_item(action_plan_id: str, action_item_id: str, user_id: st
     storage.update_action_plan_metadata(action_plan_id, metadata)
     _mark_modified_since_review(plan)
     return _decorate(storage.get_action_plan(action_plan_id, user_id) or plan)
+
+
+def _swap_slot(
+    plan: dict[str, Any],
+    item: dict[str, Any],
+    meta: dict[str, Any],
+    assessment: dict[str, Any],
+    assessment_input: dict[str, Any],
+    preferences: dict[str, Any] | None,
+    constraints: PlanConstraints,
+    other_titles: list[str],
+) -> dict[str, Any] | None:
+    """A slots plan's swap: new text for the same planned item. Goal, barriers, merged drivers and pillar stay;
+    excerpts and numbers are fetched again for the item. One retry with the problems found."""
+    action_plan_ai_service._require_ai()
+    decorated = next(entry for entry in _decorate(plan, with_review=False)["items"] if entry["action_item_id"] == item["action_item_id"])
+    planned = action_plan_planner.planned_from_item(decorated, assessment, assessment_input, preferences, constraints)
+    context = {"assessment": assessment, "assessment_input": assessment_input, "preferences": preferences, "constraints": constraints}
+    feedback: list[str] | None = None
+    for _ in range(2):
+        text = action_plan_ai_service.generate_ai_slot_rewrite(planned, context, decorated, other_titles, feedback)
+        if text is None:
+            feedback = ["the previous answer did not match the schema"]
+            continue
+        cleaned, _ = action_plan_quality.strip_refs(action_plan_planner.merge_text(planned, text))
+        issues = action_plan_quality.review_item(cleaned, planned.numbers_allowed, constraints)
+        if not issues:
+            return cleaned
+        feedback = action_plan_quality.describe(issues)
+    return None
 
 
 def remove_action_item(action_plan_id: str, action_item_id: str, user_id: str) -> dict[str, Any]:
@@ -275,11 +372,18 @@ def _quality_review(
     assessment_input: dict[str, Any],
     preferences: dict[str, Any] | None,
     constraints: PlanConstraints | None = None,
+    numbers_for: Any = None,
+    rewrite: Any = None,
+    template_for: Any = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Check each AI item against the safety rules and the plan's constraints.
 
     Leaked refs and an invalid pillar are fixed automatically; anything else gets one AI rewrite with the
     problems as feedback, then a vetted template for the same factor and pillar.
+
+    The slots generator passes `numbers_for(item)` (the item's own allowed numbers), `rewrite(item, others,
+    feedback) -> (item, numbers) | None` and `template_for(item)`, so a rewrite or replacement keeps the item's
+    planned goal, barriers and merged drivers.
     """
     report: dict[str, Any] = {
         "checked": True,
@@ -308,7 +412,8 @@ def _quality_review(
         changed |= pillar != cleaned.get("pillar")
         cleaned["pillar"] = pillar
         report["auto_fixed"] += int(changed)
-        issues = action_plan_quality.review_item(cleaned, numbers_allowed, constraints)
+        item_numbers = numbers_for(cleaned) if numbers_for else numbers_allowed
+        issues = action_plan_quality.review_item(cleaned, item_numbers, constraints)
         report["items_checked"] += 1
         for code in {issue.code for issue in issues}:
             report["issue_counts"][code] = report["issue_counts"].get(code, 0) + 1
@@ -324,12 +429,19 @@ def _quality_review(
         replacement: dict[str, Any] | None = None
         others = [other["title"] for other in items if other is not item]
         try:
-            candidate, candidate_numbers = action_plan_ai_service.generate_ai_alternative_item(
-                assessment, assessment_input, cleaned, others, preferences, action_plan_quality.describe(issues), constraints
-            )
-            candidate_clean, _ = action_plan_quality.strip_refs({**candidate.model_dump(), "pillar": pillar})
-            if not action_plan_quality.review_item(candidate_clean, candidate_numbers, constraints):
-                replacement = candidate_clean
+            if rewrite is not None:
+                rewritten = rewrite(cleaned, others, action_plan_quality.describe(issues))
+                if rewritten is not None:
+                    candidate_clean, _ = action_plan_quality.strip_refs(rewritten[0])
+                    if not action_plan_quality.review_item(candidate_clean, rewritten[1], constraints):
+                        replacement = candidate_clean
+            else:
+                candidate, candidate_numbers = action_plan_ai_service.generate_ai_alternative_item(
+                    assessment, assessment_input, cleaned, others, preferences, action_plan_quality.describe(issues), constraints
+                )
+                candidate_clean, _ = action_plan_quality.strip_refs({**candidate.model_dump(), "pillar": pillar})
+                if not action_plan_quality.review_item(candidate_clean, candidate_numbers, constraints):
+                    replacement = candidate_clean
         except action_plan_ai_service.AICacheMiss:
             raise
         except Exception as error:
@@ -337,7 +449,7 @@ def _quality_review(
         how = "rewritten"
         if replacement is None:
             how = "template"
-            replacement = action_plan_fallback_service.fallback_item_for(
+            replacement = template_for(cleaned) if template_for else action_plan_fallback_service.fallback_item_for(
                 factor_key, pillar, assessment, assessment_input, preferences, constraints
             )
         report["replaced"].append({"title": item.get("title"), "issues": action_plan_quality.describe(issues), "with": how})
@@ -362,6 +474,7 @@ def _pop_extras(item: dict[str, Any], session_cap: int = 7) -> dict[str, Any]:
         "goal": goal,
         "template_id": item.pop("template_id", None),
         "helps_with": list(item.pop("helps_with", None) or []),
+        "also_covers": list(item.pop("also_covers", None) or []),
     }
 
 
@@ -418,7 +531,7 @@ def _with_doctor_follow_up(assessment_input: dict[str, Any], directive: Any) -> 
     return {**assessment_input, DOCTOR_FOLLOW_UP_KEY: timing} if timing else assessment_input
 
 
-ACTIVITY_QUESTION = "Ask your doctor which activities are safe for you"
+ACTIVITY_QUESTION = action_plan_fallback_service.ACTIVITY_QUESTION
 _DOCTOR_WORDS = re.compile(r"\b(doctor|clinic|gp|healthcare provider|physician)\b", re.IGNORECASE)
 
 
@@ -429,20 +542,6 @@ def _is_activity_question(item: dict[str, Any], factor_key: str, constraints: Pl
         return False
     text = " ".join(str(item.get(field) or "") for field in ("title", "next_step", "reason"))
     return bool(_DOCTOR_WORDS.search(text))
-
-
-def _ensure_activity_question(items: list[dict[str, Any]]) -> None:
-    """Restricted exercise: the plan must ask a doctor about safe activity.
-
-    The dedicated item does that; when a short plan has no room for it, the habits item (e.g. the high-risk
-    check-up) carries the question as its first example instead.
-    """
-    if any(item.get("factor_key") == "activity_safety" for item in items):
-        return
-    habits = next((item for item in items if item.get("pillar") == "habits"), None)
-    if habits is not None:
-        examples = [example for example in habits.get("specific_examples") or [] if example != ACTIVITY_QUESTION]
-        habits["specific_examples"] = [ACTIVITY_QUESTION, *examples][:4]
 
 
 def _item_pillar(plan: dict[str, Any], item: dict[str, Any]) -> str:
@@ -504,6 +603,7 @@ def _decorate(plan: dict[str, Any], with_review: bool = True) -> dict[str, Any]:
                 "goal": goal,
                 "template_id": extra.get("template_id"),
                 "helps_with": extra.get("helps_with") or [],
+                "also_covers": extra.get("also_covers") or [],
             }
         )
 
@@ -516,7 +616,7 @@ def _decorate(plan: dict[str, Any], with_review: bool = True) -> dict[str, Any]:
         "review": _review_state(plan, metadata, with_review),
         "reminders_by_default": _reminders_by_default(_saved_preferences(metadata)),
         "reassessment": _reassessment(plan, metadata),
-        "generation": {key: metadata.get(key) for key in ("prompt_version", "ai_model", "temperature")},
+        "generation": {key: metadata.get(key) for key in ("generator", "prompt_version", "ai_model", "temperature")},
     }
 
 
@@ -583,88 +683,19 @@ def _normalise_plan(
     constraints: PlanConstraints | None = None,
     carried: list[dict[str, Any]] | None = None,
 ) -> ActionPlanPayload:
-    """`carried`: the doctor's locked items from the previous plan; always kept, as written."""
+    """Safety net for any plan (AI or template): tidy each item, then finalise_items (required habits, doctor
+    topics and food limits, pillars, item cap, barriers). `carried`: the doctor's locked items from the previous
+    plan; always kept, as written. Running it on an already finalised plan changes nothing."""
     items = []
-    for item in plan.items[:6]:
+    # Locked items come only from `carried` (a plan's own locked copies are dropped, then carried re-adds them).
+    for item in [item for item in plan.items if not item.locked][:6]:
         payload = item.model_dump()
         payload["specific_examples"] = [example for example in payload["specific_examples"] if example.strip()][:4]
         payload["status"] = payload.get("status") or "not_started"
         payload["locked"] = False  # only the doctor locks items
         items.append(payload)
 
-    factors = without_excluded(ordered_factors(assessment, assessment_input), constraints)
-    excluded = set(constraints.doctor.topics_exclude) if constraints is not None and constraints.doctor else set()
-    items = [item for item in items if item.get("factor_key") not in excluded]
-    # Flagged factors first, then everyday topics (they only fill room that is left).
-    keys = [factor.key for factor in factors] + [topic.key for topic in lifestyle_topics(assessment_input, preferences, constraints)]
-    required = list(constraints.habits.required_factor_keys) if constraints else []
-    included = list(constraints.doctor.topics_include) if constraints is not None and constraints.doctor else []
-    if "medicine_adherence" in required:
-        # Right after the follow-up items: a fixed, high-priority habit.
-        follow_ups = sum(1 for key in keys[:2] if key in ("high_risk", "bp_urgent"))
-        keys.insert(follow_ups, "medicine_adherence")
-    exercise_off = constraints is not None and not constraints.exercise.allowed
-    if "bp_urgent" in required:
-        keys.insert(0, "bp_urgent")  # see a doctor soon comes first
-    if "activity_safety" in required:
-        # Right after the high-risk follow-up (or first, if there is none).
-        keys.insert(1 if keys[:1] == ["high_risk"] else 0, "activity_safety")
-    rank = {key: index for index, key in enumerate(keys)}
-
-    # Required habits the AI did not cover get their vetted template.
-    present = {(item.get("factor_key"), resolve_pillar(item.get("factor_key") or "general", item.get("pillar"))) for item in items}
-    for key in required:
-        if (key, "habits") not in present:
-            items.append(
-                action_plan_fallback_service.fallback_item_for(key, "habits", assessment, assessment_input, preferences, constraints)
-            )
-    # Topics the doctor asked for (only ones that apply): a vetted template when the AI left one out.
-    open_pillars = [pillar for pillar in ("exercise", "diet", "habits") if not (exercise_off and pillar == "exercise")]
-    for key in included:
-        pillar = next((pillar for pillar in allowed_pillars(key) if pillar in open_pillars), None)
-        if pillar and not any(item.get("factor_key") == key for item in items):
-            items.append(
-                action_plan_fallback_service.fallback_item_for(key, pillar, assessment, assessment_input, preferences, constraints)
-            )
-    # The doctor's diet limits and the salt-substitute rule also apply to vetted templates.
-    items = [guarded for item in items if (guarded := action_plan_quality.clinical_guard(item, constraints)) is not None]
-    # The doctor's own items go first (they win a duplicate title) and skip the checks above: the doctor wrote them.
-    items = [dict(item) for item in carried or []] + items
-
-    def top_up(pillar: Pillar) -> dict[str, Any] | None:
-        """Fill an empty pillar: the most important flagged factor with a template for it, else prevention."""
-        for factor in factors:
-            if pillar in allowed_pillars(factor.key):
-                template = action_plan_fallback_service.fallback_item_for(
-                    factor.key, pillar, assessment, assessment_input, preferences, constraints
-                )
-                if template.get("factor_key") == factor.key:
-                    guarded = action_plan_quality.clinical_guard(template, constraints)
-                    if guarded is not None:
-                        return guarded
-        prevention = action_plan_fallback_service.fallback_item_for("general", pillar, assessment, assessment_input, preferences, constraints)
-        guarded = action_plan_quality.clinical_guard(prevention, constraints)
-        if guarded is None:
-            # The doctor's food limits block every template for this pillar: a neutral item that names no food.
-            guarded = action_plan_quality.clinical_guard(
-                action_plan_fallback_service.last_resort_item(pillar, preferences, constraints), constraints
-            )
-        return guarded
-
-    # Every pillar covered; start small = one per pillar; otherwise up to 6; ordered by priority.
-    composed = compose_plan(
-        items,
-        rank,
-        start_small=(preferences or {}).get("readiness") == "start_small",
-        top_up=top_up,
-        max_items=constraints.max_items if constraints else 6,
-        required_keys={*required, *included},
-        closed_pillars={"exercise"} if exercise_off else set(),
-    )
-    if "activity_safety" in required:
-        _ensure_activity_question([item for item in composed if not item.get("locked")])
-    action_plan_fallback_service.cover_barriers(composed, constraints)
-
+    composed = action_plan_fallback_service.finalise_items(items, assessment, assessment_input, preferences, constraints, carried)
     return ActionPlanPayload(
         title=plan.title,
         summary=plan.summary,

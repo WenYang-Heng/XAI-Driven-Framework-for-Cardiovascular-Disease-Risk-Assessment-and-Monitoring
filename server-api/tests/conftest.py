@@ -11,6 +11,9 @@ from pathlib import Path
 import pytest
 
 os.environ["OPENAI_API_KEY"] = ""
+# Tests choose the plan generator themselves (plan_generator fixture); .env never picks it.
+os.environ["ACTION_PLAN_GENERATOR"] = "legacy"
+os.environ.pop("ACTION_PLAN_AI_CACHE_DIR", None)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -50,6 +53,22 @@ DEFAULT_TOP_FACTORS = [
     shap_factor("ap_hi", "Blood Pressure", 0.1),
 ]
 DEFAULT_INPUT = {"systolic_bp": 145, "diastolic_bp": 92, "smoking_status": "yes", "weight": 92, "height_cm": 170, "activity_level": "high"}
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers", "legacy_only: stubs the legacy whole-plan AI functions, so it runs for the legacy generator only"
+    )
+
+
+@pytest.fixture(params=["legacy", "slots"])
+def plan_generator(request, monkeypatch):
+    """Runs a test once per plan generator (ACTION_PLAN_GENERATOR). Tests marked legacy_only skip "slots": their
+    slots equivalents are in test_action_plan_ai_slots.py."""
+    if request.param == "slots" and request.node.get_closest_marker("legacy_only"):
+        pytest.skip("stubs the legacy AI functions; slots equivalents are in test_action_plan_ai_slots.py")
+    monkeypatch.setenv("ACTION_PLAN_GENERATOR", request.param)
+    return request.param
 
 
 @pytest.fixture(autouse=True)
