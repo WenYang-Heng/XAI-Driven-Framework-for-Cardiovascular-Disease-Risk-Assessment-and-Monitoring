@@ -5,12 +5,13 @@ import { ChatMarkdown } from "./ChatMarkdown";
 import {
   type ChatbotChip,
   type ChatbotMessage,
+  type ChatbotWhatIf,
   type ChatbotSource,
   type WhatIfLevers,
   WhatIfLeversRejected,
   streamChatbotMessage,
 } from "./chatbotApi";
-import { loadConversation, saveConversation, scopedLevers, type StoredChatMessage, type WhatIfState } from "./chatbotStorage";
+import { loadConversation, saveConversation, scopedLevers, type StoredChatMessage, type TunedPin, type WhatIfState } from "./chatbotStorage";
 import { WhatIfCard } from "./what-if/WhatIfCard";
 import { ComparePanel, CompareDock } from "./what-if/WhatIfCompare";
 import { WhatIfSkeleton } from "./what-if/WhatIfSkeleton";
@@ -73,6 +74,8 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [whatIfState, setWhatIfState] = useState<WhatIfState | null>(() => stored?.whatIfState ?? null);
   const [pendingChip, setPendingChip] = useState<string | null>(null);
+  /** Fine-tuned results pinned for Compare; they share the 3-pin limit with pinned cards. */
+  const [tunedPins, setTunedPins] = useState<TunedPin[]>(() => stored?.tunedPins ?? []);
   const [compareOpen, setCompareOpen] = useState(false);
   const [showNewResult, setShowNewResult] = useState(false);
   /** What-if chips a page asked to offer when it opened the chat (Risk Explorer "Ask what if…"). */
@@ -95,7 +98,8 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
     : uniqueQuestions([...personalisedStarters(pageContext), ...guidedQuestionsForContext(pageContext)]).slice(0, VISIBLE_SUGGESTIONS);
   const lastReplyId = [...messages].reverse().find((message) => message.role === "assistant")?.id;
   const lastCardId = [...messages].reverse().find((message) => message.whatIf)?.id;
-  const pinned = messages.filter((message) => message.pinned && message.whatIf);
+  const pinnedCards = messages.filter((message) => message.pinned && message.whatIf);
+  const pinned = [...pinnedCards.map((message) => ({ id: message.id, whatIf: message.whatIf! })), ...tunedPins];
   const showTypingDots = isLoading && !messages.some((message) => message.streaming && message.content);
 
   useEffect(() => {
@@ -115,9 +119,10 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
           })),
         serverQuestions,
         whatIfState,
+        tunedPins,
       );
     }
-  }, [messages, owner, serverQuestions, whatIfState]);
+  }, [messages, owner, serverQuestions, whatIfState, tunedPins]);
 
   // A new assessment (Risk Explorer retake) makes the stored scenario stale: follow-ups start fresh.
   useEffect(() => {
@@ -280,13 +285,26 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
     setMessages((current) => current.map((message) => (message.id === messageId ? { ...message, cleared: true } : message)));
   };
 
-  const togglePin = (messageId: string) =>
+  const togglePin = (messageId: string) => {
+    if (tunedPins.some((pin) => pin.id === messageId)) {
+      setTunedPins((current) => current.filter((pin) => pin.id !== messageId));
+      return;
+    }
     setMessages((current) => {
-      const count = current.filter((message) => message.pinned).length;
+      const count = current.filter((message) => message.pinned).length + tunedPins.length;
       return current.map((message) =>
         message.id === messageId ? { ...message, pinned: message.pinned ? false : count < MAX_PINNED } : message,
       );
     });
+  };
+
+  const pinTuned = (whatIf: ChatbotWhatIf) => {
+    if (pinned.length >= MAX_PINNED) return;
+    setTunedPins((current) => [...current, { id: `tuned-${crypto.randomUUID()}`, whatIf }]);
+  };
+
+  /** One focused message with the exact fine-tuned levers, so the reply coaches towards that scenario. */
+  const askTuned = (levers: WhatIfLevers) => void sendMessage("How can I reach this fine-tuned scenario?", { fromChip: true, levers });
 
   /** The user question a reply answered, to send again from a "Try again" button. */
   const questionBefore = (messageId: string) => {
@@ -309,6 +327,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
     setMessages([welcomeMessage]);
     setServerQuestions([]);
     setWhatIfState(null);
+    setTunedPins([]);
     setCompareOpen(false);
     setInput("");
     setConfirmingReset(false);
@@ -452,6 +471,9 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                   onRemoveLever={(lever) => removeLever(message.id, lever)}
                   onReset={() => resetScenario(message.id)}
                   onTogglePin={() => togglePin(message.id)}
+                  userId={userId}
+                  onPinTuned={pinTuned}
+                  onAskTuned={askTuned}
                 />
               ) : message.whatIfTurn && !message.streaming ? (
                 <WhatIfTurnCard
@@ -502,7 +524,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         ) : null}
         {compareOpen && pinned.length >= 2 ? (
           <ComparePanel
-            pinned={pinned.map((message) => ({ id: message.id, whatIf: message.whatIf! }))}
+            pinned={pinned}
             onClose={() => setCompareOpen(false)}
             onUnpin={(id) => togglePin(id)}
           />

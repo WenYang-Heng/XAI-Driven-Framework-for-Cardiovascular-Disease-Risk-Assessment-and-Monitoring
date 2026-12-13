@@ -27,7 +27,8 @@ const FIELDS = [
   "smoking_status", "cigarettes_per_day", "diagnosed_hypertension", "activity_level", "alcohol_intake",
 ] as const;
 
-function intake(item: AssessmentHistoryItem, userId: string) {
+/** The saved assessment as simulator input (only fields the patient entered; nothing is filled in). */
+export function assessmentIntake(item: AssessmentHistoryItem, userId: string): Record<string, unknown> {
   const record = item as unknown as Record<string, unknown>;
   const body: Record<string, unknown> = { user_id: userId };
   for (const field of FIELDS) {
@@ -63,7 +64,7 @@ function chipsFor(lines: CardLine[], item: AssessmentHistoryItem, withYourDoctor
 }
 
 export async function fetchBestAchievable(item: AssessmentHistoryItem, userId: string, signal?: AbortSignal): Promise<BestAchievable> {
-  const body = intake(item, userId);
+  const body = assessmentIntake(item, userId);
   const response = await fetch(`${API_BASE_URL}/api/patient-assessments/simulate`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

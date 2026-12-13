@@ -1,0 +1,250 @@
+import { API_BASE_URL } from "../../../domain-expert/constants";
+import { BMI_GOAL, bpTargetFor, weightForBmi } from "../../action-plan/targets";
+import type { AssessmentHistoryItem } from "../../assessment-history/AssessmentHistoryPage";
+import { assessmentIntake } from "../../risk-explorer/bestAchievable";
+import { describeChange, formatPercent, naturalFrequency, type RiskBand } from "../../risk-display";
+import type { ChatbotWhatIf, WhatIfLevers, WhatIfWarning } from "../chatbotApi";
+
+/**
+ * Live fine-tune for the latest what-if card. The tuned scenario is held as the same absolute lever specs the
+ * chat accepts back (server-api chatbot_what_if.validate_levers): smoking {action: "quit"}, weight {kg} or
+ * {category}, blood_pressure {systolic, diastolic?}, cholesterol {mgdl} or {category}, glucose {category}.
+ * So "Ask AI how to reach this" sends exactly what was scored. Every number comes from
+ * POST /api/patient-assessments/simulate; this file only moves inputs and formats the server's figures.
+ */
+
+export type Intake = Record<string, unknown>;
+
+export const WEIGHT_STEP_KG = 2;
+export const DIASTOLIC_STEP = 5;
+export const SYSTOLIC_STEP = 5;
+export const CHOLESTEROL_STEP = 10;
+// Same bounds as the chat's lever validation, so a tuned scenario is always accepted back.
+export const RANGES = {
+  weight: [30, 250],
+  systolic: [70, 260],
+  diastolic: [40, 140],
+  cholesterol: [80, 500],
+} as const;
+
+export const CATEGORY_LABELS: Record<string, string> = {
+  normal: "Normal",
+  above_normal: "Above normal",
+  well_above_normal: "Well above normal",
+};
+export const WEIGHT_GROUP_LABELS: Record<string, string> = { healthy: "Healthy", overweight: "Overweight", obese: "Obese" };
+
+const round1 = (value: number) => Math.round(value * 10) / 10;
+const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+const str = (value: unknown) => (typeof value === "string" && value ? value : null);
+
+/** The saved values a control starts from (null when the patient did not enter them). */
+export function savedValues(baseline: Intake) {
+  const exactBp = baseline.bp_input_type === "exact";
+  return {
+    smoker: baseline.smoking_status === "yes",
+    lightSmoker: baseline.smoking_status === "yes" && baseline.cigarettes_per_day === "under_10",
+    height: num(baseline.height_cm),
+    weight: num(baseline.weight),
+    weightCategory: str(baseline.weight_category),
+    systolic: exactBp ? num(baseline.systolic_bp) : null,
+    diastolic: exactBp ? num(baseline.diastolic_bp) : null,
+    cholesterol: baseline.cholesterol_input_type === "exact" ? num(baseline.total_cholesterol) : null,
+    cholesterolCategory: str(baseline.cholesterol_category),
+    glucoseCategory: str(baseline.glucose_category),
+    diabetic: baseline.diabetes_history === "yes",
+  };
+}
+
+export type Saved = ReturnType<typeof savedValues>;
+
+/**
+ * The card's levers as absolute specs (same rules as server-api to_scenario: "lose 5 kg" from the saved
+ * weight, a BMI at the saved height, the BP target capped at the saved reading). A lever that would need a
+ * value the patient never entered is dropped, as the server does.
+ */
+export function absoluteLevers(cardLevers: WhatIfLevers, baseline: Intake): WhatIfLevers {
+  const saved = savedValues(baseline);
+  const out: WhatIfLevers = {};
+  if (cardLevers.smoking && saved.smoker) out.smoking = { action: "quit" };
+
+  const weight = cardLevers.weight;
+  if (weight) {
+    if (typeof weight.category === "string") {
+      out.weight = { category: weight.category };
+    } else if (saved.height) {
+      let kg: number | null = null;
+      if (typeof weight.bmi === "number") kg = weightForBmi(weight.bmi, saved.height);
+      else if (typeof weight.kg === "number") kg = weight.kg;
+      else if (saved.weight !== null && typeof weight.delta_kg === "number") kg = saved.weight + weight.delta_kg;
+      else if (saved.weight !== null && typeof weight.delta_pct === "number") kg = saved.weight * (1 + weight.delta_pct / 100);
+      if (kg !== null) out.weight = { kg: round1(kg) };
+    }
+  }
+
+  const bp = cardLevers.blood_pressure;
+  if (bp) {
+    if (bp.target) {
+      const target = bpTargetFor(saved.diabetic ? "yes" : "no");
+      out.blood_pressure = {
+        systolic: saved.systolic !== null ? Math.min(saved.systolic, target.systolic - 1) : target.systolic - 1,
+        diastolic: saved.diastolic !== null ? Math.min(saved.diastolic, target.diastolic - 1) : target.diastolic - 1,
+      };
+    } else {
+      const systolic = typeof bp.systolic === "number" ? bp.systolic : saved.systolic;
+      const diastolic = typeof bp.diastolic === "number" ? bp.diastolic : saved.diastolic;
+      if (systolic !== null) out.blood_pressure = diastolic !== null ? { systolic, diastolic } : { systolic };
+    }
+  }
+
+  const cholesterol = cardLevers.cholesterol;
+  if (cholesterol) out.cholesterol = typeof cholesterol.mgdl === "number" ? { mgdl: cholesterol.mgdl } : { category: cholesterol.category };
+  if (cardLevers.glucose && !saved.diabetic) out.glucose = { category: cardLevers.glucose.category };
+  return out;
+}
+
+/** The scenario intake for absolute levers (mirrors server-api to_scenario). */
+export function scenarioFor(baseline: Intake, levers: WhatIfLevers): Intake {
+  const saved = savedValues(baseline);
+  const scenario: Intake = { ...baseline };
+  if (levers.smoking) {
+    scenario.smoking_status = "no";
+    delete scenario.cigarettes_per_day;
+  }
+  if (levers.weight) {
+    if (typeof levers.weight.kg === "number") {
+      scenario.weight = levers.weight.kg;
+      scenario.weight_category = "unsure";
+    } else if (saved.height) {
+      // A weight group with a known height means a healthy weight (server: BMI just under the goal).
+      scenario.weight = weightForBmi(BMI_GOAL - 0.1, saved.height);
+      scenario.weight_category = "unsure";
+    } else {
+      delete scenario.weight;
+      scenario.weight_category = levers.weight.category;
+    }
+  }
+  if (levers.blood_pressure) {
+    scenario.bp_input_type = "exact";
+    scenario.systolic_bp = levers.blood_pressure.systolic;
+    if (typeof levers.blood_pressure.diastolic === "number") scenario.diastolic_bp = levers.blood_pressure.diastolic;
+    else delete scenario.diastolic_bp;
+    delete scenario.bp_category;
+  }
+  if (levers.cholesterol) {
+    if (typeof levers.cholesterol.mgdl === "number") {
+      scenario.cholesterol_input_type = "exact";
+      scenario.total_cholesterol = levers.cholesterol.mgdl;
+      delete scenario.cholesterol_category;
+    } else {
+      scenario.cholesterol_input_type = "category";
+      scenario.cholesterol_category = levers.cholesterol.category;
+      delete scenario.total_cholesterol;
+    }
+  }
+  if (levers.glucose && !saved.diabetic) scenario.glucose_category = levers.glucose.category;
+  return scenario;
+}
+
+/** A lever set to the saved value is no change at all: drop it, so chips and "Ask AI" only name real changes. */
+export function withLever(levers: WhatIfLevers, lever: string, spec: Record<string, unknown> | null, baseline: Intake): WhatIfLevers {
+  const next = { ...levers };
+  const saved = savedValues(baseline);
+  const same =
+    spec === null ||
+    (lever === "weight" && (spec.kg === saved.weight || (spec.category !== undefined && spec.category === saved.weightCategory && !saved.height))) ||
+    (lever === "blood_pressure" && spec.systolic === saved.systolic && (spec.diastolic ?? null) === saved.diastolic) ||
+    (lever === "cholesterol" && (spec.mgdl === saved.cholesterol || (spec.category !== undefined && spec.category === saved.cholesterolCategory && saved.cholesterol === null))) ||
+    (lever === "glucose" && spec.category === saved.glucoseCategory);
+  if (same) delete next[lever];
+  else next[lever] = spec;
+  return next;
+}
+
+export function sameLevers(a: WhatIfLevers, b: WhatIfLevers) {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key]));
+}
+
+export class ScoringUnavailableError extends Error {}
+
+/** The saved assessment the card was scored on, as simulator input. */
+export async function loadBaseline(userId: string, assessmentId: string, signal?: AbortSignal): Promise<Intake> {
+  const response = await fetch(`${API_BASE_URL}/api/patient-assessments/history/${encodeURIComponent(userId)}`, { signal });
+  if (!response.ok) throw new Error("Your saved values couldn't be loaded.");
+  const data = await response.json();
+  const item = (Array.isArray(data.items) ? data.items : []).find((entry: AssessmentHistoryItem) => entry.assessment_id === assessmentId);
+  if (!item) throw new Error("The assessment this result was based on is no longer available.");
+  return assessmentIntake(item, userId);
+}
+
+type SimulationPoint = { risk_percentage: number; risk_category: RiskBand };
+type SimulationResponse = {
+  card_version: string | null;
+  baseline: SimulationPoint;
+  scenario: SimulationPoint;
+  best_achievable: SimulationPoint & { with_your_doctor: string[] };
+  changes: { lever: string; label: string; from_value: string; to_value: string; risk_score_alone: number; rank: number; small_crossing: boolean }[];
+  small_crossings: ChatbotWhatIf["small_crossings"];
+  safety_warnings: WhatIfWarning[];
+  disclaimer: string;
+};
+
+export async function simulate(baseline: Intake, scenario: Intake, signal: AbortSignal): Promise<SimulationResponse> {
+  const response = await fetch(`${API_BASE_URL}/api/patient-assessments/simulate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ baseline, scenario }),
+    signal,
+  });
+  if (!response.ok) throw new ScoringUnavailableError(String(response.status));
+  return response.json();
+}
+
+/**
+ * The /simulate result in the card's shape (same rules as server-api chatbot_what_if_view.build_card: whole
+ * percentages, percentage points from the shown figures, info warnings left out). The high-band caveat follows
+ * the projected band only.
+ */
+export function liveCard(result: SimulationResponse, card: ChatbotWhatIf, levers: WhatIfLevers, baseline: Intake): ChatbotWhatIf {
+  const now = result.baseline.risk_percentage;
+  const target = result.scenario.risk_percentage;
+  const best = result.best_achievable;
+  const change = describeChange(now, target);
+  const saved = savedValues(baseline);
+  return {
+    assessment_id: card.assessment_id,
+    card_version: result.card_version,
+    levers,
+    best_achievable_only: false,
+    baseline_percentage: Math.round(now),
+    scenario_percentage: Math.round(target),
+    best_percentage: Math.round(best.risk_percentage),
+    baseline_label: formatPercent(now),
+    scenario_label: formatPercent(target),
+    best_label: formatPercent(best.risk_percentage),
+    baseline_band: result.baseline.risk_category,
+    scenario_band: result.scenario.risk_category,
+    best_band: best.risk_category,
+    change_text: change.text,
+    change_direction: change.direction,
+    natural_frequency: naturalFrequency(target),
+    changes: [...result.changes]
+      .sort((a, b) => a.rank - b.rank)
+      .map((item) => ({
+        lever: item.lever,
+        label: item.label,
+        from_value: item.from_value,
+        to_value: item.to_value,
+        change_text: describeChange(now, item.risk_score_alone * 100).text,
+        rank: item.rank,
+        small_crossing: item.small_crossing,
+      })),
+    with_your_doctor: [...best.with_your_doctor],
+    small_crossings: [...result.small_crossings],
+    warnings: result.safety_warnings.filter((warning) => warning.severity !== "info"),
+    high_band_caveat: result.scenario.risk_category === "high",
+    notes: levers.blood_pressure && saved.diastolic !== null && saved.diastolic >= 100 ? ["bp_with_doctor"] : [],
+    disclaimer: result.disclaimer,
+  };
+}
