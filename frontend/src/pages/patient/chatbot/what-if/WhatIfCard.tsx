@@ -42,7 +42,8 @@ export function WhatIfCard(props: WhatIfCardProps) {
   const levers = Object.keys(whatIf.levers);
   const changeFor = (lever: string) => whatIf.changes.find((change) => change.lever === lever);
   const targetLabel = whatIf.best_achievable_only ? "Best achievable" : "With these changes";
-  const stackChips = (turn?.chips ?? []).filter((chip) => chip.from_chip);
+  // An unsafe scenario is never something to build on: no "+" changes on it, and its change is shown neutrally.
+  const stackChips = danger ? [] : (turn?.chips ?? []).filter((chip) => chip.from_chip);
   const questionChips = (turn?.chips ?? []).filter((chip) => !chip.from_chip);
   const doctorNote = whatIf.best_achievable_only && whatIf.with_your_doctor.length
     ? `Reaching this includes ${whatIf.with_your_doctor.map((item) => DOCTOR_NAMES[item] ?? item).join(" and ")} targets worked on with your doctor.`
@@ -142,7 +143,7 @@ export function WhatIfCard(props: WhatIfCardProps) {
             <span className="text-[28px] font-bold leading-8 tabular-nums text-slate-950">{whatIf.scenario_label}</span>
             <RiskPill level={whatIf.scenario_band} />
           </div>
-          <span className={`mb-0.5 inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums ring-1 ${DELTA_TONE[whatIf.change_direction]}`}>
+          <span className={`mb-0.5 inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums ring-1 ${DELTA_TONE[danger ? 0 : whatIf.change_direction]}`}>
             {whatIf.change_text}
           </span>
         </div>

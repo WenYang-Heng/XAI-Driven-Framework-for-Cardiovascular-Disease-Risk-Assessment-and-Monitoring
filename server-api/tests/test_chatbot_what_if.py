@@ -51,6 +51,7 @@ PHRASINGS = [
     ("What if I lose 5% of my weight?", {"weight": {"delta_pct": -5.0}}),
     ("What if I weigh 75 kg?", {"weight": {"kg": 75.0}}),
     ("What if I reach BMI 24.9?", {"weight": {"bmi": 24.9}}),
+    ("What if my BMI goes under 23?", {"weight": {"bmi": 22.9}}),
     ("What if my BMI drops below 25?", {"weight": {"bmi": 24.9}}),
     ("What if I get to a healthy weight?", {"weight": {"category": "healthy"}}),
     ("What if I gain 4 kg?", {"weight": {"delta_kg": 4.0}}),
@@ -113,6 +114,8 @@ def test_there_are_at_least_30_lever_phrasings():
         "Should I quit smoking?",
         "What foods are good for blood pressure?",
         "Any tips to quit smoking?",
+        "Should I exercise if my blood pressure is high?",
+        "Can I eat eggs if my cholesterol is high?",
         "What if it rains tomorrow?",
         "How do reminders work?",
     ],
@@ -150,6 +153,15 @@ def test_cutting_down_a_drink_is_not_cutting_down_smoking():
     assert parsed.clarify == [] and parsed.unscored == ["diet"]
 
 
+def test_cutting_down_something_else_is_not_cutting_down_smoking():
+    parsed = parse("What if I quit smoking and cut down on salt?")
+    assert parsed.levers == {"smoking": {"action": "quit"}} and parsed.clarify == [] and parsed.unscored == ["salt"]
+
+
+def test_how_much_would_questions_stay_what_ifs():
+    assert parse("How much would my risk drop if I lose 5 kg?").levers == {"weight": {"delta_kg": -5.0}}
+
+
 def test_quitting_something_else_is_not_quitting_smoking():
     parsed = parse("What if I quit sugary drinks?")
     assert parsed is not None and "smoking" not in parsed.levers and parsed.unscored == ["diet"]
@@ -170,6 +182,8 @@ def test_salt_substitute_is_flagged():
         ("What if I cut down to 5 sticks a day?", "smoking", "cut_down"),
         ("What if I smoke only 5 cigarettes?", "smoking", "cut_down"),
         ("What if I smoke less?", "smoking", "cut_down"),
+        ("What if I smoke half as much?", "smoking", "cut_down"),
+        ("What if I lose a bit of weight?", "weight", "vague"),
         ("What if I lose some weight?", "weight", "vague"),
         ("What if I lose 2 kg a week for 10 weeks?", "weight", "vague"),
         ("What if my blood pressure drops?", "blood_pressure", "vague"),

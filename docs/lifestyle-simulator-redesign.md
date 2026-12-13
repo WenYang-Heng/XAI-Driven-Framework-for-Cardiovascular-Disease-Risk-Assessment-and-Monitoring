@@ -99,16 +99,7 @@ Glucose type is no longer open (casual, see Card).
 
 ## Verification results (checkpoint 5, 2026-12-13)
 
-Requirement status as of the chat what-if (stage 3b). Numbering follows the user's brief (FR-06-02 = Compare); the earlier version of this table had Compare as FR-06-06 and safety warnings as FR-06-02. Check against the report before quoting.
-
-| Requirement | What it covers | Status |
-|---|---|---|
-| FR-06-01 | What-ifs on the 5 changeable card rules only | Chat parser + scenario builder (server-api), tested; browser-checked |
-| FR-06-02 | Compare scenarios | In-chat Pin & Compare (up to 3 pinned results, Now + A/B/C panel); browser-checked at 1440 and 375 px |
-| FR-06-03 | "Where to start" ranking (points, then distance to cut-off, then fixed order) | Simulator ranking, shown in the what-if card drawer; tested |
-| FR-06-04 | Current vs what-if risk, band, percentage points | What-if card (whole %, percentage points, natural frequency); tested; browser-checked |
-| FR-06-05 | Best achievable estimate, "with your doctor" | Chat card and Risk Explorer card; tested |
-| FR-06-06 | Safety warnings tied to their factor | Banner at the top of the what-if card; tested |
+Requirement status (canonical SRS numbering) and the stage 3b evaluation: see `chatbot-what-if.md` (Requirements, Evaluation).
 
 - server-api `tests/test_simulator.py` (32): lever points, ties, small crossings (BMI, diastolic), category inputs (cholesterol, BP, weight without height, blood sugar with and without diagnosed diabetes), best achievable, fixed inputs, server-ml down/4xx/5xx, and simulator baseline = assessment card inputs for 6 intake shapes. History separation is in `tests/test_score_card.py`. server-api 774 passed, server-ml 36 passed.
 - Live check against a real server-ml: Risk Explorer (`/framingham/predict`) and simulator baseline (`/framingham/simulate`) gave the same risk and band on 9 intakes.

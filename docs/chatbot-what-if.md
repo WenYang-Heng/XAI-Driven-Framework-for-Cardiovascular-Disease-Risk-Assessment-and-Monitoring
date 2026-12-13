@@ -119,9 +119,23 @@ Rules added to the system prompt: quote only numbers from the block; no relative
 4. Remove the simulator page; move guidance cards; best achievable on the Risk Explorer.
 5. Evaluation: parser accuracy on ~40 phrasings (target ≥ 95% exact lever match, 0 wrong numbers); add what-if questions to the chatbot eval; browser check (same 5 groups as the simulator check, through chat).
 
-## Requirements
+## Requirements (canonical SRS numbering)
 
-FR-06 is rewritten as "what-if questions in the virtual assistant, scored by the patient's risk score": FR-06-01 changeable rules only, FR-06-02 Compare as in-chat Pin & Compare (up to 3), FR-06-03 where to start, FR-06-04 current vs what-if estimate in percentage points, FR-06-05 best achievable (chat and Risk Explorer), FR-06-06 safety warnings. Status table: `lifestyle-simulator-redesign.md` (numbering to check against the report).
+| ID | Priority | Requirement | Where | Evidence |
+|---|---|---|---|---|
+| FR-06-01 | Must | Create a what-if scenario by changing modifiable factors | Chat parser (5 changeable rules), chips, stacking, removable changes | Parser eval 98% exact, 0 wrong numbers; QA groups 1, 3, 4, 5 |
+| FR-06-02 | Must | Compare several lifestyle scenarios | In-chat Pin & Compare (up to 3 pinned, Now + A/B/C panel) | QA group 1 (fits at 375 px) |
+| FR-06-03 | Should | Warn about unrealistic or unsafe changes | Danger/caution banner at the top of the card (unsafe scenarios get no "+" changes and a neutral change pill); Details & safety notes drawer | Endpoint tests; QA group 4 |
+| FR-06-04 | Must | Estimate the projected risk for a scenario | server-api `simulator.py` on the 8-rule FasterRisk card; no fallback (server-ml down → retry card, no number) | Simulator + endpoint tests; QA group 5 (outage) |
+| FR-06-05 | Must | Show current vs projected risk side by side | `WhatIfCard` hero (Now → With these changes, percentage points, natural frequency) and Now/New/Best track; Risk Explorer best achievable | Endpoint tests; QA groups 1, 2 (Risk Explorer parity) |
+| FR-06-06 | Should | Show which change lowers the risk the most | "Where to start" drawer (ranked; a row asks the assistant how to get there) | Simulator ranking tests; QA group 4 |
+
+## Evaluation (phase 5, 2026-12-13)
+
+- Parser (`scripts/eval_what_if.py`, offline, $0): 45 fictional phrasings on the first run gave 40/45 = 88.9% exact (5 parser gaps fixed: "BMI goes under", "cut down on salt" read as cutting down smoking, "smoke half as much", "lose a bit of weight", advice questions with "if my"); after the fixes and 5 fresh phrasings: 49/50 = 98.0% exact, 0 wrong numbers, clarification rate 12%. Known miss: "What if I only smoke 2 sticks?" is not recognised (answered as a normal question, no number).
+- Reply guard (no relative %, no number that is not on the card): 0 problems on 29 template replies scored offline and on 13 card replies recorded in the browser QA. A test checks that the guard catches relative and ungrounded numbers.
+- Chatbot retrieval eval (38 questions): hit@k 1.000, MRR 0.904, out-of-scope pass rate 1.000, unchanged from stage 6 (the what-if rules change the prompt, not retrieval).
+- Browser QA through the chat (Playwright, in-memory API, real server-ml, outage via a switchable proxy): 33/33 checks across the 5 groups.
 
 ## Open questions
 

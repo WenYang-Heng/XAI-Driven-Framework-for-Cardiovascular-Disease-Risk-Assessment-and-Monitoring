@@ -92,6 +92,11 @@ INFORMATIONAL = re.compile(
     r"|\bwhat are\b|\bis (?:it|this|that|\d)|\bis my\b|\bdoes\b|\bdo i need\b|\bmean(?:s|ing)?\b|\bexplain\b"
     r"|\btips?\b|\bways? to\b|\badvice\b"
 )
+# "Should I exercise if my BP is high?" asks for advice: a question opener wins over "if my" unless the
+# message also says "what if", "suppose", "imagine", "simulate" or asks how much the risk would change.
+ADVICE_QUESTION = re.compile(r"^(?:should|can|could|is|are|do|does|why|when|how (?:do|can|should|to|often|long))\b")
+EXPLICIT_WHAT_IF = re.compile(r"\bwhat if\b|\bsuppose\b|\bimagine\b|\bsimulate\b|\bhow much would\b")
+
 REFINEMENT = re.compile(
     r"\balso\b|\bas well\b|\band if i\b|\band what if\b|\binstead\b|\bwhat about adding\b|\bplus\b|\bon top\b"
     r"|\badditionally\b|\btogether with\b"
@@ -111,7 +116,8 @@ QUIT_SMOKING = re.compile(
 )
 CUT_DOWN = re.compile(
     rf"\b(?:cut (?:down|back)|reduce|smoke less|fewer|less|half|halve)\b(?:\s+(?:to|on|my|the|number of|\d+))*\s+{SMOKING_WORD}"
-    rf"|\bsmoke less\b|\b{SMOKING_WORD}\b(?:\s+\w+){{0,2}}?\s+(?:cut (?:down|back)|reduced?|fewer|less|in half)\b"
+    rf"|\bsmoke (?:less|fewer|half)\b|\bsmok\w*\b(?:\s+\w+){{0,2}}?\s+half as much\b"
+    rf"|\b{SMOKING_WORD}\s+(?:reduced|fewer|less|in half)\b"
     rf"|\b(?:only|just)\s+\d+\s+{SMOKING_WORD}|\b\d+\s+{SMOKING_WORD}\s+(?:a|per)\s+day\b"
     r"|\binstead of quitting\b"
 )
@@ -127,10 +133,12 @@ LOSE_LB = re.compile(rf"\b(?:lose|losing|lost|drop|shed)\s+(?:about |around )?{N
 LOSE_PCT = re.compile(rf"\b(?:lose|losing|lost|drop|shed|cut)\s+(?:about |around )?{NUM}\s*(?:%|percent|per cent)")
 GAIN_KG = re.compile(rf"\b(?:gain|gained|put on)\s+{NUM}\s*{KG}\b")
 ABS_KG = re.compile(rf"\b{NUM}\s*{KG}\b")
-BMI_VALUE = re.compile(rf"\bbmi\b(?:\s+(?:of|to|at|is|be|was|drops?(?:\s+to)?|down to))?\s*{BELOW}{NUM}")
+BMI_VALUE = re.compile(
+    rf"\bbmi\b(?:\s+(?:of|to|at|is|be|was|were|goes|gets|falls|drops?|comes down)(?:\s+(?:to|down))?|\s+down to)?\s*{BELOW}{NUM}"
+)
 HEALTHY_WEIGHT = re.compile(r"\b(?:healthy|normal|ideal|good)\s+(?:body\s+)?weight\b|\bno longer overweight\b|\bnot overweight\b")
 WEIGHT_VAGUE = re.compile(
-    r"\b(?:lose|losing|lost|drop|shed|reduce|cut)\b(?:\s+\w+){0,2}\s+(?:weight|kilos?|kg|pounds)\b|\bslimmer\b|\bthinner\b"
+    r"\b(?:lose|losing|lost|drop|shed|reduce|cut)\b(?:\s+\w+){0,3}\s+(?:weight|kilos?|kg|pounds)\b|\bslimmer\b|\bthinner\b"
     r"|\blose weight\b|\bweight loss\b"
 )
 
@@ -233,6 +241,8 @@ def _normalise(message: str) -> str:
 
 
 def _has_intent(text: str) -> bool:
+    if ADVICE_QUESTION.search(text) and not EXPLICIT_WHAT_IF.search(text):
+        return False
     if STRONG_INTENT.search(text):
         return True
     return bool(WEAK_INTENT.search(text)) and not INFORMATIONAL.search(text)
