@@ -1,9 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, BookOpen, Bot, MessageCircle, Plus, RotateCcw, Send, ShieldAlert, Square, SquarePen, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowRight, BookOpen, Bot, MessageCircle, Plus, RotateCcw, Send, ShieldAlert, Square, SquarePen, X } from "lucide-react";
 import { useChatbotContext } from "./ChatbotContext";
 import { ChatMarkdown } from "./ChatMarkdown";
-import { type ChatbotMessage, type ChatbotSource, streamChatbotMessage } from "./chatbotApi";
-import { loadConversation, saveConversation, type StoredChatMessage } from "./chatbotStorage";
+import {
+  type ChatbotChip,
+  type ChatbotMessage,
+  type ChatbotSource,
+  type WhatIfLevers,
+  WhatIfLeversRejected,
+  streamChatbotMessage,
+} from "./chatbotApi";
+import { loadConversation, saveConversation, scopedLevers, type StoredChatMessage, type WhatIfState } from "./chatbotStorage";
+import { WhatIfCard } from "./what-if/WhatIfCard";
+import { ComparePanel, CompareDock } from "./what-if/WhatIfCompare";
+import { WhatIfSkeleton } from "./what-if/WhatIfSkeleton";
+import { WhatIfTurnCard } from "./what-if/WhatIfTurnCard";
+import { LEVER_NAMES, MAX_PINNED, looksLikeWhatIf, withoutLeverMessage } from "./what-if/whatIfText";
 import { guidedQuestionsForContext } from "./guidedQuestions";
 import { chipLabel, personalisedStarters, replyActions, type ChatAction } from "./chatPersonalisation";
 
@@ -12,7 +24,22 @@ type ChatbotUiMessage = StoredChatMessage & {
   streaming?: boolean;
   /** For error bubbles: the question to send again. */
   retryOf?: string;
+  /** A what-if is likely: show a card-shaped placeholder while the reply arrives. */
+  expectCard?: boolean;
+  /** The scenario was reset from this card (its one-tap changes are gone). */
+  cleared?: boolean;
 };
+
+type SendOptions = {
+  /** Sent from a what-if chip: builds on the last card without "also". */
+  fromChip?: boolean;
+  /** Levers to send instead of the stored scenario (e.g. after removing one). */
+  levers?: WhatIfLevers | null;
+  /** Label of the chip being sent, for its inline spinner. */
+  chipLabel?: string;
+};
+
+const NEAR_BOTTOM_PX = 120;
 
 const MAX_MESSAGE_CHARS = 500;
 const COUNTER_FROM_CHARS = 350;
@@ -45,9 +72,17 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [confirmingReset, setConfirmingReset] = useState(false);
+  const [whatIfState, setWhatIfState] = useState<WhatIfState | null>(() => stored?.whatIfState ?? null);
+  const [pendingChip, setPendingChip] = useState<string | null>(null);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [showNewResult, setShowNewResult] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const threadRef = useRef<HTMLDivElement | null>(null);
+  const nearBottomRef = useRef(true);
+  const forceScrollRef = useRef(false);
+  const latestAssessmentId = pageContext.latest_assessment_id;
 
   const currentPage = String(pageContext.page ?? "unknown");
   const pageLabel = PAGE_LABELS[currentPage] ?? PAGE_LABELS[String(pageContext.active_page ?? "")] ?? "Dashboard";
@@ -58,6 +93,8 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
     ? []
     : uniqueQuestions([...personalisedStarters(pageContext), ...guidedQuestionsForContext(pageContext)]).slice(0, VISIBLE_SUGGESTIONS);
   const lastReplyId = [...messages].reverse().find((message) => message.role === "assistant")?.id;
+  const lastCardId = [...messages].reverse().find((message) => message.whatIf)?.id;
+  const pinned = messages.filter((message) => message.pinned && message.whatIf);
   const showTypingDots = isLoading && !messages.some((message) => message.streaming && message.content);
 
   useEffect(() => {
@@ -70,14 +107,37 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
     if (!messages.some((message) => message.streaming)) {
       saveConversation(
         owner,
-        messages.filter((message) => message.id !== welcomeMessage.id).map(({ id, role, content, tone, sources }) => ({ id, role, content, tone, sources })),
+        messages
+          .filter((message) => message.id !== welcomeMessage.id)
+          .map(({ id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, signedOut }) => ({
+            id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, signedOut,
+          })),
         serverQuestions,
+        whatIfState,
       );
     }
-  }, [messages, owner, serverQuestions]);
+  }, [messages, owner, serverQuestions, whatIfState]);
 
+  // A new assessment (Risk Explorer retake) makes the stored scenario stale: follow-ups start fresh.
   useEffect(() => {
-    if (isOpen) endRef.current?.scrollIntoView({ block: "end" });
+    if (whatIfState && typeof latestAssessmentId === "string" && latestAssessmentId && latestAssessmentId !== whatIfState.assessmentId) {
+      setWhatIfState(null);
+    }
+  }, [latestAssessmentId, whatIfState]);
+
+  // Follow the conversation only when the reader is already near the bottom (or just sent something);
+  // otherwise leave their place and offer a "New result" pill. A layout effect, so the decision is made
+  // before the browser paints and fires scroll events for the new content.
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    if (forceScrollRef.current || nearBottomRef.current) {
+      endRef.current?.scrollIntoView({ block: "end" });
+      forceScrollRef.current = false;
+      nearBottomRef.current = true;
+      setShowNewResult(false);
+    } else {
+      setShowNewResult(true);
+    }
   }, [isOpen, messages, isLoading]);
 
   useEffect(() => {
@@ -91,9 +151,11 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
     if (!input && inputRef.current) inputRef.current.style.height = "";
   }, [input]);
 
-  const sendMessage = async (content: string) => {
+  const sendMessage = async (content: string, options: SendOptions = {}) => {
     const trimmed = content.trim().slice(0, MAX_MESSAGE_CHARS);
     if (!trimmed || isLoading) return;
+    const levers = options.levers !== undefined ? options.levers : scopedLevers(whatIfState, latestAssessmentId);
+    const expectCard = Boolean(options.fromChip) || looksLikeWhatIf(trimmed);
 
     // Only completed, successful turns go back to the model as history.
     const completed = messages.filter((message) => message.id !== welcomeMessage.id && message.tone !== "error" && !message.streaming);
@@ -108,29 +170,59 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
     setMessages((current) => [
       ...current.filter((message) => message.tone !== "error"),
       { id: crypto.randomUUID(), role: "user", content: trimmed },
-      { id: replyId, role: "assistant", content: "", streaming: true },
+      { id: replyId, role: "assistant", content: "", streaming: true, expectCard },
     ]);
     setInput("");
     setConfirmingReset(false);
     setIsLoading(true);
+    setPendingChip(options.chipLabel ?? null);
+    forceScrollRef.current = true;
     const controller = new AbortController();
     abortRef.current = controller;
 
     const updateReply = (update: (message: ChatbotUiMessage) => ChatbotUiMessage) =>
       setMessages((current) => current.map((message) => (message.id === replyId ? update(message) : message)));
 
-    try {
-      const response = await streamChatbotMessage(
+    const ask = (whatIfLevers: WhatIfLevers | null) =>
+      streamChatbotMessage(
         {
           message: trimmed,
           pageContext,
           conversationHistory: history,
+          whatIfLevers,
+          fromChip: options.fromChip,
           onDelta: (text) => updateReply((message) => ({ ...message, content: message.content + text })),
         },
         controller.signal,
       );
-      updateReply((message) => ({ ...message, content: response.reply, sources: response.sources, streaming: false }));
+
+    try {
+      let response;
+      try {
+        response = await ask(levers);
+      } catch (caught) {
+        // Stale or rejected scenario: drop it and ask once more from the current values.
+        if (!(caught instanceof WhatIfLeversRejected) || !levers) throw caught;
+        setWhatIfState(null);
+        updateReply((message) => ({ ...message, content: "" }));
+        response = await ask(null);
+      }
+      updateReply((message) => ({
+        ...message,
+        content: response.reply,
+        sources: response.sources,
+        whatIf: response.what_if,
+        whatIfTurn: response.what_if_turn,
+        signedOut: response.signed_out,
+        streaming: false,
+        expectCard: false,
+      }));
       setServerQuestions(response.suggested_questions);
+      if (response.what_if) {
+        setWhatIfState({ assessmentId: response.what_if.assessment_id, levers: response.what_if.levers });
+      } else if (response.what_if_turn?.status === "no_assessment" || response.signed_out) {
+        setWhatIfState(null);
+      }
     } catch (caught) {
       if (controller.signal.aborted) {
         // Stopped by the user: keep what arrived, or drop the empty bubble.
@@ -152,7 +244,37 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
       setIsLoading(false);
+      setPendingChip(null);
     }
+  };
+
+  const sendChip = (chip: ChatbotChip) =>
+    void sendMessage(chip.message, chip.from_chip ? { fromChip: true, chipLabel: chip.label } : { levers: null, chipLabel: chip.label });
+
+  const removeLever = (messageId: string, lever: string) => {
+    const card = messages.find((message) => message.id === messageId)?.whatIf;
+    if (!card) return;
+    const remaining = Object.fromEntries(Object.entries(card.levers).filter(([key]) => key !== lever));
+    void sendMessage(withoutLeverMessage(lever), { fromChip: true, levers: remaining, chipLabel: LEVER_NAMES[lever] });
+  };
+
+  const resetScenario = (messageId: string) => {
+    setWhatIfState(null);
+    setMessages((current) => current.map((message) => (message.id === messageId ? { ...message, cleared: true } : message)));
+  };
+
+  const togglePin = (messageId: string) =>
+    setMessages((current) => {
+      const count = current.filter((message) => message.pinned).length;
+      return current.map((message) =>
+        message.id === messageId ? { ...message, pinned: message.pinned ? false : count < MAX_PINNED } : message,
+      );
+    });
+
+  /** The user question a reply answered, to send again from a "Try again" button. */
+  const questionBefore = (messageId: string) => {
+    const index = messages.findIndex((message) => message.id === messageId);
+    return [...messages.slice(0, index)].reverse().find((message) => message.role === "user")?.content;
   };
 
   const retry = (question: string) => {
@@ -169,6 +291,8 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
     abortRef.current?.abort();
     setMessages([welcomeMessage]);
     setServerQuestions([]);
+    setWhatIfState(null);
+    setCompareOpen(false);
     setInput("");
     setConfirmingReset(false);
   };
@@ -258,39 +382,114 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         )}
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 flex-1 flex-col">
         {/* Only the thread scrolls; a thin light scrollbar keeps the drawer edge clean. */}
         <div
-          className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white px-4 py-5 [scrollbar-color:#cbd5e1_transparent] [scrollbar-width:thin] sm:px-5"
+          ref={threadRef}
+          onScroll={(event) => {
+            const element = event.currentTarget;
+            nearBottomRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM_PX;
+            if (nearBottomRef.current) setShowNewResult(false);
+          }}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white px-4 py-5 [overflow-anchor:none] [scrollbar-color:#cbd5e1_transparent] [scrollbar-width:thin] sm:px-5"
           aria-live="polite"
           aria-busy={isLoading}
         >
           {/* mt-auto anchors the conversation to the bottom (next to the composer) while it is short; once it
               overflows the margin collapses, so older messages stay scrollable. */}
           <div className="mt-auto grid gap-3">
-          {messages.map((message) =>
-            message.streaming && !message.content ? null : (
-              <ChatBubble
-                key={message.id}
-                message={message}
-                onRetry={retry}
-                retryDisabled={isLoading}
-                actions={
-                  onAction && message.id === lastReplyId && message.id !== welcomeMessage.id && !message.streaming && message.tone !== "error"
-                    ? replyActions(message.content, pageContext)
-                    : []
-                }
-                onAction={(action) => {
-                  setIsOpen(false);
-                  onAction?.(action);
-                }}
-              />
-            ),
-          )}
+          {messages.map((message) => (
+            <div key={message.id} className="grid min-w-0 gap-2">
+              {message.streaming && !message.content ? null : (
+                <ChatBubble
+                  message={message}
+                  onRetry={retry}
+                  retryDisabled={isLoading}
+                  actions={
+                    onAction && message.id === lastReplyId && message.id !== welcomeMessage.id && !message.streaming && message.tone !== "error"
+                      ? replyActions(message.content, pageContext)
+                      : []
+                  }
+                  onAction={(action) => {
+                    setIsOpen(false);
+                    onAction?.(action);
+                  }}
+                />
+              )}
+              {message.streaming && message.expectCard ? <WhatIfSkeleton /> : null}
+              {message.whatIf ? (
+                <WhatIfCard
+                  whatIf={message.whatIf}
+                  turn={message.whatIfTurn ?? null}
+                  isLatest={message.id === lastCardId}
+                  isCurrent={
+                    !(typeof latestAssessmentId === "string" && latestAssessmentId && latestAssessmentId !== message.whatIf.assessment_id)
+                  }
+                  cleared={Boolean(message.cleared) || !whatIfState}
+                  pinned={Boolean(message.pinned)}
+                  canPin={pinned.length < MAX_PINNED}
+                  busy={isLoading}
+                  pendingChip={pendingChip}
+                  onChip={sendChip}
+                  onAsk={(question) => void sendMessage(question, { levers: null })}
+                  onRemoveLever={(lever) => removeLever(message.id, lever)}
+                  onReset={() => resetScenario(message.id)}
+                  onTogglePin={() => togglePin(message.id)}
+                />
+              ) : message.whatIfTurn && !message.streaming ? (
+                <WhatIfTurnCard
+                  turn={message.whatIfTurn}
+                  isLatest={message.id === lastReplyId}
+                  busy={isLoading}
+                  pendingChip={pendingChip}
+                  onChip={sendChip}
+                  onRetry={() => {
+                    const question = questionBefore(message.id);
+                    if (question) void sendMessage(question);
+                  }}
+                  onOpenRiskExplorer={() => {
+                    setIsOpen(false);
+                    onAction?.("open_risk_explorer");
+                  }}
+                />
+              ) : null}
+              {message.signedOut ? (
+                <p className="pl-1 text-xs leading-5 text-slate-500">
+                  Your session had expired, so this answer doesn't use your own score. Sign in again to try what-if changes.
+                </p>
+              ) : null}
+            </div>
+          ))}
           {showTypingDots ? <TypingDots /> : null}
           <div ref={endRef} />
           </div>
         </div>
+
+        {showNewResult || (pinned.length >= 2 && !compareOpen) ? (
+          <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 px-4 pt-2">
+            {showNewResult ? (
+              <button
+                type="button"
+                onClick={() => {
+                  endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+                  setShowNewResult(false);
+                }}
+                className="mb-2 inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-cyan-600 px-4 text-xs font-semibold text-white shadow-md hover:bg-cyan-700"
+              >
+                <span className="text-xs font-semibold">New result</span>
+                <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
+            {pinned.length >= 2 && !compareOpen ? <CompareDock count={pinned.length} onOpen={() => setCompareOpen(true)} /> : null}
+          </div>
+        ) : null}
+        {compareOpen && pinned.length >= 2 ? (
+          <ComparePanel
+            pinned={pinned.map((message) => ({ id: message.id, whatIf: message.whatIf! }))}
+            onClose={() => setCompareOpen(false)}
+            onUnpin={(id) => togglePin(id)}
+          />
+        ) : null}
 
         <div className="shrink-0 border-t border-slate-100 bg-white px-4 pb-4 pt-3 sm:px-5">
           {!isLoading && guidedQuestions.length ? (

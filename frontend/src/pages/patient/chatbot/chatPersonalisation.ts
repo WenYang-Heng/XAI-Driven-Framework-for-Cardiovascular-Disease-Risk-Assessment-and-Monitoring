@@ -1,7 +1,7 @@
 import type { ChatbotPageContext } from "./ChatbotContext";
 
 /** Where an action chip under a reply takes the user. Handled by the dashboard (PatientDashboard.tsx). */
-export type ChatAction = "book_appointment" | "new_reminder" | "open_action_plan";
+export type ChatAction = "book_appointment" | "new_reminder" | "open_action_plan" | "open_risk_explorer";
 
 export type ChatActionChip = { id: ChatAction; label: string };
 

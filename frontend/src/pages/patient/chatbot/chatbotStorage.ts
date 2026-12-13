@@ -1,4 +1,4 @@
-import type { ChatbotSource } from "./chatbotApi";
+import type { ChatbotSource, ChatbotWhatIf, ChatbotWhatIfTurn, WhatIfLevers } from "./chatbotApi";
 
 /**
  * Keeps the chat across page changes and reloads in sessionStorage: it lasts until the tab closes,
@@ -14,12 +14,25 @@ export type StoredChatMessage = {
   content: string;
   tone?: "normal" | "error";
   sources?: ChatbotSource[];
+  whatIf?: ChatbotWhatIf | null;
+  whatIfTurn?: ChatbotWhatIfTurn | null;
+  /** Pinned what-if card, for Compare (at most 3 in a conversation). */
+  pinned?: boolean;
+  /** Answered signed out because the session had expired. */
+  signedOut?: boolean;
 };
+
+/**
+ * The scenario follow-ups build on: the last card's levers, tied to the assessment they were scored on.
+ * A new assessment (Risk Explorer retake) makes it stale, so it is dropped instead of sent.
+ */
+export type WhatIfState = { assessmentId: string; levers: WhatIfLevers };
 
 type StoredConversation = {
   owner: string;
   messages: StoredChatMessage[];
   suggestedQuestions: string[];
+  whatIfState?: WhatIfState | null;
 };
 
 export function loadConversation(owner: string): StoredConversation | null {
@@ -32,23 +45,40 @@ export function loadConversation(owner: string): StoredConversation | null {
       owner,
       messages: parsed.messages.filter((message) => message && typeof message.content === "string"),
       suggestedQuestions: Array.isArray(parsed.suggestedQuestions) ? parsed.suggestedQuestions : [],
+      whatIfState:
+        parsed.whatIfState && typeof parsed.whatIfState.assessmentId === "string" && parsed.whatIfState.levers
+          ? parsed.whatIfState
+          : null,
     };
   } catch {
     return null;
   }
 }
 
-export function saveConversation(owner: string, messages: StoredChatMessage[], suggestedQuestions: string[]) {
+export function saveConversation(
+  owner: string,
+  messages: StoredChatMessage[],
+  suggestedQuestions: string[],
+  whatIfState: WhatIfState | null = null,
+) {
   try {
     const conversation: StoredConversation = {
       owner,
       messages: messages.slice(-MAX_STORED_MESSAGES),
       suggestedQuestions,
+      whatIfState,
     };
     window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(conversation));
   } catch {
     // Storage can be full or blocked (private mode); the chat still works for this page view.
   }
+}
+
+/** The levers to send with the next message, or null when they belong to an older assessment. */
+export function scopedLevers(state: WhatIfState | null, latestAssessmentId: unknown): WhatIfLevers | null {
+  if (!state) return null;
+  if (typeof latestAssessmentId === "string" && latestAssessmentId && latestAssessmentId !== state.assessmentId) return null;
+  return state.levers;
 }
 
 /** Called on sign-out so the next person in this tab never sees the conversation. */

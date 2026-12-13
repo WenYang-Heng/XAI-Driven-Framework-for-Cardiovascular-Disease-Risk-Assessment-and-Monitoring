@@ -5,7 +5,7 @@ import { Button } from "../../../../components/ui/Button";
 import { Card } from "../../../../components/ui/Card";
 import type { SavedScenario } from "../savedScenarios";
 import { normaliseInputs, simulateScenario, type FixedInputs, type ScenarioInputs, type SimulationResult } from "../simulatorApi";
-import { RiskPill, describeChange, formatPercent } from "./RiskHero";
+import { RiskPill, describeChange, formatPercent } from "../../risk-display";
 import { RiskBand, thresholdsOf } from "./RiskVisuals";
 import { WarningItem } from "./SafetyPanel";
 
