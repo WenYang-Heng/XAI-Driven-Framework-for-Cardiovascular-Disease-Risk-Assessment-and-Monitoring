@@ -1,7 +1,6 @@
 import { format, isSameDay } from "date-fns";
 import { CalendarCheck2, CalendarOff, ChevronRight } from "lucide-react";
-import { EmptyState } from "../../../../components/scheduling/EmptyState";
-import { formatShortDate, formatTime, initials, startsIn } from "../../../../components/scheduling/format";
+import { formatTime, initials, startsIn } from "../../../../components/scheduling/format";
 import { RISK_META } from "../../../../components/scheduling/labels";
 import type { ScheduleAppointment } from "../../../../lib/appointments/appointmentsService";
 
@@ -13,7 +12,7 @@ type UpNextPanelProps = {
 
 const RISK_DOT = { low: "bg-emerald-500", moderate: "bg-amber-500", high: "bg-red-500" } as const;
 
-/** Today's remaining sessions beside the grid: who is in progress, who is next and how soon. */
+/** Today's remaining sessions beside the grid (who is in progress, who is next and how soon), then the next few days' bookings. */
 export function UpNextPanel({ appointments, now, onSelect }: UpNextPanelProps) {
   const active = appointments
     .filter((item) => item.status !== "cancelled")
@@ -21,39 +20,45 @@ export function UpNextPanel({ appointments, now, onSelect }: UpNextPanelProps) {
   const today = active.filter((item) => isSameDay(new Date(item.starts_at), now));
   const remaining = today.filter((item) => item.status === "scheduled" && new Date(item.ends_at) > now);
   const finished = today.length - remaining.length;
-  const later = active.find((item) => item.status === "scheduled" && new Date(item.starts_at) > now && !isSameDay(new Date(item.starts_at), now));
+  // Later days already loaded for this view; the panel can't know about sessions beyond them, so it lists nothing rather than "none".
+  const comingUp = active
+    .filter((item) => item.status === "scheduled" && new Date(item.starts_at) > now && !isSameDay(new Date(item.starts_at), now))
+    .slice(0, 5);
 
   return (
-    <aside aria-label="Up next today" className="flex h-full min-h-0 flex-col rounded-2xl border border-slate-200 bg-white">
-      <header className="border-b border-slate-100 px-4 py-3.5">
+    <aside aria-label="Up next" className="flex min-h-0 flex-col rounded-2xl border border-slate-200 bg-white">
+      <header className="px-4 pt-3.5">
         <p className="text-xs font-semibold uppercase tracking-wider text-cyan-700">Up next</p>
         <h2 className="mt-0.5 font-semibold text-slate-950">Today, {format(now, "d MMM")}</h2>
         {today.length ? (
-          <p className="mt-1 text-xs text-muted">
-            {remaining.length} left · {finished} done
-          </p>
+          <>
+            <p className="mt-1 text-xs text-muted">
+              {remaining.length} left · {finished} done
+            </p>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+              <div
+                className="h-full rounded-full bg-cyan-500 motion-safe:transition-[width] motion-safe:duration-500"
+                style={{ width: `${(finished / today.length) * 100}%` }}
+              />
+            </div>
+          </>
         ) : null}
-        {today.length ? (
-          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
-            <div
-              className="h-full rounded-full bg-cyan-500 motion-safe:transition-[width] motion-safe:duration-500"
-              style={{ width: `${(finished / today.length) * 100}%` }}
-            />
-          </div>
+        {today.length === 0 ? (
+          <p className="mt-2 flex items-center gap-2 text-sm text-slate-500">
+            <CalendarOff aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-400" />
+            No sessions today
+          </p>
+        ) : remaining.length === 0 ? (
+          <p className="mt-2 flex items-center gap-2 text-sm text-slate-500">
+            <CalendarCheck2 aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-400" />
+            All done for today
+          </p>
         ) : null}
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
-        {today.length === 0 ? (
-          <EmptyState icon={CalendarOff} title="No sessions today" compact>
-            Enjoy a clear day. New bookings appear here automatically.
-          </EmptyState>
-        ) : remaining.length === 0 ? (
-          <EmptyState icon={CalendarCheck2} title="All done for today" compact>
-            {finished} {finished === 1 ? "session" : "sessions"} finished.
-          </EmptyState>
-        ) : (
-          <ol className="grid gap-2">
+      <div className="min-h-0 overflow-y-auto px-4 pb-4">
+        {remaining.length ? (
+          <ol className="-mx-1.5 mt-3 grid gap-1.5">
             {remaining.map((item, index) => {
               const inProgress = new Date(item.starts_at) <= now;
               const countdown = startsIn(item.starts_at, now);
@@ -109,15 +114,32 @@ export function UpNextPanel({ appointments, now, onSelect }: UpNextPanelProps) {
               );
             })}
           </ol>
-        )}
-      </div>
+        ) : null}
 
-      {later && remaining.length === 0 ? (
-        <footer className="border-t border-slate-100 px-4 py-3 text-xs text-muted">
-          Next session: <span className="font-semibold text-slate-700">{formatShortDate(later.starts_at)}, {formatTime(later.starts_at)}</span> ·{" "}
-          {later.patient_name}
-        </footer>
-      ) : null}
+        {comingUp.length ? (
+          <section aria-labelledby="coming-up-heading" className="mt-4 border-t border-slate-100 pt-4">
+            <h3 id="coming-up-heading" className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Coming up
+            </h3>
+            <ol className="grid gap-2">
+              {comingUp.map((item) => (
+                <li key={item.appointment_id}>
+                  <button
+                    type="button"
+                    onClick={() => onSelect(item)}
+                    className="w-full rounded-xl border border-slate-200/80 bg-slate-50/50 p-3 text-left transition-colors hover:bg-slate-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100"
+                  >
+                    <span className="block text-xs font-medium tabular-nums text-cyan-700">
+                      {format(new Date(item.starts_at), "EEE, d MMM")} · {formatTime(item.starts_at)}
+                    </span>
+                    <span className="mt-0.5 block truncate text-sm font-semibold text-slate-900">{item.patient_name}</span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </section>
+        ) : null}
+      </div>
     </aside>
   );
 }

@@ -90,11 +90,12 @@ function ScheduleWorkspace({ doctorUserId }: { doctorUserId: string }) {
             <div aria-hidden="true" className="h-full animate-pulse rounded-2xl bg-slate-100" />
           ) : null}
         </div>
-        <div className="hidden min-h-0 xl:block">
+        {/* Hugs its content (self-start) but never grows past the grid; a busy day scrolls inside the panel. */}
+        <div className="hidden min-h-0 xl:flex xl:max-h-full xl:flex-col xl:self-start">
           {data ? (
             <UpNextPanel appointments={data.appointments} now={now} onSelect={setSelected} />
           ) : loading ? (
-            <div aria-hidden="true" className="h-full animate-pulse rounded-2xl bg-slate-100" />
+            <div aria-hidden="true" className="h-48 animate-pulse rounded-2xl bg-slate-100" />
           ) : null}
         </div>
       </div>
