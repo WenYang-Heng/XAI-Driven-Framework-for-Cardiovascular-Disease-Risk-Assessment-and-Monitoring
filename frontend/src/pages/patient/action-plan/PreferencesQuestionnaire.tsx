@@ -195,17 +195,13 @@ function Wizard({
   const [screening, setScreening] = useState<Partial<Screening>>({});
   const screeningDone = SCREENING_QUESTIONS.every((question) => screening[question.key] !== undefined);
   const [index, setIndex] = useState(0);
-  const [visited, setVisited] = useState<Set<number>>(() => new Set([0]));
   const step = STEPS[index];
   const isReview = step.id === "review";
   const blocked = (step.id === "barriers" && answers.main_barriers.length === 0) || (step.id === "safety" && !screeningDone);
   // The review step can only submit once the safety questions are answered.
   const safetyIndex = STEPS.findIndex((item) => item.id === "safety");
 
-  const goTo = (next: number) => {
-    setIndex(next);
-    setVisited((current) => new Set(current).add(next));
-  };
+  const goTo = (next: number) => setIndex(next);
 
   const choose = (value: string) => {
     setAnswers((current) => {
@@ -241,8 +237,9 @@ function Wizard({
   };
 
   return (
-    <div className="grid gap-6">
-      <Stepper index={index} visited={visited} onSelect={goTo} />
+    // minmax(0, 1fr) keeps the content inside the dialog instead of widening it.
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
+      <Stepper index={index} onSelect={goTo} />
 
       <div key={step.id} className="grid gap-5 motion-safe:animate-rise-in">
         <div>
@@ -306,54 +303,64 @@ function Wizard({
   );
 }
 
-function Stepper({ index, visited, onSelect }: { index: number; visited: Set<number>; onSelect: (index: number) => void }) {
-  const progress = ((index + 1) / STEPS.length) * 100;
+/** Segmented progress: one bar per step, plus the active step's title and percentage. */
+function Stepper({ index, onSelect }: { index: number; onSelect: (index: number) => void }) {
+  const total = STEPS.length;
+  const current = index + 1;
+  const title = STEPS[index].tab;
+  const percent = Math.round((current / total) * 100);
+  const valueText = `Step ${current} of ${total}: ${title}`;
   return (
-    <nav aria-label="Questionnaire steps" className="grid gap-3">
-      <ol className="flex w-full items-center gap-1 sm:gap-2">
-        {STEPS.map((item, position) => {
-          const current = position === index;
-          const done = !current && visited.has(position) && position < index;
-          return (
-            <li key={item.id} className={`flex items-center gap-1 sm:gap-2 ${position > 0 ? "min-w-0 flex-1" : "shrink-0"}`}>
-              {position > 0 ? (
-                <span aria-hidden="true" className={`h-px min-w-2 flex-1 ${position <= index ? "bg-cyan-300" : "bg-slate-200"}`} />
-              ) : null}
-              <button
-                type="button"
-                onClick={() => onSelect(position)}
-                aria-current={current ? "step" : undefined}
-                className="flex shrink-0 items-center gap-2 rounded-lg px-1.5 py-1 text-sm font-semibold transition hover:bg-slate-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100"
-              >
-                <span
-                  className={`grid h-6 w-6 shrink-0 place-items-center rounded-md text-xs font-bold transition ${
-                    done
-                      ? "bg-cyan-600 text-white"
-                      : current
-                        ? "bg-cyan-100 text-cyan-800 ring-1 ring-cyan-300"
-                        : "bg-slate-100 text-muted"
-                  }`}
-                >
-                  {done ? <Check aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={3} /> : position + 1}
-                </span>
-                <span className={`${current ? "inline text-cyan-800" : "hidden sm:inline"} ${done ? "text-cyan-700" : current ? "" : "text-muted"}`}>
-                  {item.tab}
-                  {done ? <span className="sr-only"> (done)</span> : null}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ol>
+    <nav aria-label="Questionnaire steps" className="border-b border-slate-100 pb-4">
       <div
         role="progressbar"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(progress)}
-        aria-label={`Step ${index + 1} of ${STEPS.length}`}
-        className="h-1.5 overflow-hidden rounded-full bg-slate-100"
+        aria-label="Questionnaire progress"
+        aria-valuemin={1}
+        aria-valuemax={total}
+        aria-valuenow={current}
+        aria-valuetext={valueText}
+        className="mb-2.5 flex items-baseline justify-between gap-3"
       >
-        <div className="h-full rounded-full bg-cyan-500 motion-safe:transition-[width] motion-safe:duration-300" style={{ width: `${progress}%` }} />
+        <p className="min-w-0 truncate">
+          <span className="text-xs font-medium text-slate-500">
+            Step {current} of {total}
+          </span>
+          <span aria-hidden="true" className="text-xs text-slate-400">
+            {" · "}
+          </span>
+          <span className="text-sm font-semibold text-slate-900">{title}</span>
+        </p>
+        <span className="shrink-0 text-xs font-medium tabular-nums text-slate-500">{percent}%</span>
+      </div>
+      {/* Announces step changes without moving focus; silent on first render. */}
+      <p aria-live="polite" className="sr-only">
+        {valueText}
+      </p>
+      <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${total}, minmax(0, 1fr))` }}>
+        {STEPS.map((item, position) => {
+          if (position < index) {
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelect(position)}
+                aria-label={`Go back to Step ${position + 1}: ${item.tab}`}
+                className="group -my-2 rounded-full py-2 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100"
+              >
+                <span className="block h-1.5 rounded-full bg-cyan-600 motion-safe:transition-colors group-hover:bg-cyan-700" />
+              </button>
+            );
+          }
+          return (
+            <span
+              key={item.id}
+              aria-hidden="true"
+              className={`h-1.5 rounded-full motion-safe:transition-colors ${
+                position === index ? "bg-cyan-500 ring-2 ring-cyan-200" : "bg-slate-200"
+              }`}
+            />
+          );
+        })}
       </div>
     </nav>
   );
