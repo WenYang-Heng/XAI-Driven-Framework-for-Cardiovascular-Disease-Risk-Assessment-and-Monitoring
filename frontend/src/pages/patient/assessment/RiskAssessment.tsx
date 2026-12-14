@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Check, CheckCircle2, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { Button } from "../../../components/ui/Button";
 import { Card, CardHeader } from "../../../components/ui/Card";
@@ -75,12 +76,13 @@ export function RiskAssessment({
         description={
           readOnly
             ? "This is a read-only copy of the answers saved for this assessment."
-            : "The assessment uses simple questions and helpful hints so general users can complete it without medical training."
+            : "Answer a few quick questions to estimate your 10-year heart risk."
         }
       />
 
-      <div className="mx-auto grid w-full max-w-7xl gap-10 lg:grid-cols-[240px_minmax(0,820px)_240px] lg:items-start xl:gap-14">
-        <aside className="px-1 lg:sticky lg:top-6">
+      {/* Side stepper only from xl: below that the dashboard sidebar leaves too little room for both. */}
+      <div className="mx-auto grid w-full max-w-2xl gap-6 xl:max-w-none xl:grid-cols-[180px_minmax(0,42rem)] xl:items-start xl:justify-center xl:gap-8">
+        <aside className="px-1 xl:sticky xl:top-6">
           <div className="grid gap-0">
             {assessmentSteps.map((item, index) => {
               const selected = index === step;
@@ -92,6 +94,7 @@ export function RiskAssessment({
                   key={item.id}
                   type="button"
                   onClick={() => setStep(index)}
+                  aria-current={selected ? "step" : undefined}
                   className="group grid w-full grid-cols-[32px_1fr] gap-3 text-left"
                 >
                   <span className="grid justify-items-center">
@@ -131,7 +134,7 @@ export function RiskAssessment({
           </div>
         </aside>
 
-        <Card className="p-6">
+        <Card className="min-w-0 p-6">
           <CardHeader title={currentStep.title} subtitle={currentStep.description} />
           <div className="mt-6">
             {step === 0 ? <BasicsStep form={form} updateField={updateField} readOnly={readOnly} /> : null}
@@ -139,13 +142,13 @@ export function RiskAssessment({
             {step === 2 ? <HabitsStep form={form} updateField={updateField} readOnly={readOnly} /> : null}
             {step === 3 ? (
               <div className="grid gap-4">
-                <AssessmentReview form={form} />
+                <AssessmentReview form={form} onEdit={readOnly ? undefined : setStep} />
                 {error ? <Notice tone="danger">{error}</Notice> : null}
               </div>
             ) : null}
           </div>
 
-          <div className="mt-7 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="mt-6 flex flex-col-reverse gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:items-center sm:justify-between">
             <Button
               type="button"
               variant="secondary"
@@ -153,17 +156,17 @@ export function RiskAssessment({
               onClick={() => setStep(Math.max(0, step - 1))}
             >
               <ChevronLeft className="h-4 w-4" />
-              Back
+              <span className="text-sm font-semibold">Back</span>
             </Button>
             {isLastStep ? (
               readOnly ? (
                 <Button type="button" onClick={onExitReadOnly}>
-                  Back to records
+                  <span className="text-sm font-semibold">Back to records</span>
                   <ChevronRight className="h-4 w-4" />
                 </Button>
               ) : (
                 <Button type="button" disabled={isLoading} onClick={onComplete}>
-                  {isLoading ? "Assessing..." : "Assess"}
+                  <span className="text-sm font-semibold">{isLoading ? "Assessing..." : "Assess"}</span>
                   {isLoading ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
@@ -173,13 +176,12 @@ export function RiskAssessment({
               )
             ) : (
               <Button type="button" onClick={() => setStep(Math.min(assessmentSteps.length - 1, step + 1))}>
-                Continue
+                <span className="text-sm font-semibold">Continue</span>
                 <ChevronRight className="h-4 w-4" />
               </Button>
             )}
           </div>
         </Card>
-        <div className="hidden lg:block" />
       </div>
     </section>
   );
@@ -195,14 +197,11 @@ function BasicsStep({
   readOnly?: boolean;
 }) {
   return (
-    <div className="grid gap-5 md:grid-cols-2">
-      <NumberField label="Age" value={form.age} min={18} max={95} unit="years" helper="Use your current age." readOnly={readOnly} onChange={(value) => updateField("age", value)} />
-      <NumberField label="Height" value={form.heightCm} min={120} max={220} unit="cm" helper="Used with weight to estimate BMI for the model." readOnly={readOnly} onChange={(value) => updateField("heightCm", value)} />
-      <NumberField label="Weight" value={form.weightKg} min={30} max={200} unit="kg" helper="Use your current weight if you know it." readOnly={readOnly} onChange={(value) => updateField("weightKg", value)} />
+    <div className="grid gap-4 sm:grid-cols-2">
       <ChoiceGroup
         label="Sex"
         value={form.sex}
-        columns="two"
+        columns="pair"
         options={[
           ["female", "Female"],
           ["male", "Male"],
@@ -210,6 +209,9 @@ function BasicsStep({
         readOnly={readOnly}
         onChange={(value) => updateField("sex", value as AssessmentForm["sex"])}
       />
+      <NumberField label="Age" value={form.age} min={18} max={95} unit="years" helper="Use your current age." readOnly={readOnly} onChange={(value) => updateField("age", value)} />
+      <NumberField label="Height" value={form.heightCm} min={120} max={220} unit="cm" helper="Used with weight to estimate BMI for the model." readOnly={readOnly} onChange={(value) => updateField("heightCm", value)} />
+      <NumberField label="Weight" value={form.weightKg} min={30} max={200} unit="kg" helper="Use your current weight if you know it." readOnly={readOnly} onChange={(value) => updateField("weightKg", value)} />
     </div>
   );
 }
@@ -219,7 +221,7 @@ function NumbersStep({ form, updateField, readOnly = false }: { form: Assessment
     <div className="grid gap-5">
       <fieldset>
         <legend className="text-sm font-semibold text-slate-700">What is your blood pressure?</legend>
-        <div className="mt-3 grid gap-5 md:grid-cols-2">
+        <div className="mt-3 grid gap-4 sm:grid-cols-2">
           <NumberField label="Systolic blood pressure" value={form.systolicBp} min={80} max={220} unit="mmHg" helper="This is the upper number, for example 132 in 132/84." readOnly={readOnly} onChange={(value) => {
             updateField("bpInputType", "exact");
             updateField("systolicBp", value);
@@ -243,11 +245,12 @@ function NumbersStep({ form, updateField, readOnly = false }: { form: Assessment
       />
       <ChoiceGroup
         label="What is your cholesterol level?"
+        helper="Total cholesterol. Use the category on your health report if you have one."
         value={form.cholesterolCategory}
         options={[
-          ["normal", "Normal"],
-          ["above_normal", "Above normal"],
-          ["well_above_normal", "Well above normal"],
+          ["normal", "Normal", "< 200 mg/dL"],
+          ["above_normal", "Above normal", "200–239 mg/dL"],
+          ["well_above_normal", "Well above normal", "≥ 240 mg/dL"],
         ]}
         readOnly={readOnly}
         onChange={(value) => {
@@ -257,11 +260,12 @@ function NumbersStep({ form, updateField, readOnly = false }: { form: Assessment
       />
       <ChoiceGroup
         label="What is your blood glucose level?"
+        helper="Fasting blood glucose. These ranges are general guides."
         value={form.glucoseCategory}
         options={[
-          ["normal", "Normal"],
-          ["above_normal", "Above normal"],
-          ["well_above_normal", "Well above normal"],
+          ["normal", "Normal", "< 100 mg/dL"],
+          ["above_normal", "Above normal", "100–125 mg/dL"],
+          ["well_above_normal", "Well above normal", "≥ 126 mg/dL"],
         ]}
         readOnly={readOnly}
         onChange={(value) => {
@@ -269,7 +273,6 @@ function NumbersStep({ form, updateField, readOnly = false }: { form: Assessment
           updateField("glucoseCategory", value as AssessmentForm["glucoseCategory"]);
         }}
       />
-      <RangeGuide />
     </div>
   );
 }
@@ -294,34 +297,67 @@ function HabitsStep({ form, updateField, readOnly = false }: { form: AssessmentF
   );
 }
 
+/** Label above a plain input with the unit inside it on the right. */
 function NumberField({ label, value, min, max, unit, helper, readOnly = false, onChange }: { label: string; value: number; min: number; max: number; unit: string; helper: string; readOnly?: boolean; onChange: (value: number) => void }) {
+  const id = useId();
   return (
-    <label className="block rounded-[20px] border border-slate-200 bg-slate-50 p-4">
-      <span className="text-sm font-semibold text-slate-700">{label}</span>
-      <div className="mt-3 flex items-center gap-3">
-        <input className="form-input mt-0 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500" type="number" min={min} max={max} value={value} disabled={readOnly} onChange={(event) => onChange(Number(event.target.value))} />
-        <span className="w-16 text-sm font-semibold text-slate-500">{unit}</span>
+    <div className="min-w-0">
+      <label htmlFor={id} className="text-sm font-semibold text-slate-700">
+        {label}
+        <span className="sr-only"> ({unit})</span>
+      </label>
+      {/* Text size sits on the wrapper: the global `input { font: inherit }` rule beats Tailwind classes on the input. */}
+      <div className="relative mt-1.5 text-sm font-medium">
+        <input
+          id={id}
+          aria-describedby={`${id}-help`}
+          className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-3.5 pr-14 tabular-nums text-slate-900 outline-none transition [appearance:textfield] focus:border-cyan-400 focus:ring-4 focus:ring-cyan-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+          type="number"
+          inputMode="numeric"
+          min={min}
+          max={max}
+          value={value}
+          disabled={readOnly}
+          onChange={(event) => onChange(Number(event.target.value))}
+        />
+        <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-500">
+          {unit}
+        </span>
       </div>
-      <small className="mt-3 block leading-5 text-slate-500">{helper}</small>
-    </label>
+      <p id={`${id}-help`} className="mt-1.5 text-xs leading-5 text-slate-500">
+        {helper}
+      </p>
+    </div>
   );
 }
 
-function ChoiceGroup({ label, value, options, helper, columns = "three", readOnly = false, onChange }: { label: string; value: string; options: string[][]; helper?: string; columns?: "two" | "three"; readOnly?: boolean; onChange: (value: string) => void }) {
-  const gridClassName = columns === "two" ? "sm:grid-cols-2" : "sm:grid-cols-3";
+/** "pair": two columns at every width; "two": two columns from sm; "three": three columns once the group is 36rem wide. */
+const CHOICE_COLUMNS = { pair: "grid-cols-2", two: "sm:grid-cols-2", three: "@xl:grid-cols-3" } as const;
 
+/** Options are [value, label] or [value, label, range hint]. */
+function ChoiceGroup({ label, value, options, helper, columns = "three", readOnly = false, onChange }: { label: string; value: string; options: string[][]; helper?: string; columns?: keyof typeof CHOICE_COLUMNS; readOnly?: boolean; onChange: (value: string) => void }) {
   return (
-    <fieldset>
+    <fieldset className="@container min-w-0">
       <legend className="text-sm font-semibold text-slate-700">{label}</legend>
       {helper ? <p className="mt-1 text-sm text-slate-500">{helper}</p> : null}
-      <div className={`mt-3 grid gap-3 ${gridClassName}`}>
-        {options.map(([optionValue, optionLabel]) => {
+      <div className={`mt-2.5 grid gap-2.5 ${CHOICE_COLUMNS[columns]}`}>
+        {options.map(([optionValue, optionLabel, optionHint]) => {
           const selected = value === optionValue;
           return (
-            <button key={optionValue} type="button" disabled={readOnly} onClick={() => onChange(optionValue)} className={`min-h-16 rounded-2xl border px-4 py-3 text-left text-sm font-semibold transition disabled:cursor-not-allowed ${selected ? "border-cyan-300 bg-cyan-50 text-cyan-900 ring-2 ring-cyan-100" : "border-slate-200 bg-white text-slate-600 hover:border-cyan-200 hover:bg-cyan-50 disabled:hover:border-slate-200 disabled:hover:bg-white"}`}>
-              <span className="grid grid-cols-[1fr_18px] items-center gap-3">
-                <span className="min-w-0 break-words">{optionLabel}</span>
-                {selected ? <CheckCircle2 className="h-4 w-4 text-cyan-700" /> : <span />}
+            <button
+              key={optionValue}
+              type="button"
+              aria-pressed={selected}
+              disabled={readOnly}
+              onClick={() => onChange(optionValue)}
+              className={`min-h-11 rounded-xl border px-3.5 py-2.5 text-left transition disabled:cursor-not-allowed ${selected ? "border-cyan-300 bg-cyan-50 text-cyan-900 ring-2 ring-cyan-100" : "border-slate-200 bg-white text-slate-600 hover:border-cyan-200 hover:bg-cyan-50 disabled:hover:border-slate-200 disabled:hover:bg-white"}`}
+            >
+              <span className="flex items-center justify-between gap-2">
+                <span className="min-w-0">
+                  <span className="block whitespace-nowrap text-sm font-semibold">{optionLabel}</span>
+                  {optionHint ? <span className="mt-0.5 block text-[11px] font-medium tabular-nums text-slate-500">{optionHint}</span> : null}
+                </span>
+                {selected ? <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0 text-cyan-700" /> : null}
               </span>
             </button>
           );
@@ -331,53 +367,67 @@ function ChoiceGroup({ label, value, options, helper, columns = "three", readOnl
   );
 }
 
-function RangeGuide() {
-  return (
-    <div className="rounded-2xl border border-cyan-100 bg-cyan-50/70 p-4 text-sm text-slate-700">
-      <p className="font-semibold text-cyan-900">Range guide</p>
-      <div className="mt-3 grid gap-3 md:grid-cols-2">
-        <div>
-          <p className="font-semibold text-slate-800">Total cholesterol</p>
-          <p className="mt-1 leading-6">Normal: below 200 mg/dL</p>
-          <p className="leading-6">Above normal: 200-239 mg/dL</p>
-          <p className="leading-6">Well above normal: 240 mg/dL or higher</p>
-        </div>
-        <div>
-          <p className="font-semibold text-slate-800">Fasting blood glucose</p>
-          <p className="mt-1 leading-6">Normal: below 100 mg/dL</p>
-          <p className="leading-6">Above normal: 100-125 mg/dL</p>
-          <p className="leading-6">Well above normal: 126 mg/dL or higher</p>
-        </div>
-      </div>
-      <p className="mt-3 leading-6 text-slate-500">
-        Use the category shown on your health report if available. These ranges are general guides.
-      </p>
-    </div>
-  );
-}
-
-function AssessmentReview({ form }: { form: AssessmentForm }) {
-  const rows = [
-    ["Age", `${form.age} years`],
-    ["Sex", form.sex === "female" ? "Female" : "Male"],
-    ["Height", `${form.heightCm} cm`],
-    ["Weight", `${form.weightKg} kg`],
-    ["Blood pressure", `${form.systolicBp}/${form.diastolicBp} mmHg`],
-    ["Diagnosed high blood pressure", { yes: "Yes", no: "No", unsure: "Not sure" }[form.diagnosedHypertension]],
-    ["Total cholesterol", labelize(form.cholesterolCategory)],
-    ["Blood glucose", labelize(form.glucoseCategory)],
-    ["Smoking status", form.smoking === "yes" ? `Yes, ${form.cigarettesPerDay === "10_or_more" ? "10 or more" : "fewer than 10"} a day` : "No"],
-    ["Regular physical activity", labelize(form.activity)],
-    ["Alcohol intake", labelize(form.alcoholIntake)],
+/** Answers grouped like the form steps, each with an Edit link back to its step (hidden when read-only). */
+function AssessmentReview({ form, onEdit }: { form: AssessmentForm; onEdit?: (step: number) => void }) {
+  const sections: { title: string; step: number; rows: [string, string][] }[] = [
+    {
+      title: "About you",
+      step: 0,
+      rows: [
+        ["Sex", form.sex === "female" ? "Female" : "Male"],
+        ["Age", `${form.age} years`],
+        ["Height", `${form.heightCm} cm`],
+        ["Weight", `${form.weightKg} kg`],
+      ],
+    },
+    {
+      title: "Health numbers",
+      step: 1,
+      rows: [
+        ["Blood pressure", `${form.systolicBp}/${form.diastolicBp} mmHg`],
+        ["Diagnosed high blood pressure", { yes: "Yes", no: "No", unsure: "Not sure" }[form.diagnosedHypertension]],
+        ["Total cholesterol", labelize(form.cholesterolCategory)],
+        ["Blood glucose", labelize(form.glucoseCategory)],
+      ],
+    },
+    {
+      title: "Daily habits",
+      step: 2,
+      rows: [
+        ["Smoking", form.smoking === "yes" ? `Yes, ${form.cigarettesPerDay === "10_or_more" ? "10 or more" : "fewer than 10"} a day` : "No"],
+        ["Alcohol intake", labelize(form.alcoholIntake)],
+        ["Physical activity", labelize(form.activity)],
+      ],
+    },
   ];
 
   return (
-    <div className="grid gap-3 sm:grid-cols-2">
-      {rows.map(([label, value]) => (
-        <div key={label} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-          <span className="block text-xs font-bold uppercase tracking-wide text-slate-600">{label}</span>
-          <strong className="mt-1 block text-slate-950">{value}</strong>
-        </div>
+    <div className="grid gap-3">
+      {sections.map((section) => (
+        <section key={section.title} aria-label={section.title} className="overflow-hidden rounded-xl border border-slate-200/80">
+          <div className="flex items-center justify-between bg-slate-50/70 px-4 py-2.5">
+            <h4 className="text-sm font-semibold text-slate-900">{section.title}</h4>
+            {onEdit ? (
+              <button
+                type="button"
+                onClick={() => onEdit(section.step)}
+                className="-my-1 rounded-lg px-2 py-1 text-cyan-700 transition hover:bg-cyan-50 hover:text-cyan-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100"
+              >
+                <span className="text-xs font-medium">
+                  Edit<span className="sr-only"> {section.title.toLowerCase()}</span>
+                </span>
+              </button>
+            ) : null}
+          </div>
+          <dl className="divide-y divide-slate-100 bg-white">
+            {section.rows.map(([label, value]) => (
+              <div key={label} className="flex items-baseline justify-between gap-4 px-4 py-2.5">
+                <dt className="text-xs text-slate-500">{label}</dt>
+                <dd className="text-right text-sm font-medium tabular-nums text-slate-900">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
       ))}
     </div>
   );
