@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { addDays } from "date-fns";
-import { AlertCircle, ArrowRight, BookOpen, ClipboardList, Clock, ListChecks, Loader2, Target } from "lucide-react";
+import { AlertCircle, ArrowRight, ClipboardList, ListChecks, Loader2 } from "lucide-react";
 import { Button } from "../../../components/ui/Button";
 import { createReminder, deleteReminder } from "../reminders/reminderApi";
 import { fetchActionPlan, generateActionPlan, removeActionItem, requestReview, swapActionItem } from "./actionPlanApi";
@@ -325,40 +325,21 @@ function priorityLabel(value: string): PlanItem["priority"] {
   return "Supportive";
 }
 
-const PREVIEW_CHIPS = [
-  { icon: Clock, label: "~1 min" },
-  { icon: Target, label: "Based on your score" },
-  { icon: BookOpen, label: "CPG 2018 guidance" },
-];
-
-/** First visit: what the plan is, what it takes, and the button that opens the questionnaire. */
+/** First visit: a short prompt and the button that opens the questionnaire. */
 function EmptyPlan({ assessmentId, isGenerating, onCreate }: { assessmentId?: string | null; isGenerating: boolean; onCreate: () => void }) {
   return (
     <section aria-labelledby="empty-plan-title" className="rounded-2xl border border-slate-200/80 bg-white shadow-sm">
-      <div className="mx-auto max-w-md px-6 py-12 text-center">
+      <div className="mx-auto max-w-md px-6 py-10 text-center">
         <span aria-hidden="true" className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-50 text-cyan-700">
           <ClipboardList className="h-6 w-6" />
         </span>
         <h3 id="empty-plan-title" className="mt-4 text-lg font-semibold text-slate-900">
-          Build your personal action plan
+          No action plan yet
         </h3>
-        <p className="mt-1.5 text-sm leading-relaxed text-slate-500">
-          Answer a few quick questions (~1 min) to get practical steps tailored to your risk profile and daily routine.
-        </p>
-        <ul className="mt-5 flex flex-wrap items-center justify-center gap-2">
-          {PREVIEW_CHIPS.map(({ icon: Icon, label }) => (
-            <li
-              key={label}
-              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/70 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-600"
-            >
-              <Icon aria-hidden="true" className="h-3.5 w-3.5 text-cyan-600" />
-              {label}
-            </li>
-          ))}
-        </ul>
-        <Button onClick={onCreate} disabled={!assessmentId} className="mt-6 px-5">
+        <p className="mt-1 text-sm text-slate-500">Takes about a minute to tailor one.</p>
+        <Button onClick={onCreate} disabled={!assessmentId} className="mt-5 px-5">
           {isGenerating ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : null}
-          <span className="text-sm font-semibold">Create my plan</span>
+          <span className="text-sm font-semibold">Create plan</span>
           <ArrowRight aria-hidden="true" className="h-4 w-4" />
         </Button>
         {assessmentId ? null : <p className="mt-3 text-sm text-slate-500">Complete a risk assessment first.</p>}
