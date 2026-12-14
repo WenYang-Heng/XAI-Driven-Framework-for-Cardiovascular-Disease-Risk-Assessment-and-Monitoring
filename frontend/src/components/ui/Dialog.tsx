@@ -15,10 +15,12 @@ type DialogProps = {
   placement?: "center" | "right";
   /** Width of a centred dialog. */
   size?: "md" | "lg";
+  /** Centre the title on the close button and sit the body closer, for dialogs whose body continues the header. */
+  compactHeader?: boolean;
 };
 
 /** Modal dialog: traps focus, closes on Escape or backdrop click, and returns focus to the opener. */
-export function Dialog({ open, onClose, title, description, children, placement = "center", size = "md" }: DialogProps) {
+export function Dialog({ open, onClose, title, description, children, placement = "center", size = "md", compactHeader = false }: DialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -96,7 +98,7 @@ export function Dialog({ open, onClose, title, description, children, placement 
         tabIndex={-1}
         className={`${panelClass} focus:outline-none ${placement === "center" ? "mx-4 sm:mx-auto" : ""}`}
       >
-        <div className="flex items-start justify-between gap-4">
+        <div className={`flex justify-between gap-4 ${compactHeader ? "items-center" : "items-start"}`}>
           <div>
             <h2 id={titleId} className="text-lg font-semibold text-slate-950">
               {title}
@@ -116,7 +118,7 @@ export function Dialog({ open, onClose, title, description, children, placement 
             <X className="h-5 w-5" />
           </button>
         </div>
-        <div ref={bodyRef} className="mt-5">
+        <div ref={bodyRef} className={compactHeader ? "mt-2" : "mt-5"}>
           {children}
         </div>
       </div>

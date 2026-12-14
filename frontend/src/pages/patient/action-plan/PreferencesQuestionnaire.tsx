@@ -157,6 +157,7 @@ export function PreferencesQuestionnaire({
       open={open}
       onClose={onClose}
       size="lg"
+      compactHeader
       title="Tailor your plan"
     >
       {open ? <Wizard userId={userId} initial={initial} regenerating={regenerating} onSubmit={onSubmit} /> : null}
@@ -239,7 +240,7 @@ function Wizard({
   return (
     // minmax(0, 1fr) keeps the content inside the dialog instead of widening it.
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6">
-      <Stepper index={index} onSelect={goTo} />
+      <Stepper index={index} />
 
       <div key={step.id} className="grid gap-5 motion-safe:animate-rise-in">
         <div>
@@ -303,15 +304,24 @@ function Wizard({
   );
 }
 
-/** Segmented progress: one bar per step, plus the active step's title and percentage. */
-function Stepper({ index, onSelect }: { index: number; onSelect: (index: number) => void }) {
+/** Active step title, "Step N of 6" and one continuous bar. */
+function Stepper({ index }: { index: number }) {
   const total = STEPS.length;
   const current = index + 1;
   const title = STEPS[index].tab;
-  const percent = Math.round((current / total) * 100);
   const valueText = `Step ${current} of ${total}: ${title}`;
   return (
     <nav aria-label="Questionnaire steps" className="border-b border-slate-100 pb-4">
+      <div aria-hidden="true" className="mb-2 flex items-baseline justify-between gap-3">
+        <span className="min-w-0 truncate text-sm font-semibold text-slate-900">{title}</span>
+        <span className="shrink-0 text-xs font-medium tabular-nums text-slate-500">
+          Step {current} of {total}
+        </span>
+      </div>
+      {/* Announces step changes without moving focus; silent on first render. */}
+      <p aria-live="polite" className="sr-only">
+        {valueText}
+      </p>
       <div
         role="progressbar"
         aria-label="Questionnaire progress"
@@ -319,48 +329,12 @@ function Stepper({ index, onSelect }: { index: number; onSelect: (index: number)
         aria-valuemax={total}
         aria-valuenow={current}
         aria-valuetext={valueText}
-        className="mb-2.5 flex items-baseline justify-between gap-3"
+        className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200"
       >
-        <p className="min-w-0 truncate">
-          <span className="text-xs font-medium text-slate-500">
-            Step {current} of {total}
-          </span>
-          <span aria-hidden="true" className="text-xs text-slate-400">
-            {" · "}
-          </span>
-          <span className="text-sm font-semibold text-slate-900">{title}</span>
-        </p>
-        <span className="shrink-0 text-xs font-medium tabular-nums text-slate-500">{percent}%</span>
-      </div>
-      {/* Announces step changes without moving focus; silent on first render. */}
-      <p aria-live="polite" className="sr-only">
-        {valueText}
-      </p>
-      <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${total}, minmax(0, 1fr))` }}>
-        {STEPS.map((item, position) => {
-          if (position < index) {
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onSelect(position)}
-                aria-label={`Go back to Step ${position + 1}: ${item.tab}`}
-                className="group -my-2 rounded-full py-2 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100"
-              >
-                <span className="block h-1.5 rounded-full bg-cyan-600 motion-safe:transition-colors group-hover:bg-cyan-700" />
-              </button>
-            );
-          }
-          return (
-            <span
-              key={item.id}
-              aria-hidden="true"
-              className={`h-1.5 rounded-full motion-safe:transition-colors ${
-                position === index ? "bg-cyan-500 ring-2 ring-cyan-200" : "bg-slate-200"
-              }`}
-            />
-          );
-        })}
+        <div
+          className="h-full rounded-full bg-cyan-600 duration-300 ease-out motion-safe:transition-[width]"
+          style={{ width: `${(current / total) * 100}%` }}
+        />
       </div>
     </nav>
   );
