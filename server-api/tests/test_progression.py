@@ -114,3 +114,29 @@ def test_patient_migration_drops_the_unused_tables_and_never_creates_them():
     assert "drop table if exists public.action_plan_week_reviews" in sql
     assert "create table if not exists public.action_item_checkins" not in sql
     assert "create table if not exists public.action_plan_week_reviews" not in sql
+
+
+@pytest.mark.parametrize("generator", ["legacy", "slots"])
+def test_gpt5_mini_requests_send_a_reasoning_effort_and_no_temperature(monkeypatch, generator):
+    calls = []
+
+    class FakeResponses:
+        def create(self, **kwargs):
+            calls.append(kwargs)
+            raise RuntimeError("stop after capturing the request")
+
+    class FakeClient:
+        responses = FakeResponses()
+
+    monkeypatch.setenv("OPENAI_ACTION_PLAN_MODEL", "gpt-5-mini")
+    monkeypatch.delenv("OPENAI_ACTION_PLAN_REASONING_EFFORT", raising=False)
+    monkeypatch.setattr(action_plan_ai_service, "_client", lambda: FakeClient())
+    monkeypatch.setattr(action_plan_ai_service, "_guideline_excerpts", lambda factors: [])
+    with pytest.raises(RuntimeError):
+        if generator == "legacy":
+            action_plan_ai_service.generate_ai_action_plan(make_assessment(), DEFAULT_INPUT, PREFS, None)
+        else:
+            request = action_plan_ai_service._slot_request({"slots": []})
+            action_plan_ai_service._create(**request)
+    assert "temperature" not in calls[0]
+    assert calls[0]["reasoning"] == {"effort": "minimal"} and calls[0]["model"] == "gpt-5-mini"

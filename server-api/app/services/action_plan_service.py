@@ -616,7 +616,7 @@ def _decorate(plan: dict[str, Any], with_review: bool = True) -> dict[str, Any]:
         "review": _review_state(plan, metadata, with_review),
         "reminders_by_default": _reminders_by_default(_saved_preferences(metadata)),
         "reassessment": _reassessment(plan, metadata),
-        "generation": {key: metadata.get(key) for key in ("generator", "prompt_version", "ai_model", "temperature")},
+        "generation": {key: metadata.get(key) for key in ("generator", "prompt_version", "ai_model", "temperature", "reasoning_effort")},
     }
 
 

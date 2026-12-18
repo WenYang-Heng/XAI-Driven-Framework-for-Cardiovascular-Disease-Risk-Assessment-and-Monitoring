@@ -3,7 +3,7 @@
 Single running plan for the FYP. Read this at the start of every session ("continue with PLAN.md") and update it at the end.
 Percentages are rough estimates of remaining work, not measurements.
 
-Last updated: 2026-12-13 · Branch: `dev-wy` (includes the merge; pushed to `origin/dev-wy`)
+Last updated: 2026-12-18 · Branch: `dev-wy` (includes the merge; pushed to `origin/dev-wy`)
 
 ## Overall progress: ~88%
 
@@ -125,6 +125,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
   - [x] C5 "Also helps with" line on the patient card and the clinician review card
   - [x] C6 tests: fake-client slots tests; action plan, care directive, clinician review and fallback tests run for both generators (6 legacy-AI stub tests legacy only); eval `--generator slots`
   - [ ] Live runs (user): A4 legacy baseline, then `--generator slots` on the same cases; switch the default to slots only if it passes
+  - [x] `gpt-5-mini` usable for comparison: priced in the eval (USD 0.25 / 0.025 / 2.00 per 1M, checked 2026-12-18), sends a reasoning effort instead of a temperature (`OPENAI_ACTION_PLAN_REASONING_EFFORT`, default `minimal`; eval flag `--reasoning-effort`), reasoning tokens counted (already inside output tokens). Default model unchanged; `gpt-4.1-mini` requests byte-identical
 
 ### 6. Chatbot guideline corpus
 - [x] Hybrid BM25 + dense retrieval, citations, app-help knowledge, streaming UI
@@ -170,7 +171,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 
 ## Next actions
 0. Stage 3b phase 6: user review in the browser; find the 2 console 404s in the QA run (probably profile/doctor lookups). Typed follow-ups still build on the card's original levers (only "Ask AI how to reach this" sends the tuned ones).
-1. Stage 5: run the A4 baseline (`python -m scripts.eval_action_plans --cache-dir eval_cache` from server-api; set an OpenAI usage limit first), then the same with `--generator slots`; compare and decide the default; user review of phase 3 and its browser check (see checklist).
+1. Stage 5: run the A4 baseline (`python -m scripts.eval_action_plans --cache-dir eval_cache` from server-api; set an OpenAI usage limit first), then the same with `--generator slots`; compare and decide the default; optionally the same cases with `--model gpt-5-mini` to compare cost and quality; user review of phase 3 and its browser check (see checklist).
 2. Stage 4: manual browser check of the real appointments flow; restore the hours & time-off editor UI.
 3. Browser-check the Login Enter-key fix.
 4. Click through the UI: chatbot, and generate an action plan for the test patient (needs an assessment first; also checks the token auth change).
@@ -211,3 +212,4 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-13 (later): Stage 3b phase 4: simulator page removed; best achievable + "Ask what if…" on the Risk Explorer; guidance on the Action Plan; docs and FR-06 updated. Viva prep doc (`docs/FYP_Viva_QA_Preparation_CardioXAI.doc`) still describes the simulator page (user's document, not changed).
 - 2026-12-13 (later): Stage 3b phase 5: what-if parser eval (98.0% exact, 0 wrong numbers), reply guard, retrieval eval unchanged, browser QA 33/33; FR-06 table moved to canonical SRS numbering. Stage 3b complete.
 - 2026-12-13 (later): Stage 3b phase 6 coded: live fine-tune on the latest what-if card and the 10×10 icon array (frontend only); type check, lint, build pass; Playwright 34/36 (2 console 404s left to check); committed.
+- 2026-12-18: Compared gpt-5-mini vs gpt-4.1-mini prices (cheaper input, dearer output, plus hidden reasoning tokens). Added gpt-5-mini support to the action-plan AI calls and the eval script (reasoning effort, reasoning-token count); server-api 922 passed; offline eval run checked. No paid API calls.
