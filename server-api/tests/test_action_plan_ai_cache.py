@@ -55,7 +55,7 @@ def test_cache_miss_calls_the_client_and_writes_a_file(fake_client, cache):
     files = list(cache.glob("response-*.json"))
     assert len(files) == 1
     stored = json.loads(files[0].read_text(encoding="utf-8"))
-    assert stored == {"output_text": '{"ok": true}', "usage": {"input_tokens": 100, "cached_input_tokens": 20, "output_tokens": 50}}
+    assert stored == {"output_text": '{"ok": true}', "usage": {"input_tokens": 100, "cached_input_tokens": 20, "output_tokens": 50, "reasoning_tokens": 0}}
     assert usage.live_calls == 1 and usage.cache_hits == 0
 
 
@@ -65,7 +65,7 @@ def test_cache_hit_skips_the_client(fake_client, cache):
         response = ai._create(**REQUEST)
     assert len(fake_client.calls) == 1
     assert response.output_text == '{"ok": true}'
-    assert response.usage == {"input_tokens": 100, "cached_input_tokens": 20, "output_tokens": 50}
+    assert response.usage == {"input_tokens": 100, "cached_input_tokens": 20, "output_tokens": 50, "reasoning_tokens": 0}
     assert usage.calls == 1 and usage.cache_hits == 1 and usage.live_calls == 0
     assert usage.input_tokens == 100 and usage.live_input_tokens == 0
 
@@ -208,3 +208,48 @@ def test_replay_miss_stops_generation_instead_of_using_templates(patient, cache,
     monkeypatch.setattr(ai, "_client", lambda: (_ for _ in ()).throw(AssertionError("no client in replay")))
     with pytest.raises(ai.AICacheMiss):
         run_generate()
+
+
+# ---------- reasoning models (gpt-5-mini) ----------
+
+
+def test_reasoning_tokens_are_counted_and_cached(cache, monkeypatch):
+    client = FakeClient()
+
+    def create(**request):
+        client.calls.append(request)
+        return SimpleNamespace(output_text="{}", usage=SimpleNamespace(
+            input_tokens=100, output_tokens=300, input_tokens_details=SimpleNamespace(cached_tokens=0),
+            output_tokens_details=SimpleNamespace(reasoning_tokens=200)))
+
+    client.responses = SimpleNamespace(create=create)
+    monkeypatch.setattr(ai, "_client", lambda: client)
+    with ai.track_usage() as usage:
+        ai._create(**REQUEST)
+        ai._create(**REQUEST)  # cached: the reasoning count is replayed too
+    assert len(client.calls) == 1
+    assert usage.output_tokens == 600 and usage.reasoning_tokens == 400
+
+
+@pytest.mark.parametrize("model, reasoning", [
+    ("gpt-4.1-mini", False), ("gpt-4o-mini", False), ("gpt-5-mini", True), ("gpt-5", True), ("o4-mini", True),
+    ("gpt-5-chat-latest", False),
+])
+def test_reasoning_models_are_recognised(model, reasoning):
+    assert ai.is_reasoning_model(model) is reasoning
+
+
+def test_reasoning_models_get_an_effort_instead_of_a_temperature(monkeypatch):
+    monkeypatch.setenv("OPENAI_ACTION_PLAN_MODEL", "gpt-5-mini")
+    monkeypatch.delenv("OPENAI_ACTION_PLAN_REASONING_EFFORT", raising=False)
+    assert ai._sampling() == {"reasoning": {"effort": "minimal"}}
+    settings = ai.generation_settings()
+    assert settings["temperature"] is None and settings["reasoning_effort"] == "minimal"
+    monkeypatch.setenv("OPENAI_ACTION_PLAN_REASONING_EFFORT", "low")
+    assert ai._sampling() == {"reasoning": {"effort": "low"}}
+
+
+def test_other_models_keep_the_temperature_only(monkeypatch):
+    monkeypatch.setenv("OPENAI_ACTION_PLAN_MODEL", "gpt-4.1-mini")
+    assert ai._sampling() == {"temperature": ai.temperature()}
+    assert "reasoning_effort" not in ai.generation_settings()

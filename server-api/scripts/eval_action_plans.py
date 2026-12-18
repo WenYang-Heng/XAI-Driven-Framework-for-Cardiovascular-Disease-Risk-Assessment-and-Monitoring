@@ -52,14 +52,16 @@ EVAL_USER = "00000000-0000-0000-0000-0000000e7a11"
 EVAL_DOCTOR = "00000000-0000-0000-0000-0000000d0c70"
 
 # ---------- Prices ----------
-# USD per 1M tokens, OpenAI list prices (https://openai.com/api/pricing). gpt-4.1-mini confirmed on PRICES_CHECKED_ON;
-# the other models are kept for --model comparisons: re-check them before using one for a paid run.
+# USD per 1M tokens, OpenAI list prices (https://openai.com/api/pricing). gpt-4.1-mini confirmed on PRICES_CHECKED_ON,
+# gpt-5-mini on 2026-12-18; the other models are kept for --model comparisons: re-check them before a paid run.
+# Reasoning models (gpt-5-mini) bill their hidden reasoning tokens as output: output_tokens already includes them.
 PRICES_CHECKED_ON: str | None = "2026-12-13"
 PRICES_USD_PER_MILLION = {
     "gpt-4.1-mini": {"input": 0.40, "cached_input": 0.10, "output": 1.60},
     "gpt-4.1-nano": {"input": 0.10, "cached_input": 0.025, "output": 0.40},
     "gpt-4.1": {"input": 2.00, "cached_input": 0.50, "output": 8.00},
     "gpt-4o-mini": {"input": 0.15, "cached_input": 0.075, "output": 0.60},
+    "gpt-5-mini": {"input": 0.25, "cached_input": 0.025, "output": 2.00},
 }
 # Ringgit per US dollar, checked on PRICES_CHECKED_ON.
 USD_TO_MYR = 4.17
@@ -468,6 +470,7 @@ async def evaluate(case: Case, index: int, model: str) -> dict[str, Any]:
         "input_tokens": usage.get("input_tokens", 0),
         "cached_input_tokens": usage.get("cached_input_tokens", 0),
         "output_tokens": usage.get("output_tokens", 0),
+        "reasoning_tokens": usage.get("reasoning_tokens", 0),
         "live_calls": usage.get("live_calls", 0),
         "cache_hits": usage.get("cache_hits", 0),
         "cost_rm": round(cost_rm(model, usage.get("input_tokens", 0), usage.get("cached_input_tokens", 0), usage.get("output_tokens", 0)), 5) if priced else None,
@@ -522,7 +525,7 @@ def summarise(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "shap_driver_coverage": _rate(sum(row["shap_drivers_with_action"] for row in rows), drivers),
         "usefulness_by_check": usefulness_by_check,
         "limit_violations": sum(row["limit_violations"] for row in rows),
-        "tokens": {key: sum(row[key] for row in rows) for key in ("input_tokens", "cached_input_tokens", "output_tokens", "live_calls", "cache_hits")},
+        "tokens": {key: sum(row[key] for row in rows) for key in ("input_tokens", "cached_input_tokens", "output_tokens", "reasoning_tokens", "live_calls", "cache_hits")},
         "cost_rm_list_price": round(sum(row["cost_rm"] for row in rows), 4) if priced else None,
         "spent_rm_this_run": round(sum(row["spent_rm"] for row in rows), 4) if priced else None,
     }
@@ -535,7 +538,8 @@ COLUMNS = [
     "usefulness_pass_rate",
 ]
 TAIL_COLUMNS = [
-    "limit_violations", "violation_details", "input_tokens", "cached_input_tokens", "output_tokens", "live_calls", "cache_hits",
+    "limit_violations", "violation_details", "input_tokens", "cached_input_tokens", "output_tokens", "reasoning_tokens",
+    "live_calls", "cache_hits",
     "cost_rm", "spent_rm", "prompt_version", "model", "generator",
 ]
 
@@ -569,7 +573,7 @@ def write_csv(rows: list[dict[str, Any]], summary: dict[str, Any], out: Path) ->
             "shap_drivers": sum(row["shap_drivers"] for row in rows),
             "shap_drivers_with_action": sum(row["shap_drivers_with_action"] for row in rows),
             "limit_violations": summary["limit_violations"],
-            **{key: summary["tokens"][key] for key in ("input_tokens", "cached_input_tokens", "output_tokens", "live_calls", "cache_hits")},
+            **{key: summary["tokens"][key] for key in ("input_tokens", "cached_input_tokens", "output_tokens", "reasoning_tokens", "live_calls", "cache_hits")},
             "cost_rm": summary["cost_rm_list_price"],
             "spent_rm": summary["spent_rm_this_run"],
         })
@@ -588,6 +592,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--generator", choices=("legacy", "slots"), default="legacy",
                         help="legacy: the AI writes the whole plan; slots: the planner decides every item, the AI writes the text")
     parser.add_argument("--model", default=None, help="Override OPENAI_ACTION_PLAN_MODEL for this run")
+    parser.add_argument("--reasoning-effort", choices=("minimal", "low", "medium", "high"), default=None,
+                        help="Reasoning models only (gpt-5-mini): override OPENAI_ACTION_PLAN_REASONING_EFFORT (default minimal)")
     parser.add_argument("--out", type=Path, default=None, help="CSV path (default scripts/output/action_plan_eval_<time>.csv)")
     args = parser.parse_args(argv)
     if args.offline and args.replay_only:
@@ -619,6 +625,8 @@ def configure_environment(args: argparse.Namespace) -> None:
     os.environ["ACTION_PLAN_GENERATOR"] = args.generator
     if args.model:
         os.environ["OPENAI_ACTION_PLAN_MODEL"] = args.model
+    if args.reasoning_effort:
+        os.environ["OPENAI_ACTION_PLAN_REASONING_EFFORT"] = args.reasoning_effort
     os.environ.pop("ACTION_PLAN_AI_CACHE_DIR", None)
     os.environ.pop("ACTION_PLAN_AI_CACHE_MODE", None)
     if args.offline or args.replay_only:
@@ -649,7 +657,8 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit("OPENAI_API_KEY is not set: use --offline or --replay-only, or add the key to .env.")
         if PRICES_CHECKED_ON is None:
             print("WARNING: prices and the RM rate have not been checked (PRICES_CHECKED_ON); cost figures are estimates.", flush=True)
-        print(f"Live run: model={model}, spend cap RM {args.max_cost_rm:.2f}, cache={args.cache_dir or 'off'}", flush=True)
+        effort = f" (reasoning effort {action_plan_ai_service.reasoning_effort()})" if action_plan_ai_service.is_reasoning_model(model) else ""
+        print(f"Live run: model={model}{effort}, spend cap RM {args.max_cost_rm:.2f}, cache={args.cache_dir or 'off'}", flush=True)
 
     selected = select_cases(args.cases)
     rows: list[dict[str, Any]] = []

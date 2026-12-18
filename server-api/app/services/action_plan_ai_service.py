@@ -24,6 +24,11 @@ from app.services.action_plan_factors import RiskFactor, bp_follow_up, ordered_f
 DEFAULT_ACTION_PLAN_MODEL = "gpt-4.1-mini"
 # Low temperature for consistent, reproducible plans (override with OPENAI_ACTION_PLAN_TEMPERATURE).
 DEFAULT_TEMPERATURE = 0.2
+# Reasoning models (gpt-5 family, o-series) reject a custom temperature; they get a reasoning effort instead
+# (override with OPENAI_ACTION_PLAN_REASONING_EFFORT). "minimal" keeps the hidden reasoning tokens, billed as
+# output, as few as possible.
+REASONING_MODEL_PREFIXES = ("gpt-5", "o1", "o3", "o4")
+DEFAULT_REASONING_EFFORT = "minimal"
 # Bump when the prompt or output schema changes; saved with every plan (with a hash of the prompt text).
 # PROMPT_VERSION is the legacy whole-plan prompt (kept as it is: the A4 baseline measures it); SLOTS_PROMPT_VERSION
 # is the slot writer's prompt (ACTION_PLAN_GENERATOR=slots).
@@ -60,6 +65,23 @@ def temperature() -> float:
     return float(os.getenv("OPENAI_ACTION_PLAN_TEMPERATURE", DEFAULT_TEMPERATURE))
 
 
+def is_reasoning_model(model: str | None = None) -> bool:
+    name = (model or action_plan_model()).strip().lower()
+    return name.startswith(REASONING_MODEL_PREFIXES) and not name.startswith("gpt-5-chat")
+
+
+def reasoning_effort() -> str:
+    return os.getenv("OPENAI_ACTION_PLAN_REASONING_EFFORT", DEFAULT_REASONING_EFFORT).strip().lower()
+
+
+def _sampling() -> dict[str, Any]:
+    """The sampling setting for a request: a temperature, or a reasoning effort for reasoning models. Other models
+    get exactly the old {"temperature": ...}, so their requests (and cache keys) are unchanged."""
+    if is_reasoning_model():
+        return {"reasoning": {"effort": reasoning_effort()}}
+    return {"temperature": temperature()}
+
+
 def generation_settings(generator: str = "legacy") -> dict[str, Any]:
     """Saved in each plan's metadata so a plan can be traced to the prompt, model and settings that wrote it."""
     if generator == "slots":
@@ -67,7 +89,12 @@ def generation_settings(generator: str = "legacy") -> dict[str, Any]:
     else:
         version, prompt = PROMPT_VERSION, _system_prompt()
     digest = hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:12]
-    return {"prompt_version": f"{version}+{digest}", "ai_model": action_plan_model(), "temperature": temperature()}
+    settings: dict[str, Any] = {"prompt_version": f"{version}+{digest}", "ai_model": action_plan_model()}
+    if is_reasoning_model():
+        settings.update(temperature=None, reasoning_effort=reasoning_effort())
+    else:
+        settings["temperature"] = temperature()
+    return settings
 
 
 def openai_available() -> bool:
@@ -150,6 +177,8 @@ class AIUsage:
     input_tokens: int = 0
     cached_input_tokens: int = 0
     output_tokens: int = 0
+    # Hidden reasoning tokens of reasoning models: already included in output_tokens (and billed as output).
+    reasoning_tokens: int = 0
     # The part sent to the API in this run (cache hits cost nothing).
     live_calls: int = 0
     live_input_tokens: int = 0
@@ -161,6 +190,7 @@ class AIUsage:
         self.input_tokens += usage.get("input_tokens", 0)
         self.cached_input_tokens += usage.get("cached_input_tokens", 0)
         self.output_tokens += usage.get("output_tokens", 0)
+        self.reasoning_tokens += usage.get("reasoning_tokens", 0)
         if live:
             self.live_calls += 1
             self.live_input_tokens += usage.get("input_tokens", 0)
@@ -188,16 +218,20 @@ def track_usage() -> Iterator[AIUsage]:
 
 
 def _usage_counts(usage: Any) -> dict[str, int]:
-    """input/cached/output token counts from a Responses API usage object (or a cached dict)."""
+    """input/cached/output/reasoning token counts from a Responses API usage object (or a cached dict).
+    reasoning_tokens is part of output_tokens, not extra."""
+    keys = ("input_tokens", "cached_input_tokens", "output_tokens", "reasoning_tokens")
     if usage is None:
-        return {"input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0}
+        return dict.fromkeys(keys, 0)
     if isinstance(usage, dict):
-        return {key: int(usage.get(key) or 0) for key in ("input_tokens", "cached_input_tokens", "output_tokens")}
+        return {key: int(usage.get(key) or 0) for key in keys}
     details = getattr(usage, "input_tokens_details", None)
+    output_details = getattr(usage, "output_tokens_details", None)
     return {
         "input_tokens": int(getattr(usage, "input_tokens", 0) or 0),
         "cached_input_tokens": int(getattr(details, "cached_tokens", 0) or 0),
         "output_tokens": int(getattr(usage, "output_tokens", 0) or 0),
+        "reasoning_tokens": int(getattr(output_details, "reasoning_tokens", 0) or 0),
     }
 
 
@@ -361,7 +395,7 @@ def generate_ai_action_plan(
 
     response = _create(
         model=action_plan_model(),
-        temperature=temperature(),
+        **_sampling(),
         input=[
             {"role": "system", "content": _system_prompt()},
             {
@@ -420,7 +454,7 @@ def generate_ai_alternative_item(
 
     response = _create(
         model=action_plan_model(),
-        temperature=temperature(),
+        **_sampling(),
         input=[
             {"role": "system", "content": _system_prompt() + "\n\n" + _alternative_instructions()},
             {"role": "user", "content": json.dumps(context, default=str)},
@@ -890,7 +924,7 @@ def _slot_request(user_context: dict[str, Any], extra_instructions: str = "") ->
     system = _system_prompt_slots() + (f"\n\n{extra_instructions}" if extra_instructions else "")
     return {
         "model": action_plan_model(),
-        "temperature": temperature(),
+        **_sampling(),
         "input": [
             {"role": "system", "content": system},
             {"role": "user", "content": json.dumps(user_context, default=str, ensure_ascii=False)},
