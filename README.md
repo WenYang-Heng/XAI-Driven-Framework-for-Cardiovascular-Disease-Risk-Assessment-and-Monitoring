@@ -2,6 +2,8 @@
 
 CardioXAI is a final-year project on explainable cardiovascular risk assessment and monitoring. Its clinician workspace estimates a patient's risk of a first cardiovascular event within ten years, shows which inputs influenced the estimate, and records the clinician's review and follow-up.
 
+[Deploy the demo on AWS Lightsail in Malaysia](deploy/lightsail/README.md) · [Run GitHub Actions and release a tested commit](deploy/lightsail/README.md#github-actions-and-releases)
+
 ## Follow one assessment
 
 1. **Sign in and choose a patient.** Sign in at `/login` with a domain-expert account. From `/home`, open **Patients** and select a record, or create a patient with their date of birth and medical history.
@@ -14,7 +16,7 @@ CardioXAI is a final-year project on explainable cardiovascular risk assessment 
 | Workspace | Entry | What happens here |
 | --- | --- | --- |
 | Clinician | `/home` | Manage patient cases, run assessments, review individual explanations, and compare model performance at `/model`. |
-| General user | `/me` | Complete a self-assessment, explore risk factors, try scenarios, and view action plans and reminders. On this branch the self-assessment uses a browser-side demo calculation. The clinician's patient case and the general user's login are separate. |
+| General user | `/me` | Complete a self-assessment using the FasterRisk score card from the ML service, explore risk factors, try scenarios, and view action plans and reminders. The clinician's patient case and the general user's login are separate. |
 | Admin | `/admin` | View model monitoring and activity logs from the application API. The monitoring panel labels its demo fallback when the request fails. |
 
 ## Trace a request in the code
@@ -23,12 +25,14 @@ CardioXAI is a final-year project on explainable cardiovascular risk assessment 
 | --- | --- | --- |
 | React frontend | [Role routing](frontend/src/App.jsx) · [Clinician API calls](frontend/src/pages/domain-expert/api.ts) | Restores the Supabase Auth session, opens the role's workspace, and submits a visit to the application API. |
 | Application API | [Clinician routes](server-api/app/routers/clinician.py) · [Assessment workflow](server-api/app/services/clinical.py) | Assembles the 14 inputs, calls the ML service, and saves results and clinical reviews. |
-| ML service | [Dataset](server-ml/app/services/dataset.py) · [Prediction and explanations](server-ml/app/services/risk_model.py) | Uses the Framingham teaching data. The four clinical models are logistic regression, random forest, XGBoost, and a neural network. FasterRisk remains a research benchmark. |
+| ML service | [Dataset](server-ml/app/services/dataset.py) · [Prediction and explanations](server-ml/app/services/risk_model.py) | Uses the Framingham teaching data. The four clinical models are logistic regression, random forest, XGBoost, and a neural network. FasterRisk powers the separate general-user score card. |
 | Postgres | [Schema migrations](supabase/migrations) | Stores patient cases, measurements, prediction requests and results, review decisions, and activity logs. The clinician workflow uses a direct database connection for persistence. |
 
 The current ML target counts a first heart attack, coronary death, or stroke within ten years of the exam. The project rebuilt this outcome from event dates and retained 3,730 complete records. The experiment explains how this differs from the original CHD label. [Dataset experiment](docs/Teaching_Dataset_Experiment.md)
 
 ## Accounts and existing records
+
+For the FYP demo, [Supabase configuration](supabase/config.toml) disables signup email confirmation locally. On a hosted project, go to **Authentication → Sign In / Providers → User Signups**, turn off **Confirm email** and save. The app opens the workspace when Supabase returns a session. Password recovery still uses email. Use synthetic records and demo accounts because [this setting skips proof of email ownership](https://supabase.com/docs/guides/auth/testing-auth-flows).
 
 New accounts open the general-user workspace. A project administrator must assign `app_metadata.role` to `DOMAIN_EXPERT` or `ADMIN` through Supabase Auth administration for privileged accounts, including existing team accounts. Sign in again after assignment. The API verifies the session with the same Supabase project on each protected request.
 
@@ -46,4 +50,4 @@ Start each process in its own terminal. Run the Python commands in the correspon
 | `server-api/` | `python -m uvicorn app.main:app --reload --port 8000` | [API health](http://localhost:8000/api/health) |
 | `frontend/` | `npm run dev` | [Sign in](http://localhost:5173/login) |
 
-To check a change, run `python -m pytest tests` from each Python service and `npm run build` from `frontend/`. The clinician API tests use in-memory storage and mocked predictions. A signed-in visit against your development database exercises the connection between all three processes.
+To check a change, run `python -m pytest tests` from each Python service and `npm test`, `npm run lint` and `npm run build` from `frontend/`. The API tests use in-memory storage and mocked predictions by default. A signed-in visit against your development database exercises the connection between all three processes.
