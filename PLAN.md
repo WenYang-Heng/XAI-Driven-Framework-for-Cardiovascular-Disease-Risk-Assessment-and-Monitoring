@@ -3,7 +3,7 @@
 Single running plan for the FYP. Read this at the start of every session ("continue with PLAN.md") and update it at the end.
 Percentages are rough estimates of remaining work, not measurements.
 
-Last updated: 2026-12-18 · Branch: `dev-wy` (includes the merge; pushed to `origin/dev-wy`)
+Last updated: 2026-12-21 · Branch: `dev-wy`
 
 ## Overall progress: ~88%
 
@@ -15,7 +15,7 @@ Last updated: 2026-12-18 · Branch: `dev-wy` (includes the merge; pushed to `ori
 | 3. Lifestyle simulator on Framingham | Backend, tests and eval done; page UI superseded by 3b; CPG `VERIFY` items and report section outstanding | 96% |
 | 3b. Chatbot what-if (replaces the simulator page) | Phases 1–6 done (6: fine-tune + 100-people grid) | 100% |
 | 4. Appointments backend | Phases 1–3 coded: frontend on the real API (mock off by default), legacy demo reminders deleted; manual browser check and hours-editor UI pending | 90% |
-| 5. Action plan accuracy (clinician review) | Phases 1–3 coded and tested (UI not yet clicked through in a browser); phase 4 A1–A3, B3, C0–C6 done offline (slots generator behind `ACTION_PLAN_GENERATOR`, default legacy); live A4 + slots eval next | 88% |
+| 5. Action plan accuracy (clinician review) | Generator stack approved after three reviews. Evaluate the unchanged generator first. Legacy remains the default. Clinician workflow browser check pending. | 88% |
 | 6. Chatbot guideline corpus | Hybrid search + eval done; 6 PDFs missing | 85% |
 | 7. Viva preparation | Slides exist (untracked `.pptx`) | ? |
 
@@ -124,8 +124,25 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
   - [x] C4 wiring: `ACTION_PLAN_GENERATOR=legacy|slots` (default legacy); slots = plan → write → check (rewrites and replacements keep goal, barriers, merged drivers) → normalise → save; swap on slots plans keeps the structure; metadata `generator`, `slots` (structure only), `ai_usage`; barriers placed most-constrained first
   - [x] C5 "Also helps with" line on the patient card and the clinician review card
   - [x] C6 tests: fake-client slots tests; action plan, care directive, clinician review and fallback tests run for both generators (6 legacy-AI stub tests legacy only); eval `--generator slots`
-  - [ ] Live runs (user): A4 legacy baseline, then `--generator slots` on the same cases; switch the default to slots only if it passes
+  - [ ] Follow the approved evaluation checkpoints and rollout criteria below for any live run.
   - [x] `gpt-5-mini` usable for comparison: priced in the eval (USD 0.25 / 0.025 / 2.00 per 1M, checked 2026-12-18), sends a reasoning effort instead of a temperature (`OPENAI_ACTION_PLAN_REASONING_EFFORT`, default `minimal`; eval flag `--reasoning-effort`), reasoning tokens counted (already inside output tokens). Default model unchanged; `gpt-4.1-mini` requests byte-identical
+
+#### Approved generator commit stack
+
+**Scope.** Generator only. Keep the committed `dev-wy` history through `cda8ad7` and the separate pre-draft changes in `2dc763c`. Fetched `origin/main` at `1909479` lacks this Python generator. Require zero frontend diff against `2dc763c` throughout the stack. The current work covers commits 0 and 1.
+
+0. **Preserve the starting point (done).** Local snapshot `draft/codex-wip` at `2ae2104` contains 27 files and excludes both presentations. The UI and food edits were preserved separately. Keep the experimental generator and card layout on the snapshot branch.
+1. **Freeze the evaluation before changing behavior.** Split the existing 31 synthetic cases by stable name into 20 development and 11 held-out cases. Report separately, tune on development only. These cases were already exercised before the split. Assert ordered, reloaded goal immutability and distinguish patient measurements from guideline figures. Check numerical claims against typed `patient_metrics`, `locked_goal_targets` and separately sourced rule or guideline values, retaining units, pairs and context. Flag ungrounded claims. Measure regeneration fallback as retained eligible steps divided by eligible steps, with no eligible items reported as N/A. Include driver coverage, quality, cost and an immutable judge rubric. Establish baseline with no production prompt or content changes.
+2. **Enforce the numerical contract before tuning.** Reuse the tested validators in the opt-in production path for generation, retries, swaps and regeneration. Reject unknown or mismatched figures before saving. Preserve authoritative slot targets and verify proposed text cannot silently change amount, frequency or units. Keep doctor-authored items under existing safety rules. Introduce `ACTION_PLAN_V2_ENABLED` default off, separate from the existing generator selector.
+3. **Ground actions and barrier tips.** Align titles, reasons, measures and first steps with exact readings or categories, history, diet, schedule and restrictions. Filter existing Malaysian swaps by purpose before limiting results. Select required actions and clinician locks before optional variety. Reuse existing pillars, barrier rules and final safety checks.
+4. **Improve specificity and detect paraphrases.** Version the slots prompt. Compare canonical (activity, timing, food) tuples built from normalized synonyms and meaningful tokens. Do not collapse unrelated actions with empty keys or distinct BP monitoring and diet actions. Compare swaps to their original. Test paraphrased duplicates and similar but distinct steps. Keep generic phrases as scoring signals, preserve retry limits and leave failed swaps untouched.
+5. **Preserve goals on New plan.** Use the deterministic eligibility contract below before invoking either generator. Reuse valid saved items in order, preserving factor, pillar, exact target, count, days, merged factors and locked wording. Rebuild metadata against new IDs and preserve the new-plan review lifecycle. Verify after reload with legacy, slots and template fixtures.
+6. **Vary only first steps.** For eligible regeneration send machine-written goals and relevant constraints in at most one AI request, with temporary slot IDs. No identifiers, doctor text, retrieval, embeddings, SDK retries or full regeneration. Skip fixed medicine, safety, time-critical and locked actions. Validate each `slot_id` and `next_step` independently. Keep the original safe step on missing, duplicate, unsafe or incompatible suggestions or outage. Record fallback counts and actual usage. Keep replay cache misses visible.
+7. **Evaluate and decide rollout.** Compare matched baseline and candidate results separately for development and held-out cases, including paired regeneration, AI-only usefulness, AI share, duplicate rate, missing slots, rewrites, fallback, cost and judge results. Require all case rules, zero limit, grounding or goal failures, and the [existing live targets](docs/action-plan-ai-generation.md#success-criteria-eval-set). No default switch without review. Roll back by disabling the flag.
+
+**Eligibility contract.** Only an explicit regeneration with the flag on can reuse goals. Compare the latest plan for the same authenticated user and assessment with a versioned canonical JSON key over assessment ID and card version, validated preferences (sorted unique diets and barriers, stable screening flags), effective safety limits, doctor directive revision and applicable rules version. Use sorted object keys and preserve ordered goal lists. Require valid saved goals and current safety compatibility. Missing metadata, changed inputs or unsafe structure take the normal planning path with clinician carry-over. Plain reads never call AI.
+
+**Budget and evidence.** Paid generation and judging are confined to commits 1 and 7. Run offline first. Reserve live evaluation for a separate run. Share RM 5 across both checkpoints including retries, retrieval and judge calls. Reserve half for the final comparison, bound each request before sending, and use cache replay for debugging. Pin the judge model, prompt and scoring scale across checkpoints. Keep anonymous synthetic results separate from clinical validation. Reuse Pydantic boundaries and existing goal helpers. No schema migration, UI changes, fine-tuning or best-of-N.
 
 ### 6. Chatbot guideline corpus
 - [x] Hybrid BM25 + dense retrieval, citations, app-help knowledge, streaming UI
@@ -171,7 +188,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 
 ## Next actions
 0. Stage 3b phase 6: user review in the browser; find the 2 console 404s in the QA run (probably profile/doctor lookups). Typed follow-ups still build on the card's original levers (only "Ask AI how to reach this" sends the tuned ones).
-1. Stage 5: run the A4 baseline (`python -m scripts.eval_action_plans --cache-dir eval_cache` from server-api; set an OpenAI usage limit first), then the same with `--generator slots`; compare and decide the default; optionally the same cases with `--model gpt-5-mini` to compare cost and quality; user review of phase 3 and its browser check (see checklist).
+1. Complete Stage 5 generator Commit 1 offline. Defer paid evaluation to a separate run. Keep the clinician workflow browser check separate.
 2. Stage 4: manual browser check of the real appointments flow; restore the hours & time-off editor UI.
 3. Browser-check the Login Enter-key fix.
 4. Click through the UI: chatbot, and generate an action plan for the test patient (needs an assessment first; also checks the token auth change).
@@ -213,3 +230,4 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-13 (later): Stage 3b phase 5: what-if parser eval (98.0% exact, 0 wrong numbers), reply guard, retrieval eval unchanged, browser QA 33/33; FR-06 table moved to canonical SRS numbering. Stage 3b complete.
 - 2026-12-13 (later): Stage 3b phase 6 coded: live fine-tune on the latest what-if card and the 10×10 icon array (frontend only); type check, lint, build pass; Playwright 34/36 (2 console 404s left to check); committed.
 - 2026-12-18: Compared gpt-5-mini vs gpt-4.1-mini prices (cheaper input, dearer output, plus hidden reasoning tokens). Added gpt-5-mini support to the action-plan AI calls and the eval script (reasoning effort, reasoning-token count); server-api 922 passed; offline eval run checked. No paid API calls.
+- 2026-12-21 — Three reviewers examined the generator stack. Two rechecked the single-request design. Incorporated the five approved revisions and preserved pre-draft changes before starting the evaluation.
