@@ -11,7 +11,7 @@ Last updated: 2026-12-21 · Branch: `dev-wy`
 |---|---|---|
 | 0. Merge `main` (Framingham clinician revamp) | Merged on `merge-main`, tests pass | 90% |
 | 1. Fix local environment | Done | 100% |
-| 2. Reminder notifications | In-app notifications done; email repeats fixed for local timezones; email processor not deployed | 80% |
+| 2. Reminder notifications | In-app notifications and scheduled Gmail emails working live (Edge Function + pg_cron every 5 min) | 95% |
 | 3. Lifestyle simulator on Framingham | Backend, tests and eval done; page UI superseded by 3b; CPG `VERIFY` items and report section outstanding | 96% |
 | 3b. Chatbot what-if (replaces the simulator page) | Phases 1–6 done (6: fine-tune + 100-people grid) | 100% |
 | 4. Appointments backend | Phases 1–3 coded: frontend on the real API (mock off by default), legacy demo reminders deleted; manual browser check and hours-editor UI pending | 90% |
@@ -49,7 +49,7 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 - [x] pg_cron functions (now in `015_patient_engagement.sql`) + Edge Function `process-reminders` (functions not yet in the live DB)
 - [x] Gmail SMTP sending (2026-12-21): server-api `email_service.py` and the Edge Function (`email_config.ts`, `npm:nodemailer`) send over SMTP only (Resend removed 2026-12-21); server-api 937 passed, Edge Function tests 10 passed. Verified live: project Gmail account set up; local send works; Edge Function deployed (`--no-verify-jwt`, processor token) and sent a real due reminder via SMTP on port 465 (`notified_at` set, no error)
 - [x] Deploy Edge Function (now with `schedule.ts`) and set secrets (SMTP, processor token)
-- [ ] Vault values + `schedule_reminder_email_processor`, then a hands-off check (no manual call)
+- [x] Vault values + `schedule_reminder_email_processor('*/5 * * * *')` (job active); hands-off check passed 2026-12-21: reminder due 11:49 UTC sent by the cron job at 11:50:03, no error
 - [ ] Reminders page sends a demo email (`send-test-email` to `VITE_DEMO_REMINDER_EMAIL_TO`) 5 s after every new reminder, for any patient: gate it behind a demo setting
 - [x] In-app notifications while the app is open: toast card + optional browser notification when the tab is in the background (frontend only, `reminders/ReminderNotifier.tsx`); type check, lint, build and a due-logic script pass
 - [x] Browser check (test patient, live DB, Malaysia timezone): one-time and every-minute reminders show a card when due; background tab gets a browser notification; reload shows nothing twice; "View reminders" opens the page; no console errors. Test reminders deleted
@@ -200,7 +200,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 2. Stage 4: manual browser check of the real appointments flow; restore the hours & time-off editor UI.
 3. Browser-check the Login Enter-key fix.
 4. Click through the UI: chatbot, and generate an action plan for the test patient (needs an assessment first; also checks the token auth change).
-5. Stage 2: deploy the reminder email processor.
+5. Stage 2: gate the Reminders page demo email behind a demo setting.
 6. Telegram reminders ("Connect Telegram" link, webhook Edge Function, `telegram` channel), if wanted.
 7. Stage 3 close-out: verify the CPG figures; write the report section.
 8. Stage 3/3b report section (patient vs clinician card boundary, chat what-if, FR-06 evidence in `docs/chatbot-what-if.md`); update the viva prep doc, which still describes the simulator page.
@@ -241,4 +241,4 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-21 — Three reviewers examined the generator stack. Two rechecked the single-request design. Incorporated the five approved revisions and preserved pre-draft changes before starting the evaluation.
 - 2026-12-21 — Commit 1 offline evaluation complete. API suite 931 passed and 8 skipped. Frontend TypeScript passed. No live AI calls. The numerical checker covers known English units and phrases. It cannot establish clinical accuracy.
 - 2026-12-21 (later): Reviewed the Commit 2 work in progress. Flag off: 931 passed. Flag on: offline eval clean on both splits, 7 tests fail with stub numbers. Stashed (`stash@{0}`) to switch tasks; no commits.
-- 2026-12-21 (later): Reminder emails switched to Gmail SMTP (project account, app password) in server-api and the Edge Function; Resend removed. Edge Function deployed and sent a real due reminder from Supabase on port 465. Scheduling (Vault + pg_cron) left to do.
+- 2026-12-21 (later): Reminder emails switched to Gmail SMTP (project account, app password) in server-api and the Edge Function; Resend removed. Edge Function deployed and sent a real due reminder from Supabase on port 465. Scheduled via Vault + pg_cron every 5 minutes; hands-off check sent a due reminder within a minute.
