@@ -31,7 +31,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci --no-audit --no-fund
       - run: npm test
-      - run: node --test ../supabase/functions/process-reminders/schedule.test.ts
+      - run: node --test ../supabase/functions/process-reminders/*.test.ts
       - run: npm run lint
       - run: npx --no-install tsc --noEmit
       - run: npm run build

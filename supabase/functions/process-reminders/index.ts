@@ -1,4 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import nodemailer from "npm:nodemailer@6.9.16";
+import { emailConfig, type SmtpConfig } from "./email_config.ts";
 import { formatLocalTime, nextReminderTime } from "./schedule.ts";
 
 type ReminderRecord = {
@@ -42,8 +44,7 @@ Deno.serve(async (request) => {
 
   const supabaseUrl = requireEnv("SUPABASE_URL");
   const serviceRoleKey = getSupabaseSecretKey();
-  const resendApiKey = Deno.env.get("RESEND_API_KEY") ?? "";
-  const emailFrom = Deno.env.get("REMINDER_EMAIL_FROM") ?? "CardioXAI <onboarding@resend.dev>";
+  const email = emailConfig((name) => Deno.env.get(name));
   const dryRun = new URL(request.url).searchParams.get("dry_run") === "true";
   const limit = Number(new URL(request.url).searchParams.get("limit") ?? "25");
 
@@ -73,8 +74,8 @@ Deno.serve(async (request) => {
 
   for (const reminder of dueReminders) {
     const profile = profilesByUserId.get(reminder.user_id);
-    const email = profile?.email;
-    if (!email) {
+    const to = profile?.email;
+    if (!to) {
       const errorMessage = "User email is missing.";
       if (!dryRun) {
         await markReminderError(supabase, reminder.reminder_id, errorMessage);
@@ -86,18 +87,22 @@ Deno.serve(async (request) => {
     const subject = `Reminder: ${reminder.title}`;
     const body = reminderEmailBody(reminder, profile);
     if (dryRun) {
-      results.push({ reminder_id: reminder.reminder_id, status: "dry_run", to: email, subject });
+      results.push({ reminder_id: reminder.reminder_id, status: "dry_run", to, subject, provider: email ? "smtp" : null });
       continue;
     }
-    if (!resendApiKey) {
-      results.push({ reminder_id: reminder.reminder_id, status: "skipped", error: "RESEND_API_KEY is not configured." });
+    if (!email) {
+      results.push({
+        reminder_id: reminder.reminder_id,
+        status: "skipped",
+        error: "Email is not configured: set SMTP_USER and SMTP_PASSWORD.",
+      });
       continue;
     }
 
     try {
-      const messageId = await sendEmail(resendApiKey, emailFrom, email, subject, body);
+      const messageId = await sendEmail(email, to, subject, body);
       await markReminderSent(supabase, reminder);
-      results.push({ reminder_id: reminder.reminder_id, status: "sent", provider: "resend", message_id: messageId });
+      results.push({ reminder_id: reminder.reminder_id, status: "sent", provider: "smtp", message_id: messageId });
     } catch (caught) {
       const errorMessage = caught instanceof Error ? caught.message : "Unable to send reminder email.";
       await markReminderError(supabase, reminder.reminder_id, errorMessage);
@@ -165,28 +170,21 @@ async function loadProfilesByUserId(supabase: ReturnType<typeof createClient>, u
   return profiles;
 }
 
-async function sendEmail(
-  apiKey: string,
-  from: string,
-  to: string,
-  subject: string,
-  text: string,
-) {
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ from, to: [to], subject, text }),
+let smtpTransport: ReturnType<typeof nodemailer.createTransport> | null = null;
+
+/** Sends one email over SMTP; returns the message id. The transport is created once per worker. */
+async function sendEmail(config: SmtpConfig, to: string, subject: string, text: string) {
+  smtpTransport ??= nodemailer.createTransport({
+    host: config.host,
+    port: config.port,
+    secure: config.port === 465, // 465: implicit TLS; 587: STARTTLS
+    auth: { user: config.user, pass: config.password },
+    connectionTimeout: 15_000,
+    greetingTimeout: 15_000,
+    socketTimeout: 30_000,
   });
-
-  if (!response.ok) {
-    throw new Error(await response.text());
-  }
-
-  const payload = await response.json();
-  return payload.id as string | undefined;
+  const info = await smtpTransport.sendMail({ from: config.from, to, subject, text });
+  return info.messageId as string | undefined;
 }
 
 async function markReminderSent(supabase: ReturnType<typeof createClient>, reminder: ReminderRecord) {

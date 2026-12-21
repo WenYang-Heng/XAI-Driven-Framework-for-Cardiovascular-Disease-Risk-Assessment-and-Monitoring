@@ -6,9 +6,9 @@ import type { ExerciseClearance, Pillar, QueuePriority, QueueStatus, ReasonCode,
  */
 
 export const QUEUE_TABS: { status: QueueStatus; label: string; empty: string }[] = [
-  { status: "not_reviewed", label: "Waiting", empty: "No plans waiting. Patients can ask for a review from their Action Plan page." },
-  { status: "reviewed", label: "Reviewed", empty: "No plans you approved without changes yet." },
-  { status: "reviewed_with_changes", label: "With changes", empty: "No plans you reviewed with changes yet." },
+  { status: "not_reviewed", label: "Waiting", empty: "No plans waiting" },
+  { status: "reviewed", label: "Reviewed", empty: "No plans you approved without changes yet" },
+  { status: "reviewed_with_changes", label: "With changes", empty: "No plans you reviewed with changes yet" },
 ];
 
 export const PRIORITY_LABELS: Record<QueuePriority, { label: string; tone: "red" | "amber" | "slate" }> = {
@@ -20,8 +20,15 @@ export const PRIORITY_LABELS: Record<QueuePriority, { label: string; tone: "red"
 export const FLAG_LABELS: Record<string, string> = {
   very_high_blood_pressure: "Very high BP",
   new_safety_answer: "New safety answer",
-  patient_request: "Patient asked",
 };
+
+/** Flags kept on the plan but not shown as chips (every plan in the queue was asked for, so "Patient asked" adds nothing). */
+const HIDDEN_FLAGS = new Set(["patient_request"]);
+
+/** Chip labels for a plan's review flags, without the hidden ones. */
+export function flagLabels(flags: string[], fallback: (flag: string) => string = (flag) => flag): string[] {
+  return flags.filter((flag) => !HIDDEN_FLAGS.has(flag)).map((flag) => FLAG_LABELS[flag] ?? fallback(flag));
+}
 
 export const REASON_CODES: { code: ReasonCode; label: string }[] = [
   { code: "wrong_factor", label: "Wrong risk factor" },

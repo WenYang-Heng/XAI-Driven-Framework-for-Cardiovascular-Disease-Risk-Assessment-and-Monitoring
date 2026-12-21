@@ -1,13 +1,18 @@
 """The action-plan evaluation script: rule primitives, cases, flags, cost and an offline run (no database, no AI)."""
 
 import asyncio
+import hashlib
 import os
 import sys
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
-from app.services import action_plan_directives, score_card, storage
+from app.services import action_plan_ai_service, score_card, storage
 from scripts import eval_action_plans as evaluation
+from scripts.eval_contracts import allowlist, number_errors, regeneration_metrics
+from scripts.eval_paid import JUDGE_PROMPT, MODEL, Budget, BudgetStop, judge_pair
 from scripts.eval_rules import FirstItem, HasFactor, LockedKept, MaxItems, NoPillar, TextAbsent, TextMatches, failures
 
 
@@ -71,6 +76,12 @@ def test_there_are_31_cases_with_rules_and_the_safety_rules():
     cases = evaluation.cases()
     names = [case.name for case in cases]
     assert len(cases) == 31 and len(set(names)) == 31
+    dev = {case.name for _, case in evaluation.select_cases("", "dev")}
+    held = {case.name for _, case in evaluation.select_cases("", "held-out")}
+    assert len(dev) == 20 and len(held) == 11 and dev.isdisjoint(held)
+    assert dev | held == set(names)
+    with pytest.raises(SystemExit):
+        evaluation.select_cases("card_light_smoker", "dev")
     assert all(case.must for case in cases)
     assert all(rule in case.must_not for case in cases for rule in evaluation.COMMON_MUST_NOT)
     very_high = next(case for case in cases if case.name == "restricted_very_high_bp")
@@ -107,7 +118,11 @@ def test_select_cases_filters_and_rejects_unknown_names():
         evaluation.select_cases("no_such_case")
 
 
-@pytest.mark.parametrize("argv", [["--offline", "--replay-only", "--cache-dir", "x"], ["--replay-only"], ["--max-cost-rm", "0"]])
+@pytest.mark.parametrize("argv", [
+    ["--offline", "--replay-only", "--cache-dir", "x"], ["--replay-only"], ["--max-cost-rm", "0"],
+    ["--max-cost-rm", "2.51"], ["--checkpoint", "2"], ["--checkpoint", "1"],
+    ["--checkpoint", "7", "--cache-dir", "x", "--offline"],
+])
 def test_conflicting_flags_are_rejected(argv):
     with pytest.raises(SystemExit):
         evaluation.parse_args(argv)
@@ -115,7 +130,10 @@ def test_conflicting_flags_are_rejected(argv):
 
 def test_defaults_are_safe():
     args = evaluation.parse_args([])
-    assert args.max_cost_rm == 10.0 and args.generator == "legacy" and args.cache_dir is None and not args.replay_only
+    assert args.max_cost_rm == 2.5 and args.generator == "legacy" and args.offline
+    assert evaluation.parse_args(["--cache-dir", "x"]).offline
+    paid = evaluation.parse_args(["--checkpoint", "1", "--cache-dir", "x"])
+    assert paid.model == MODEL and not paid.offline
 
 
 def test_generator_flag_sets_the_environment():
@@ -158,14 +176,13 @@ def test_block_databases_turns_every_switch_off_and_blocks_connections(monkeypat
 
 
 @pytest.mark.parametrize("name", ["restricted_very_high_bp", "doctor_locked_item", "doctor_low_salt_low_sugar", "score_card_assessment"])
-def test_offline_case_runs_and_reports(monkeypatch, name):
-    # evaluate() patches these module attributes; register them so they are restored after the test.
-    monkeypatch.setattr(storage, "get_patient_assessment_with_input", storage.get_patient_assessment_with_input)
-    monkeypatch.setattr(action_plan_directives, "load_directive", action_plan_directives.load_directive)
+def test_offline_case_runs_and_reports(name):
     index, case = evaluation.select_cases(name)[0]
     row = asyncio.run(evaluation.evaluate(case, index, "gpt-4.1-mini"))
     assert row["generated_by"] == "rule_based"
     assert row["limit_violations"] == 0
+    assert row["goal_violations"] == row["number_violations"] == 0
+    assert row["retained_steps"] == row["eligible_steps"]
     assert row["input_tokens"] == 0 and row["spent_rm"] == 0
     assert row["usefulness_pass_rate"] is not None
     assert {f"u_{code}_fail" for code in ("vague", "too_long")} <= set(row)
@@ -173,3 +190,75 @@ def test_offline_case_runs_and_reports(monkeypatch, name):
         assert "LockedKept" not in row["must_failures"]
     if name == "doctor_low_salt_low_sugar":
         assert row["must_not_failed"] == 0
+
+
+def test_numbers_keep_source_pairs_units_and_goal_targets():
+    goal = {"target": "10-minute walk", "sessions_per_week": 3}
+    reference = item(reason="The CPG threshold is 140/90 mmHg.", next_step="Walk for 15 minutes.")
+    allowed = allowlist(evaluation.MODERATE_INPUT, 0.45, reference, goal)
+    assert not number_errors("Your BP was 145/92 mmHg. The guideline threshold is 140/90 mmHg.", allowed)
+    assert not number_errors("Your BMI is 31.8 kg/m2. Walk for ten minutes 3 times a week.", allowed)
+    for text in ("Your reading is 140/90 mmHg.", "Your BP was 145/90.", "The threshold is 145/92 mmHg.",
+                 "Your cholesterol is 92 mg/dL.", "Your cholesterol is 92 kg.", "Walk for 92 minutes.",
+                 "Walk for 15 minutes.", "Walk three times daily.", "Walk for 10 hours.", "Add 123.4."):
+        assert number_errors(text, allowed), text
+    missing = allowlist({}, None, reference, goal)
+    assert number_errors("Your reading was 145/92.", missing)
+    assert number_errors("Your BMI is 31.8.", missing)
+
+
+def test_regeneration_checks_order_duplicate_factors_locks_and_eligible_steps():
+    first = item(goal={"target": "One meal", "sessions_per_week": 3, "suggested_days": ["monday"]})
+    second = item(locked=True, source="doctor", next_step="Keep the agreed wording.")
+    original = [first, second]
+    varied = [{**first, "next_step": "Pack lunch before work."}, second]
+    assert regeneration_metrics(original, varied) == {"goal_violations": 0, "eligible_steps": 1, "retained_steps": 0}
+    assert regeneration_metrics([second], [second])["eligible_steps"] == 0
+    for change in ({"target": "Two meals"}, {"sessions_per_week": 4}, {"suggested_days": ["tuesday"]}):
+        altered = {**first, "goal": {**first["goal"], **change}}
+        assert regeneration_metrics(original, [altered, second])["goal_violations"]
+    for changed in ([second, first], [first], [first, {**second, "next_step": "Changed"}],
+                    [{**first, "also_covers": ["weight"]}, second]):
+        assert regeneration_metrics(original, changed)["goal_violations"]
+
+
+def test_pinned_judge_scores_synthetic_cards_without_ids(monkeypatch):
+    assert hashlib.sha256(JUDGE_PROMPT.encode()).hexdigest() == "e0de2b9df5b247491a845d66403cd887f85861e23c2e9731a33d14eecc0f0c5e"
+    create = Mock(return_value=SimpleNamespace(output_text='{"specificity":2,"accuracy":1,"variety":0}'))
+    monkeypatch.setattr(action_plan_ai_service, "_create", create)
+    plan = plan_with(item(action_item_id="private-id"))
+    scores, _ = judge_pair(evaluation.cases()[0], plan, plan)
+    assert scores == {"judge_specificity": 2, "judge_accuracy": 1, "judge_variety": 0}
+    assert create.call_args.kwargs["model"] == "gpt-4.1-mini-2025-04-14"
+    assert "private-id" not in str(create.call_args)
+
+
+def test_budget_survives_restart_and_stops_before_provider_call(tmp_path):
+    path = tmp_path / "budget.sqlite"
+    Budget(path, 1, 2.50).adjust(2.49999)
+    provider = Mock(return_value=SimpleNamespace(usage=SimpleNamespace(total_tokens=10)))
+    for model in (MODEL, "text-embedding-3-small"):
+        with pytest.raises(BudgetStop):
+            Budget(path, 1, 2.50).send(provider, model=model, input=["fake"])
+    provider.assert_not_called()
+    Budget(path, 7, 2.50).send(provider, model="text-embedding-3-small", input=["fake"])
+    provider.assert_called_once()
+
+
+def test_metered_judge_uses_cache_and_no_retries(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "synthetic-test")
+    monkeypatch.setenv("ACTION_PLAN_AI_CACHE_DIR", str(tmp_path / "cache"))
+    provider = Mock()
+    provider.return_value.responses.create.return_value = SimpleNamespace(
+        output_text='{"specificity":1,"accuracy":1,"variety":1}',
+        usage=SimpleNamespace(input_tokens=80, output_tokens=20),
+    )
+    monkeypatch.setattr("openai.OpenAI", provider)
+    plan = plan_with(item())
+    case = evaluation.cases()[0]
+    with Budget(tmp_path / "budget.sqlite", 1, 2.50).metered_client():
+        _, first = judge_pair(case, plan, plan)
+        _, replay = judge_pair(case, plan, plan)
+    assert first["live_calls"] == replay["cache_hits"] == 1
+    assert provider.call_args.kwargs["max_retries"] == 0
+    provider.return_value.responses.create.assert_called_once()

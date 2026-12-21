@@ -3,6 +3,7 @@ import { Building2, Clock, MapPin } from "lucide-react";
 import { formatDayDate, formatTime } from "../../../../components/scheduling/format";
 import type { Appointment, MyDoctor } from "../../../../lib/appointments/appointmentsService";
 import type { VisitDetails } from "./visitDetails";
+import { clinicAddress, clinicName, specialty } from "./doctorDetails";
 
 type BookingDoctorPanelProps = {
   myDoctor: MyDoctor;
@@ -30,7 +31,7 @@ export function BookingDoctorPanel({ myDoctor, details, original }: BookingDocto
     <div className="grid content-start gap-5">
       <div className="min-w-0">
         <h3 className="break-words text-lg font-semibold text-slate-950">{doctor.full_name}</h3>
-        <p className="text-sm text-slate-500">{doctor.specialty}</p>
+        {specialty(doctor) ? <p className="text-sm text-slate-500">{specialty(doctor)}</p> : null}
       </div>
 
       <dl className="grid gap-3 text-sm text-slate-600">
@@ -38,11 +39,13 @@ export function BookingDoctorPanel({ myDoctor, details, original }: BookingDocto
           {policy.slot_minutes} minutes
         </Detail>
         <Detail label="Clinic" icon={<Building2 aria-hidden="true" className={iconClass} />}>
-          <span className="font-medium text-slate-700">{doctor.clinic_name}</span>
+          <span className="font-medium text-slate-700">{clinicName(doctor)}</span>
         </Detail>
-        <Detail label="Address" icon={<MapPin aria-hidden="true" className={iconClass} />}>
-          {doctor.clinic_address}
-        </Detail>
+        {clinicAddress(doctor) ? (
+          <Detail label="Address" icon={<MapPin aria-hidden="true" className={iconClass} />}>
+            {clinicAddress(doctor)}
+          </Detail>
+        ) : null}
       </dl>
 
       {original ? (

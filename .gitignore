@@ -18,7 +18,6 @@ ENV/
 .env
 .env.*
 !.env.example
-/supabase/.temp/
 /deploy/lightsail/api.env
 /deploy/lightsail/*.pem
 /deploy/lightsail/supabase-ca.crt
@@ -66,3 +65,6 @@ server-api/app/knowledge/guidelines/*.pdf
 server-api/scripts/output/
 # Curated app data (the generic data/ rule above is for ML datasets)
 !server-api/app/data/
+
+# Supabase CLI local state
+supabase/.temp/

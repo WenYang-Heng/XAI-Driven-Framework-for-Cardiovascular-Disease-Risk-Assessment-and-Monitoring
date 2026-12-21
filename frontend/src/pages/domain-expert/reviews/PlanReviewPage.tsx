@@ -5,8 +5,7 @@ import { Button } from "../../../components/ui/Button";
 import { Card } from "../../../components/ui/Card";
 import { SURFACE } from "../../../components/ui/surface";
 import { alsoHelpsWithText, categoryStyle } from "../../patient/action-plan/categoryStyle";
-import { DoctorChip, DriverChip, MoreDetails, PillarHeading, SafetyChip } from "../../patient/action-plan/PlanCard";
-import { goalLabel, sentenceCase } from "../../patient/action-plan/progress";
+import { DoctorChip, MoreDetails, PillarHeading, SafetyChip } from "../../patient/action-plan/PlanCard";
 import { ReviewChip, type ReviewChipKind } from "../../patient/action-plan/ReviewStatus";
 import { SCREENING_QUESTIONS } from "../../patient/action-plan/safetyMessages";
 import type { PlanItem } from "../../patient/action-plan/types";
@@ -19,7 +18,7 @@ import { ItemEditorDialog, RemoveItemDialog, type EditorTarget } from "./ItemDia
 import {
   CLEARANCE_OPTIONS,
   DIET_TAGS,
-  FLAG_LABELS,
+  flagLabels,
   INPUT_LABELS,
   isSafetyItem,
   isVeryHighBp,
@@ -31,6 +30,8 @@ import {
 import { StandingInstructionsPanel } from "./StandingInstructionsPanel";
 
 const MAX_ITEMS = 10;
+/** Standing instructions (header button, left-column card and panel). Hidden for now. */
+const SHOW_STANDING_INSTRUCTIONS = false;
 
 const STATUS_TEXT: Record<ReviewStatus, string> = {
   not_reviewed: "Not reviewed yet",
@@ -106,10 +107,12 @@ export function PlanReviewPage() {
         }
         actions={
           <>
-            <Button variant="secondary" onClick={() => setInstructionsOpen(true)}>
-              <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
-              Standing instructions
-            </Button>
+            {SHOW_STANDING_INSTRUCTIONS ? (
+              <Button variant="secondary" onClick={() => setInstructionsOpen(true)}>
+                <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
+                Standing instructions
+              </Button>
+            ) : null}
             <Button onClick={() => setFinishing(true)}>
               <ClipboardCheck aria-hidden="true" className="h-4 w-4" />
               Finish review
@@ -153,7 +156,7 @@ export function PlanReviewPage() {
         }}
       />
       <StandingInstructionsPanel
-        open={instructionsOpen}
+        open={SHOW_STANDING_INSTRUCTIONS && instructionsOpen}
         patientId={detail.patient.patient_id}
         patientName={detail.patient.full_name}
         saved={detail.care_directive}
@@ -179,7 +182,7 @@ function changesSinceReview(detail: ReviewDetail) {
 
 function ReviewStateLine({ detail }: { detail: ReviewDetail }) {
   const { review } = detail.action_plan;
-  const flags = review.flags.map((flag) => FLAG_LABELS[flag] ?? humanize(flag));
+  const flags = flagLabels(review.flags, humanize);
   const kind: ReviewChipKind =
     review.status === "please_book_visit"
       ? "visit"
@@ -296,14 +299,16 @@ function PatientContext({ detail, yesAnswers, onOpenInstructions }: { detail: Re
         ) : null}
       </Card>
 
-      <Card className="p-5">
-        <h2 className="text-sm font-semibold text-slate-900">Standing instructions</h2>
-        <DirectiveSummary detail={detail} />
-        <Button variant="secondary" className="mt-3 w-full" onClick={onOpenInstructions}>
-          {directive ? "Edit instructions" : "Set instructions"}
-          <ChevronRight aria-hidden="true" className="h-4 w-4" />
-        </Button>
-      </Card>
+      {SHOW_STANDING_INSTRUCTIONS ? (
+        <Card className="p-5">
+          <h2 className="text-sm font-semibold text-slate-900">Standing instructions</h2>
+          <DirectiveSummary detail={detail} />
+          <Button variant="secondary" className="mt-3 w-full" onClick={onOpenInstructions}>
+            {directive ? "Edit instructions" : "Set instructions"}
+            <ChevronRight aria-hidden="true" className="h-4 w-4" />
+          </Button>
+        </Card>
+      ) : null}
     </aside>
   );
 }
@@ -490,14 +495,7 @@ function ItemCard({
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-semibold text-slate-600">{category.label}</span>
-            {fromDoctor ? (
-              <DoctorChip label="Doctor" />
-            ) : (
-              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700 ring-1 ring-slate-200">
-                {item.source === "template" ? "Template" : "AI"}
-              </span>
-            )}
-            {plan.driver ? <DriverChip driver={plan.driver} /> : null}
+            {fromDoctor ? <DoctorChip label="Doctor" /> : null}
             {isSafetyItem(item) ? <SafetyChip label="Required for safety" /> : null}
             {verdict ? (
               <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-800 ring-1 ring-indigo-200">
@@ -517,12 +515,6 @@ function ItemCard({
         </p>
       ) : null}
       {alsoHelpsWithText(item.also_covers) ? <p className="mt-1 text-sm text-slate-500">{alsoHelpsWithText(item.also_covers)}</p> : null}
-
-      <section className="mt-4 rounded-2xl bg-slate-50 p-4" aria-label="Goal">
-        <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-800">Goal</p>
-        <p className="mt-1 font-semibold leading-6 text-slate-900">{sentenceCase(plan.goal?.target || plan.nextStep)}</p>
-        {plan.goal ? <p className="mt-0.5 text-sm text-slate-600">{goalLabel(plan.goal)}</p> : null}
-      </section>
 
       <footer className="mt-4 flex flex-wrap items-center gap-2">
         <Button variant="secondary" onClick={onEdit}>

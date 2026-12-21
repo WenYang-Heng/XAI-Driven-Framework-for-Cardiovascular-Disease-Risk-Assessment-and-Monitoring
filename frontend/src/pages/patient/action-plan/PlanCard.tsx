@@ -25,6 +25,9 @@ import { countThisWeek, goalLabel, isOneOff, isSafetyRequired, sentenceCase, tod
 import { noExerciseNote } from "./safetyMessages";
 import type { ActionPlanBarrier, Pillar, PlanItem, RiskDriver } from "./types";
 
+/** The "Your goal" box under each card. Hidden for now: its target often repeats the card title. */
+const SHOW_GOAL_BOX = false;
+
 const BARRIER_LABELS: Record<ActionPlanBarrier, string> = {
   busy: "Busy",
   low_energy: "Low energy",
@@ -203,7 +206,6 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-semibold text-slate-600">{category.label}</span>
             {fromDoctor ? <DoctorChip /> : null}
-            {plan.driver ? <DriverChip driver={plan.driver} describedBy={`why-${plan.id}`} /> : null}
             {safety ? <SafetyChip /> : null}
           </div>
           <h3 className="mt-0.5 text-lg font-bold tracking-tight text-slate-950">{plan.title}</h3>
@@ -224,7 +226,7 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
       ) : null}
       {alsoHelpsWithText(plan.alsoCovers) ? <p className="mt-1 text-sm text-slate-500">{alsoHelpsWithText(plan.alsoCovers)}</p> : null}
 
-      <GoalBox plan={plan} logged={logged} completed={completed} />
+      {SHOW_GOAL_BOX ? <GoalBox plan={plan} logged={logged} completed={completed} /> : null}
 
       <footer className="mt-4 flex flex-wrap items-center gap-2">
         {canBook ? (
