@@ -7,7 +7,7 @@ import { Card } from "../../../components/ui/Card";
 import { PageHeader } from "../components/Layout";
 import { EmptyState, ErrorBanner, LoadingCard } from "../components/Shared";
 import { reviewsApi, ReviewApiError, type QueueEntry, type QueueStatus } from "../reviewsApi";
-import { FLAG_LABELS, PRIORITY_LABELS, QUEUE_TABS } from "./reviewLabels";
+import { flagLabels, PRIORITY_LABELS, QUEUE_TABS } from "./reviewLabels";
 
 /** Action plans from the doctor's patients, by review state. Order comes from the server (urgent first). */
 export function PlanReviewsPage() {
@@ -33,10 +33,7 @@ export function PlanReviewsPage() {
 
   return (
     <>
-      <PageHeader
-        title="Plan reviews"
-        subtitle="Action plans your patients asked you to look at, or that a safety rule sent back to you. A review means you looked at the plan; it is not a prescription."
-      />
+      <PageHeader title="Plan reviews" />
 
       <div role="tablist" aria-label="Review status" className="mb-5 flex flex-wrap gap-2">
         {QUEUE_TABS.map((entry) => (
@@ -61,7 +58,7 @@ export function PlanReviewsPage() {
       ) : !plans ? (
         <LoadingCard label="Loading plans…" />
       ) : !plans.length ? (
-        <EmptyState icon={ClipboardCheck} title={`No plans: ${activeTab.label.toLowerCase()}`} description={activeTab.empty} />
+        <EmptyState icon={ClipboardCheck} title={activeTab.empty} />
       ) : (
         <Card className="divide-y divide-slate-100 overflow-hidden">
           {plans.map((entry) => (
@@ -76,7 +73,7 @@ export function PlanReviewsPage() {
 function QueueRow({ entry }: { entry: QueueEntry }) {
   const priority = PRIORITY_LABELS[entry.priority];
   const flags = [
-    ...entry.review_flags.map((flag) => FLAG_LABELS[flag] ?? flag),
+    ...flagLabels(entry.review_flags),
     ...(entry.modified_since_review ? ["Changed since review"] : []),
   ];
   const since = entry.requested_at ?? entry.created_at;

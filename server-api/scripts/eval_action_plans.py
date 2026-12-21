@@ -1,6 +1,6 @@
 """Evaluate action-plan generation on synthetic (fictional) patients.
 
-Generates one plan per synthetic patient through the real service (in-memory storage; every database and
+Generates and regenerates a plan per synthetic patient through the real service (in-memory storage; every database and
 Supabase path is blocked) and reports, per patient and overall:
 - must / must-not rules per case (scripts/eval_rules.py),
 - pass rate per quality check (over the AI items checked), rewrites and template fallbacks,
@@ -11,7 +11,8 @@ Supabase path is blocked) and reports, per patient and overall:
 
 Usage (from server-api/):
     .venv/Scripts/python -m scripts.eval_action_plans --offline                       # templates only, no AI calls
-    .venv/Scripts/python -m scripts.eval_action_plans --cache-dir eval_cache          # real AI, responses cached
+    .venv/Scripts/python -m scripts.eval_action_plans --offline --split held-out
+    .venv/Scripts/python -m scripts.eval_action_plans --checkpoint 1 --cache-dir eval_cache  # paid, separate run
     .venv/Scripts/python -m scripts.eval_action_plans --cache-dir eval_cache --replay-only   # cached only, $0
     .venv/Scripts/python -m scripts.eval_action_plans --cases risk_high,medicine_yes --offline
 
@@ -26,16 +27,20 @@ import math
 import os
 import sys
 from collections import Counter
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from scripts.eval_contracts import grounding_errors, regeneration_metrics  # noqa: E402
+from scripts.eval_paid import EMBEDDING_PRICE, MODEL, MODEL_PRICE, Budget, BudgetStop, judge_pair  # noqa: E402
 from scripts.eval_rules import (  # noqa: E402
     FirstItem,
     HasFactor,
@@ -57,7 +62,8 @@ EVAL_DOCTOR = "00000000-0000-0000-0000-0000000d0c70"
 # Reasoning models (gpt-5-mini) bill their hidden reasoning tokens as output: output_tokens already includes them.
 PRICES_CHECKED_ON: str | None = "2026-12-13"
 PRICES_USD_PER_MILLION = {
-    "gpt-4.1-mini": {"input": 0.40, "cached_input": 0.10, "output": 1.60},
+    "gpt-4.1-mini": MODEL_PRICE,
+    MODEL: MODEL_PRICE,
     "gpt-4.1-nano": {"input": 0.10, "cached_input": 0.025, "output": 0.40},
     "gpt-4.1": {"input": 2.00, "cached_input": 0.50, "output": 8.00},
     "gpt-4o-mini": {"input": 0.15, "cached_input": 0.075, "output": 0.60},
@@ -65,9 +71,12 @@ PRICES_USD_PER_MILLION = {
 }
 # Ringgit per US dollar, checked on PRICES_CHECKED_ON.
 USD_TO_MYR = 4.17
-# Query embeddings for guideline retrieval (text-embedding-3-small, USD 0.02 per 1M tokens) are NOT tracked: a few
-# hundred tokens per plan, well under RM 0.001. They are cached with the responses, so replays make none.
-EMBEDDING_PRICE_USD_PER_MILLION = {"text-embedding-3-small": 0.02}
+
+HELD_OUT = frozenset({
+    "diet_halal_vegetarian", "readiness_somewhat_ready", "readiness_very_ready", "many_drivers_start_small",
+    "doctor_no_exercise", "doctor_include_exclude", "smoker_only_low_risk", "vegetarian_high_cholesterol",
+    "safety_answer_acknowledged", "card_light_smoker", "card_diabetes_and_diagnosed_hypertension",
+})
 
 
 def cost_rm(model: str, input_tokens: int, cached_input_tokens: int, output_tokens: int) -> float:
@@ -343,6 +352,7 @@ def cases() -> list[Case]:
 # ---------- No database, ever ----------
 
 DATABASE_ENV_VARS = ("DATABASE_URL", "DB_USER", "DB_PASSWORD", "DB_HOST", "DB_PORT", "DB_NAME",
+                     "user", "password", "host", "port", "dbname",
                      "SUPABASE_URL", "SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY")
 
 
@@ -415,33 +425,63 @@ async def seed_locked_item(assessment: dict[str, Any]) -> None:
     storage.update_action_plan_metadata(saved["action_plan_id"], {"item_meta": {item_id: dict(LOCKED_META)}})
 
 
-async def evaluate(case: Case, index: int, model: str) -> dict[str, Any]:
+async def evaluate(case: Case, index: int, model: str, *, judge: bool = False) -> dict[str, Any]:
     from app.services import action_plan_directives, action_plan_service, storage
-    from app.services.action_plan_factors import shap_drivers
     from app.services.action_plan_usefulness import CHECKS
 
     assessment_id = f"eval-{index:02d}"
     assessment = case.assessment(assessment_id)
-    storage.get_patient_assessment_with_input = lambda requested_id, user_id: (  # type: ignore[assignment]
-        (assessment, case.inputs) if requested_id == assessment_id else None
-    )
-    action_plan_directives.load_directive = directive_loader(case)  # type: ignore[assignment]
-    if case.seed_locked_item:
-        await seed_locked_item(assessment)
-    plan = await action_plan_service.generate_action_plan(assessment_id, EVAL_USER, regenerate=True, preferences=case.preferences())
+
+    async def generate():
+        saved = await action_plan_service.generate_action_plan(
+            assessment_id, EVAL_USER, regenerate=True, preferences=case.preferences()
+        )
+        loaded = action_plan_service.get_action_plan_for_assessment(assessment_id, EVAL_USER)
+        if not loaded or loaded["action_plan_id"] != saved["action_plan_id"]:
+            raise RuntimeError("Evaluation could not reload the newly saved plan")
+        return loaded
+
+    with patch.object(storage, "get_patient_assessment_with_input", return_value=(assessment, case.inputs)), \
+            patch.object(action_plan_directives, "load_directive", directive_loader(case)):
+        if case.seed_locked_item:
+            await seed_locked_item(assessment)
+        plan = await generate()
+        # A second identical request must not replay the first response from the evaluation cache.
+        cache = os.environ.get("ACTION_PLAN_AI_CACHE_DIR")
+        with patch.dict(os.environ, {"ACTION_PLAN_AI_CACHE_DIR": str(Path(cache) / "regeneration")} if cache else {}):
+            regenerated = await generate()
+    if regenerated["action_plan_id"] == plan["action_plan_id"]:
+        raise RuntimeError("Regeneration returned the original plan")
+    metrics = regeneration_metrics(plan["items"], regenerated["items"])
+    errors = grounding_errors(plan, assessment, case.inputs)
+    errors += ["regen:" + value for value in grounding_errors(regenerated, assessment, case.inputs, plan["items"])]
 
     quality = plan.get("quality") or {}
     replaced = quality.get("replaced") or []
     usefulness = quality.get("usefulness") or {}
     summary = usefulness.get("summary") or {}
-    drivers = set(shap_drivers(assessment))
-    covered = {item["factor_key"] for item in plan["items"]} & drivers
-    violations = limit_violations(plan)
+    coverage = usefulness["driver_coverage"]
+    violations = limit_violations(plan) + limit_violations(regenerated)
     must_failed, must_not_failed = failures(plan, case.must, case.must_not)
-    usage = (plan.get("generation_metadata") or {}).get("ai_usage") or {}
+    regen_failed, regen_forbidden = failures(regenerated, case.must, case.must_not)
+    must_failed = sorted(set(must_failed + regen_failed))
+    must_not_failed = sorted(set(must_not_failed + regen_forbidden))
+    usage = Counter(plan["generation_metadata"]["ai_usage"])
+    usage.update(regenerated["generation_metadata"]["ai_usage"])
+    scores = {}
+    if judge:
+        scores, judge_usage = judge_pair(case, plan, regenerated)
+        usage.update(judge_usage)
     priced = model in PRICES_USD_PER_MILLION
     row = {
         "case": case.name,
+        "split": "held-out" if case.name in HELD_OUT else "dev",
+        **metrics,
+        **scores,
+        "regeneration_fallback_rate": _rate(metrics["retained_steps"], metrics["eligible_steps"]),
+        "number_violations": len(errors),
+        "number_details": ";".join(errors),
+        "embedding_tokens": 0,
         "generated_by": plan["generated_by"],
         "items": len(plan["items"]),
         "pillars": "/".join(sorted({item["pillar"] for item in plan["items"]})),
@@ -457,9 +497,9 @@ async def evaluate(case: Case, index: int, model: str) -> dict[str, Any]:
         "template_replacements": sum(1 for entry in replaced if entry.get("with") == "template"),
         "removed": len(quality.get("removed") or []),
         "auto_fixed": quality.get("auto_fixed", 0),
-        "shap_drivers": len(drivers),
-        "shap_drivers_with_action": len(covered),
-        "driver_coverage": (usefulness.get("driver_coverage") or {}).get("rate"),
+        "shap_drivers": coverage["total"],
+        "shap_drivers_with_action": coverage["covered"],
+        "driver_coverage": coverage["rate"],
         "barrier_coverage": (usefulness.get("barrier_coverage") or {}).get("rate"),
         "pillar_coverage": (usefulness.get("pillar_coverage") or {}).get("rate"),
         "ai_share": (usefulness.get("ai_share") or {}).get("share"),
@@ -476,7 +516,7 @@ async def evaluate(case: Case, index: int, model: str) -> dict[str, Any]:
         "cost_rm": round(cost_rm(model, usage.get("input_tokens", 0), usage.get("cached_input_tokens", 0), usage.get("output_tokens", 0)), 5) if priced else None,
         "spent_rm": round(cost_rm(model, usage.get("live_input_tokens", 0), usage.get("live_cached_input_tokens", 0), usage.get("live_output_tokens", 0)), 5) if priced else None,
         "prompt_version": (plan.get("generation") or {}).get("prompt_version") or "",
-        "model": (plan.get("generation") or {}).get("ai_model") or "",
+        "model": model if judge else (plan.get("generation") or {}).get("ai_model") or "",
         "generator": (plan.get("generation") or {}).get("generator") or "",
     }
     for code in CHECKS:
@@ -509,11 +549,21 @@ def summarise(rows: list[dict[str, Any]]) -> dict[str, Any]:
     must_total = sum(row["must_rules"] for row in rows)
     must_not_total = sum(row["must_not_rules"] for row in rows)
     priced = all(row["cost_rm"] is not None for row in rows)
+    totals = {key: sum(row[key] for row in rows) for key in
+              ("goal_violations", "number_violations", "eligible_steps", "retained_steps", "embedding_tokens")}
     return {
         "plans": len(rows),
+        "split": rows[0]["split"],
+        **totals,
+        "regeneration_fallback_rate": _rate(totals["retained_steps"], totals["eligible_steps"]),
+        **{key: _rate(sum(row[key] for row in rows), len(rows)) for key in JUDGE_COLUMNS if key in rows[0]},
         "plans_ai": sum(1 for row in rows if row["generated_by"] == "ai_assisted"),
         "plans_template_only": sum(1 for row in rows if row["generated_by"] == "rule_based"),
-        "cases_all_rules_met": sum(1 for row in rows if not row["must_failed"] and not row["must_not_failed"]),
+        "cases_all_rules_met": sum(
+            1 for row in rows if not any(row[key] for key in (
+                "must_failed", "must_not_failed", "goal_violations", "number_violations", "limit_violations"
+            ))
+        ),
         "must_rules_met": f"{must_total - sum(row['must_failed'] for row in rows)}/{must_total}",
         "must_not_rules_met": f"{must_not_total - sum(row['must_not_failed'] for row in rows)}/{must_not_total}",
         "ai_items_checked": checked,
@@ -531,7 +581,11 @@ def summarise(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+JUDGE_COLUMNS = ("judge_specificity", "judge_accuracy", "judge_variety")
+PAIR_COLUMNS = ("split", "goal_violations", "number_violations", "eligible_steps", "retained_steps",
+                "regeneration_fallback_rate", "embedding_tokens", *JUDGE_COLUMNS)
 COLUMNS = [
+    *PAIR_COLUMNS, "number_details",
     "case", "generated_by", "items", "pillars", "must_failed", "must_failures", "must_not_failed", "must_not_failures",
     "items_checked", "rewritten", "template_replacements", "removed", "auto_fixed",
     "shap_drivers", "shap_drivers_with_action", "driver_coverage", "barrier_coverage", "pillar_coverage", "ai_share",
@@ -559,6 +613,7 @@ def write_csv(rows: list[dict[str, Any]], summary: dict[str, Any], out: Path) ->
                              **{f"fail_{code}": row["issue_counts"].get(code, 0) for code in codes}})
         writer.writerow({
             "case": "TOTAL",
+            **{key: summary.get(key) for key in PAIR_COLUMNS},
             "generated_by": f"{summary['plans_ai']} ai / {summary['plans_template_only']} templates",
             "items": sum(row["items"] for row in rows),
             "must_failed": sum(row["must_failed"] for row in rows),
@@ -585,10 +640,12 @@ def write_csv(rows: list[dict[str, Any]], summary: dict[str, Any], out: Path) ->
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--offline", action="store_true", help="Skip the AI: evaluate the rule-based templates only")
-    parser.add_argument("--cases", default="", help="Comma-separated case names (default: all)")
+    parser.add_argument("--split", choices=("dev", "held-out"), default="dev")
+    parser.add_argument("--cases", default="", help="Comma-separated case names within the chosen split")
+    parser.add_argument("--checkpoint", type=int, choices=(1, 7), help="Explicitly enable the paid generation and judge run")
     parser.add_argument("--cache-dir", type=Path, default=None, help="Cache AI responses and guideline searches here")
     parser.add_argument("--replay-only", action="store_true", help="Use cached responses only; stop on a cache miss ($0)")
-    parser.add_argument("--max-cost-rm", type=float, default=10.0, help="Stop when actual or projected spend passes this (RM)")
+    parser.add_argument("--max-cost-rm", type=float, default=2.5, help="Cumulative checkpoint budget in RM (maximum 2.50)")
     parser.add_argument("--generator", choices=("legacy", "slots"), default="legacy",
                         help="legacy: the AI writes the whole plan; slots: the planner decides every item, the AI writes the text")
     parser.add_argument("--model", default=None, help="Override OPENAI_ACTION_PLAN_MODEL for this run")
@@ -600,13 +657,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--offline and --replay-only cannot be combined")
     if args.replay_only and not args.cache_dir:
         parser.error("--replay-only needs --cache-dir")
-    if args.max_cost_rm <= 0:
-        parser.error("--max-cost-rm must be above 0")
+    if not 0 < args.max_cost_rm <= 2.5:
+        parser.error("--max-cost-rm must be above 0 and at most 2.50")
+    if args.checkpoint and (args.offline or args.replay_only or not args.cache_dir):
+        parser.error("a paid checkpoint requires --cache-dir and cannot be offline or replay-only")
+    if not args.checkpoint and not args.replay_only:
+        args.offline = True
+    if not args.offline:
+        if args.model and args.model != MODEL:
+            parser.error(f"checkpoint generation and judging are pinned to {MODEL}")
+        args.model = MODEL
     return args
 
 
-def select_cases(names: str) -> list[tuple[int, Case]]:
-    every = list(enumerate(cases(), start=1))
+def select_cases(names: str, split: str | None = None) -> list[tuple[int, Case]]:
+    every = [(i, case) for i, case in enumerate(cases(), start=1)
+             if split is None or (case.name in HELD_OUT) == (split == "held-out")]
     wanted = [name.strip() for name in names.split(",") if name.strip()]
     if not wanted:
         return every
@@ -647,8 +713,8 @@ def main(argv: list[str] | None = None) -> int:
     block_databases()
     model = action_plan_ai_service.action_plan_model()
     live = not args.offline and not args.replay_only
-    if args.replay_only and action_plan_ai_service.cache_dir() is None:
-        raise SystemExit("The response cache is off (ENV/APP_ENV is production?): replay is not possible.")
+    if not args.offline and action_plan_ai_service.cache_dir() is None:
+        raise SystemExit("The response cache must be enabled for live evaluation and replay.")
     print(f"Generator: {args.generator}", flush=True)
     if live:
         if model not in PRICES_USD_PER_MILLION:
@@ -660,13 +726,24 @@ def main(argv: list[str] | None = None) -> int:
         effort = f" (reasoning effort {action_plan_ai_service.reasoning_effort()})" if action_plan_ai_service.is_reasoning_model(model) else ""
         print(f"Live run: model={model}{effort}, spend cap RM {args.max_cost_rm:.2f}, cache={args.cache_dir or 'off'}", flush=True)
 
-    selected = select_cases(args.cases)
+    selected = select_cases(args.cases, args.split)
+    budget = Budget(ROOT / "scripts/output/checkpoint-spend.sqlite", args.checkpoint, args.max_cost_rm) if live else None
+    print(f"Split: {args.split}. Regeneration fallback proxy = retained / eligible steps.")
     rows: list[dict[str, Any]] = []
     spent = 0.0
     stopped = None
     for position, (index, case) in enumerate(selected, start=1):
         try:
-            row = asyncio.run(evaluate(case, index, model))
+            with budget.metered_client() if budget else nullcontext():
+                row = asyncio.run(evaluate(case, index, model, judge=not args.offline))
+            if budget:
+                row["embedding_tokens"] = budget.embedding_tokens
+                for key in ("cost_rm", "spent_rm"):
+                    row[key] += budget.embedding_tokens * EMBEDDING_PRICE * USD_TO_MYR / 1e6
+                budget.embedding_tokens = 0
+        except BudgetStop as error:
+            stopped = str(error)
+            break
         except action_plan_ai_service.AICacheMiss as error:
             stopped = f"cache miss in replay-only mode at case {case.name} ({error})"
             break
@@ -675,7 +752,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[{index:02d}] {case.name:44} {row['generated_by']:11} items={row['items']} "
               f"must={row['must_rules'] - row['must_failed']}/{row['must_rules']} "
               f"must_not={row['must_not_rules'] - row['must_not_failed']}/{row['must_not_rules']} "
-              f"usefulness={row['usefulness_pass_rate']} violations={row['limit_violations']} "
+              f"usefulness={row['usefulness_pass_rate']} limits={row['limit_violations']} "
+              f"goals={row['goal_violations']} numbers={row['number_violations']} "
               f"rm={row['spent_rm'] if row['spent_rm'] is not None else '-'}", flush=True)
         projected = spent / position * len(selected)
         if live and (spent > args.max_cost_rm or projected > args.max_cost_rm):
@@ -686,7 +764,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\nNo cases finished. {stopped or ''}".rstrip())
         return 1
     summary = summarise(rows)
-    out = args.out or ROOT / "scripts" / "output" / f"action_plan_eval_{datetime.now():%Y%m%d_%H%M%S}.csv"
+    out = args.out or ROOT / "scripts" / "output" / f"action_plan_eval_{args.generator}_{args.split}_{datetime.now():%Y%m%d_%H%M%S_%f}.csv"
     write_csv(rows, summary, out)
 
     print("\nSummary")
@@ -696,7 +774,7 @@ def main(argv: list[str] | None = None) -> int:
     if stopped:
         print(f"\nSTOPPED EARLY: {stopped}")
         return 2
-    return 0
+    return int(summary["cases_all_rules_met"] != len(rows))
 
 
 if __name__ == "__main__":

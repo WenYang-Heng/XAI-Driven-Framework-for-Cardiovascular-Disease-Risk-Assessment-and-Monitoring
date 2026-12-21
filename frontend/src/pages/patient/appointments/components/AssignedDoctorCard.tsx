@@ -3,6 +3,7 @@ import { Button } from "../../../../components/ui/Button";
 import { initials } from "../../../../components/scheduling/format";
 import type { Doctor } from "../../../../lib/appointments/appointmentsService";
 import { SURFACE } from "../../../../components/ui/surface";
+import { clinicAddress, clinicName, specialty } from "./doctorDetails";
 
 type AssignedDoctorCardProps = {
   doctor: Doctor;
@@ -25,9 +26,11 @@ export function AssignedDoctorCard({ doctor, onBook }: AssignedDoctorCardProps) 
           <h3 id="assigned-doctor-name" className="mt-0.5 truncate text-lg font-semibold text-slate-950">
             {doctor.full_name}
           </h3>
-          <span className="mt-1 inline-flex rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold text-cyan-800 ring-1 ring-cyan-200">
-            {doctor.specialty}
-          </span>
+          {specialty(doctor) ? (
+            <span className="mt-1 inline-flex rounded-full bg-white px-2.5 py-0.5 text-xs font-semibold text-cyan-800 ring-1 ring-cyan-200">
+              {specialty(doctor)}
+            </span>
+          ) : null}
         </div>
       </div>
 
@@ -36,13 +39,15 @@ export function AssignedDoctorCard({ doctor, onBook }: AssignedDoctorCardProps) 
           <div className="flex gap-3">
             <dt className="sr-only">Clinic</dt>
             <Building2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-            <dd className="font-medium text-slate-700">{doctor.clinic_name}</dd>
+            <dd className="font-medium text-slate-700">{clinicName(doctor)}</dd>
           </div>
-          <div className="flex gap-3">
-            <dt className="sr-only">Address</dt>
-            <MapPin aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
-            <dd className="text-slate-600">{doctor.clinic_address}</dd>
-          </div>
+          {clinicAddress(doctor) ? (
+            <div className="flex gap-3">
+              <dt className="sr-only">Address</dt>
+              <MapPin aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />
+              <dd className="text-slate-600">{clinicAddress(doctor)}</dd>
+            </div>
+          ) : null}
         </dl>
 
         {onBook ? (

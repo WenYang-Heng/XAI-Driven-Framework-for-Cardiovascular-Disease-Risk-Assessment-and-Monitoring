@@ -5,6 +5,7 @@ import { Notice } from "../../../components/ui/Notice";
 import { updateAppointment, type AppointmentUpdate, type ScheduleAppointment } from "../../../lib/appointments/appointmentsService";
 import { AppointmentDrawer } from "./components/AppointmentDrawer";
 import { DayView } from "./components/DayView";
+import { ScheduleSettingsPanel } from "./components/ScheduleSettingsPanel";
 import { ScheduleToolbar } from "./components/ScheduleToolbar";
 import { UpNextPanel } from "./components/UpNextPanel";
 import { WeekView } from "./components/WeekView";
@@ -33,6 +34,7 @@ function ScheduleWorkspace({ doctorUserId }: { doctorUserId: string }) {
   const [view, setView] = useState<ScheduleView>(initialView);
   const [anchor, setAnchor] = useState(() => new Date());
   const [selected, setSelected] = useState<ScheduleAppointment | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const days = visibleDays(view, anchor);
   const { data, error, loading, refresh } = useDoctorSchedule(doctorUserId, days);
   const now = useNow();
@@ -70,6 +72,7 @@ function ScheduleWorkspace({ doctorUserId }: { doctorUserId: string }) {
         onToday={() => setAnchor(new Date())}
         onPrevious={() => step(-1)}
         onNext={() => step(1)}
+        onOpenSettings={data ? () => setSettingsOpen(true) : undefined}
       />
 
       {error ? <Notice tone="danger">{error}</Notice> : null}
@@ -102,6 +105,15 @@ function ScheduleWorkspace({ doctorUserId }: { doctorUserId: string }) {
       <p className="text-xs text-muted">Times are shown in your device's time zone.</p>
 
       <AppointmentDrawer appointment={selected} onClose={() => setSelected(null)} onUpdate={update} />
+      {data ? (
+        <ScheduleSettingsPanel
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          doctorUserId={doctorUserId}
+          data={data}
+          onChanged={refresh}
+        />
+      ) : null}
     </section>
   );
 }

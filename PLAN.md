@@ -3,19 +3,19 @@
 Single running plan for the FYP. Read this at the start of every session ("continue with PLAN.md") and update it at the end.
 Percentages are rough estimates of remaining work, not measurements.
 
-Last updated: 2026-12-18 · Branch: `dev-wy` (includes the merge; pushed to `origin/dev-wy`)
+Last updated: 2026-12-21 · Branch: `dev-wy`
 
-## Overall progress: ~88%
+## Overall progress: ~89%
 
 | Stage | Status | Progress |
 |---|---|---|
 | 0. Merge `main` (Framingham clinician revamp) | Merged on `merge-main`, tests pass | 90% |
 | 1. Fix local environment | Done | 100% |
-| 2. Reminder notifications | In-app notifications done; email repeats fixed for local timezones; email processor not deployed | 80% |
+| 2. Reminder notifications | In-app notifications and scheduled Gmail emails verified live; email schedule paused by choice (re-enable before demos) | 95% |
 | 3. Lifestyle simulator on Framingham | Backend, tests and eval done; page UI superseded by 3b; CPG `VERIFY` items and report section outstanding | 96% |
 | 3b. Chatbot what-if (replaces the simulator page) | Phases 1–6 done (6: fine-tune + 100-people grid) | 100% |
-| 4. Appointments backend | Phases 1–3 coded: frontend on the real API (mock off by default), legacy demo reminders deleted; manual browser check and hours-editor UI pending | 90% |
-| 5. Action plan accuracy (clinician review) | Phases 1–3 coded and tested (UI not yet clicked through in a browser); phase 4 A1–A3, B3, C0–C6 done offline (slots generator behind `ACTION_PLAN_GENERATOR`, default legacy); live A4 + slots eval next | 88% |
+| 4. Appointments backend | Phases 1–3 done; booking flow and hours/time-off editor browser-checked on the live DB | 98% |
+| 5. Action plan accuracy (clinician review) | Offline generator baseline complete. One numerical conflict found. Legacy remains the default. Paid comparison and clinician workflow browser check pending. | 89% |
 | 6. Chatbot guideline corpus | Hybrid search + eval done; 6 PDFs missing | 85% |
 | 7. Viva preparation | Slides exist (untracked `.pptx`) | ? |
 
@@ -45,9 +45,12 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 - [x] FasterRisk install: already covered by `requirements-fasterrisk.txt` + `pip install --no-deps fasterrisk==0.1.10` (server-ml README). It cannot go in `requirements.txt` (pins old pandas/scikit-learn). Needed at runtime only when a `fasterrisk` model artifact is missing and gets retrained. server-ml 34 passed
 
 ### 2. Reminder notifications
-- [x] Reminder CRUD, email via Resend, `POST /api/reminders/process-due`
+- [x] Reminder CRUD, email sending, `POST /api/reminders/process-due`
 - [x] pg_cron functions (now in `015_patient_engagement.sql`) + Edge Function `process-reminders` (functions not yet in the live DB)
-- [ ] Deploy Edge Function (now with `schedule.ts`), set secrets (optional `REMINDER_DEFAULT_TIMEZONE`) and Vault values, run `schedule_reminder_email_processor`
+- [x] Gmail SMTP sending (2026-12-21): server-api `email_service.py` and the Edge Function (`email_config.ts`, `npm:nodemailer`) send over SMTP only (Resend removed 2026-12-21); server-api 937 passed, Edge Function tests 10 passed. Verified live: project Gmail account set up; local send works; Edge Function deployed (`--no-verify-jwt`, processor token) and sent a real due reminder via SMTP on port 465 (`notified_at` set, no error)
+- [x] Deploy Edge Function (now with `schedule.ts`) and set secrets (SMTP, processor token)
+- [x] Vault values + `schedule_reminder_email_processor('*/5 * * * *')` (job active); hands-off check passed 2026-12-21: reminder due 11:49 UTC sent by the cron job at 11:50:03, no error. **Schedule paused by choice (2026-12-21) to save Edge Function calls**: re-enable before a demo with `select public.schedule_reminder_email_processor('*/5 * * * *');` (reminders due while paused are sent in the first run)
+- [ ] Reminders page sends a demo email (`send-test-email` to `VITE_DEMO_REMINDER_EMAIL_TO`) 5 s after every new reminder, for any patient: gate it behind a demo setting
 - [x] In-app notifications while the app is open: toast card + optional browser notification when the tab is in the background (frontend only, `reminders/ReminderNotifier.tsx`); type check, lint, build and a due-logic script pass
 - [x] Browser check (test patient, live DB, Malaysia timezone): one-time and every-minute reminders show a card when due; background tab gets a browser notification; reload shows nothing twice; "View reminders" opens the page; no console errors. Test reminders deleted
 - [x] Email repeats follow the patient's timezone (server-api processor and Edge Function): `reminders.timezone` (migration `016_reminder_timezone.sql`, applied to the live DB), sent by the browser; emails show local time. 18 new server tests + 15 Edge Function cases pass; live check: Monday 07:00 MYT stays on Monday. Existing repeating reminders checked: none had drifted
@@ -92,9 +95,10 @@ Phases: 1 schema + slot engine, 2 server-api endpoints, 3 frontend switch-over.
 - [x] Auto-assignment to the first doctor accepting new patients, saved on first booking; default profile + hours created on a clinician's first use
 - [x] Reminders created/moved/deleted by server-api in the same transaction as book/reschedule/cancel and clinic status changes
 - [x] Editor endpoints: clinic details, hours + booking rules, preview of affected bookings, add/remove time off
-- [ ] Restore the hours & time-off editor UI (removed in `9f6f438`) as a panel on Schedule, plus a Clinic details section
+- [x] Hours & time-off editor restored (2026-12-21) as an "Hours & time off" side panel on Schedule with Hours / Time off / Clinic tabs: weekly hours + booking rules (conflict preview before saving), time off and extra clinics (conflict preview for time off), clinic details and "accepting new patients" (time zone shown, not editable); drafts kept across tabs, discard prompt on close. Type check, lint, build pass; Playwright on the live DB 12/12 at 1440 px + 375 px layout (conflicts, discard guard, time off removes/restores patient slots, clinic name reaches the patient, Sunday hours add slots); doctor restored exactly afterwards
 - [x] `appointmentsService.ts` calls all 13 endpoints (token from `sessionHeaders()`, `{code}` errors → `AppointmentError`, 401 → `UNAUTHENTICATED`); schedule page loads one bundle; `listMyPatients`/`resetDemoData` removed; mock mode only with `VITE_USE_MOCK_APPOINTMENTS=true`. Frontend no longer creates/moves/deletes appointment reminders. Type check, lint, build pass
-- [ ] Manual end-to-end browser check (cold start, cross-browser booking, reschedule dropping a reminder, clinic cancel, mock fallback)
+- [x] Browser check on the live DB (2026-12-21, Playwright, test patient + test clinician, 15/15): book with email → 2 linked reminders (1 day/1 hour, email on, patient timezone); reschedule → new booking, reminders moved with the same lead times, old slot shown as "Rescheduled"; clinic cancel from Schedule → cancelled, reminders deleted, patient history shows "Cancelled by clinic"; two windows on one slot → second gets 409 SLOT_TAKEN with "That time was just taken" and the slot disappears; patient cancel → reminders deleted. No console errors except the expected 409. Left in the live DB: 3 cancelled test bookings (28, 29, 30 Dec); the existing Fri 25 Dec booking untouched
+- [ ] Not covered: cancel inside 24 h (`CANCEL_TOO_LATE`), mock fallback, 375 px layout, appointment reminder email actually arriving (same path as the verified reminder emails)
 - [x] Counted live reminders linked to demo appointments: 4 (2 users), all dated Nov 2026 (past), email off
 - [x] Deleted them from the live DB (2026-12-12, approved; exactly the 4 previewed, 0 left)
 - [x] Endpoint tests: `test_appointments_api.py`, 48 in memory; same file passes against Postgres (PGlite) via `APPOINTMENTS_TEST_DATABASE_URL`, incl. a race caught by the constraint. server-api 487 passed, 2 skipped
@@ -124,8 +128,26 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
   - [x] C4 wiring: `ACTION_PLAN_GENERATOR=legacy|slots` (default legacy); slots = plan → write → check (rewrites and replacements keep goal, barriers, merged drivers) → normalise → save; swap on slots plans keeps the structure; metadata `generator`, `slots` (structure only), `ai_usage`; barriers placed most-constrained first
   - [x] C5 "Also helps with" line on the patient card and the clinician review card
   - [x] C6 tests: fake-client slots tests; action plan, care directive, clinician review and fallback tests run for both generators (6 legacy-AI stub tests legacy only); eval `--generator slots`
-  - [ ] Live runs (user): A4 legacy baseline, then `--generator slots` on the same cases; switch the default to slots only if it passes
+  - [ ] Follow the approved evaluation checkpoints and rollout criteria below for any live run.
+  - [ ] Commit 2 (numerical contract): coded, **stashed** (`stash@{0}` on `dev-wy`, "Commit 2 WIP…"); flag-on tests missing (see Known issues)
   - [x] `gpt-5-mini` usable for comparison: priced in the eval (USD 0.25 / 0.025 / 2.00 per 1M, checked 2026-12-18), sends a reasoning effort instead of a temperature (`OPENAI_ACTION_PLAN_REASONING_EFFORT`, default `minimal`; eval flag `--reasoning-effort`), reasoning tokens counted (already inside output tokens). Default model unchanged; `gpt-4.1-mini` requests byte-identical
+
+#### Approved generator commit stack
+
+**Scope.** Generator only. Keep the committed `dev-wy` history through `cda8ad7` and the separate pre-draft changes in `2dc763c`. Fetched `origin/main` at `1909479` lacks this Python generator. Require zero frontend diff against `2dc763c` throughout the stack. The current work covers commits 0 and 1.
+
+0. **Preserve the starting point (done).** Local snapshot `draft/codex-wip` at `2ae2104` contains 27 files and excludes both presentations. The UI and food edits were preserved separately. Keep the experimental generator and card layout on the snapshot branch.
+1. **Freeze the evaluation before changing behavior (offline complete).** Split 31 synthetic cases by stable name. Tune only on the 20 development cases. All cases had been exercised before this split. Check ordered goals after reload, including locked wording, and separate typed `patient_metrics`, `locked_goal_targets` and vetted rule quantities. Compare both plans against the case and safety rules. Retained eligible steps are a proxy for regeneration fallback until Commit 6 supplies actual counts. With no eligible steps the rate is N/A.
+2. **Enforce the numerical contract before tuning.** Reuse the tested validators in the opt-in production path for generation, retries, swaps and regeneration. Reject unknown or mismatched figures before saving. Preserve authoritative slot targets and verify proposed text cannot silently change amount, frequency or units. Keep doctor-authored items under existing safety rules. Introduce `ACTION_PLAN_V2_ENABLED` default off, separate from the existing generator selector.
+3. **Ground actions and barrier tips.** Align titles, reasons, measures and first steps with exact readings or categories, history, diet, schedule and restrictions. Filter existing Malaysian swaps by purpose before limiting results. Select required actions and clinician locks before optional variety. Reuse existing pillars, barrier rules and final safety checks.
+4. **Improve specificity and detect paraphrases.** Version the slots prompt. Compare canonical (activity, timing, food) tuples built from normalized synonyms and meaningful tokens. Do not collapse unrelated actions with empty keys or distinct BP monitoring and diet actions. Compare swaps to their original. Test paraphrased duplicates and similar but distinct steps. Keep generic phrases as scoring signals, preserve retry limits and leave failed swaps untouched.
+5. **Preserve goals on New plan.** Use the deterministic eligibility contract below before invoking either generator. Reuse valid saved items in order, preserving factor, pillar, exact target, count, days, merged factors and locked wording. Rebuild metadata against new IDs and preserve the new-plan review lifecycle. Verify after reload with legacy, slots and template fixtures.
+6. **Vary only first steps.** For eligible regeneration send machine-written goals and relevant constraints in at most one AI request, with temporary slot IDs. No identifiers, doctor text, retrieval, embeddings, SDK retries or full regeneration. Skip fixed medicine, safety, time-critical and locked actions. Validate each `slot_id` and `next_step` independently. Keep the original safe step on missing, duplicate, unsafe or incompatible suggestions or outage. Record fallback counts and actual usage. Keep replay cache misses visible.
+7. **Evaluate and decide rollout.** Compare matched baseline and candidate results separately for development and held-out cases, including paired regeneration, AI-only usefulness, AI share, duplicate rate, missing slots, rewrites, fallback, cost and judge results. Require all case rules, zero limit, grounding or goal failures, and the [existing live targets](docs/action-plan-ai-generation.md#success-criteria-eval-set). No default switch without review. Roll back by disabling the flag.
+
+**Eligibility contract.** Only an explicit regeneration with the flag on can reuse goals. Compare the latest plan for the same authenticated user and assessment with a versioned canonical JSON key over assessment ID and card version, validated preferences (sorted unique diets and barriers, stable screening flags), effective safety limits, doctor directive revision and applicable rules version. Use sorted object keys and preserve ordered goal lists. Require valid saved goals and current safety compatibility. Missing metadata, changed inputs or unsafe structure take the normal planning path with clinician carry-over. Plain reads never call AI.
+
+**Budget and evidence.** Paid generation and judging are confined to commits 1 and 7. Run offline first. Reserve live evaluation for a separate run. Share RM 5 across both checkpoints including retries, retrieval and judge calls. Reserve half for the final comparison, bound each request before sending, and use cache replay for debugging. Pin the judge model, prompt and scoring scale across checkpoints. Keep anonymous synthetic results separate from clinical validation. Reuse Pydantic boundaries and existing goal helpers. No schema migration, UI changes, fine-tuning or best-of-N.
 
 ### 6. Chatbot guideline corpus
 - [x] Hybrid BM25 + dense retrieval, citations, app-help knowledge, streaming UI
@@ -143,7 +165,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - Patient profiles use role `GENERAL_USER` (shared migration 004); `storage.py` no longer writes `PATIENT`. The 3 live `PATIENT` profiles were renamed.
 - In-app reminder notifications run in the browser, not the server: due times are worked out from the list the dashboard already loads (no polling; one reload when the patient returns to the tab) and each occurrence shows once (shown keys in `localStorage`, shared across tabs) if it fell due in the last 10 minutes. Independent of email; `notification_channel = 'none'` turns both off. Browser notifications need a click on "Turn on" (Reminders page) and show only when the tab is in the background.
 - Reminders store the browser's IANA timezone. Daily/weekly/weekday/day-interval repeats are worked out on that local clock; minute/hour intervals as elapsed time. Rows without a timezone use `REMINDER_DEFAULT_TIMEZONE` (default `Asia/Kuala_Lumpur`). Same rules in `storage.py`, the Edge Function's `schedule.ts` and the frontend's `reminderDisplay.ts`.
-- Email processor runs every 5 minutes (emails up to ~5 min late; `'* * * * *'` is an option, still within the free plan). Missed occurrences are skipped, never sent late.
+- Reminder email timing (2026-12-21): the processor only sends reminders already due (`reminder_time <= now`), so an email is never early; the pg_cron interval sets how late it can be. Every 5 min: up to 5 min late (~2.5 min average), ~8,600 Edge Function calls/month (~2% of the free plan's 500,000). Every minute (`'* * * * *'`): up to 1 min late, ~43,000 calls/month (~9%). Appointment reminders are already early (1 day / 1 hour before), so 5 min is fine; switch to every minute if punctuality matters. Alternative (not built): send anything due within the next interval, so emails arrive up to 5 min early but never late. Gmail allows ~500 emails/day. For repeating reminders, missed occurrences are skipped, never sent late; one-time reminders due while the schedule is paused are sent in the next run. Schedule currently paused by choice; re-enable with `select public.schedule_reminder_email_processor('*/5 * * * *');`, stop with `select public.unschedule_reminder_email_processor();`. The free plan pauses an inactive project after about a week, which also stops the schedule.
 - Phone reminders: Telegram bot preferred (free); SMS (local gateway ~RM 0.10–0.13, Twilio ~USD 0.26–0.34) and WhatsApp (~RM 0.056 utility message, needs Meta approval) considered. Not started.
 - Appointments: a patient without a doctor is auto-assigned to the first doctor accepting new patients when they first book (changed from "patient picks" on 2026-12-12); the assignment is permanent (admin deletes the row to move them). API errors return `{code, message}` with the codes in `errors.ts` (SLOT_TAKEN 409, CANCEL_TOO_LATE 400, NOT_FOUND 404, NOT_ALLOWED 403, INVALID_INPUT 422); response fields follow `types.ts`, DB columns follow 017. Doctors use `main`'s clinician patient list (no separate My Patients page). Appointment reminders are managed by server-api. Weekdays 0 = Sunday as in the frontend. Doctor accounts with appointment history cannot be deleted (`on delete restrict`).
 - Appointments frontend: real API by default; demo mode creates no reminders (avoids orphan reminders). The doctor schedule may span 400 days (it always includes today), patient slot queries 120. New patients currently go to `test.clinician@cardioxai.test` (only doctor profile, accepting).
@@ -153,7 +175,10 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - Branch migrations squashed into one file after `main`'s; `main`'s migrations left untouched because teammates may have applied them. Deliberate exception to "don't edit applied migrations".
 
 ## Known issues and blockers
-- Offline eval (31 cases, 5 scored by the 8-rule card): legacy and slots give identical results (without the AI both use the same templates): 31/31 cases meet every rule, personal value 100%, word limits 88%, driver coverage 80%. The slots gains (merged drivers, barrier techniques) only show with the AI; the planner alone covers 84/87 drivers.
+- Commit 2 stash (`ACTION_PLAN_V2_ENABLED`, default off): checker moved to `app/services/action_plan_grounding.py` and applied to generation, review/rewrites, swaps and the final plan; slots keep the planned target; BP template says 2 readings (fixes the held-out conflict). Flag off: server-api 931 passed, 8 skipped. Flag on: offline eval 20/20 dev and 11/11 held-out, 0 number violations, both writers (templates only, so AI text is not exercised); tests 924 passed, 7 failed, apparently because stub AI items carry numbers their templates lack (one traced). Still to do: grounded stubs, flag-on variants of those 7, tests for header rejection, swap refusal without a saved goal, slots target kept, 2-readings template. Open question: the final-plan check fails generation instead of falling back to templates.
+- `pytest` with no path fails on an unreadable leftover `server-api/scripts/output/qa-1a33d5e…` folder; run `pytest tests` or delete the folder.
+- Commit 1 offline baseline for both legacy and slots (shared templates). Development passed 20/20, retained 88/88 eligible steps, covered 86.2% of eligible drivers and exceeded the length limit on 33/116 items. Held-out passed 10/11, retained 52/52 steps, covered 72.7% and exceeded the length limit on 12/63 items. No structural goal changes or safety limit failures.
+- Held-out `card_diabetes_and_diagnosed_hypertension` triggered the numerical check on both generations (goal: two home readings; first step: one this week). Fixed behind the flag in the Commit 2 stash; with the flag off the evaluation still exits 1.
 - Planner: with start small (3 items) and many drivers, the only habits slot is the high-risk check-up, which takes no merges, so smoking/alcohol can stay uncovered (4/6 in `many_drivers_start_small`). In `medicine_yes` the required smoking habit loses its slot to the medicine item (existing compose behaviour); the planner merges smoking into the BP habit instead.
 - Stage 5 phase 3 UI not yet clicked through in a browser (server-api was not running this session).
 - "Cleared on" in standing instructions shows the directive's `updated_at` (last save), not a separate clearance date; no column for it.
@@ -171,11 +196,12 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 
 ## Next actions
 0. Stage 3b phase 6: user review in the browser; find the 2 console 404s in the QA run (probably profile/doctor lookups). Typed follow-ups still build on the card's original levers (only "Ask AI how to reach this" sends the tuned ones).
-1. Stage 5: run the A4 baseline (`python -m scripts.eval_action_plans --cache-dir eval_cache` from server-api; set an OpenAI usage limit first), then the same with `--generator slots`; compare and decide the default; optionally the same cases with `--model gpt-5-mini` to compare cost and quality; user review of phase 3 and its browser check (see checklist).
-2. Stage 4: manual browser check of the real appointments flow; restore the hours & time-off editor UI.
+1. Preserve the Commit 1 baseline for a separate paid run before comparing with Commit 7. Recheck model availability, prices and exchange rate first. The synthetic judge is pinned to `gpt-4.1-mini-2025-04-14` with a 0–2 rubric. Keep the local budget ledger in `server-api/scripts/output/checkpoint-spend.sqlite` across runs. Each checkpoint allows up to RM 2.50 in estimated charges.
+   Commit 2: `git stash pop` on `dev-wy`, add the flag-on tests listed under Known issues, decide the final-check failure behaviour, then commit. Not urgent while the flag is off; required before Commit 7 or turning the flag on. Keep the clinician workflow browser check separate.
+2. Stage 4 (optional): cancel inside 24 h (`CANCEL_TOO_LATE`) check.
 3. Browser-check the Login Enter-key fix.
 4. Click through the UI: chatbot, and generate an action plan for the test patient (needs an assessment first; also checks the token auth change).
-5. Stage 2: deploy the reminder email processor.
+5. Stage 2: gate the Reminders page demo email behind a demo setting.
 6. Telegram reminders ("Connect Telegram" link, webhook Edge Function, `telegram` channel), if wanted.
 7. Stage 3 close-out: verify the CPG figures; write the report section.
 8. Stage 3/3b report section (patient vs clinician card boundary, chat what-if, FR-06 evidence in `docs/chatbot-what-if.md`); update the viva prep doc, which still describes the simulator page.
@@ -213,3 +239,9 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-13 (later): Stage 3b phase 5: what-if parser eval (98.0% exact, 0 wrong numbers), reply guard, retrieval eval unchanged, browser QA 33/33; FR-06 table moved to canonical SRS numbering. Stage 3b complete.
 - 2026-12-13 (later): Stage 3b phase 6 coded: live fine-tune on the latest what-if card and the 10×10 icon array (frontend only); type check, lint, build pass; Playwright 34/36 (2 console 404s left to check); committed.
 - 2026-12-18: Compared gpt-5-mini vs gpt-4.1-mini prices (cheaper input, dearer output, plus hidden reasoning tokens). Added gpt-5-mini support to the action-plan AI calls and the eval script (reasoning effort, reasoning-token count); server-api 922 passed; offline eval run checked. No paid API calls.
+- 2026-12-21 — Three reviewers examined the generator stack. Two rechecked the single-request design. Incorporated the five approved revisions and preserved pre-draft changes before starting the evaluation.
+- 2026-12-21 — Commit 1 offline evaluation complete. API suite 931 passed and 8 skipped. Frontend TypeScript passed. No live AI calls. The numerical checker covers known English units and phrases. It cannot establish clinical accuracy.
+- 2026-12-21 (later): Reviewed the Commit 2 work in progress. Flag off: 931 passed. Flag on: offline eval clean on both splits, 7 tests fail with stub numbers. Stashed (`stash@{0}`) to switch tasks; no commits.
+- 2026-12-21 (later): Reminder emails switched to Gmail SMTP (project account, app password) in server-api and the Edge Function; Resend removed. Edge Function deployed and sent a real due reminder from Supabase on port 465. Scheduled via Vault + pg_cron every 5 minutes; hands-off check sent a due reminder within a minute.
+- 2026-12-21 (later): Appointment booking flow browser-checked on the live DB with Playwright (15/15: book, reminders, reschedule, clinic cancel, slot conflict, patient cancel). No app code changed.
+- 2026-12-21 (later): Restored the doctor's hours & time-off editor as a Schedule side panel (with clinic details); browser-checked on the live DB, doctor settings restored afterwards.

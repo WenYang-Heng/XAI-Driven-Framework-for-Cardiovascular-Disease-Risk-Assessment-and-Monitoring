@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Clock } from "lucide-react";
 import { rangeLabel, type ScheduleView } from "../timeGrid";
 import { MiniMonth } from "./MiniMonth";
 
@@ -11,6 +11,8 @@ type ScheduleToolbarProps = {
   onToday: () => void;
   onPrevious: () => void;
   onNext: () => void;
+  /** Opens the hours, time off and clinic details panel; hidden until the schedule has loaded. */
+  onOpenSettings?: () => void;
 };
 
 const VIEW_OPTIONS: { value: ScheduleView; label: string }[] = [
@@ -29,6 +31,7 @@ export function ScheduleToolbar({
   onToday,
   onPrevious,
   onNext,
+  onOpenSettings,
 }: ScheduleToolbarProps) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
@@ -91,6 +94,16 @@ export function ScheduleToolbar({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
+        {onOpenSettings ? (
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="flex min-h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 hover:text-slate-950 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100"
+          >
+            <Clock aria-hidden="true" className="h-4 w-4" />
+            Hours &amp; time off
+          </button>
+        ) : null}
         <div role="group" aria-label="Calendar view" className="flex rounded-xl border border-slate-200 bg-white p-0.5">
           {VIEW_OPTIONS.map(({ value, label: optionLabel }) => (
             <button

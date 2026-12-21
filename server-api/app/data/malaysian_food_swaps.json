@@ -3,7 +3,7 @@
   "reviewed": false,
   "review_note": "Drafted by the assistant. Check each entry (dish names, halal/vegetarian tags, wording) before relying on it.",
   "swaps": [
-    {"instead_of": "Nasi lemak with fried chicken", "try": "Nasi lemak with boiled egg, less sambal", "why_tag": "less saturated fat", "tags": ["halal", "high_sat_fat", "high_sodium"], "pillar": "diet", "reviewed": false},
+    {"instead_of": "Nasi lemak for breakfast most days", "try": "Oats or wholemeal bread with egg, keeping nasi lemak as an occasional treat", "why_tag": "less saturated fat", "tags": ["halal", "high_sat_fat", "high_sodium"], "pillar": "diet", "reviewed": false},
     {"instead_of": "Roti canai", "try": "Chapati or thosai with dhal", "why_tag": "less saturated fat", "tags": ["halal", "vegetarian", "high_sat_fat"], "pillar": "diet", "reviewed": false},
     {"instead_of": "Roti planta (with margarine)", "try": "Roti kosong or thosai", "why_tag": "less saturated fat", "tags": ["halal", "vegetarian", "high_sat_fat"], "pillar": "diet", "reviewed": false},
     {"instead_of": "Teh tarik", "try": "Teh kurang manis or teh-o kosong", "why_tag": "less sugar", "tags": ["halal", "vegetarian", "high_sugar"], "pillar": "diet", "reviewed": false},

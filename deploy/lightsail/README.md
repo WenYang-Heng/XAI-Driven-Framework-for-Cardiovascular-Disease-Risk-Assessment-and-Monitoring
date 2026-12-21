@@ -71,7 +71,7 @@ For the [direct PostgreSQL endpoint](https://supabase.com/docs/guides/database/c
 
 For an API database role with no direct access to `auth.users`, set `CARDIOXAI_CLINICIAN_DIRECTORY=limited` in `api.env` after providing the private `cardioxai_backend.clinician_directory` view. It should expose only `id` and `created_at` for accounts whose administrator-assigned role is `DOMAIN_EXPERT`. Keep this schema outside the Data API and restrict access to the server role. The [disposable database setup](../../.github/scripts/prepare_postgres.py) shows the view definition.
 
-Optional OpenAI and Resend credentials are also server-only. Leave them unset for a low-cost demo using fallback responses and in-app reminders. No email scheduler is deployed.
+Optional OpenAI and SMTP credentials are also server-only. Leave them unset for a low-cost demo using fallback responses and in-app reminders. No email scheduler is deployed.
 
 ## Update, troubleshoot and clean up
 
