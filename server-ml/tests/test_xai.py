@@ -68,6 +68,7 @@ def test_parallel_explanations_belong_to_each_patient(name):
     for i, result in enumerate(results):
         expected = reference[i % 2]
         assert result.risk_score == expected.risk_score
+        assert result.xai.shap == expected.xai.shap
         assert result.xai.lime == expected.xai.lime
         for method in (result.xai.shap, result.xai.lime):
             assert [item.feature for item in method.contributions] == risk.FEATURE_COLUMNS
@@ -76,6 +77,37 @@ def test_parallel_explanations_belong_to_each_patient(name):
         assert shap.final_value == result.risk_score
         total = shap.base_value + sum(item.value for item in shap.contributions)
         assert total == pytest.approx(expected.risk_score, abs=0.00007)
+
+
+@pytest.mark.parametrize("fail", [True, False])
+def test_kernel_sampling_restores_numpy_state(fail):
+    def sample(inputs, **kwargs):
+        draws = np.random.permutation(inputs.shape[1])
+        if fail:
+            raise RuntimeError("Sampling failed")
+        return draws
+
+    explainer = SimpleNamespace(shap_values=sample)
+    inputs = np.zeros((1, len(risk.FEATURE_COLUMNS)))
+    previous = np.random.get_state()
+    if fail:
+        with pytest.raises(RuntimeError, match="Sampling failed"):
+            risk._kernel_shap_values(explainer, inputs)
+    else:
+        first = risk._kernel_shap_values(explainer, inputs)
+        np.testing.assert_array_equal(first, risk._kernel_shap_values(explainer, inputs))
+    np.testing.assert_equal(previous, np.random.get_state())
+
+
+def test_recomputed_kernel_chart_has_repeatable_ranking_and_weights(monkeypatch):
+    sample = pd.DataFrame([LOW, HIGH], columns=risk.FEATURE_COLUMNS)
+    monkeypatch.setattr(risk, "_global_shap_sample", lambda _: sample)
+    first = risk.compute_global_shap("logistic_regression")
+    second = risk.compute_global_shap("logistic_regression")
+    assert first.generation_status == second.generation_status == "completed"
+    assert first.samples_explained == 2
+    assert len(first.feature_importance) == len(risk.FEATURE_COLUMNS)
+    assert first.feature_importance == second.feature_importance
 
 
 @pytest.mark.parametrize("failure", ["library", "wrong_total", "wrong_shape", "nonfinite"])

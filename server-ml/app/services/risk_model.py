@@ -80,9 +80,10 @@ HIGH_RISK_THRESHOLD = 0.20
 TRAINING_AGE_RANGE = (32, 70)
 
 BACKGROUND_SAMPLE_SIZE = 100
-# "auto" = 2 * n_features + 2048 coalitions. Far fewer (e.g. 80) leaves some features at exactly 0
-# and makes values change between runs; "auto" costs ~0.1 s per patient for these models.
+# "auto" considers up to 2 * n_features + 2048 coalitions. A smaller sample
+# previously obscured several of the weaker contributions in these models.
 LOCAL_SHAP_NSAMPLES = "auto"
+_KERNEL_SAMPLING_LOCK = Lock()
 # Keep the direction comparison consistent with the clinician table.
 MIN_DIRECTION_MAGNITUDE = 0.005
 MODEL_ARTIFACT_DIR = Path(__file__).resolve().parents[2] / "data" / "models"
@@ -344,7 +345,11 @@ def compute_global_shap(model_name: ModelName) -> GlobalShapResponse:
         sample = _global_shap_sample(X)
         explainer, shap_input, explainer_type = _global_shap_explainer_and_input(model_name, model, sample)
         if explainer_type == "KernelExplainer":
-            raw_values = explainer.shap_values(shap_input, nsamples=LOCAL_SHAP_NSAMPLES, l1_reg=False)
+            # Release the sampler between examples so a chart cannot monopolize predictions.
+            raw_values = np.concatenate([
+                _kernel_shap_values(explainer, row[None, :], seed=42 + index)
+                for index, row in enumerate(shap_input)
+            ])
         else:
             raw_values = explainer.shap_values(shap_input)
         shap_values = _class_one_matrix(raw_values)
@@ -633,10 +638,7 @@ def _build_shap_explanation(
         raw_values = explainer.shap_values(_tree_model_input(model_name, model, input_frame))
     else:
         explainer = _kernel_shap_explainer(model)
-        # Disable feature selection so SHAP retains small contributions.
-        raw_values = explainer.shap_values(
-            input_frame.to_numpy(dtype=float), nsamples=LOCAL_SHAP_NSAMPLES, l1_reg=False, silent=True
-        )
+        raw_values = _kernel_shap_values(explainer, input_frame.to_numpy(dtype=float))
 
     values = _class_one_matrix(raw_values)
     base_value = _class_one_base_value(explainer.expected_value)
@@ -649,6 +651,18 @@ def _build_shap_explanation(
         final_value=risk_score,
         contributions=_contributions_from_values(values[0]),
     )
+
+
+def _kernel_shap_values(explainer: Any, inputs: np.ndarray, *, seed: int = 42) -> np.ndarray:
+    # SHAP 0.46 samples coalitions with np.random.choice and permutation.
+    # It has no per-explainer generator. Protect that state across all models.
+    with _KERNEL_SAMPLING_LOCK:
+        previous = np.random.get_state()
+        try:
+            np.random.seed(seed)
+            return explainer.shap_values(inputs, nsamples=LOCAL_SHAP_NSAMPLES, l1_reg=False, silent=True)
+        finally:
+            np.random.set_state(previous)
 
 
 def _kernel_shap_explainer(model: Any) -> Any:
