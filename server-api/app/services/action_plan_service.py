@@ -16,7 +16,9 @@ from app.services import (
     action_plan_grounding as grounding,
     action_plan_planner,
     action_plan_quality,
+    action_plan_reuse,
     action_plan_usefulness,
+    score_card,
     storage,
 )
 from app.services.action_plan_constraints import PlanConstraints, build_constraints, rules
@@ -53,6 +55,13 @@ class ActionPlanForbidden(ValueError):
 
 def get_action_plan_for_assessment(assessment_id: str, user_id: str) -> dict[str, Any] | None:
     plan = storage.get_action_plan_for_assessment(assessment_id, user_id)
+    for _ in range(3):
+        metadata = (plan or {}).get("generation_metadata")
+        if not (isinstance(metadata, dict) and metadata.get("v2_complete") is False):
+            break
+        # A V2 plan whose save never finished (§4.6): remove it and fall back to the previous complete plan.
+        storage._delete_action_plan(plan["action_plan_id"])
+        plan = storage.get_action_plan_for_assessment(assessment_id, user_id)
     return _decorate(plan) if plan else None
 
 
@@ -99,8 +108,22 @@ async def generate_action_plan(
         "care_directive": action_plan_directives.snapshot(directive_row),
     }
 
+    if grounding.v2_enabled():
+        # What decides this plan; an explicit regeneration with the same key keeps the saved goals (Commit 5).
+        metadata["plan_key"] = action_plan_reuse.plan_key(
+            assessment, preferences, constraints, metadata["care_directive"], score_card.card_version_of(assessment)
+        )
+        metadata["plan_key_version"] = action_plan_reuse.KEY_VERSION
+        metadata["based_on"] = {"plan": previous.get("action_plan_id") if previous else None,
+                                "directive_updated_at": (directive_row or {}).get("updated_at")}
+
     if grounding.v2_enabled() and same_encounter_bp(assessment_input):
         return await _save_urgent_review(user_id, assessment, assessment_input, preferences, constraints, metadata)
+
+    if grounding.v2_enabled() and regenerate:
+        reused = _reuse_saved_goals(previous, metadata, assessment, assessment_input, preferences, constraints)
+        if reused is not None:
+            return await _save_plan(user_id, assessment, assessment_input, preferences, constraints, *reused)
 
     with action_plan_ai_service.track_usage() as ai_usage:
         try:
@@ -170,6 +193,10 @@ async def _save_plan(
         normalised_plan["items"], assessment, assessment_input, preferences, constraints.model_dump()
     )
     extras = [_pop_extras(item, _session_cap(item, preferences, constraints)) for item in normalised_plan["items"]]
+    v2 = grounding.v2_enabled()
+    if v2:
+        _check_not_stale(assessment.get("assessment_id"), user_id, metadata)
+        metadata["v2_complete"] = False  # until the items' metadata is written and the reload matches (§4.6)
 
     saved = await storage.save_action_plan(
         user_id=user_id,
@@ -182,13 +209,87 @@ async def _save_plan(
 
     # Per-item extras are keyed by item id (not position) so swapping or removing an item keeps them right.
     metadata["item_meta"] = {item["action_item_id"]: extra for item, extra in zip(saved["items"], extras)}
-    storage.update_action_plan_metadata(saved["action_plan_id"], metadata)
+    if not v2:
+        storage.update_action_plan_metadata(saved["action_plan_id"], metadata)
+    else:
+        try:
+            # An explicit order (reads never depend on timestamps), then verify the stored plan before it counts.
+            metadata["item_order"] = [item["action_item_id"] for item in saved["items"]]
+            storage.update_action_plan_metadata(saved["action_plan_id"], metadata)
+            intended = [action_plan_reuse.goal_signature({**item, **extra, "locked": bool(item.get("locked"))})
+                        for item, extra in zip(saved["items"], extras)]
+            reloaded = storage.get_action_plan(saved["action_plan_id"], user_id)
+            if not reloaded or [action_plan_reuse.goal_signature(item) for item in _decorate(reloaded, with_review=False)["items"]] != intended:
+                raise PlanUnbuildable("the stored plan does not match the plan that was built")
+            metadata["v2_complete"] = True
+            storage.update_action_plan_metadata(saved["action_plan_id"], metadata)
+        except Exception:
+            storage._delete_action_plan(saved["action_plan_id"])  # never leave a half-saved plan as the latest
+            raise
     review_flags = constraints.doctor.review_flags if constraints.doctor else []
     if review_flags:
         # An acute safety rule overrode the doctor's instructions: back into the doctor's review queue.
         storage.request_plan_review(saved["action_plan_id"], review_flags)
         saved = {**saved, "review_requested_at": saved.get("review_requested_at") or storage._now(), "review_flags": review_flags}
     return _decorate({**saved, "generation_metadata": metadata})
+
+
+def _reuse_saved_goals(
+    previous: dict[str, Any] | None,
+    metadata: dict[str, Any],
+    assessment: dict[str, Any],
+    assessment_input: dict[str, Any],
+    preferences: dict[str, Any] | None,
+    constraints: PlanConstraints,
+) -> tuple[dict[str, Any], str, str | None, dict[str, Any]] | None:
+    """V2 New plan with unchanged inputs: the latest plan's actions in saved order, no AI call (design §4.5).
+    Returns (plan payload, generated_by, ai_model, metadata), or None to plan normally (reason in metadata)."""
+    items, reason = action_plan_reuse.reusable_items(
+        previous, metadata["plan_key"], lambda item: _session_cap(item, preferences, constraints),
+        {tactic.barrier for tactic in constraints.barriers},
+    )
+    if items is not None:
+        reason = _reuse_safety_problem(items, assessment, assessment_input, preferences, constraints) or reason
+    metadata["reuse"] = {"reused": reason == "reused", "reason": reason, "from_plan": (previous or {}).get("action_plan_id")}
+    if reason != "reused":
+        return None
+    previous_meta = previous["generation_metadata"]
+    for key in ("generator", "prompt_version", "ai_model", "temperature", "reasoning_effort", "slots"):
+        if key in previous_meta:
+            metadata[key] = previous_meta[key]
+    with action_plan_ai_service.track_usage() as ai_usage:
+        pass  # no AI call on reuse: the counts stay zero
+    metadata.update(
+        fallback_used=False,
+        quality={"checked": True, "method": "reused_goals", "auto_fixed": 0, "replaced": []},
+        ai_usage=ai_usage.as_dict(),
+        action_plan_v2=True,
+        allocation=action_plan_allocation.allocation_audit(items, _plan_drivers(assessment, assessment_input, constraints)),
+        evidence={"version": action_plan_evidence.evidence()["version"],
+                  "items": [action_plan_evidence.claim_ids(item.get("guideline_sources")) for item in items]},
+    )
+    plan = {key: previous[key] for key in ("title", "summary")}
+    plan.update(items=items, disclaimer=action_plan_fallback_service.DISCLAIMER)
+    return plan, previous.get("generated_by") or "rule_based", previous.get("ai_model"), metadata
+
+
+def _reuse_safety_problem(
+    items: list[dict[str, Any]], assessment: dict[str, Any], assessment_input: dict[str, Any],
+    preferences: dict[str, Any] | None, constraints: PlanConstraints,
+) -> str | None:
+    """Why saved actions can't be reused under the current limits, or None: a limit or number check fails, or a
+    required duty is no longer on any card."""
+    for item in items:
+        if not item["locked"] and action_plan_quality.review_against_constraints(item, constraints, rules()):
+            return "unsafe_under_current_limits"
+    plan = {"title": "", "summary": "", "disclaimer": "", "items": items}
+    if grounding.grounding_errors(plan, assessment, assessment_input, preferences, constraints):
+        return "unverified_numbers"
+    embedded = {entry["duty"] for entry in action_plan_allocation.allocation_audit(items, [])["embedded"]}
+    present = {item["factor_key"] for item in items} | embedded
+    if any(key not in present for key in constraints.habits.required_factor_keys):
+        return "missing_required_duty"
+    return None
 
 
 async def _save_urgent_review(
@@ -216,6 +317,15 @@ async def _save_urgent_review(
         "allocation": {"embedded": [], "missed_drivers": []},
     }
     return await _save_plan(user_id, assessment, assessment_input, preferences, constraints, plan, "rule_based", None, metadata)
+
+
+def _check_not_stale(assessment_id: str | None, user_id: str, metadata: dict[str, Any]) -> None:
+    """V2: a newer plan or doctor instruction saved while this one was built makes it stale: discard it (§4.6)."""
+    based_on = metadata.get("based_on") or {}
+    latest = storage.get_action_plan_for_assessment(assessment_id, user_id) if assessment_id else None
+    _, row = action_plan_directives.load_directive(user_id)
+    if (latest or {}).get("action_plan_id") != based_on.get("plan") or (row or {}).get("updated_at") != based_on.get("directive_updated_at"):
+        raise PlanUnbuildable("a newer plan or doctor instruction was saved while this plan was being built")
 
 
 def _plan_drivers(assessment: dict[str, Any], assessment_input: dict[str, Any], constraints: PlanConstraints) -> list[str]:
@@ -760,8 +870,10 @@ def _decorate(plan: dict[str, Any], with_review: bool = True) -> dict[str, Any]:
     constraints = metadata.get("constraints")
     meta = _item_meta(plan)
 
+    order = {str(item_id): index for index, item_id in enumerate(metadata.get("item_order") or [])}
+    rows = sorted(plan.get("items") or [], key=lambda row: order.get(str(row.get("action_item_id")), len(order)))
     items = []
-    for item in plan.get("items") or []:
+    for item in rows:
         item_id = str(item.get("action_item_id"))
         extra = meta.get(item_id, {})
         factor_key = extra.get("factor_key", "general")
