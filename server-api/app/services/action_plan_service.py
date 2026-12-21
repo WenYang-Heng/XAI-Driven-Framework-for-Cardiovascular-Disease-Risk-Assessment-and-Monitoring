@@ -9,6 +9,7 @@ from app.services import (
     action_plan_ai_service,
     action_plan_allocation,
     action_plan_directives,
+    action_plan_duplicates,
     action_plan_evidence,
     action_plan_fallback_service,
     action_plan_goals,
@@ -284,6 +285,7 @@ def _generate_slots(
         numbers_for=lambda item: by_slot[item[slot_key]].numbers_allowed,
         rewrite=rewrite,
         template_for=lambda item: action_plan_planner.merge_text(by_slot[item[slot_key]], None),
+        fixed_peers=[item for item in merged if item["source"] != "ai"],
     )
     reviewed_by_slot = {item[slot_key]: item for item in reviewed}
     items = [
@@ -333,18 +335,22 @@ async def swap_action_item(action_plan_id: str, action_item_id: str, user_id: st
         )
         allowed = grounding.allowlist(assessment_input, assessment.get("risk_score"), reference, goal)
 
+    decorated_items = _decorate(plan, with_review=False)["items"]
+    original = next(entry for entry in decorated_items if entry["action_item_id"] == action_item_id)
+    peers = [entry for entry in decorated_items if entry["action_item_id"] != action_item_id]
     alternative: dict[str, Any] | None = None
     feedback: list[str] | None = None
     try:
         if metadata.get("generator") == "slots":
-            alternative = _swap_slot(plan, item, meta, assessment, assessment_input, preferences, constraints, other_titles, allowed)
+            alternative = _swap_slot(plan, item, meta, assessment, assessment_input, preferences, constraints, other_titles, allowed,
+                                     peers, original)
         else:
             for _ in range(2):  # one retry, told what was wrong with the first attempt
                 candidate, numbers_allowed = action_plan_ai_service.generate_ai_alternative_item(
                     assessment, assessment_input, current, other_titles, preferences, feedback, constraints
                 )
                 cleaned, _ = action_plan_quality.strip_refs({**candidate.model_dump(), "pillar": current["pillar"]})
-                issues = _review_candidate(cleaned, numbers_allowed, constraints, allowed)
+                issues = _review_candidate(cleaned, numbers_allowed, constraints, allowed, peers, original)
                 if not issues:
                     alternative = cleaned
                     break
@@ -387,6 +393,8 @@ def _swap_slot(
     constraints: PlanConstraints,
     other_titles: list[str],
     allowed: grounding.Allowlist | None,
+    peers: list[dict[str, Any]] | None = None,
+    original: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """A slots plan's swap: new text for the same planned item. Goal, barriers, merged drivers and pillar stay;
     excerpts and numbers are fetched again for the item. One retry with the problems found."""
@@ -401,7 +409,7 @@ def _swap_slot(
             feedback = ["the previous answer did not match the schema"]
             continue
         cleaned, _ = action_plan_quality.strip_refs(action_plan_planner.merge_text(planned, text))
-        issues = _review_candidate(cleaned, planned.numbers_allowed, constraints, allowed)
+        issues = _review_candidate(cleaned, planned.numbers_allowed, constraints, allowed, peers, original)
         if not issues:
             return cleaned
         feedback = action_plan_quality.describe(issues)
@@ -489,12 +497,37 @@ def _carry_over(item: dict[str, Any]) -> dict[str, Any]:
 def _review_candidate(
     item: dict[str, Any], numbers_allowed: set[str], constraints: PlanConstraints | None,
     allowed: grounding.Allowlist | None,
+    peers: list[dict[str, Any]] | None = None,
+    original: dict[str, Any] | None = None,
 ) -> list[action_plan_quality.Issue]:
+    """Checks for one machine-written item, used by every writer, rewrite and swap. With the V2 flag also: word
+    limits, merged drivers the text never addresses, refs from another slot, the same action as another card
+    (`peers`) and, for a swap or rewrite, the same action as the one it replaces (`original`)."""
     issues = action_plan_quality.review_item(item, numbers_allowed, constraints)
     if allowed and grounding.item_errors(item, allowed):
         issues.append(action_plan_quality.Issue(
             "ungrounded_number", "Use only the supplied patient metrics and the exact goal amounts and frequency."
         ))
+    if grounding.v2_enabled():
+        issues += _v2_issues(item, peers or [], original)
+    return issues
+
+
+def _v2_issues(item: dict[str, Any], peers: list[dict[str, Any]], original: dict[str, Any] | None) -> list[action_plan_quality.Issue]:
+    Issue = action_plan_quality.Issue
+    issues = []
+    result, detail = action_plan_usefulness.check_too_long(item)
+    if result == "fail":
+        issues.append(Issue("too_long", f"{detail}; keep every field within its word limit"))
+    missing = action_plan_allocation.unsupported_merges(item)
+    if missing:
+        issues.append(Issue("unsupported_merge", f"also covers {', '.join(missing)} but the text never addresses it"))
+    if item.get("_foreign_refs"):
+        issues.append(Issue("foreign_reference", "cite only the excerpts given for this slot"))
+    if action_plan_duplicates.duplicates_of(item, peers):
+        issues.append(Issue("duplicate_action", "the same action as another card in other words; write a different action"))
+    if original is not None and action_plan_duplicates.same_action(item, original, with_goal=False):
+        issues.append(Issue("same_as_original", "the same action as the one it replaces; take a clearly different approach"))
     return issues
 
 
@@ -508,6 +541,7 @@ def _quality_review(
     numbers_for: Any = None,
     rewrite: Any = None,
     template_for: Any = None,
+    fixed_peers: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Check each AI item against the safety rules and the plan's constraints.
 
@@ -516,7 +550,8 @@ def _quality_review(
 
     The slots generator passes `numbers_for(item)` (the item's own allowed numbers), `rewrite(item, others,
     feedback) -> (item, numbers) | None` and `template_for(item)`, so a rewrite or replacement keeps the item's
-    planned goal, barriers and merged drivers.
+    planned goal, barriers and merged drivers. `fixed_peers`: the plan's items that are not reviewed here (vetted
+    templates, the doctor's): with the V2 flag an AI item may not repeat them or an item already accepted.
     """
     report: dict[str, Any] = {
         "checked": True,
@@ -553,7 +588,8 @@ def _quality_review(
                 factor_key, pillar, assessment, assessment_input, preferences, constraints
             )
             allowed = grounding.allowlist(assessment_input, assessment.get("risk_score"), reference, reference)
-        issues = _review_candidate(cleaned, item_numbers, constraints, allowed)
+        peers = [*(fixed_peers or []), *reviewed]
+        issues = _review_candidate(cleaned, item_numbers, constraints, allowed, peers)
         report["items_checked"] += 1
         for code in {issue.code for issue in issues}:
             report["issue_counts"][code] = report["issue_counts"].get(code, 0) + 1
@@ -573,14 +609,14 @@ def _quality_review(
                 rewritten = rewrite(cleaned, others, action_plan_quality.describe(issues))
                 if rewritten is not None:
                     candidate_clean, _ = action_plan_quality.strip_refs(rewritten[0])
-                    if not _review_candidate(candidate_clean, rewritten[1], constraints, allowed):
+                    if not _review_candidate(candidate_clean, rewritten[1], constraints, allowed, peers):
                         replacement = candidate_clean
             else:
                 candidate, candidate_numbers = action_plan_ai_service.generate_ai_alternative_item(
                     assessment, assessment_input, cleaned, others, preferences, action_plan_quality.describe(issues), constraints
                 )
                 candidate_clean, _ = action_plan_quality.strip_refs({**candidate.model_dump(), "pillar": pillar})
-                if not _review_candidate(candidate_clean, candidate_numbers, constraints, allowed):
+                if not _review_candidate(candidate_clean, candidate_numbers, constraints, allowed, peers):
                     replacement = candidate_clean
         except action_plan_ai_service.AICacheMiss:
             raise
