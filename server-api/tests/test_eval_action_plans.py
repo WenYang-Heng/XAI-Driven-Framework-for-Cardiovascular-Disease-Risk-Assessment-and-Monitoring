@@ -11,7 +11,8 @@ import pytest
 
 from app.services import action_plan_ai_service, score_card, storage
 from scripts import eval_action_plans as evaluation
-from scripts.eval_contracts import allowlist, number_errors, regeneration_metrics
+from app.services.action_plan_grounding import allowlist, number_errors
+from scripts.eval_contracts import regeneration_metrics
 from scripts.eval_paid import JUDGE_PROMPT, MODEL, Budget, BudgetStop, judge_pair
 from scripts.eval_rules import FirstItem, HasFactor, LockedKept, MaxItems, NoPillar, TextAbsent, TextMatches, failures
 

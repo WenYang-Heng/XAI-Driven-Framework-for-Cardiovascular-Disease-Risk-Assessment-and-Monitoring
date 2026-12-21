@@ -10,6 +10,7 @@ from app.services import (
     action_plan_directives,
     action_plan_fallback_service,
     action_plan_goals,
+    action_plan_grounding as grounding,
     action_plan_planner,
     action_plan_quality,
     action_plan_usefulness,
@@ -100,6 +101,8 @@ async def generate_action_plan(
                 plan, numbers_allowed = action_plan_ai_service.generate_ai_action_plan(
                     assessment, assessment_input, preferences, constraints
                 )
+                if grounding.v2_enabled() and grounding.header_errors(plan.model_dump(), assessment_input, assessment.get("risk_score")):
+                    raise RuntimeError("Unsupported number in plan heading, summary or disclaimer")
                 items, quality = _quality_review(
                     [item.model_dump() for item in plan.items], numbers_allowed, assessment, assessment_input, preferences, constraints
                 )
@@ -119,6 +122,12 @@ async def generate_action_plan(
     metadata["ai_usage"] = ai_usage.as_dict()
 
     normalised_plan = _normalise_plan(plan, assessment, assessment_input, preferences, constraints, carried).model_dump()
+    if grounding.v2_enabled():
+        metadata["action_plan_v2"] = True
+        # Finalisation can insert mandatory actions and change barrier text. Check the actual payload too.
+        normalised_plan, metadata["quality"]["final_check_replaced"] = _ground_final_plan(
+            normalised_plan, assessment, assessment_input, preferences, constraints, carried
+        )
     # Score only: how specific and personal the final plan is (never changes it). Codes and counts, no text.
     metadata["quality"]["usefulness"] = action_plan_usefulness.score_plan(
         normalised_plan["items"], assessment, assessment_input, preferences, constraints.model_dump()
@@ -143,6 +152,32 @@ async def generate_action_plan(
         storage.request_plan_review(saved["action_plan_id"], review_flags)
         saved = {**saved, "review_requested_at": saved.get("review_requested_at") or storage._now(), "review_flags": review_flags}
     return _decorate({**saved, "generation_metadata": metadata})
+
+
+def _ground_final_plan(
+    plan: dict[str, Any],
+    assessment: dict[str, Any],
+    assessment_input: dict[str, Any],
+    preferences: dict[str, Any] | None,
+    constraints: PlanConstraints,
+    carried: list[dict[str, Any]],
+) -> tuple[dict[str, Any], int]:
+    """Final number check (flag on). Items that fail get their vetted template, then the plan is finalised again
+    (idempotent) so barriers and required habits stay covered. Returns the plan and how many items were replaced.
+    A second failure, or a failing heading, means a template or code bug, so it stops instead of saving."""
+    failing = set(grounding.failing_items(plan, assessment, assessment_input, preferences, constraints))
+    if failing:
+        items = [
+            action_plan_fallback_service.fallback_item_for(
+                item["factor_key"], item["pillar"], assessment, assessment_input, preferences, constraints
+            ) if index in failing else item
+            for index, item in enumerate(plan["items"])
+        ]
+        payload = ActionPlanPayload(**{**plan, "items": [ActionPlanItemPayload(**item) for item in items]})
+        plan = _normalise_plan(payload, assessment, assessment_input, preferences, constraints, carried).model_dump()
+    if grounding.grounding_errors(plan, assessment, assessment_input, preferences, constraints):
+        raise RuntimeError("Unable to verify the numbers in the final action plan")
+    return plan, len(failing)
 
 
 def _generate_slots(
@@ -219,18 +254,28 @@ async def swap_action_item(action_plan_id: str, action_item_id: str, user_id: st
     assessment_input = _with_doctor_follow_up(assessment_input, directive)
     constraints = _constraints_for(assessment, assessment_input, preferences, directive)
 
+    allowed = None
+    if grounding.v2_enabled():
+        goal = action_plan_goals.saved_goal(meta)
+        if not goal or goal["sessions_per_week"] > _session_cap(current, preferences, constraints):
+            raise ActionPlanConflict("This goal needs a new plan before it can be swapped.")
+        reference = action_plan_fallback_service.fallback_item_for(
+            factor_key, current["pillar"], assessment, assessment_input, preferences, constraints
+        )
+        allowed = grounding.allowlist(assessment_input, assessment.get("risk_score"), reference, goal)
+
     alternative: dict[str, Any] | None = None
     feedback: list[str] | None = None
     try:
         if metadata.get("generator") == "slots":
-            alternative = _swap_slot(plan, item, meta, assessment, assessment_input, preferences, constraints, other_titles)
+            alternative = _swap_slot(plan, item, meta, assessment, assessment_input, preferences, constraints, other_titles, allowed)
         else:
             for _ in range(2):  # one retry, told what was wrong with the first attempt
                 candidate, numbers_allowed = action_plan_ai_service.generate_ai_alternative_item(
                     assessment, assessment_input, current, other_titles, preferences, feedback, constraints
                 )
                 cleaned, _ = action_plan_quality.strip_refs({**candidate.model_dump(), "pillar": current["pillar"]})
-                issues = action_plan_quality.review_item(cleaned, numbers_allowed, constraints)
+                issues = _review_candidate(cleaned, numbers_allowed, constraints, allowed)
                 if not issues:
                     alternative = cleaned
                     break
@@ -245,6 +290,10 @@ async def swap_action_item(action_plan_id: str, action_item_id: str, user_id: st
     # Keep the barriers the replaced action covered (the plan must still address every barrier).
     alternative["helps_with"] = list(dict.fromkeys([*(alternative.get("helps_with") or []), *(meta.get("helps_with") or [])]))
     action_plan_fallback_service.cover_barriers([alternative], _only_barriers(constraints, alternative["helps_with"]))
+    if allowed:
+        alternative.update(goal)
+        if grounding.item_errors(alternative, allowed) or action_plan_quality.review_against_constraints(alternative, constraints, rules()):
+            raise RuntimeError("We couldn't verify the alternative for this goal. Please try again.")
     alternative["status"] = "not_started"
     alternative.pop(action_plan_planner.SLOT_KEY, None)
     extras = _pop_extras(alternative, _session_cap({**alternative, "pillar": current["pillar"]}, preferences, constraints))
@@ -266,6 +315,7 @@ def _swap_slot(
     preferences: dict[str, Any] | None,
     constraints: PlanConstraints,
     other_titles: list[str],
+    allowed: grounding.Allowlist | None,
 ) -> dict[str, Any] | None:
     """A slots plan's swap: new text for the same planned item. Goal, barriers, merged drivers and pillar stay;
     excerpts and numbers are fetched again for the item. One retry with the problems found."""
@@ -280,7 +330,7 @@ def _swap_slot(
             feedback = ["the previous answer did not match the schema"]
             continue
         cleaned, _ = action_plan_quality.strip_refs(action_plan_planner.merge_text(planned, text))
-        issues = action_plan_quality.review_item(cleaned, planned.numbers_allowed, constraints)
+        issues = _review_candidate(cleaned, planned.numbers_allowed, constraints, allowed)
         if not issues:
             return cleaned
         feedback = action_plan_quality.describe(issues)
@@ -365,6 +415,18 @@ def _carry_over(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _review_candidate(
+    item: dict[str, Any], numbers_allowed: set[str], constraints: PlanConstraints | None,
+    allowed: grounding.Allowlist | None,
+) -> list[action_plan_quality.Issue]:
+    issues = action_plan_quality.review_item(item, numbers_allowed, constraints)
+    if allowed and grounding.item_errors(item, allowed):
+        issues.append(action_plan_quality.Issue(
+            "ungrounded_number", "Use only the supplied patient metrics and the exact goal amounts and frequency."
+        ))
+    return issues
+
+
 def _quality_review(
     items: list[dict[str, Any]],
     numbers_allowed: set[str],
@@ -413,7 +475,14 @@ def _quality_review(
         cleaned["pillar"] = pillar
         report["auto_fixed"] += int(changed)
         item_numbers = numbers_for(cleaned) if numbers_for else numbers_allowed
-        issues = action_plan_quality.review_item(cleaned, item_numbers, constraints)
+        reference = None
+        allowed = None
+        if grounding.v2_enabled():
+            reference = template_for(cleaned) if template_for else action_plan_fallback_service.fallback_item_for(
+                factor_key, pillar, assessment, assessment_input, preferences, constraints
+            )
+            allowed = grounding.allowlist(assessment_input, assessment.get("risk_score"), reference, reference)
+        issues = _review_candidate(cleaned, item_numbers, constraints, allowed)
         report["items_checked"] += 1
         for code in {issue.code for issue in issues}:
             report["issue_counts"][code] = report["issue_counts"].get(code, 0) + 1
@@ -433,14 +502,14 @@ def _quality_review(
                 rewritten = rewrite(cleaned, others, action_plan_quality.describe(issues))
                 if rewritten is not None:
                     candidate_clean, _ = action_plan_quality.strip_refs(rewritten[0])
-                    if not action_plan_quality.review_item(candidate_clean, rewritten[1], constraints):
+                    if not _review_candidate(candidate_clean, rewritten[1], constraints, allowed):
                         replacement = candidate_clean
             else:
                 candidate, candidate_numbers = action_plan_ai_service.generate_ai_alternative_item(
                     assessment, assessment_input, cleaned, others, preferences, action_plan_quality.describe(issues), constraints
                 )
                 candidate_clean, _ = action_plan_quality.strip_refs({**candidate.model_dump(), "pillar": pillar})
-                if not action_plan_quality.review_item(candidate_clean, candidate_numbers, constraints):
+                if not _review_candidate(candidate_clean, candidate_numbers, constraints, allowed):
                     replacement = candidate_clean
         except action_plan_ai_service.AICacheMiss:
             raise
@@ -449,9 +518,9 @@ def _quality_review(
         how = "rewritten"
         if replacement is None:
             how = "template"
-            replacement = template_for(cleaned) if template_for else action_plan_fallback_service.fallback_item_for(
+            replacement = reference or (template_for(cleaned) if template_for else action_plan_fallback_service.fallback_item_for(
                 factor_key, pillar, assessment, assessment_input, preferences, constraints
-            )
+            ))
         report["replaced"].append({"title": item.get("title"), "issues": action_plan_quality.describe(issues), "with": how})
         reviewed.append(replacement)
     return reviewed, report

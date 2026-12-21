@@ -39,7 +39,7 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from scripts.eval_contracts import grounding_errors, regeneration_metrics  # noqa: E402
+from scripts.eval_contracts import regeneration_metrics  # noqa: E402
 from scripts.eval_paid import EMBEDDING_PRICE, MODEL, MODEL_PRICE, Budget, BudgetStop, judge_pair  # noqa: E402
 from scripts.eval_rules import (  # noqa: E402
     FirstItem,
@@ -427,6 +427,8 @@ async def seed_locked_item(assessment: dict[str, Any]) -> None:
 
 async def evaluate(case: Case, index: int, model: str, *, judge: bool = False) -> dict[str, Any]:
     from app.services import action_plan_directives, action_plan_service, storage
+    from app.services.action_plan_grounding import grounding_errors
+    from app.services.action_plan_constraints import PlanConstraints
     from app.services.action_plan_usefulness import CHECKS
 
     assessment_id = f"eval-{index:02d}"
@@ -453,8 +455,11 @@ async def evaluate(case: Case, index: int, model: str, *, judge: bool = False) -
     if regenerated["action_plan_id"] == plan["action_plan_id"]:
         raise RuntimeError("Regeneration returned the original plan")
     metrics = regeneration_metrics(plan["items"], regenerated["items"])
-    errors = grounding_errors(plan, assessment, case.inputs)
-    errors += ["regen:" + value for value in grounding_errors(regenerated, assessment, case.inputs, plan["items"])]
+    limits = PlanConstraints.model_validate(plan["constraints"])
+    errors = grounding_errors(plan, assessment, case.inputs, plan["preferences"], limits)
+    errors += ["regen:" + value for value in grounding_errors(
+        regenerated, assessment, case.inputs, regenerated["preferences"], limits, plan["items"]
+    )]
 
     quality = plan.get("quality") or {}
     replaced = quality.get("replaced") or []
