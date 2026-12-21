@@ -6,6 +6,7 @@ import {
   Lock,
   Mail,
   ShieldCheck,
+  Stethoscope,
   User,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -17,11 +18,17 @@ import { sessionHeaders, supabase, supabaseConfigured, workspaceRole } from "../
 
 type AuthMode = "login" | "register" | "forgot-password" | "reset-password";
 export type UserRole = "general-user" | "domain-expert" | "admin";
+type AccountType = Exclude<UserRole, "admin">;
+const registrationOptions = [
+  { type: "general-user", label: "Patient", icon: User, detail: "Start a risk assessment right away." },
+  { type: "domain-expert", label: "Domain Expert", icon: Stethoscope, detail: "Requires admin approval." },
+] as const;
 export type AuthenticatedUser = {
   id: string;
   email: string;
   fullName?: string;
   role: UserRole;
+  expertRequested?: boolean;
 };
 
 export function AuthPage({
@@ -34,6 +41,7 @@ export function AuthPage({
   onPasswordResetComplete?: () => void;
 }) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
+  const [accountType, setAccountType] = useState<AccountType>("general-user");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -120,6 +128,7 @@ export function AuthPage({
                   try {
                     const result = await authenticate({
                       mode,
+                      accountType,
                       fullName,
                       email,
                       password,
@@ -145,6 +154,32 @@ export function AuthPage({
                   }
                 }}
               >
+                {isRegister ? (
+                  <fieldset disabled={isLoading}>
+                    <legend className="mb-2 text-sm font-semibold text-slate-700">Register as</legend>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {registrationOptions.map(({ type, label, detail, icon: Icon }) => (
+                        <label key={type} className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 transition focus-within:ring-4 focus-within:ring-cyan-100 ${
+                          accountType === type ? "border-cyan-600 bg-cyan-50" : "border-slate-200 bg-white hover:border-cyan-300"
+                        }`}>
+                          <Icon className="mt-0.5 h-5 w-5 shrink-0 text-cyan-700" aria-hidden="true" />
+                          <span className="flex-1">
+                            <span className="block text-sm font-bold">{label}</span>
+                            <span className="mt-1 block text-xs leading-5 text-slate-600">{detail}</span>
+                          </span>
+                          <input type="radio" name="accountType" aria-label={label} value={type}
+                            checked={accountType === type} onChange={() => setAccountType(type)}
+                            className="mt-1 h-4 w-4 shrink-0 accent-cyan-700" />
+                        </label>
+                      ))}
+                    </div>
+                    {accountType === "domain-expert" && (
+                      <p role="status" className="mt-3 text-sm leading-5 text-slate-600">
+                        You can use the patient dashboard while an admin reviews your request. Check your status there.
+                      </p>
+                    )}
+                  </fieldset>
+                ) : null}
                 {isRegister ? (
                   <AuthField
                     label="Full name"
@@ -222,7 +257,7 @@ export function AuthPage({
                 ) : null}
 
                 <Button className="mt-2 w-full" type="submit" disabled={isLoading}>
-                  {isLoading ? "Working..." : pageCopy.buttonLabel}
+                  {isLoading ? "Working..." : isRegister && accountType === "domain-expert" ? "Create account and request access" : pageCopy.buttonLabel}
                   <ArrowRight className="h-4 w-4" />
                 </Button>
 
@@ -351,12 +386,14 @@ function AuthField({
 
 export async function authenticate({
   mode,
+  accountType = "general-user",
   fullName,
   email,
   password,
   confirmPassword,
 }: {
   mode: AuthMode;
+  accountType?: AccountType;
   fullName: string;
   email: string;
   password: string;
@@ -417,8 +454,16 @@ export async function authenticate({
     throw new Error("Passwords do not match.");
   }
 
+  const requestingExpert = mode === "register" && accountType === "domain-expert";
+  if (requestingExpert && !fullName.trim()) {
+    throw new Error("Enter your full name for the administrator reviewing your request.");
+  }
+  // Supabase records this preference during signup. Only app_metadata grants a workspace.
   const authResponse = mode === "register"
-    ? await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName.trim() } } })
+    ? await supabase.auth.signUp({ email, password, options: { data: {
+        full_name: fullName.trim(),
+        ...(requestingExpert ? { requested_role: "DOMAIN_EXPERT" } : {}),
+      } } })
     : await supabase.auth.signInWithPassword({ email, password });
   if (authResponse.error) {
     throw authResponse.error;
@@ -454,6 +499,7 @@ export async function authenticate({
       email: user.email ?? email,
       fullName: profile?.full_name ?? user.user_metadata?.full_name,
       role: appRole,
+      expertRequested: requestingExpert || user.user_metadata?.requested_role === "DOMAIN_EXPERT",
     },
   };
 }

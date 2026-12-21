@@ -36,19 +36,21 @@ function App() {
         return;
       }
 
-      const sessionResponse = await supabase?.auth.getSession();
-      const user = sessionResponse?.data?.session?.user;
+      // A saved session can predate the admin's decision. Restore the current Auth role.
+      const user = (await supabase?.auth.getUser())?.data?.user;
       if (!mounted || !user) {
         return;
       }
 
       const profile = await loadProfile(user.id);
+      if (!mounted) return;
       const role = workspaceRole(user.app_metadata?.role);
       const restoredUser = {
         id: user.id,
         email: user.email ?? "",
         fullName: profile?.full_name ?? user.user_metadata?.full_name,
         role,
+        expertRequested: user.user_metadata?.requested_role === "DOMAIN_EXPERT",
       };
       setCurrentUser(restoredUser);
       setCurrentPage(pageForRole(role));
@@ -117,8 +119,9 @@ function App() {
         setCurrentUser(user);
         setCurrentPage(pageForRole(role));
         const wanted = requestedPath.current;
-        // Clinicians go back to the page they asked for; ClinicianApp sends anything else to /home.
-        navigate(pageForRole(role) === "domain-expert" && !["/", "/login"].includes(wanted) ? wanted : "/", { replace: true });
+        const returnToAdmin = role === "admin" && /^\/admin(?:[/?]|$)/.test(wanted);
+        const returnToClinician = role === "domain-expert" && !["/", "/login"].includes(wanted);
+        navigate(returnToAdmin || returnToClinician ? wanted : "/", { replace: true });
       }}
       onPasswordResetComplete={() => {
         setCurrentUser(null);
