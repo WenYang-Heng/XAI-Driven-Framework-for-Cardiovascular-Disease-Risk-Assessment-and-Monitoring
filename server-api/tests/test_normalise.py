@@ -9,6 +9,7 @@ from app.services import action_plan_ai_service
 from app.services.action_plan_constraints import build_constraints
 from app.services.action_plan_factors import ordered_factors
 from app.services.action_plan_pillars import PILLARS
+from app.services.action_plan_grounding import v2_enabled
 from app.services.action_plan_quality import review_item
 from tests.conftest import DEFAULT_INPUT, DEFAULT_TOP_FACTORS, PREFS, generate, make_assessment, template_goal
 from tests.test_api_action_plans import ai_item
@@ -135,5 +136,9 @@ def test_fallback_plans_respect_constraints_for_every_combination(client, patien
     pillars = set(PILLARS) - ({"exercise"} if mode == "no_exercise" else set())
     assert {item["pillar"] for item in plan["items"]} == pillars
     assert constraint_issues(plan, assessment, inputs, prefs) == []
-    if readiness == "start_small":
+    if readiness == "start_small" and v2_enabled():
+        # V2: up to 3 actions, every required habit kept as its own card or packed into another (allocation).
+        assert len(plan["items"]) <= 3
+        assert not plan["generation_metadata"]["allocation"]["missed_drivers"] or mode == "no_exercise"
+    elif readiness == "start_small":
         assert len(plan["items"]) == len(pillars)

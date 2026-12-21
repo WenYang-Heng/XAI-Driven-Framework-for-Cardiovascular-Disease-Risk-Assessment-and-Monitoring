@@ -238,16 +238,21 @@ def review_against_constraints(item: dict[str, Any], constraints: Any, rules: di
     return list(unique.values())
 
 
+def blocked_food_pattern(constraints: Any) -> re.Pattern[str] | None:
+    """Foods no plan text may name: the always-forbidden terms (salt substitutes) and the doctor's clinical limits."""
+    from app.services.action_plan_constraints import rules
+
+    terms = [*rules()["diet"]["always_forbidden_terms"], *(getattr(getattr(constraints, "diet", None), "clinical_forbidden_terms", None) or [])]
+    return _term_pattern(terms)
+
+
 def clinical_guard(item: dict[str, Any], constraints: Any) -> dict[str, Any] | None:
     """Make a vetted template fit the doctor's diet limits and the salt-substitute rule.
 
     Matching examples are dropped (the food-swap list can offer e.g. bananas); if the item's own text matches,
     it can't be fixed and None is returned so the caller picks another item.
     """
-    from app.services.action_plan_constraints import rules
-
-    terms = [*rules()["diet"]["always_forbidden_terms"], *(getattr(getattr(constraints, "diet", None), "clinical_forbidden_terms", None) or [])]
-    pattern = _term_pattern(terms)
+    pattern = blocked_food_pattern(constraints)
     if pattern is None:
         return item
     if any(pattern.search(str(item.get(field) or "")) for field in TEXT_FIELDS):

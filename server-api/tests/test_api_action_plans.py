@@ -54,8 +54,9 @@ def test_fallback_plan_is_ordered_by_shap_and_covers_pillars(client, patient):
 def test_start_small_gives_three_items_one_per_pillar(client, patient):
     plan = generate(client, {**PREFS, "readiness": "start_small", "main_barriers": ["cost", "forgetful"]})
     assert sorted(item["pillar"] for item in plan["items"]) == sorted(PILLARS)
-    assert "free BP machines" in plan["items"][0]["barrier_plan"]  # barrier tips cycle across items
-    assert "Remind me" in plan["items"][1]["barrier_plan"]
+    # Barrier tips cycle across items (which card gets which depends on the allocation, V2 or not).
+    tips = [item["barrier_plan"] for item in plan["items"]]
+    assert any("free BP machines" in tip for tip in tips) and any("Remind me" in tip for tip in tips)
 
 
 def test_reload_keeps_pillars_drivers_and_sources(client, patient):

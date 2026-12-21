@@ -7,6 +7,7 @@ from typing import Any
 from app.models import ActionPlanItemPayload, ActionPlanPayload, ActionPlanPreferences
 from app.services import (
     action_plan_ai_service,
+    action_plan_allocation,
     action_plan_directives,
     action_plan_fallback_service,
     action_plan_goals,
@@ -17,7 +18,14 @@ from app.services import (
     storage,
 )
 from app.services.action_plan_constraints import PlanConstraints, build_constraints, rules
-from app.services.action_plan_factors import DOCTOR_FOLLOW_UP_KEY, ordered_factors, shap_drivers, without_excluded
+from app.services.action_plan_allocation import PlanUnbuildable
+from app.services.action_plan_factors import (
+    DOCTOR_FOLLOW_UP_KEY,
+    ordered_factors,
+    same_encounter_bp,
+    shap_drivers,
+    without_excluded,
+)
 from app.services.action_plan_lifestyle import lifestyle_topics
 from app.services.action_plan_pillars import allowed_pillars, default_pillar, resolve_pillar
 
@@ -89,6 +97,9 @@ async def generate_action_plan(
         "care_directive": action_plan_directives.snapshot(directive_row),
     }
 
+    if grounding.v2_enabled() and same_encounter_bp(assessment_input):
+        return await _save_urgent_review(user_id, assessment, assessment_input, preferences, constraints, metadata)
+
     with action_plan_ai_service.track_usage() as ai_usage:
         try:
             if generator == "slots":
@@ -107,8 +118,9 @@ async def generate_action_plan(
                     [item.model_dump() for item in plan.items], numbers_allowed, assessment, assessment_input, preferences, constraints
                 )
                 plan = plan.model_copy(update={"items": [ActionPlanItemPayload(**item) for item in items]})
-        except action_plan_ai_service.AICacheMiss:
-            raise  # replay-only evaluation: stop instead of quietly using templates
+        except (action_plan_ai_service.AICacheMiss, PlanUnbuildable):
+            # Replay-only evaluation: stop instead of quietly using templates. Unbuildable: templates hit the same limits.
+            raise
         except Exception as error:
             print(f"[action-plan] ai_unavailable reason={type(error).__name__}: {error}", file=sys.stderr, flush=True)
             generated_by = "rule_based"
@@ -128,6 +140,24 @@ async def generate_action_plan(
         normalised_plan, metadata["quality"]["final_check_replaced"] = _ground_final_plan(
             normalised_plan, assessment, assessment_input, preferences, constraints, carried
         )
+        # Which duty each action carries (rule ids read from the saved examples) and the drivers left uncovered.
+        metadata["allocation"] = action_plan_allocation.allocation_audit(
+            normalised_plan["items"], _plan_drivers(assessment, assessment_input, constraints)
+        )
+    return await _save_plan(user_id, assessment, assessment_input, preferences, constraints, normalised_plan, generated_by, ai_model, metadata)
+
+
+async def _save_plan(
+    user_id: str,
+    assessment: dict[str, Any],
+    assessment_input: dict[str, Any],
+    preferences: dict[str, Any] | None,
+    constraints: PlanConstraints,
+    normalised_plan: dict[str, Any],
+    generated_by: str,
+    ai_model: str | None,
+    metadata: dict[str, Any],
+) -> dict[str, Any]:
     # Score only: how specific and personal the final plan is (never changes it). Codes and counts, no text.
     metadata["quality"]["usefulness"] = action_plan_usefulness.score_plan(
         normalised_plan["items"], assessment, assessment_input, preferences, constraints.model_dump()
@@ -154,6 +184,39 @@ async def generate_action_plan(
     return _decorate({**saved, "generation_metadata": metadata})
 
 
+async def _save_urgent_review(
+    user_id: str,
+    assessment: dict[str, Any],
+    assessment_input: dict[str, Any],
+    preferences: dict[str, Any] | None,
+    constraints: PlanConstraints,
+    metadata: dict[str, Any],
+) -> dict[str, Any]:
+    """V2, systolic >= 210 or diastolic >= 120: save the one fixed urgent card (no writer, no carried items).
+    Earlier plans stay as they are; reminders and the reassessment date are off for this plan."""
+    plan = action_plan_fallback_service.urgent_review_plan(assessment_input)
+    if grounding.grounding_errors(plan, assessment, assessment_input, preferences, constraints):
+        raise PlanUnbuildable("the urgent review card failed the number check")  # a template bug: never save it
+    with action_plan_ai_service.track_usage() as ai_usage:
+        pass  # no AI call: the counts stay zero
+    metadata = {
+        **metadata,
+        "ai_model": None,
+        "action_plan_v2": True,
+        "urgent_bp_review": True,
+        "quality": {"checked": True, "method": "vetted_templates", "auto_fixed": 0, "replaced": []},
+        "ai_usage": ai_usage.as_dict(),
+        "allocation": {"embedded": [], "missed_drivers": []},
+    }
+    return await _save_plan(user_id, assessment, assessment_input, preferences, constraints, plan, "rule_based", None, metadata)
+
+
+def _plan_drivers(assessment: dict[str, Any], assessment_input: dict[str, Any], constraints: PlanConstraints) -> list[str]:
+    """The risk drivers a plan should cover: SHAP drivers that are flagged and not left out by the doctor."""
+    flagged = {factor.key for factor in without_excluded(ordered_factors(assessment, assessment_input), constraints)}
+    return [key for key in shap_drivers(assessment) if key in flagged]
+
+
 def _ground_final_plan(
     plan: dict[str, Any],
     assessment: dict[str, Any],
@@ -176,7 +239,7 @@ def _ground_final_plan(
         payload = ActionPlanPayload(**{**plan, "items": [ActionPlanItemPayload(**item) for item in items]})
         plan = _normalise_plan(payload, assessment, assessment_input, preferences, constraints, carried).model_dump()
     if grounding.grounding_errors(plan, assessment, assessment_input, preferences, constraints):
-        raise RuntimeError("Unable to verify the numbers in the final action plan")
+        raise PlanUnbuildable("Unable to verify the numbers in the final action plan")
     return plan, len(failing)
 
 
@@ -292,6 +355,8 @@ async def swap_action_item(action_plan_id: str, action_item_id: str, user_id: st
     action_plan_fallback_service.cover_barriers([alternative], _only_barriers(constraints, alternative["helps_with"]))
     if allowed:
         alternative.update(goal)
+        # Checklist phrases and merged drivers stay with the action's slot (action_plan_allocation).
+        action_plan_allocation.carry_embedded(item, alternative, list(meta.get("also_covers") or []))
         if grounding.item_errors(alternative, allowed) or action_plan_quality.review_against_constraints(alternative, constraints, rules()):
             raise RuntimeError("We couldn't verify the alternative for this goal. Please try again.")
     alternative["status"] = "not_started"
@@ -683,8 +748,8 @@ def _decorate(plan: dict[str, Any], with_review: bool = True) -> dict[str, Any]:
         "quality": metadata.get("quality"),
         "constraints": constraints,
         "review": _review_state(plan, metadata, with_review),
-        "reminders_by_default": _reminders_by_default(_saved_preferences(metadata)),
-        "reassessment": _reassessment(plan, metadata),
+        "reminders_by_default": _reminders_by_default(_saved_preferences(metadata)) and not metadata.get("urgent_bp_review"),
+        "reassessment": None if metadata.get("urgent_bp_review") else _reassessment(plan, metadata),
         "generation": {key: metadata.get(key) for key in ("generator", "prompt_version", "ai_model", "temperature", "reasoning_effort")},
     }
 

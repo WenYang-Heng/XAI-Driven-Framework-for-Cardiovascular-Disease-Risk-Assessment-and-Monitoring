@@ -7,6 +7,7 @@ import pytest
 
 from app.models import ActionPlanItemPayload, ActionPlanPayload
 from app.services import action_plan_ai_service, action_plan_fallback_service, action_plan_planner, action_plan_service, storage
+from app.services.action_plan_allocation import PlanUnbuildable
 from app.services.action_plan_constraints import build_constraints
 from app.services.action_plan_factors import ordered_factors
 from tests.conftest import DEFAULT_INPUT, PREFS, USER, generate, make_assessment, template_goal
@@ -105,7 +106,7 @@ def test_v2_final_check_stops_when_the_template_also_fails(v2, monkeypatch):
     monkeypatch.setattr(action_plan_fallback_service, "fallback_item_for",
                         lambda *args, **kwargs: {**real(*args, **kwargs), "next_step": "Cut down to 3 cigarettes a day."})
     good = ai_item("weight", "exercise", "Walk")
-    with pytest.raises(RuntimeError, match="verify the numbers"):
+    with pytest.raises(PlanUnbuildable, match="verify the numbers"):
         action_plan_service._ground_final_plan(_final_plan([good, bad]), assessment, DEFAULT_INPUT, PREFS, limits, [])
 
 

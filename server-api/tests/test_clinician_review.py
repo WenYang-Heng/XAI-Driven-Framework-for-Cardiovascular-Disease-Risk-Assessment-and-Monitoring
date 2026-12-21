@@ -8,6 +8,7 @@ from app.models import ActionPlanItemPayload
 from app.services import action_plan_ai_service, appointments, auth, storage
 from app.services.action_plan_constraints import build_constraints, rules
 from app.services.action_plan_directives import CareDirective, save_directive
+from app.services.action_plan_grounding import v2_enabled
 from tests.conftest import DEFAULT_INPUT, PREFS, USER, generate, make_assessment, template_goal
 
 # Every test runs for both plan generators (legacy and slots); see the plan_generator fixture.
@@ -362,8 +363,13 @@ def test_regenerating_keeps_doctor_items_even_when_starting_small(client, patien
     assert all(item["locked"] for item in doctor_items)
     assert {item["pillar"] for item in again["items"]} == {"exercise", "diet", "habits"}
     assert again["review"]["status"] == "not_reviewed" and again["review"]["modified_since_review"] is False
-    # Start small: one per pillar, but the doctor's items take their pillars' places rather than being dropped.
-    assert len(again["items"]) == 3
+    if v2_enabled():
+        # V2: the doctor's items are kept on top of the start-small cap and never push out a required habit.
+        machine = [item for item in again["items"] if not item["locked"]]
+        assert len(machine) <= 3 and {"blood_pressure", "smoking"} <= {item["factor_key"] for item in machine}
+    else:
+        # Start small: one per pillar, but the doctor's items take their pillars' places rather than being dropped.
+        assert len(again["items"]) == 3
 
 
 def test_a_doctor_added_medicine_card_is_kept_on_regeneration(client, patient, assigned, monkeypatch):
