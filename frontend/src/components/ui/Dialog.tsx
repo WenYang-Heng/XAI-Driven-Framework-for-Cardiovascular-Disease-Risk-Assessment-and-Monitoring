@@ -13,7 +13,7 @@ type DialogProps = {
   children: ReactNode;
   /** "right" renders a full-height side drawer. */
   placement?: "center" | "right";
-  /** Width of a centred dialog. */
+  /** Width of the dialog ("lg" also widens a side drawer). */
   size?: "md" | "lg";
   /** Centre the title on the close button and sit the body closer, for dialogs whose body continues the header. */
   compactHeader?: boolean;
@@ -77,7 +77,9 @@ export function Dialog({ open, onClose, title, description, children, placement 
 
   const panelClass =
     placement === "right"
-      ? "ml-auto flex h-full w-full max-w-md flex-col overflow-y-auto bg-white p-6 shadow-2xl motion-safe:animate-slide-in-right sm:rounded-[22px]"
+      ? `ml-auto flex h-full w-full flex-col overflow-y-auto bg-white p-6 shadow-2xl motion-safe:animate-slide-in-right sm:rounded-[22px] ${
+          size === "lg" ? "max-w-2xl" : "max-w-md"
+        }`
       : `m-auto max-h-[calc(100dvh-2rem)] w-full overflow-y-auto rounded-[22px] bg-white p-6 shadow-2xl motion-safe:animate-pop-in ${
           size === "lg" ? "max-w-2xl sm:p-8" : "max-w-lg"
         }`;
