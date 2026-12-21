@@ -55,11 +55,12 @@ STRENGTH_FREQUENCY_SOURCE = _cite(80, "8.4.1.1 Non-pharmacological Interventions
 INACTIVITY_SOURCE = _cite(37, "5.2.3 Physical Inactivity", CVD_PREVENTION_CPG)
 SLEEP_SOURCE = _cite(45, "6.5 Sleep Disorders", CVD_PREVENTION_CPG)
 STRESS_SOURCE = _cite(47, "6.6 Psychosocial Factors/ Depression", CVD_PREVENTION_CPG)
-ADHERENCE_SOURCE = _cite(112, "10.1 Prevalence (adherence)", CVD_PREVENTION_CPG)
 SUGAR_SOURCE = _cite(62, "8.1.2.2 Sugar", CVD_PREVENTION_CPG)
 RISK_ASSESSMENT_SOURCE = _cite(28, "3.1 Primary Prevention", CVD_PREVENTION_CPG)
 REGULAR_REVIEW_SOURCE = _cite(30, "3.1 Primary Prevention", CVD_PREVENTION_CPG)
 
+# Template id of the medicine card older plans contain. Generated plans no longer add one (rules file, habits);
+# saved and doctor-locked medicine cards keep their every-day schedule (action_plan_service._session_cap).
 MEDICINE_TEMPLATE_ID = "medicine_adherence"
 
 DISCLAIMER = (
@@ -85,7 +86,6 @@ GOALS: dict[str, tuple[str, int, list[str]]] = {
     "missing_inputs:habits": ("Get one missing health value", 1, []),
     "activity_safety:habits": ("Ask your doctor about safe activity", 1, []),
     "bp_urgent:habits": ("See a doctor about your blood pressure", 1, []),
-    "medicine_adherence:habits": ("Take medicines as prescribed", 7, ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]),
     "general:exercise": ("10-minute walk after dinner", 3, MWF),
     "general:diet": ("1 extra serving of vegetables", 3, MWF),
     "general:habits": ("Home BP check", 1, ["saturday"]),
@@ -191,10 +191,6 @@ def finalise_items(
     keys = [factor.key for factor in factors] + [topic.key for topic in lifestyle_topics(assessment_input, preferences, constraints)]
     required = list(constraints.habits.required_factor_keys) if constraints else []
     included = list(constraints.doctor.topics_include) if constraints is not None and constraints.doctor else []
-    if "medicine_adherence" in required:
-        # Right after the follow-up items: a fixed, high-priority habit.
-        follow_ups = sum(1 for key in keys[:2] if key in ("high_risk", "bp_urgent"))
-        keys.insert(follow_ups, "medicine_adherence")
     exercise_off = constraints is not None and not constraints.exercise.allowed
     if "bp_urgent" in required:
         keys.insert(0, "bp_urgent")  # see a doctor soon comes first
@@ -282,8 +278,6 @@ def fallback_item_for(
         return _finish(_activity_safety_item(), "activity_safety:habits", "activity_safety", "habits", preferences, constraints)
     if factor_key == "bp_urgent":
         return _finish(_bp_urgent_item(assessment_input), "bp_urgent:habits", "bp_urgent", "habits", preferences, constraints)
-    if factor_key == MEDICINE_TEMPLATE_ID:
-        return _finish(_medicine_item(), "medicine_adherence:habits", MEDICINE_TEMPLATE_ID, "habits", preferences, constraints)
     if factor_key in TOPICS and pillar in allowed_pillars(factor_key):
         template = template_for(TOPICS[factor_key], pillar, assessment_input, preferences, constraints)
         if template:
@@ -330,8 +324,8 @@ def _finish(
 ) -> dict[str, Any]:
     # Templates whose goal size comes from the rules file carry their own goal fields.
     target, sessions, days = GOALS.get(goal_key) or (item.pop("target"), item.pop("sessions_per_week"), item.pop("suggested_days"))
-    # "Start small" keeps repeating habits to at most 3 sessions a week (medicines are always as prescribed).
-    if preferences.get("readiness") == "start_small" and sessions > 3 and item.get("template_id") != MEDICINE_TEMPLATE_ID:
+    # "Start small" keeps repeating habits to at most 3 sessions a week.
+    if preferences.get("readiness") == "start_small" and sessions > 3:
         sessions, days = 3, MWF
     finished = {
         **item,
@@ -863,32 +857,6 @@ def _stress_item(factor: RiskFactor, assessment_input: dict[str, Any], preferenc
         "target": f"{minutes} minutes of quiet time",
         "sessions_per_week": 5,
         "suggested_days": list(WEEKDAYS),
-    }
-
-
-def _medicine_item() -> dict[str, Any]:
-    """Fixed wording (never written by the AI); allow-listed in action_plan_quality by its template id."""
-    return {
-        "title": "Take your medicines as prescribed",
-        "priority": "high",
-        "factor": "Medicines",
-        "difficulty": "easy",
-        "reason": (
-            "Medicines your doctor prescribed for blood pressure, cholesterol or diabetes work best when taken "
-            "as prescribed. Lifestyle changes work alongside them, not instead of them."
-        ),
-        "timeframe": "Every day",
-        "specific_examples": [
-            "Take them at the same time each day",
-            "Use a pill box or a phone reminder",
-            "Bring all your medicines to your next visit",
-            "Side effects or worries? Ask your doctor or pharmacist",
-        ],
-        "next_step": "Take your medicines as your doctor prescribed; don't stop them without asking your doctor.",
-        "barrier_plan": "Tend to forget? Link them to a daily routine like breakfast, or use Remind me.",
-        "measure": "Days taken as prescribed",
-        "guideline_sources": [ADHERENCE_SOURCE],
-        "template_id": MEDICINE_TEMPLATE_ID,
     }
 
 

@@ -366,6 +366,21 @@ def test_regenerating_keeps_doctor_items_even_when_starting_small(client, patien
     assert len(again["items"]) == 3
 
 
+def test_a_doctor_added_medicine_card_is_kept_on_regeneration(client, patient, assigned, monkeypatch):
+    # Generated plans never create a medicine card; one the doctor adds by hand is locked and carried over.
+    plan = generate(client)
+    as_doctor(monkeypatch)
+    client.post(f"{BASE}/{plan['action_plan_id']}/items",
+                json={"title": "Take your evening tablet with dinner", "next_step": "Set a phone reminder for dinner time.",
+                      "pillar": "habits", "factor_key": "medicine_adherence"})
+    as_patient(monkeypatch)
+    again = generate(client, {**PREFS, "takes_prescribed_medicine": True})
+    medicine = [item for item in again["items"] if item["factor_key"] == "medicine_adherence"]
+    assert [(item["title"], item["source"], item["locked"]) for item in medicine] == [
+        ("Take your evening tablet with dinner", "doctor", True)
+    ]
+
+
 def test_acute_bp_still_drops_a_doctor_exercise_item(client, patient, assigned, monkeypatch):
     plan = generate(client)
     as_doctor(monkeypatch)
