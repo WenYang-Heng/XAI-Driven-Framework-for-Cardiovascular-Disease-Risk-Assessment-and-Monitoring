@@ -16,6 +16,7 @@ from app.services import (
     action_plan_usefulness,
     storage,
 )
+from app.services.action_plan_allocation import ActionPlanConflict, CONFLICT, same_encounter, urgent_plan
 from app.services.action_plan_constraints import PlanConstraints, build_constraints, rules
 from app.services.action_plan_factors import DOCTOR_FOLLOW_UP_KEY, ordered_factors, shap_drivers, without_excluded
 from app.services.action_plan_lifestyle import lifestyle_topics
@@ -30,10 +31,6 @@ def _today() -> date:
 
 
 class ActionPlanNotFound(ValueError):
-    pass
-
-
-class ActionPlanConflict(ValueError):
     pass
 
 
@@ -89,9 +86,15 @@ async def generate_action_plan(
         "care_directive": action_plan_directives.snapshot(directive_row),
     }
 
+    urgent = grounding.v2_enabled() and same_encounter(assessment_input)
     with action_plan_ai_service.track_usage() as ai_usage:
         try:
-            if generator == "slots":
+            if urgent:
+                metadata["same_encounter"] = True
+                metadata["ai_model"] = ai_model = None
+                generated_by = "rule_based"
+                quality = {"checked": True, "method": "urgent_review", "replaced": []}
+            elif generator == "slots":
                 plan, quality, slots = _generate_slots(assessment, assessment_input, preferences, constraints, carried)
                 # Structure only (factor, pillar, barriers, merged drivers): no text.
                 metadata["slots"] = [item.summary() for item in slots]
@@ -107,7 +110,7 @@ async def generate_action_plan(
                     [item.model_dump() for item in plan.items], numbers_allowed, assessment, assessment_input, preferences, constraints
                 )
                 plan = plan.model_copy(update={"items": [ActionPlanItemPayload(**item) for item in items]})
-        except action_plan_ai_service.AICacheMiss:
+        except (ActionPlanConflict, action_plan_ai_service.AICacheMiss):
             raise  # replay-only evaluation: stop instead of quietly using templates
         except Exception as error:
             print(f"[action-plan] ai_unavailable reason={type(error).__name__}: {error}", file=sys.stderr, flush=True)
@@ -121,13 +124,16 @@ async def generate_action_plan(
     # Token counts only (no text): what this plan cost, for the evaluation and cost tracking.
     metadata["ai_usage"] = ai_usage.as_dict()
 
-    normalised_plan = _normalise_plan(plan, assessment, assessment_input, preferences, constraints, carried).model_dump()
+    normalised_plan = urgent_plan() if urgent else _normalise_plan(plan, assessment, assessment_input, preferences, constraints, carried).model_dump()
     if grounding.v2_enabled():
         metadata["action_plan_v2"] = True
         # Finalisation can insert mandatory actions and change barrier text. Check the actual payload too.
-        normalised_plan, metadata["quality"]["final_check_replaced"] = _ground_final_plan(
-            normalised_plan, assessment, assessment_input, preferences, constraints, carried
-        )
+        try:
+            normalised_plan, metadata["quality"]["final_check_replaced"] = _ground_final_plan(
+                normalised_plan, assessment, assessment_input, preferences, constraints, carried
+            )
+        except RuntimeError as error:
+            raise ActionPlanConflict(CONFLICT) from error
     # Score only: how specific and personal the final plan is (never changes it). Codes and counts, no text.
     metadata["quality"]["usefulness"] = action_plan_usefulness.score_plan(
         normalised_plan["items"], assessment, assessment_input, preferences, constraints.model_dump()
@@ -683,8 +689,8 @@ def _decorate(plan: dict[str, Any], with_review: bool = True) -> dict[str, Any]:
         "quality": metadata.get("quality"),
         "constraints": constraints,
         "review": _review_state(plan, metadata, with_review),
-        "reminders_by_default": _reminders_by_default(_saved_preferences(metadata)),
-        "reassessment": _reassessment(plan, metadata),
+        "reminders_by_default": False if metadata.get("same_encounter") else _reminders_by_default(_saved_preferences(metadata)),
+        "reassessment": None if metadata.get("same_encounter") else _reassessment(plan, metadata),
         "generation": {key: metadata.get(key) for key in ("generator", "prompt_version", "ai_model", "temperature", "reasoning_effort")},
     }
 

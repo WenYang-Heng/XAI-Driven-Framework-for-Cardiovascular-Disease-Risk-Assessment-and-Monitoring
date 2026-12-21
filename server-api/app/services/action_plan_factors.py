@@ -300,6 +300,14 @@ def bp_follow_up(assessment_input: dict[str, Any]) -> str | None:
     The doctor's timing from the standing instructions wins, except for a reading at or above 180/110, where the
     guideline's "within one week" always stays.
     """
+    from app.services.action_plan_grounding import v2_enabled
+    from app.services.action_plan_allocation import same_encounter
+
+    if v2_enabled():
+        if same_encounter(assessment_input):
+            return "during this same visit"
+        if (assessment_input.get("diastolic_bp") or 0) >= 110:
+            return "within one week"
     guideline = _guideline_follow_up(assessment_input)
     doctor = assessment_input.get(DOCTOR_FOLLOW_UP_KEY)
     if doctor and guideline != "within one week":

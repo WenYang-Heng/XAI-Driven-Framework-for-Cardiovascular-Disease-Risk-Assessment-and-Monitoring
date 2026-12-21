@@ -355,6 +355,15 @@ def test_regenerating_keeps_doctor_items_even_when_starting_small(client, patien
     client.post(f"{BASE}/{plan['action_plan_id']}/review", json={"status": "reviewed_with_changes"})
 
     as_patient(monkeypatch)
+    from app.services.action_plan_grounding import v2_enabled
+    if v2_enabled():
+        response = client.post("/api/action-plans/generate", json={
+            "assessment_id": "a-1", "regenerate": True, "preferences": {**PREFS, "readiness": "start_small"}})
+        assert response.status_code == 409
+        saved = client.get("/api/action-plans/assessment/a-1").json()["action_plan"]
+        assert saved["action_plan_id"] == plan["action_plan_id"]
+        assert sum(i["locked"] for i in saved["items"]) == 2
+        return
     again = generate(client, {**PREFS, "readiness": "start_small"})
     assert again["action_plan_id"] != plan["action_plan_id"]
     doctor_items = [item for item in again["items"] if item["source"] == "doctor"]
