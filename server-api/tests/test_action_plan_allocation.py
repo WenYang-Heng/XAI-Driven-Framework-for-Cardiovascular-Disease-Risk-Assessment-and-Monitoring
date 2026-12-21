@@ -100,7 +100,8 @@ def test_v2_unbuildable_plan_is_a_409_and_keeps_the_previous_plan(client, patien
         raise allocation.PlanUnbuildable("internal detail that must not reach the patient")
 
     monkeypatch.setattr(allocation, "allocate", refuse)
-    response = client.post("/api/action-plans/generate", json={"assessment_id": "a-1", "user_id": USER, "regenerate": True, "preferences": PREFS})
+    changed = {**PREFS, "readiness": "very_ready"}  # changed answers: a fresh plan is built, not the saved goals reused
+    response = client.post("/api/action-plans/generate", json={"assessment_id": "a-1", "user_id": USER, "regenerate": True, "preferences": changed})
     assert response.status_code == 409 and response.json() == {"detail": UNBUILDABLE_MESSAGE}
     loaded = client.get(f"/api/action-plans/assessment/a-1?user_id={USER}").json()["action_plan"]
     assert loaded["action_plan_id"] == previous["action_plan_id"]

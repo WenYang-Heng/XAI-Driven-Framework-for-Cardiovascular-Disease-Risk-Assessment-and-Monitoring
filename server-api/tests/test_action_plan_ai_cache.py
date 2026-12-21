@@ -183,6 +183,8 @@ def run_generate() -> dict:
 
 
 def test_plan_metadata_has_token_counts_and_no_text(patient, cache, monkeypatch, capsys):
+    # Regenerates with unchanged inputs to replay the AI call; with V2 that would reuse the saved goals instead.
+    monkeypatch.setenv("ACTION_PLAN_V2_ENABLED", "false")
     client = FakeClient(output_text=PLAN_JSON, usage=(1200, 0, 600))
     monkeypatch.setattr(ai, "_client", lambda: client)
     monkeypatch.setattr(ai, "openai_available", lambda: True)
