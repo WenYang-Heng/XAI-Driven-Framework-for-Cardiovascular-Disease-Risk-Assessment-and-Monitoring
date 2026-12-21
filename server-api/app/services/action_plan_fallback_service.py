@@ -24,6 +24,7 @@ from app.services.action_plan_factors import (
     without_excluded,
 )
 from app.services.action_plan_goals import spread_days
+from app.services.action_plan_grounding import v2_enabled
 from app.services.action_plan_lifestyle import TOPICS, lifestyle_topics
 from app.services.action_plan_pillars import PILLARS, Pillar, allowed_pillars, compose_plan, resolve_pillar
 from app.services.food_swaps import swap_examples
@@ -521,6 +522,7 @@ def _bp_monitoring_item(factor: RiskFactor, assessment_input: dict[str, Any], pr
             "Write the readings down",
         ],
         "next_step": (f"Book a BP check {timing} and log home readings to bring along." if timing
+                      else "Take 2 readings and write them down." if v2_enabled()
                       else "Take one reading this week and write it down."),
         "barrier_plan": (
             "No home monitor? Use the free BP machine at a pharmacy or clinic. Upper-arm devices are preferred; "
@@ -968,7 +970,8 @@ def _prevention_item(pillar: Pillar, preferences: dict[str, Any], constraints: A
             "timeframe": "This week",
             "specific_examples": ["10-minute walk after dinner", "Take the stairs", "Stretch during TV time"],
             "next_step": "Take three 10-minute walks after dinner this week.",
-            "barrier_plan": "On busy days, walk for five minutes; it still counts.",
+            "barrier_plan": ("On busy days, plan your walk around a regular errand." if v2_enabled()
+                             else "On busy days, walk for five minutes; it still counts."),
             "measure": "Walks completed this week",
             "guideline_sources": [ACTIVITY_SOURCE],
         },

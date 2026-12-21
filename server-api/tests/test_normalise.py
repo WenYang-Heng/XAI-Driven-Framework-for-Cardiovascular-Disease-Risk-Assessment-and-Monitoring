@@ -10,7 +10,7 @@ from app.services.action_plan_constraints import build_constraints
 from app.services.action_plan_factors import ordered_factors
 from app.services.action_plan_pillars import PILLARS
 from app.services.action_plan_quality import review_item
-from tests.conftest import DEFAULT_INPUT, DEFAULT_TOP_FACTORS, PREFS, generate, make_assessment
+from tests.conftest import DEFAULT_INPUT, DEFAULT_TOP_FACTORS, PREFS, generate, make_assessment, template_goal
 from tests.test_api_action_plans import ai_item
 
 VERY_HIGH_BP = {"systolic_bp": 185, "diastolic_bp": 112, "smoking_status": "no", "activity_level": "low", "weight": 70, "height_cm": 170}
@@ -62,8 +62,9 @@ def test_required_habits_are_always_present(client, patient):
 
 def test_ai_items_breaking_constraints_are_rewritten_or_replaced(client, patient, monkeypatch):
     monkeypatch.setattr(action_plan_ai_service, "openai_available", lambda: True)
+    prefs = {**PREFS, "time_per_day": "15-20", "readiness": "start_small", "diets": ["vegetarian"]}
     items = [
-        ai_item("smoking", "habits", "Quit smoking"),
+        ai_item("smoking", "habits", "Quit smoking", **template_goal("smoking", "habits", preferences=prefs)),
         ai_item("weight", "exercise", "Long walks", target="45-minute walk", sessions_per_week=6,
                 suggested_days=["monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]),
         ai_item("weight", "diet", "Chicken swaps", specific_examples=["Grilled chicken instead of fried"]),
@@ -75,7 +76,6 @@ def test_ai_items_breaking_constraints_are_rewritten_or_replaced(client, patient
         raise RuntimeError("AI down")
 
     monkeypatch.setattr(action_plan_ai_service, "generate_ai_alternative_item", rewrite)
-    prefs = {**PREFS, "time_per_day": "15-20", "readiness": "start_small", "diets": ["vegetarian"]}
     plan = generate(client, prefs)
     replaced = {entry["title"]: entry for entry in plan["quality"]["replaced"]}
     assert set(replaced) == {"Long walks", "Chicken swaps"}
@@ -90,9 +90,9 @@ def test_ai_doctor_question_filed_under_activity_is_relabelled(client, patient, 
     items = [
         ai_item("blood_pressure", "habits", "Check BP at home", target="2 home BP readings", sessions_per_week=2,
                 suggested_days=["monday", "thursday"]),
-        ai_item("activity", "exercise", "Easy walks", target="5-minute easy walk"),
+        ai_item("activity", "exercise", "Easy walks", target="10-minute easy walk"),
         ai_item("blood_pressure", "diet", "Less salt", target="1 lower-salt meal"),
-        ai_item("activity", "habits", "Discuss Activity Safety with Doctor", target="1 doctor visit", sessions_per_week=1,
+        ai_item("activity", "habits", "Discuss Activity Safety with Doctor", target="Doctor visit", sessions_per_week=1,
                 suggested_days=[]),
     ]
     monkeypatch.setattr(action_plan_ai_service, "generate_ai_action_plan",

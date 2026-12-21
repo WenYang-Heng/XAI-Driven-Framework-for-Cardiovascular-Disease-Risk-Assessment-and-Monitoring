@@ -12,7 +12,7 @@ from app.services import action_plan_ai_service, appointments, auth, storage
 from app.services.action_plan_constraints import build_constraints, rules
 from app.services.action_plan_directives import CareDirective, ensure_assigned_doctor, save_directive
 from app.services.action_plan_quality import clinical_guard, review_item
-from tests.conftest import DEFAULT_INPUT, DEFAULT_TOP_FACTORS, PREFS, USER, generate, make_assessment
+from tests.conftest import DEFAULT_INPUT, DEFAULT_TOP_FACTORS, PREFS, USER, generate, make_assessment, template_goal
 
 # Every test runs for both plan generators (legacy and slots); see the plan_generator fixture.
 pytestmark = pytest.mark.usefixtures("plan_generator")
@@ -310,12 +310,15 @@ def test_ai_item_breaking_a_diet_tag_is_replaced(client, patient, assigned, monk
     monkeypatch.setattr(action_plan_ai_service, "openai_available", lambda: True)
     payload = dict(
         priority="high", difficulty="easy", reason="ok", timeframe="This week", next_step="Do it this week",
-        barrier_plan="b", measure="m", target="1 swap", sessions_per_week=3, suggested_days=["monday", "wednesday", "friday"],
+        barrier_plan="b", measure="m",
     )
-    items = [
-        ActionPlanItemPayload(**payload, title="Quit smoking", factor="Smoking", factor_key="smoking", pillar="habits", specific_examples=["Delay a cigarette"]),
-        ActionPlanItemPayload(**payload, title="Fruit snack", factor="Weight", factor_key="weight", pillar="diet", specific_examples=["A banana instead of kuih"]),
-        ActionPlanItemPayload(**payload, title="Walk", factor="Weight", factor_key="weight", pillar="exercise", specific_examples=["Walk 10 minutes"]),
+    items = [  # goals match the rule templates, so only the banana breaks a check (also with the number check on)
+        ActionPlanItemPayload(**payload, **template_goal("smoking", "habits"), title="Quit smoking", factor="Smoking",
+                              factor_key="smoking", pillar="habits", specific_examples=["Delay a cigarette"]),
+        ActionPlanItemPayload(**payload, **template_goal("weight", "diet"), title="Fruit snack", factor="Weight",
+                              factor_key="weight", pillar="diet", specific_examples=["A banana instead of kuih"]),
+        ActionPlanItemPayload(**payload, **template_goal("weight", "exercise"), title="Walk", factor="Weight",
+                              factor_key="weight", pillar="exercise", specific_examples=["Walk 10 minutes"]),
     ]
     monkeypatch.setattr(
         action_plan_ai_service, "generate_ai_action_plan",

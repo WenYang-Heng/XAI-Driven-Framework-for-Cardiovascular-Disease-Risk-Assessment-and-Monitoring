@@ -39,7 +39,8 @@ class SlotAI:
         return SimpleNamespace(output_text=json.dumps({"items": entries}), usage=usage)
 
     def text(self, slot: dict, rewrite: bool) -> dict:
-        values = slot["patient_values"]
+        # A labelled value (e.g. "bmi 32", "145/92"): a bare number like 31.8 has no unit, so the number check rejects it.
+        values = [value for value in slot["patient_values"] if not value.replace(".", "").isdigit()]
         unsafe = (slot["slot_id"] in self.unsafe and not rewrite) or (rewrite and self.unsafe_rewrites)
         return {
             "slot_id": slot["slot_id"],

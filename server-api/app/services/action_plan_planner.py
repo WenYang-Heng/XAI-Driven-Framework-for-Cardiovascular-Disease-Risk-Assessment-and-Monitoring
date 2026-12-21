@@ -27,6 +27,7 @@ from app.services.action_plan_factors import (
     without_excluded,
 )
 from app.services.action_plan_fallback_service import compose_template_items
+from app.services.action_plan_grounding import v2_enabled
 from app.services.action_plan_lifestyle import TOPICS, lifestyle_topics
 from app.services.action_plan_pillars import PILLARS, allowed_pillars
 from app.services.action_plan_quality import allowed_numbers
@@ -307,11 +308,12 @@ def merge_text(item: PlannedItem, text: dict[str, Any] | None) -> dict[str, Any]
     if text is None or not item.ai_writable:
         merged["also_covers"] = []
         return merged
-    for field in ("title", "factor", "difficulty", "reason", "timeframe", "next_step", "barrier_plan", "measure", "target"):
+    for field in ("title", "factor", "difficulty", "reason", "timeframe", "next_step", "barrier_plan", "measure"):
         merged[field] = text[field]
     merged["specific_examples"] = [example for example in text["specific_examples"] if example.strip()][:4]
     merged["guideline_sources"] = text.get("guideline_sources") or []
     merged.update(
+        target=item.target_size if v2_enabled() else text["target"],
         factor_key=item.factor_key,
         pillar=item.pillar,
         priority=item.priority,

@@ -8,7 +8,7 @@ from app.models import ActionPlanItemPayload
 from app.services import action_plan_ai_service, appointments, auth, storage
 from app.services.action_plan_constraints import build_constraints, rules
 from app.services.action_plan_directives import CareDirective, save_directive
-from tests.conftest import DEFAULT_INPUT, PREFS, USER, generate, make_assessment
+from tests.conftest import DEFAULT_INPUT, PREFS, USER, generate, make_assessment, template_goal
 
 # Every test runs for both plan generators (legacy and slots); see the plan_generator fixture.
 pytestmark = pytest.mark.usefixtures("plan_generator")
@@ -324,7 +324,7 @@ def test_patient_swap_after_review_marks_the_plan_changed(client, patient, assig
         title="Chew sugar-free gum when a craving starts", priority="high", factor="Smoking", difficulty="easy", reason="Cravings pass.",
         timeframe="This week", specific_examples=["After meals"], next_step="Keep gum in your bag this week.",
         barrier_plan="On busy days, keep it short.", measure="Cravings beaten", factor_key="smoking", pillar="habits",
-        target="Beat 1 craving", sessions_per_week=3, suggested_days=["monday", "wednesday", "friday"],
+        **template_goal("smoking", "habits"),  # the template's goal, so the number check (flag on) accepts it
     )
     monkeypatch.setattr(action_plan_ai_service, "generate_ai_alternative_item", lambda *args, **kwargs: (alternative, set()))
     swapped = client.post(f"/api/action-plans/{plan['action_plan_id']}/items/{target['action_item_id']}/swap")
