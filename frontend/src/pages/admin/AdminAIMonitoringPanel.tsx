@@ -1,5 +1,6 @@
 import { sessionHeaders } from "../../lib/supabase";
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Activity,
   AlertTriangle,
@@ -14,6 +15,7 @@ import {
   RefreshCw,
   Scale,
   ShieldCheck,
+  UserCheck,
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
@@ -40,8 +42,9 @@ import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Card, CardHeader } from "../../components/ui/Card";
 import { API_BASE_URL } from "../domain-expert/constants";
+import { ExpertApplications } from "./ExpertApplications";
 
-type AdminTab = "performance" | "fairness" | "drift" | "activity";
+type AdminTab = "performance" | "fairness" | "drift" | "activity" | "applications";
 type Tone = "cyan" | "green" | "amber" | "red" | "slate" | "purple";
 
 type DashboardMetric = {
@@ -134,6 +137,11 @@ const tabMeta: Record<
     subtitle:
       "Track live model quality, calibration, throughput, and retraining readiness across deployed CVD risk models.",
     icon: Gauge,
+  },
+  applications: {
+    title: "Domain Expert Requests",
+    subtitle: "Review registrations before granting access to the clinician workspace.",
+    icon: UserCheck,
   },
   fairness: {
     title: "Fairness and Bias Monitoring",
@@ -319,13 +327,19 @@ export function AdminAIMonitoringPanel({
 }: {
   onLogout?: () => void;
 }) {
-  const [activeTab, setActiveTab] = useState<AdminTab>("performance");
+  const [params, setParams] = useSearchParams();
+  const requested = params.get("tab");
+  const activeTab = (requested && Object.prototype.hasOwnProperty.call(tabMeta, requested)
+    ? requested : "performance") as AdminTab;
+  const setActiveTab = (tab: AdminTab) => setParams(tab === "performance" ? {} : { tab });
+  const reviewing = activeTab === "applications";
   const [dashboard, setDashboard] = useState<AdminMonitoringDashboard>(fallbackDashboard);
   const [isLoading, setIsLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const current = tabMeta[activeTab];
 
   useEffect(() => {
+    if (reviewing) return;
     let mounted = true;
 
     async function loadDashboard() {
@@ -359,7 +373,7 @@ export function AdminAIMonitoringPanel({
       mounted = false;
       window.clearInterval(refreshTimer);
     };
-  }, []);
+  }, [reviewing]);
 
   return (
     <main className="min-h-screen bg-[#F8FAFC] text-slate-950">
@@ -368,17 +382,26 @@ export function AdminAIMonitoringPanel({
 
         <section className="min-w-0 flex-1 px-5 py-5 lg:px-8">
           <div className="mx-auto w-full max-w-6xl">
+            <label className="mb-4 block text-sm font-semibold text-slate-700 lg:hidden">
+              Admin section
+              <select className="mt-2 block min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3"
+                value={activeTab} onChange={(event) => setActiveTab(event.target.value as AdminTab)}>
+                {Object.entries(tabMeta).map(([key, item]) => <option key={key} value={key}>{item.title}</option>)}
+              </select>
+            </label>
             <TopHeader
               title={current.title}
               subtitle={current.subtitle}
               onLogout={onLogout}
               isLoading={isLoading}
               fetchError={fetchError}
-              lastUpdated={dashboard.last_updated}
+              lastUpdated={reviewing ? undefined : dashboard.last_updated}
+              showMonitoring={!reviewing}
             />
 
             <div className="mt-7">
               {activeTab === "performance" ? <PerformanceMonitoring data={dashboard.performance} /> : null}
+              {reviewing ? <ExpertApplications /> : null}
               {activeTab === "fairness" ? <FairnessMonitoring data={dashboard.fairness} /> : null}
               {activeTab === "drift" ? <DriftMonitoring data={dashboard.drift} /> : null}
               {activeTab === "activity" ? <ActivityLog /> : null}
@@ -406,7 +429,7 @@ function Sidebar({
           <Activity className="h-6 w-6" />
         </div>
         <h1 className="mt-4 text-xl font-bold">CardioXAI</h1>
-        <p className="mt-1 text-sm text-slate-300">Admin AI Monitoring</p>
+        <p className="mt-1 text-sm text-slate-300">Administration</p>
       </div>
 
       <nav className="mt-5 space-y-2">
@@ -417,6 +440,7 @@ function Sidebar({
           return (
             <button
               key={id}
+              aria-current={selected ? "page" : undefined}
               onClick={() => onChange(id)}
               className={`flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left text-sm font-semibold transition ${
                 selected
@@ -424,7 +448,7 @@ function Sidebar({
                   : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"
               }`}
             >
-              <Icon className="h-5 w-5" />
+              <Icon className="h-5 w-5 shrink-0" />
               {item.title
                 .replace("Model Performance Monitoring", "Performance")
                 .replace("Fairness and Bias Monitoring", "Fairness and Bias")
@@ -444,6 +468,7 @@ function TopHeader({
   isLoading,
   fetchError,
   lastUpdated,
+  showMonitoring,
 }: {
   title: string;
   subtitle: string;
@@ -451,6 +476,7 @@ function TopHeader({
   isLoading: boolean;
   fetchError: string | null;
   lastUpdated?: string;
+  showMonitoring: boolean;
 }) {
   const connectionTone = fetchError ? "amber" : isLoading ? "slate" : "cyan";
   const connectionText = fetchError ? "Demo fallback" : isLoading ? "Loading" : "Live Monitoring";
@@ -473,9 +499,11 @@ function TopHeader({
         <Badge tone="purple" className="w-fit">
           Admin
         </Badge>
-        <Badge tone={connectionTone} className="w-fit" title={fetchError ?? undefined}>
-          {connectionText}
-        </Badge>
+        {showMonitoring && (
+          <Badge tone={connectionTone} className="w-fit" title={fetchError ?? undefined}>
+            {connectionText}
+          </Badge>
+        )}
         {lastUpdated ? (
           <span className="text-xs font-semibold text-slate-400">
             Updated {formatTimestamp(lastUpdated)}

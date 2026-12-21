@@ -34,7 +34,14 @@ The current ML target counts a first heart attack, coronary death, or stroke wit
 
 For the FYP demo, [Supabase configuration](supabase/config.toml) disables signup email confirmation locally. On a hosted project, go to **Authentication → Sign In / Providers → User Signups**, turn off **Confirm email** and save. The app opens the workspace when Supabase returns a session. Password recovery still uses email. Use synthetic records and demo accounts because [this setting skips proof of email ownership](https://supabase.com/docs/guides/auth/testing-auth-flows).
 
-New accounts open the general-user workspace. A project administrator must assign `app_metadata.role` to `DOMAIN_EXPERT` or `ADMIN` through Supabase Auth administration for privileged accounts, including existing team accounts. Sign in again after assignment. The API verifies the session with the same Supabase project on each protected request.
+Apply the [Domain Expert application migration](supabase/migrations/20261221155333_domain_expert_applications.sql) before deploying the registration form. Keep the `cardioxai_access` schema private. A project owner sets up the first trusted administrator with `app_metadata.role = ADMIN` through [Supabase Auth administration](https://supabase.com/docs/reference/javascript/auth-admin-updateuserbyid). Public registration offers two choices.
+
+- **Patient** opens the patient dashboard immediately.
+- **Domain Expert** creates an application during signup. The user keeps patient access while waiting. The patient dashboard shows the request and a **Check status** button.
+
+As an admin, open **Domain Expert Requests** at `/admin?tab=applications`. Verify the applicant's identity and qualifications independently because the demo accepts unverified email addresses. Select **Approve** or **Decline**, then confirm. The **Reviewed** list shows the final decision. Approval updates the Auth role to `DOMAIN_EXPERT`, synchronizes the profile and records the decision in the same transaction. Declining keeps patient access. The applicant can refresh the page or sign in again to open the correct workspace.
+
+The signup field `requested_role` records intent only. The API verifies the session and the current administrator-controlled role with Supabase on each protected request. The browser uses the signed-in user's session and the publishable key. Keep server credentials out of the frontend.
 
 Apply the [clinical visit migration](supabase/migrations/20261211070037_clinical_visit_receipts.sql) before starting the updated services. It adds retry receipts and records the prediction outcome. Older Framingham results share a version identifier across two outcomes, so they display as historical predictions with an unverified outcome. The CVD trend uses confirmed CVD predictions.
 

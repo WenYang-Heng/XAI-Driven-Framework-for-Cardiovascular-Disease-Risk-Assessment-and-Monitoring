@@ -17,6 +17,7 @@ const vite = await createServer({
 after(() => vite.close());
 const { authenticate } = await vite.ssrLoadModule('/src/pages/auth/AuthPage.tsx');
 const { sessionHeaders, supabase } = await vite.ssrLoadModule('/src/lib/supabase.ts');
+const { applicationStatus, listApplications, reviewApplication } = await vite.ssrLoadModule('/src/lib/expertApplications.ts');
 after(() => supabase.auth.stopAutoRefresh());
 
 const form = {
@@ -47,6 +48,70 @@ test('registration starts a session and opens the patient workspace without a se
   assert.equal(result.user.role, 'general-user');
   assert.equal(result.user.fullName, form.fullName);
   assert.deepEqual(await sessionHeaders(), { Authorization: 'Bearer test-session' });
+});
+
+test('an expert signup submits only a request and keeps patient access while pending', async (t) => {
+  const calls = t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (url === authOrigin + '/auth/v1/signup') {
+      const metadata = JSON.parse(init.body).data;
+      assert.deepEqual(metadata, { full_name: 'Demo Expert', requested_role: 'DOMAIN_EXPERT' });
+      return Response.json({ ...session, user: { ...user, user_metadata: { ...metadata, role: 'DOMAIN_EXPERT' } } });
+    }
+    assert.ok(url.endsWith('/api/profile'));
+    assert.equal(JSON.parse(init.body).role, undefined);
+    return Response.json({ profile: { full_name: 'Demo Expert', role: 'ADMIN' } });
+  });
+  const result = await authenticate({ ...form, accountType: 'domain-expert', fullName: ' Demo Expert ' });
+  assert.equal(result.user.role, 'general-user');
+  assert.equal(result.user.expertRequested, true);
+  assert.equal(calls.mock.callCount(), 2);
+});
+
+test('expert requests require a name and cannot request admin through the registration form', async (t) => {
+  const calls = t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (url === authOrigin + '/auth/v1/signup') {
+      assert.deepEqual(JSON.parse(init.body).data, { full_name: form.fullName });
+      return Response.json(session);
+    }
+    return Response.json({ profile: { full_name: form.fullName } });
+  });
+  await assert.rejects(authenticate({ ...form, accountType: 'domain-expert', fullName: '  ' }), /full name/i);
+  assert.equal(calls.mock.callCount(), 0);
+  const result = await authenticate({ ...form, accountType: 'admin' });
+  assert.equal(result.user.role, 'general-user');
+  assert.equal(result.user.expertRequested, false);
+});
+
+test('request reads use the active session and status changes target one pending account', async (t) => {
+  const application = { user_id: 'demo', full_name: 'Applicant', status: 'pending' };
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (url === authOrigin + '/auth/v1/token?grant_type=password') return Response.json(session);
+    const target = new URL(url);
+    assert.equal(target.origin + target.pathname, authOrigin + '/rest/v1/domain_expert_applications');
+    assert.equal(new Headers(init.headers).get('Authorization'), 'Bearer test-session');
+    if (init.method === 'PATCH') {
+      assert.equal(target.searchParams.get('user_id'), 'eq.demo');
+      assert.equal(target.searchParams.get('status'), 'eq.pending');
+      assert.deepEqual(JSON.parse(init.body), { status: 'approved' });
+      return Response.json([{ ...application, status: 'approved' }]);
+    }
+    if (target.searchParams.get('select') === 'status') {
+      assert.equal(target.searchParams.get('user_id'), 'eq.demo');
+      return Response.json([{ status: 'pending' }]);
+    }
+    return Response.json([application]);
+  });
+  const { error } = await supabase.auth.signInWithPassword({ email: form.email, password: form.password });
+  assert.equal(error, null);
+  assert.equal(await applicationStatus('demo'), 'pending');
+  assert.deepEqual(await listApplications(), [application]);
+  assert.equal((await reviewApplication('demo', 'approved')).status, 'approved');
+});
+
+test('a stale or denied approval never displays a successful decision', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json([]));
+  await assert.rejects(reviewApplication('demo', 'rejected'), /no longer available/);
+  await assert.rejects(applicationStatus('demo'), /couldn't confirm/);
 });
 
 test('a signup without its own session cannot create a profile or open a workspace', async (t) => {
