@@ -9,6 +9,7 @@ from app.services import (
     action_plan_ai_service,
     action_plan_allocation,
     action_plan_directives,
+    action_plan_evidence,
     action_plan_fallback_service,
     action_plan_goals,
     action_plan_grounding as grounding,
@@ -144,6 +145,11 @@ async def generate_action_plan(
         metadata["allocation"] = action_plan_allocation.allocation_audit(
             normalised_plan["items"], _plan_drivers(assessment, assessment_input, constraints)
         )
+        # The evidence claim behind each card's citations (config/action_plan_evidence.yaml), by position.
+        metadata["evidence"] = {
+            "version": action_plan_evidence.evidence()["version"],
+            "items": [action_plan_evidence.claim_ids(item.get("guideline_sources")) for item in normalised_plan["items"]],
+        }
     return await _save_plan(user_id, assessment, assessment_input, preferences, constraints, normalised_plan, generated_by, ai_model, metadata)
 
 

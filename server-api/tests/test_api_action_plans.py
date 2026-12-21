@@ -56,7 +56,7 @@ def test_start_small_gives_three_items_one_per_pillar(client, patient):
     assert sorted(item["pillar"] for item in plan["items"]) == sorted(PILLARS)
     # Barrier tips cycle across items (which card gets which depends on the allocation, V2 or not).
     tips = [item["barrier_plan"] for item in plan["items"]]
-    assert any("free BP machines" in tip for tip in tips) and any("Remind me" in tip for tip in tips)
+    assert any("Watching costs?" in tip for tip in tips) and any("Remind me" in tip for tip in tips)
 
 
 def test_reload_keeps_pillars_drivers_and_sources(client, patient):

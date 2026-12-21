@@ -1,6 +1,7 @@
 from app.services.action_plan_fallback_service import fallback_item_for, generate_fallback_plan
 from app.services.action_plan_pillars import PILLARS
 from app.services.food_swaps import all_swaps
+from app.services.action_plan_grounding import v2_enabled
 from tests.conftest import DEFAULT_INPUT, DEFAULT_TOP_FACTORS, PREFS, make_assessment
 import pytest
 
@@ -38,7 +39,8 @@ def test_person_with_no_flags_gets_everyday_topics_in_every_pillar():
     plan = generate_fallback_plan(make_assessment(risk_category="low", top_factors=[]), {"activity_level": "high"}, PREFS)
     assert sorted(set(pillars_of(plan))) == sorted(PILLARS)
     assert all(item.factor_key in TOPICS for item in plan.items)
-    assert all(item.guideline_sources for item in plan.items)  # every everyday-topic template is cited
+    # Every everyday-topic template is cited, except sleep under V2: its 7-9 hour claim is still "verify".
+    assert all(item.guideline_sources or (v2_enabled() and item.factor_key == "sleep") for item in plan.items)
 
 
 def test_diet_examples_follow_vegetarian_preference():
