@@ -21,6 +21,8 @@ ENV/
 /supabase/.temp/
 /deploy/lightsail/api.env
 /deploy/lightsail/*.pem
+/deploy/lightsail/supabase-ca.crt
+/deploy/lightsail/compose.override.yaml
 
 # FastAPI and local runtime files
 # Action-plan AI response caches (synthetic evaluation runs; ACTION_PLAN_AI_CACHE_DIR)

@@ -36,11 +36,15 @@ base="$HOME/cardioxai"
 touch "$base/api.env"
 chmod 600 "$base/api.env"
 ln -sfn "$base/api.env" api.env
+if [[ -f "$base/supabase-ca.crt" ]]; then
+  ln -sfn "$base/supabase-ca.crt" supabase-ca.crt
+  ln -sfn compose.direct.yaml compose.override.yaml
+fi
 sudo docker compose config --quiet
 # Limit parallel builds on the 4 GB instance. Keep the current app up during builds.
 sudo docker compose --parallel 1 build
 sudo docker compose up -d --no-build --wait --wait-timeout 180
-ln -sfnT "$PWD" "$base/current"
 
 # Exercise the internal network, real scoring and chart data without saving a record.
 sudo docker compose exec -T api python - < smoke.py
+ln -sfnT "$PWD" "$base/current"

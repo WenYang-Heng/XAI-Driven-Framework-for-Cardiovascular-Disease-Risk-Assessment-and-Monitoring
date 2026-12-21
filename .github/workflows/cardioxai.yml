@@ -122,6 +122,7 @@ jobs:
       - run: python3 -m unittest discover -v
       - run: bash -n setup.sh
       - run: docker compose config --quiet
+      - run: docker compose -f compose.yaml -f compose.direct.yaml config --quiet
       - run: docker compose build
       - name: Validate the gateway without requesting a real certificate
         run: docker compose run --no-deps --rm web caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
