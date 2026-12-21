@@ -11,16 +11,19 @@ Malaysian food-swap list (filtered by the user's diets).
 
 import re
 from collections.abc import Callable
+from contextvars import ContextVar
 from typing import Any
 
 from app.models import ActionPlanPayload
 from app.services.action_plan_constraints import rules
+from app.services import action_plan_allocation
 from app.services.action_plan_factors import (
     DOCTOR_FOLLOW_UP_KEY,
     RiskFactor,
     bp_follow_up,
     bp_reading,
     ordered_factors,
+    shap_drivers,
     without_excluded,
 )
 from app.services.action_plan_goals import spread_days
@@ -159,7 +162,7 @@ def _select_templates(
     return items
 
 
-ACTIVITY_QUESTION = "Ask your doctor which activities are safe for you"
+ACTIVITY_QUESTION = action_plan_allocation.ACTIVITY_QUESTION
 
 
 def finalise_items(
@@ -231,6 +234,25 @@ def finalise_items(
             guarded = action_plan_quality.clinical_guard(last_resort_item(pillar, preferences, constraints), constraints)
         return guarded
 
+    if v2_enabled():
+        # Duties and locks first, then variety; drivers merged with a visible phrase (action_plan_allocation).
+        flagged = {factor.key for factor in factors}
+        pattern = action_plan_quality.blocked_food_pattern(constraints)
+        composed = action_plan_allocation.allocate(
+            items,
+            rank,
+            start_small=preferences.get("readiness") == "start_small",
+            top_up=top_up,
+            max_items=constraints.max_items if constraints else 6,
+            required=required,
+            included=included,
+            closed_pillars={"exercise"} if exercise_off else set(),
+            drivers=[key for key in shap_drivers(assessment) if key in flagged],
+            text_allowed=lambda text: not (pattern and pattern.search(text)),
+        )
+        cover_barriers(composed, constraints)
+        return composed
+
     # Every pillar covered; start small = one per pillar; otherwise up to the cap; ordered by priority.
     composed = compose_plan(
         items,
@@ -300,7 +322,7 @@ def template_for(
     builder = TEMPLATES.get((factor.key, pillar))
     if not builder:
         return None
-    item = builder(factor, assessment_input, preferences)
+    item = _with_food_limits(constraints, lambda: builder(factor, assessment_input, preferences))
     return _finish(item, f"{factor.key}:{pillar}", factor.key, pillar, preferences, constraints, _value_note(factor))
 
 
@@ -429,9 +451,28 @@ def cover_barriers(items: list[dict[str, Any]], constraints: Any) -> None:
         item["helps_with"] = [*item["helps_with"], tactic.barrier]
 
 
+# V2: the doctor's food limits while a template is built, so blocked swaps are left out before the 4-example limit
+# (flag off they are dropped afterwards by clinical_guard, which can leave fewer examples).
+_FOOD_LIMITS: ContextVar[re.Pattern[str] | None] = ContextVar("action_plan_food_limits", default=None)
+
+
 def _food_examples(factor_keys: list[str], preferences: dict[str, Any], fallback: list[str]) -> list[str]:
     """Malaysian food swaps for this factor and the user's diets, else the template's own examples."""
-    return swap_examples(factor_keys, preferences.get("diets") or [], limit=4) or fallback
+    limits = _FOOD_LIMITS.get() if v2_enabled() else None
+    blocked = (lambda text: bool(limits.search(text))) if limits else None
+    return swap_examples(factor_keys, preferences.get("diets") or [], limit=4, blocked=blocked) or fallback
+
+
+def _with_food_limits(constraints: Any, build: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    if not v2_enabled():
+        return build()
+    from app.services.action_plan_quality import blocked_food_pattern
+
+    token = _FOOD_LIMITS.set(blocked_food_pattern(constraints))
+    try:
+        return build()
+    finally:
+        _FOOD_LIMITS.reset(token)
 
 
 # ---------- Templates: (factor, pillar) -> item ----------
@@ -926,8 +967,58 @@ def _bp_urgent_item(assessment_input: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+URGENT_REVIEW_TEMPLATE_ID = "bp_same_encounter"
+
+
+def urgent_review_plan(assessment_input: dict[str, Any]) -> dict[str, Any]:
+    """V2, highest BP band (same_encounter_bp): one fixed card instead of a routine plan. No writer, no carried
+    items, no reminders or reassessment date. One-off goal with no days. Not swappable (template_id)."""
+    reading = bp_reading(assessment_input)
+    item = {
+        "title": "Get your blood pressure checked by a doctor now",
+        "priority": "high",
+        "factor": "Blood pressure",
+        "difficulty": "moderate",
+        "reason": (
+            (f"Your reported reading was {reading}. " if reading else "Your reported blood pressure reading is very high. ")
+            + "The Malaysian hypertension guideline says a reading at this level needs medical review without delay."
+        ),
+        "timeframe": "Now",
+        "specific_examples": [
+            "Go to a clinic or emergency department now",
+            "Ask for your blood pressure to be measured again during the visit",
+            "Bring this assessment and any medicines you take",
+        ],
+        "next_step": "Seek medical care now and ask for a repeat blood pressure check during the visit.",
+        "barrier_plan": "If you cannot get there on your own, ask someone to take you, or call emergency services if you feel unwell.",
+        "measure": "Seen by a doctor",
+        "status": "not_started",
+        "source": "template",
+        "template_id": URGENT_REVIEW_TEMPLATE_ID,
+        "factor_key": "bp_urgent",
+        "pillar": "habits",
+        "target": "Medical review today",
+        "sessions_per_week": 1,
+        "suggested_days": [],
+        "helps_with": [],
+        "also_covers": [],
+        "locked": False,
+        "guideline_sources": [FOLLOW_UP_SOURCE],
+    }
+    return {
+        "title": "Urgent Blood Pressure Review",
+        "summary": "Your reported blood pressure needs medical review now, before starting any other changes.",
+        "items": [item],
+        "disclaimer": DISCLAIMER,
+    }
+
+
 def _prevention_item(pillar: Pillar, preferences: dict[str, Any], constraints: Any = None) -> dict[str, Any]:
     """A simple, safe habit for a pillar with no flagged factor."""
+    return _with_food_limits(constraints, lambda: _prevention_template(pillar, preferences, constraints))
+
+
+def _prevention_template(pillar: Pillar, preferences: dict[str, Any], constraints: Any = None) -> dict[str, Any]:
     items: dict[Pillar, dict[str, Any]] = {
         "exercise": {
             "title": "Walk after dinner",

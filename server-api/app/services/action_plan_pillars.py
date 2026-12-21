@@ -57,6 +57,39 @@ def resolve_pillar(factor_key: str, pillar: str | None) -> Pillar:
     return default_pillar(factor_key)
 
 
+def candidate_pool(
+    items: list[dict[str, Any]],
+    closed_pillars: set[str] | frozenset[str],
+    top_up: Callable[[Pillar], dict[str, Any] | None],
+) -> list[dict[str, Any]]:
+    """Copies of the items a plan can choose from: duplicate titles dropped, each pillar checked against its factor
+    (the doctor's locked items keep theirs), closed pillars left out, and an empty open pillar topped up."""
+    pool: list[dict[str, Any]] = []
+    titles: set[str] = set()
+    for item in items:
+        title = str(item.get("title", "")).strip().lower()
+        if title in titles:
+            continue
+        titles.add(title)
+        factor_key = item.get("factor_key") or "general"
+        if item.get("locked"):
+            pillar = item.get("pillar") or resolve_pillar(factor_key, None)
+            # Acute safety still wins: a doctor's exercise item is left out while exercise is off (BP >= 180/110).
+            if pillar not in closed_pillars:
+                pool.append({**item, "factor_key": factor_key, "pillar": pillar})
+            continue
+        pillar = resolve_pillar(factor_key, item.get("pillar"))
+        if pillar not in closed_pillars:
+            pool.append({**item, "factor_key": factor_key, "pillar": pillar})
+
+    for pillar in PILLARS:
+        if pillar not in closed_pillars and not any(item["pillar"] == pillar for item in pool):
+            extra = top_up(pillar)
+            if extra and extra.get("pillar", pillar) not in closed_pillars:
+                pool.append({**extra, "pillar": pillar, "factor_key": extra.get("factor_key") or "general"})
+    return pool
+
+
 def compose_plan(
     items: list[dict[str, Any]],
     factor_rank: dict[str, int],
@@ -81,30 +114,7 @@ def compose_plan(
       for their pillar; caps and start_small never drop them. Only a closed pillar drops them.
     - Final order follows `factor_rank` (high risk first, then SHAP drivers); untied items keep input order.
     """
-    pool: list[dict[str, Any]] = []
-    titles: set[str] = set()
-    for item in items:
-        title = str(item.get("title", "")).strip().lower()
-        if title in titles:
-            continue
-        titles.add(title)
-        factor_key = item.get("factor_key") or "general"
-        if item.get("locked"):
-            pillar = item.get("pillar") or resolve_pillar(factor_key, None)
-            # Acute safety still wins: a doctor's exercise item is left out while exercise is off (BP >= 180/110).
-            if pillar not in closed_pillars:
-                pool.append({**item, "factor_key": factor_key, "pillar": pillar})
-            continue
-        pillar = resolve_pillar(factor_key, item.get("pillar"))
-        if pillar not in closed_pillars:
-            pool.append({**item, "factor_key": factor_key, "pillar": pillar})
-
-    for pillar in PILLARS:
-        if pillar not in closed_pillars and not any(item["pillar"] == pillar for item in pool):
-            extra = top_up(pillar)
-            if extra and extra.get("pillar", pillar) not in closed_pillars:
-                pool.append({**extra, "pillar": pillar, "factor_key": extra.get("factor_key") or "general"})
-
+    pool = candidate_pool(items, closed_pillars, top_up)
     position = {id(item): index for index, item in enumerate(pool)}
 
     def order(item: dict[str, Any]) -> tuple[int, int]:

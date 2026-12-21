@@ -1,6 +1,7 @@
 """Malaysian food swaps for diet actions, filtered to the user's risk factors and diets."""
 
 import json
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -29,17 +30,20 @@ def diet_focus(factor_keys: list[str]) -> list[str]:
     return list(dict.fromkeys(focus)) or list(GENERAL_FOCUS)
 
 
-def select_food_swaps(factor_keys: list[str], diets: list[str] | None = None, limit: int = 8) -> list[dict[str, Any]]:
+def select_food_swaps(
+    factor_keys: list[str], diets: list[str] | None = None, limit: int = 8, blocked: Callable[[str], bool] | None = None
+) -> list[dict[str, Any]]:
     """The most relevant swaps: every listed diet must be supported, ranked by how many focus areas match.
 
-    Ties keep file order, so the result is deterministic.
+    `blocked` (V2): a swap naming a blocked food on either side is left out before ranking, so the limit is
+    filled with usable swaps. Ties keep file order, so the result is deterministic.
     """
     focus = diet_focus(factor_keys)
     required = set(diets or [])
     scored = []
     for index, swap in enumerate(all_swaps()):
         tags = set(swap["tags"])
-        if not required <= tags:
+        if not required <= tags or (blocked and (blocked(swap["try"]) or blocked(swap["instead_of"]))):
             continue
         score = sum(1 for tag in focus if tag in tags)
         if score:
@@ -52,6 +56,8 @@ def select_food_swaps(factor_keys: list[str], diets: list[str] | None = None, li
     ]
 
 
-def swap_examples(factor_keys: list[str], diets: list[str] | None = None, limit: int = 4) -> list[str]:
+def swap_examples(
+    factor_keys: list[str], diets: list[str] | None = None, limit: int = 4, blocked: Callable[[str], bool] | None = None
+) -> list[str]:
     """Short card-ready examples, e.g. "Teh kurang manis instead of teh tarik"."""
-    return [f"{swap['try']} instead of {swap['instead_of'].lower()}" for swap in select_food_swaps(factor_keys, diets, limit)]
+    return [f"{swap['try']} instead of {swap['instead_of'].lower()}" for swap in select_food_swaps(factor_keys, diets, limit, blocked)]

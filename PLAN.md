@@ -5,7 +5,7 @@ Percentages are rough estimates of remaining work, not measurements.
 
 Last updated: 2026-12-21 · Branch: `dev-wy`
 
-## Overall progress: ~90%
+## Overall progress: ~91%
 
 | Stage | Status | Progress |
 |---|---|---|
@@ -15,7 +15,7 @@ Last updated: 2026-12-21 · Branch: `dev-wy`
 | 3. Lifestyle simulator on Framingham | Backend, tests and eval done; page UI superseded by 3b; CPG `VERIFY` items and report section outstanding | 96% |
 | 3b. Chatbot what-if (replaces the simulator page) | Phases 1–6 done (6: fine-tune + 100-people grid) | 100% |
 | 4. Appointments backend | Phases 1–3 done; booking flow and hours/time-off editor browser-checked on the live DB | 98% |
-| 5. Action plan accuracy (clinician review) | Offline baseline and Commit 2 (number check behind `ACTION_PLAN_V2_ENABLED`, off) done. Legacy remains the default. Commits 3–7, paid comparison and clinician workflow browser check pending. | 91% |
+| 5. Action plan accuracy (clinician review) | Offline baseline, Commit 2 (number check) and 3a (allocation) done behind `ACTION_PLAN_V2_ENABLED` (off). Legacy remains the default. Commits 3b–7, paid comparison and clinician workflow browser check pending. | 92% |
 | 6. Chatbot guideline corpus | Hybrid search + eval done; 6 PDFs missing | 85% |
 | 7. Viva preparation | Slides exist (untracked `.pptx`) | ? |
 
@@ -130,6 +130,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
   - [x] C6 tests: fake-client slots tests; action plan, care directive, clinician review and fallback tests run for both generators (6 legacy-AI stub tests legacy only); eval `--generator slots`
   - [ ] Follow the approved evaluation checkpoints and rollout criteria below for any live run.
   - [x] Commit 2 (numerical contract, `481b293`): checker in `action_plan_grounding.py` on generation, rewrites, swaps and the final plan; heading failure → template plan; final-check failure → failing items get their template, plan finalised again, second failure stops. server-api 951 passed with the flag off and with `ACTION_PLAN_V2_TESTS=true`; offline eval flag on 20/20 dev, 11/11 held-out, 0 number violations (templates only)
+  - [x] Commit 3a (allocation, design §4.2/§4.6, flag on only): duties reserved before variety, approved checklist packing (visit: activity question, BP log, quit support, alcohol-free days; BP habit: quit support under start small), drivers merged with a fixed phrase + tag (≤2), locks never refused or used as hosts; systolic ≥210 or diastolic ≥120 → one fixed urgent card (no writer, reminders or reassessment); unbuildable → 409 with the fixed message, nothing saved; swaps keep carried phrases and tags; blocked foods filtered before the 4-example limit; allocation audit in metadata. server-api 976 passed in both flag modes. Offline eval flag on, before → after: dev drivers 51/58 → 58/58, over-length 33/116 → 26/116; held-out 24/33 → 33/33, 12/63 → 11/63; all case rules, 0 limit/number/goal violations (templates only)
   - [x] `gpt-5-mini` usable for comparison: priced in the eval (USD 0.25 / 0.025 / 2.00 per 1M, checked 2026-12-18), sends a reasoning effort instead of a temperature (`OPENAI_ACTION_PLAN_REASONING_EFFORT`, default `minimal`; eval flag `--reasoning-effort`), reasoning tokens counted (already inside output tokens). Default model unchanged; `gpt-4.1-mini` requests byte-identical
 
 #### Approved generator commit stack
@@ -169,6 +170,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - Phone reminders: Telegram bot preferred (free); SMS (local gateway ~RM 0.10–0.13, Twilio ~USD 0.26–0.34) and WhatsApp (~RM 0.056 utility message, needs Meta approval) considered. Not started.
 - Appointments: a patient without a doctor is auto-assigned to the first doctor accepting new patients when they first book (changed from "patient picks" on 2026-12-12); the assignment is permanent (admin deletes the row to move them). API errors return `{code, message}` with the codes in `errors.ts` (SLOT_TAKEN 409, CANCEL_TOO_LATE 400, NOT_FOUND 404, NOT_ALLOWED 403, INVALID_INPUT 422); response fields follow `types.ts`, DB columns follow 017. Doctors use `main`'s clinician patient list (no separate My Patients page). Appointment reminders are managed by server-api. Weekdays 0 = Sunday as in the frontend. Doctor accounts with appointment history cannot be deleted (`on delete restrict`).
 - Appointments frontend: real API by default; demo mode creates no reminders (avoids orphan reminders). The doctor schedule may span 400 days (it always includes today), patient slot queries 120. New patients currently go to `test.clinician@cardioxai.test` (only doctor profile, accepting).
+- Locks and the cap (2026-12-21, user decision): with V2 the doctor's locked actions are always kept and never cause a 409; they don't count when deciding to pack duties or refuse, but optional filler stops when the whole plan reaches the cap (design §9.7).
 - No generated medicine card (2026-12-21, user decision): plans never create a medicine card or mention medication (flag on or off); a doctor can still add a locked one by hand. `takes_prescribed_medicine` stays in the preferences for a read-only "Continue your prescribed medication" reminder on the Action Plan page (separate frontend change). Resolves start small with visit + medicine + diet + exercise in 3 places. Design: `docs/action-plan-generator-architecture.md` §9.6.
 - Number check final step (2026-12-21, user decision): when the finished plan fails, only the failing items are swapped for their vetted template and the plan is finalised again; a second failure or a failing heading stops generation (a template/code bug). A failing AI heading earlier falls back to the template plan. Swaps with the flag on keep the saved goal and are refused (409) without one.
 - Action plan doctor input (stage 5): the patient's doctor comes from `doctor_patient_assignments`, not `patient_cases.assigned_clinician_id`. Precedence: acute safety (BP ≥ 180/110, a "yes" answer the doctor hasn't acknowledged) > doctor's instructions > rules and patient answers; instructions never loosen AI text checks. Doctor minutes/sessions are ceilings (never above the patient's own time/readiness). "Include" only applies to factors/topics that already fit the patient and the safety rules. Doctor follow-up timing wins except at ≥ 180/110. Salt substitutes are blocked for everyone. Diet-tag term lists in the rules file need clinical review.
@@ -177,6 +179,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - Branch migrations squashed into one file after `main`'s; `main`'s migrations left untouched because teammates may have applied them. Deliberate exception to "don't edit applied migrations".
 
 ## Known issues and blockers
+- 3a scope limits: the other Table 3-E discrepancies (partial/discordant readings, AND vs OR at 120/80, the 12-month band) are not fixed; the urgent card's wording needs clinical review; the slots planner still adds `also_covers` tags without a phrase for AI-written items (Commit 4 binds them); grounded/shortened V2 templates are 3b.
 - The legacy action-plan prompt still says the app adds a medicine item when it applies; left unchanged to keep the Commit 1 prompt bytes (it also forbids medicine text). Fix when the prompt is next versioned.
 - Number check (`ACTION_PLAN_V2_ENABLED`) is only tested on templates and stubs: no real AI text yet (needs the paid run). It rejects bare numbers without a unit (e.g. "your value 31.8") and only knows English units/phrases.
 - `pytest` with no path fails on an unreadable leftover `server-api/scripts/output/qa-1a33d5e…` folder; run `pytest tests` or delete the folder.
@@ -201,7 +204,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 0. Stage 3b phase 6: user review in the browser; find the 2 console 404s in the QA run (probably profile/doctor lookups). Typed follow-ups still build on the card's original levers (only "Ask AI how to reach this" sends the tuned ones).
 1. Preserve the Commit 1 baseline for a separate paid run before comparing with Commit 7. Recheck model availability, prices and exchange rate first. The synthetic judge is pinned to `gpt-4.1-mini-2025-04-14` with a 0–2 rubric. Keep the local budget ledger in `server-api/scripts/output/checkpoint-spend.sqlite` across runs. Each checkpoint allows up to RM 2.50 in estimated charges.
    Frontend (separate, narrow): read-only "Continue your prescribed medication" banner above the cards in `ActionPlanPage.tsx` when `preferences.takes_prescribed_medicine` is true.
-   Next in the stack: Commit 3a (allocation, urgent BP card, 409 contract, food pre-filter; design §6). Run tests in both modes (`pytest tests` and `ACTION_PLAN_V2_TESTS=true pytest tests`). Keep the clinician workflow browser check separate.
+   Next in the stack: Commit 3b (V2 short grounded templates, evidence mapping, independent value inventory; design §6, §5, §7.2). Run tests in both modes (`pytest tests` and `ACTION_PLAN_V2_TESTS=true pytest tests`). Keep the clinician workflow browser check separate.
 2. Stage 4 (optional): cancel inside 24 h (`CANCEL_TOO_LATE`) check.
 3. Browser-check the Login Enter-key fix.
 4. Click through the UI: chatbot, and generate an action plan for the test patient (needs an assessment first; also checks the token auth change).
@@ -251,3 +254,4 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-21 (later): Restored the doctor's hours & time-off editor as a Schedule side panel (with clinic details); browser-checked on the live DB, doctor settings restored afterwards.
 - 2026-12-21 (later): Commit 2 finished from the stash (`481b293`): final-check failure now swaps failing items for templates (user decision), test stubs grounded, 14 flag-on tests; 951 passed in both flag modes; offline eval flag on clean. Not pushed.
 - 2026-12-21 (later): Removed the generated medicine card (user decision): rules, constraints, template, tests and the `medicine_yes` eval case (now must not contain one); a doctor-added medicine card is still carried over. 955 passed in both flag modes; offline eval dev passes, held-out still fails only on the known flag-off BP case.
+- 2026-12-21 (later): Commit 3a (V2 allocation, urgent BP card, 409 no-save, food pre-filter), user decisions on locks vs cap; 976 passed in both flag modes; offline eval flag on: drivers 100% on both splits, over-length down. Not pushed.

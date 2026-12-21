@@ -294,6 +294,14 @@ def ordered_factors(assessment: dict[str, Any], assessment_input: dict[str, Any]
 DOCTOR_FOLLOW_UP_KEY = "_doctor_follow_up_timing"
 
 
+def same_encounter_bp(assessment_input: dict[str, Any]) -> bool:
+    """Systolic >= 210 or diastolic >= 120 mmHg, either reading on its own: the highest band of Table 3-E
+    (Malaysian Hypertension CPG 2018, p.38), managed in the same visit after a repeat measurement."""
+    systolic = _number(assessment_input.get("systolic_bp"))
+    diastolic = _number(assessment_input.get("diastolic_bp"))
+    return (systolic is not None and systolic >= 210) or (diastolic is not None and diastolic >= 120)
+
+
 def bp_follow_up(assessment_input: dict[str, Any]) -> str | None:
     """When to see a healthcare provider.
 
