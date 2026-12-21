@@ -5,7 +5,7 @@ Percentages are rough estimates of remaining work, not measurements.
 
 Last updated: 2026-12-21 · Branch: `dev-wy`
 
-## Overall progress: ~88%
+## Overall progress: ~89%
 
 | Stage | Status | Progress |
 |---|---|---|
@@ -15,7 +15,7 @@ Last updated: 2026-12-21 · Branch: `dev-wy`
 | 3. Lifestyle simulator on Framingham | Backend, tests and eval done; page UI superseded by 3b; CPG `VERIFY` items and report section outstanding | 96% |
 | 3b. Chatbot what-if (replaces the simulator page) | Phases 1–6 done (6: fine-tune + 100-people grid) | 100% |
 | 4. Appointments backend | Phases 1–3 coded: frontend on the real API (mock off by default), legacy demo reminders deleted; manual browser check and hours-editor UI pending | 90% |
-| 5. Action plan accuracy (clinician review) | Generator stack approved after three reviews. Evaluate the unchanged generator first. Legacy remains the default. Clinician workflow browser check pending. | 88% |
+| 5. Action plan accuracy (clinician review) | Offline generator baseline complete. One numerical conflict found. Legacy remains the default. Paid comparison and clinician workflow browser check pending. | 89% |
 | 6. Chatbot guideline corpus | Hybrid search + eval done; 6 PDFs missing | 85% |
 | 7. Viva preparation | Slides exist (untracked `.pptx`) | ? |
 
@@ -132,7 +132,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 **Scope.** Generator only. Keep the committed `dev-wy` history through `cda8ad7` and the separate pre-draft changes in `2dc763c`. Fetched `origin/main` at `1909479` lacks this Python generator. Require zero frontend diff against `2dc763c` throughout the stack. The current work covers commits 0 and 1.
 
 0. **Preserve the starting point (done).** Local snapshot `draft/codex-wip` at `2ae2104` contains 27 files and excludes both presentations. The UI and food edits were preserved separately. Keep the experimental generator and card layout on the snapshot branch.
-1. **Freeze the evaluation before changing behavior.** Split the existing 31 synthetic cases by stable name into 20 development and 11 held-out cases. Report separately, tune on development only. These cases were already exercised before the split. Assert ordered, reloaded goal immutability and distinguish patient measurements from guideline figures. Check numerical claims against typed `patient_metrics`, `locked_goal_targets` and separately sourced rule or guideline values, retaining units, pairs and context. Flag ungrounded claims. Measure regeneration fallback as retained eligible steps divided by eligible steps, with no eligible items reported as N/A. Include driver coverage, quality, cost and an immutable judge rubric. Establish baseline with no production prompt or content changes.
+1. **Freeze the evaluation before changing behavior (offline complete).** Split 31 synthetic cases by stable name. Tune only on the 20 development cases. All cases had been exercised before this split. Check ordered goals after reload, including locked wording, and separate typed `patient_metrics`, `locked_goal_targets` and vetted rule quantities. Compare both plans against the case and safety rules. Retained eligible steps are a proxy for regeneration fallback until Commit 6 supplies actual counts. With no eligible steps the rate is N/A.
 2. **Enforce the numerical contract before tuning.** Reuse the tested validators in the opt-in production path for generation, retries, swaps and regeneration. Reject unknown or mismatched figures before saving. Preserve authoritative slot targets and verify proposed text cannot silently change amount, frequency or units. Keep doctor-authored items under existing safety rules. Introduce `ACTION_PLAN_V2_ENABLED` default off, separate from the existing generator selector.
 3. **Ground actions and barrier tips.** Align titles, reasons, measures and first steps with exact readings or categories, history, diet, schedule and restrictions. Filter existing Malaysian swaps by purpose before limiting results. Select required actions and clinician locks before optional variety. Reuse existing pillars, barrier rules and final safety checks.
 4. **Improve specificity and detect paraphrases.** Version the slots prompt. Compare canonical (activity, timing, food) tuples built from normalized synonyms and meaningful tokens. Do not collapse unrelated actions with empty keys or distinct BP monitoring and diet actions. Compare swaps to their original. Test paraphrased duplicates and similar but distinct steps. Keep generic phrases as scoring signals, preserve retry limits and leave failed swaps untouched.
@@ -170,7 +170,8 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - Branch migrations squashed into one file after `main`'s; `main`'s migrations left untouched because teammates may have applied them. Deliberate exception to "don't edit applied migrations".
 
 ## Known issues and blockers
-- Offline eval (31 cases, 5 scored by the 8-rule card): legacy and slots give identical results (without the AI both use the same templates): 31/31 cases meet every rule, personal value 100%, word limits 88%, driver coverage 80%. The slots gains (merged drivers, barrier techniques) only show with the AI; the planner alone covers 84/87 drivers.
+- Commit 1 offline baseline for both legacy and slots (shared templates). Development passed 20/20, retained 88/88 eligible steps, covered 86.2% of eligible drivers and exceeded the length limit on 33/116 items. Held-out passed 10/11, retained 52/52 steps, covered 72.7% and exceeded the length limit on 12/63 items. No structural goal changes or safety limit failures.
+- Held-out `card_diabetes_and_diagnosed_hypertension` triggered the numerical check on both generations. The saved goal calls for two home readings and the first step says one this week. The evaluation exits 1 until resolved. No template or prompt changes in this baseline.
 - Planner: with start small (3 items) and many drivers, the only habits slot is the high-risk check-up, which takes no merges, so smoking/alcohol can stay uncovered (4/6 in `many_drivers_start_small`). In `medicine_yes` the required smoking habit loses its slot to the medicine item (existing compose behaviour); the planner merges smoking into the BP habit instead.
 - Stage 5 phase 3 UI not yet clicked through in a browser (server-api was not running this session).
 - "Cleared on" in standing instructions shows the directive's `updated_at` (last save), not a separate clearance date; no column for it.
@@ -188,7 +189,8 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 
 ## Next actions
 0. Stage 3b phase 6: user review in the browser; find the 2 console 404s in the QA run (probably profile/doctor lookups). Typed follow-ups still build on the card's original levers (only "Ask AI how to reach this" sends the tuned ones).
-1. Complete Stage 5 generator Commit 1 offline. Defer paid evaluation to a separate run. Keep the clinician workflow browser check separate.
+1. Preserve the Commit 1 baseline for a separate paid run before comparing with Commit 7. Recheck model availability, prices and exchange rate first. The synthetic judge is pinned to `gpt-4.1-mini-2025-04-14` with a 0–2 rubric. Keep the local budget ledger in `server-api/scripts/output/checkpoint-spend.sqlite` across runs. Each checkpoint allows up to RM 2.50 in estimated charges.
+   Next code change is Commit 2, enforcing the contract behind the disabled flag before content tuning. Keep the clinician workflow browser check separate.
 2. Stage 4: manual browser check of the real appointments flow; restore the hours & time-off editor UI.
 3. Browser-check the Login Enter-key fix.
 4. Click through the UI: chatbot, and generate an action plan for the test patient (needs an assessment first; also checks the token auth change).
@@ -231,3 +233,4 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-13 (later): Stage 3b phase 6 coded: live fine-tune on the latest what-if card and the 10×10 icon array (frontend only); type check, lint, build pass; Playwright 34/36 (2 console 404s left to check); committed.
 - 2026-12-18: Compared gpt-5-mini vs gpt-4.1-mini prices (cheaper input, dearer output, plus hidden reasoning tokens). Added gpt-5-mini support to the action-plan AI calls and the eval script (reasoning effort, reasoning-token count); server-api 922 passed; offline eval run checked. No paid API calls.
 - 2026-12-21 — Three reviewers examined the generator stack. Two rechecked the single-request design. Incorporated the five approved revisions and preserved pre-draft changes before starting the evaluation.
+- 2026-12-21 — Commit 1 offline evaluation complete. API suite 931 passed and 8 skipped. Frontend TypeScript passed. No live AI calls. The numerical checker covers known English units and phrases. It cannot establish clinical accuracy.
