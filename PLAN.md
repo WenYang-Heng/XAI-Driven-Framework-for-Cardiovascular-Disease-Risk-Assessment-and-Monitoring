@@ -14,7 +14,7 @@ Last updated: 2026-12-21 · Branch: `dev-wy`
 | 2. Reminder notifications | In-app notifications and scheduled Gmail emails working live (Edge Function + pg_cron every 5 min) | 95% |
 | 3. Lifestyle simulator on Framingham | Backend, tests and eval done; page UI superseded by 3b; CPG `VERIFY` items and report section outstanding | 96% |
 | 3b. Chatbot what-if (replaces the simulator page) | Phases 1–6 done (6: fine-tune + 100-people grid) | 100% |
-| 4. Appointments backend | Phases 1–3 done; booking flow browser-checked on the live DB (book, reschedule, clinic/patient cancel, slot conflict, reminders); hours-editor UI pending | 94% |
+| 4. Appointments backend | Phases 1–3 done; booking flow and hours/time-off editor browser-checked on the live DB | 98% |
 | 5. Action plan accuracy (clinician review) | Offline generator baseline complete. One numerical conflict found. Legacy remains the default. Paid comparison and clinician workflow browser check pending. | 89% |
 | 6. Chatbot guideline corpus | Hybrid search + eval done; 6 PDFs missing | 85% |
 | 7. Viva preparation | Slides exist (untracked `.pptx`) | ? |
@@ -95,7 +95,7 @@ Phases: 1 schema + slot engine, 2 server-api endpoints, 3 frontend switch-over.
 - [x] Auto-assignment to the first doctor accepting new patients, saved on first booking; default profile + hours created on a clinician's first use
 - [x] Reminders created/moved/deleted by server-api in the same transaction as book/reschedule/cancel and clinic status changes
 - [x] Editor endpoints: clinic details, hours + booking rules, preview of affected bookings, add/remove time off
-- [ ] Restore the hours & time-off editor UI (removed in `9f6f438`) as a panel on Schedule, plus a Clinic details section
+- [x] Hours & time-off editor restored (2026-12-21) as an "Hours & time off" side panel on Schedule with Hours / Time off / Clinic tabs: weekly hours + booking rules (conflict preview before saving), time off and extra clinics (conflict preview for time off), clinic details and "accepting new patients" (time zone shown, not editable); drafts kept across tabs, discard prompt on close. Type check, lint, build pass; Playwright on the live DB 12/12 at 1440 px + 375 px layout (conflicts, discard guard, time off removes/restores patient slots, clinic name reaches the patient, Sunday hours add slots); doctor restored exactly afterwards
 - [x] `appointmentsService.ts` calls all 13 endpoints (token from `sessionHeaders()`, `{code}` errors → `AppointmentError`, 401 → `UNAUTHENTICATED`); schedule page loads one bundle; `listMyPatients`/`resetDemoData` removed; mock mode only with `VITE_USE_MOCK_APPOINTMENTS=true`. Frontend no longer creates/moves/deletes appointment reminders. Type check, lint, build pass
 - [x] Browser check on the live DB (2026-12-21, Playwright, test patient + test clinician, 15/15): book with email → 2 linked reminders (1 day/1 hour, email on, patient timezone); reschedule → new booking, reminders moved with the same lead times, old slot shown as "Rescheduled"; clinic cancel from Schedule → cancelled, reminders deleted, patient history shows "Cancelled by clinic"; two windows on one slot → second gets 409 SLOT_TAKEN with "That time was just taken" and the slot disappears; patient cancel → reminders deleted. No console errors except the expected 409. Left in the live DB: 3 cancelled test bookings (28, 29, 30 Dec); the existing Fri 25 Dec booking untouched
 - [ ] Not covered: cancel inside 24 h (`CANCEL_TOO_LATE`), mock fallback, 375 px layout, appointment reminder email actually arriving (same path as the verified reminder emails)
@@ -198,7 +198,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 0. Stage 3b phase 6: user review in the browser; find the 2 console 404s in the QA run (probably profile/doctor lookups). Typed follow-ups still build on the card's original levers (only "Ask AI how to reach this" sends the tuned ones).
 1. Preserve the Commit 1 baseline for a separate paid run before comparing with Commit 7. Recheck model availability, prices and exchange rate first. The synthetic judge is pinned to `gpt-4.1-mini-2025-04-14` with a 0–2 rubric. Keep the local budget ledger in `server-api/scripts/output/checkpoint-spend.sqlite` across runs. Each checkpoint allows up to RM 2.50 in estimated charges.
    Commit 2: `git stash pop` on `dev-wy`, add the flag-on tests listed under Known issues, decide the final-check failure behaviour, then commit. Not urgent while the flag is off; required before Commit 7 or turning the flag on. Keep the clinician workflow browser check separate.
-2. Stage 4: restore the hours & time-off editor UI (booking flow verified 2026-12-21).
+2. Stage 4 (optional): cancel inside 24 h (`CANCEL_TOO_LATE`) check.
 3. Browser-check the Login Enter-key fix.
 4. Click through the UI: chatbot, and generate an action plan for the test patient (needs an assessment first; also checks the token auth change).
 5. Stage 2: gate the Reminders page demo email behind a demo setting.
@@ -244,3 +244,4 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-21 (later): Reviewed the Commit 2 work in progress. Flag off: 931 passed. Flag on: offline eval clean on both splits, 7 tests fail with stub numbers. Stashed (`stash@{0}`) to switch tasks; no commits.
 - 2026-12-21 (later): Reminder emails switched to Gmail SMTP (project account, app password) in server-api and the Edge Function; Resend removed. Edge Function deployed and sent a real due reminder from Supabase on port 465. Scheduled via Vault + pg_cron every 5 minutes; hands-off check sent a due reminder within a minute.
 - 2026-12-21 (later): Appointment booking flow browser-checked on the live DB with Playwright (15/15: book, reminders, reschedule, clinic cancel, slot conflict, patient cancel). No app code changed.
+- 2026-12-21 (later): Restored the doctor's hours & time-off editor as a Schedule side panel (with clinic details); browser-checked on the live DB, doctor settings restored afterwards.
