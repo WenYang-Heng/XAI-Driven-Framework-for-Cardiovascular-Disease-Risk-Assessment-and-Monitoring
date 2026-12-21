@@ -34,7 +34,7 @@ pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Set `SERVER_ML_BASE_URL`, `SUPABASE_URL`, and `SUPABASE_SERVICE_ROLE_KEY` in `.env` when needed.
+Set `SERVER_ML_BASE_URL` to the ML service URL. For sign-in, copy the same project URL and publishable key used by the frontend into `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. With the database and server-only credentials blank, the API stores records in memory and loses them on restart.
 
 ## Run
 
@@ -62,6 +62,10 @@ Open:
 - `POST /api/chatbot/message`, `POST /api/chatbot/stream` (server-sent events)
 - `GET /api/admin/models`: models with the admin-selected default
 - `PUT /api/admin/models/default`: `{"model_name": "logistic_regression"}`
+
+## Patient sessions
+
+Send the Supabase access token in the `Authorization: Bearer <access_token>` header for profiles, saved check-ins, assessment history and reminders. The account ID must match the signed-in user. The stateless `/api/patient-assessments/simulate` endpoint does not save or read records.
 
 ## Clinician Workflow Endpoints
 
@@ -103,7 +107,7 @@ The default suite uses in-memory storage and mocked predictions. To exercise rea
 
 ## Reminder Email Notifications
 
-Reminder emails use due reminders from Supabase and send through Resend.
+Reminder emails use due reminders from Supabase and send through Resend. The API and the Edge Function both require a private `REMINDER_PROCESSOR_TOKEN`, including for dry runs. Leaving it empty disables processing.
 
 Configure these values in `.env`:
 

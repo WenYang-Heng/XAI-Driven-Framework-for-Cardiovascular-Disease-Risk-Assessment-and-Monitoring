@@ -137,13 +137,6 @@ export function AuthPage({
                       onPasswordResetComplete?.();
                       return;
                     }
-                    if (result.status === "confirmation_required") {
-                      setNotice(result.message);
-                      setMode("login");
-                      setPassword("");
-                      setConfirmPassword("");
-                      return;
-                    }
                     onAuthenticated?.(result.user.role, result.user);
                   } catch (authError) {
                     setError(authError instanceof Error ? authError.message : "Authentication failed.");
@@ -356,7 +349,7 @@ function AuthField({
   );
 }
 
-async function authenticate({
+export async function authenticate({
   mode,
   fullName,
   email,
@@ -370,7 +363,6 @@ async function authenticate({
   confirmPassword: string;
 }): Promise<
   | { status: "authenticated"; user: AuthenticatedUser }
-  | { status: "confirmation_required"; message: string }
   | { status: "reset_email_sent"; message: string }
   | { status: "password_updated"; message: string }
 > {
@@ -425,59 +417,33 @@ async function authenticate({
     throw new Error("Passwords do not match.");
   }
 
-  if (mode === "register") {
-    const authResponse = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        data: {
-          full_name: fullName,
-        },
-      },
-    });
-
-    if (authResponse.error) {
-      throw authResponse.error;
-    }
-
-    const user = authResponse.data.user;
-    if (user && authResponse.data.session) {
-      try {
-        await upsertProfile({
-          userId: user.id,
-          fullName: fullName || email,
-          email: user.email ?? email,
-        });
-      } catch {
-        // Registration should still show the confirmation prompt. The profile
-        // can be repaired on first confirmed login.
-      }
-    }
-
-    return {
-      status: "confirmation_required",
-      message: "Account created. Please check your email and confirm your account before logging in.",
-    };
-  }
-
-  const authResponse = await supabase.auth.signInWithPassword({ email, password });
+  const authResponse = mode === "register"
+    ? await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName.trim() } } })
+    : await supabase.auth.signInWithPassword({ email, password });
   if (authResponse.error) {
     throw authResponse.error;
   }
 
-  const user = authResponse.data.user;
+  // A signup response can include a user without a usable session.
+  const user = authResponse.data.session?.user;
   if (!user) {
-    throw new Error("No Supabase user was returned. Check your email verification status.");
+    throw new Error(mode === "register"
+      ? "Registration did not start a session. Ask the project administrator to check the signup settings."
+      : "Your session could not be started. Please try signing in again.");
   }
 
-  let profile = await loadProfile(user.id);
+  let profile = mode === "register" ? null : await loadProfile(user.id);
   if (!profile) {
-    await upsertProfile({
-      userId: user.id,
-      fullName: user.user_metadata?.full_name ?? email,
-      email: user.email ?? email,
-    });
-    profile = await loadProfile(user.id);
+    try {
+      profile = await upsertProfile({
+        userId: user.id,
+        fullName: user.user_metadata?.full_name || fullName.trim() || email,
+        email: user.email ?? email,
+      });
+    } catch (error) {
+      if (mode !== "register") throw error;
+      throw new Error("Your account was created, but we couldn't save your profile. Sign in again to finish setup.");
+    }
   }
   const appRole = workspaceRole(user.app_metadata?.role);
 
@@ -512,15 +478,18 @@ async function upsertProfile({
   });
 
   if (!profileResponse.ok) {
-    throw new Error("Profile setup failed. Check server-api and Supabase database connection.");
+    throw new Error("We couldn't save your profile. Please try signing in again later.");
   }
+  const data = (await profileResponse.json()) as { profile?: { full_name?: string } };
+  return data.profile ?? null;
 }
 
-async function loadProfile(userId: string): Promise<{ role?: string; full_name?: string } | null> {
+async function loadProfile(userId: string): Promise<{ full_name?: string } | null> {
   const response = await fetch(`${API_BASE_URL}/api/profile/${userId}`, { headers: await sessionHeaders() });
+  if (response.status === 404) return null;
   if (!response.ok) {
-    return null;
+    throw new Error("We couldn't load your profile. Please try signing in again later.");
   }
-  const data = (await response.json()) as { profile?: { role?: string; full_name?: string } };
+  const data = (await response.json()) as { profile?: { full_name?: string } };
   return data.profile ?? null;
 }

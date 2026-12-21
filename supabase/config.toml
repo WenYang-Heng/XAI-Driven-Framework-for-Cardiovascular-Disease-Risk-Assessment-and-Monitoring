@@ -1,0 +1,3 @@
+# FYP demo signups start a session immediately. This does not disable password recovery.
+[auth.email]
+enable_confirmations = false

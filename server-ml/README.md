@@ -154,20 +154,22 @@ The published Framingham General CVD score (BMI model) reaches 0.739 on the same
 
 ## How the Explanations Are Computed
 
-All SHAP values are in **probability units**: a value of `0.042` means that feature added about 4.2 percentage points to this patient's 10-year risk compared with the average patient. Contributions plus the base value add up to the predicted risk.
+The **SHAP baseline plus the signed contributions** reconstructs the model's predicted probability, within rounding error. A contribution of `0.042` adds 4.2 percentage points relative to the reference population. These values describe the model's output and do not establish clinical causation.
 
 | Model | Per-patient SHAP | Global SHAP |
 | --- | --- | --- |
 | `random_forest`, `xgboost` | `TreeExplainer` (interventional, probability output) | `TreeExplainer` |
 | `logistic_regression`, `neural_network` | `KernelExplainer`, `nsamples="auto"`, `l1_reg=False` | `KernelExplainer`, same settings |
 
-- **Background:** 100 complete rows sampled with a fixed seed. An earlier 40-row sample contained nobody on BP medication, with diabetes or with a previous stroke, so those features always showed exactly 0.
-- **Sampling:** `nsamples="auto"` (2 × 14 + 2048 feature combinations) keeps run-to-run variation below about 0.15 percentage points. With 80 samples, features were zeroed and values drifted between runs.
-- **`l1_reg=False`:** SHAP's default L1 feature selection activates when fewer than 20% of combinations are evaluated, and forces small contributions to exactly 0.
-- **Global SHAP for logistic regression:** uses `KernelExplainer` rather than `LinearExplainer`, because `LinearExplainer` reports log-odds and that would not be comparable with the per-patient explanations.
-- **Correlated features:** they share credit. For example, `cigs_per_day` carries most of the smoking effect, so `current_smoker` gets a value near 0.
+Each assessment gets fresh explainers. The trained models and a fixed sample of 100 complete rows are shared. Kernel SHAP samples combinations of inputs, so individual weights may vary slightly across runs. Disabling L1 feature selection preserves smaller contributions. A previous stroke excludes a record from the first-event training data, so the stroke input is constant in this reference sample.
 
-LIME uses the same 100-row background for its feature statistics.
+**LIME** fits a local approximation using the same reference sample, a fresh random generator seeded with 42, and categorical treatment for binary inputs. LIME weights describe the local approximation. They should not be summed with the SHAP baseline. The comparison table counts direction only when both absolute values are at least 0.005. This is a display convention.
+
+The service checks all 14 weights from each method and verifies the SHAP total against the score. If verification fails, `/predict` returns HTTP 503. Batch requests mark just the affected row as failed. Run `python -m pytest tests/test_xai.py` to check these safeguards, including concurrent assessments.
+
+### Global SHAP for a local demo
+
+Run `python scripts/save_global_shap.py --local` from `server-ml` to calculate the four model charts without a database. Each chart contains aggregate feature rankings from 300 samples. The API reads these files from the Git-ignored `server-api/data/global-shap/` directory only in in-memory mode. Regenerate them after changing the dataset or models. Run `npm run test:xai` from `frontend` to check validation of saved results and agreement counts.
 
 ## How the Risk Score Is Calculated
 

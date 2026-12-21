@@ -12,6 +12,7 @@ import type { LucideIcon } from "lucide-react";
 import { Button } from "../../components/ui/Button";
 import { Card, CardHeader } from "../../components/ui/Card";
 import { API_BASE_URL } from "../domain-expert/constants";
+import { sessionHeaders } from "../../lib/supabase";
 import { ActionPlanPage } from "./action-plan/ActionPlanPage";
 import { AppointmentsPage } from "./appointments/AppointmentsPage";
 import type { FollowUpRequest } from "./appointments/components/BookingWizard";
@@ -414,7 +415,9 @@ function createAssessmentDraft(): AssessmentForm {
 }
 
 async function loadAssessmentHistory(userId: string): Promise<AssessmentHistoryItem[]> {
-  const response = await fetch(`${API_BASE_URL}/api/patient-assessments/history/${userId}`);
+  const response = await fetch(`${API_BASE_URL}/api/patient-assessments/history/${userId}`, {
+    headers: await sessionHeaders(),
+  });
   if (!response.ok) {
     throw new Error("Unable to load assessment history.");
   }
@@ -425,6 +428,7 @@ async function loadAssessmentHistory(userId: string): Promise<AssessmentHistoryI
 async function deletePatientAssessment(assessmentId: string, userId: string): Promise<void> {
   const response = await fetch(`${API_BASE_URL}/api/patient-assessments/${assessmentId}?user_id=${userId}`, {
     method: "DELETE",
+    headers: await sessionHeaders(),
   });
   if (!response.ok) {
     throw new Error("Unable to delete assessment.");
@@ -757,7 +761,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
     try {
       const response = await fetch(`${API_BASE_URL}/api/patient-assessments`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...await sessionHeaders() },
         body: JSON.stringify(formToPatientAssessmentPayload(assessment, userId)),
       });
 

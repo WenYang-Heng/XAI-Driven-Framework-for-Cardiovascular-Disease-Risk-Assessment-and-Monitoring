@@ -160,7 +160,7 @@ export function RiskGauge({ riskScore, riskLevel }: { riskScore: number; riskLev
         style={{ background: `conic-gradient(${toneColor} 0deg ${degrees}deg, #e2e8f0 ${degrees}deg 360deg)` }}
       />
       <div className="relative flex h-40 w-40 flex-col items-center justify-center rounded-full bg-white shadow-inner">
-        <span className="text-4xl font-bold text-slate-950">{percent(riskScore)}</span>
+        <span className="text-3xl font-bold text-slate-950">{percent(riskScore, 2)}</span>
         <span className="mt-1 text-sm font-semibold text-slate-600">{riskLabel(riskLevel)} risk</span>
         <span className="text-xs text-slate-400">10-year CVD</span>
       </div>
@@ -193,7 +193,7 @@ export function RiskPill({ level, score, outcome }: {
   if (!level) {
     return <Badge tone="slate">No assessment</Badge>;
   }
-  const detail = score !== null && score !== undefined ? percent(score) : null;
+  const detail = score !== null && score !== undefined ? percent(score, 2) : null;
   return (
     <Badge tone={riskTone(level)} className="whitespace-nowrap">
       {riskLabel(level)}

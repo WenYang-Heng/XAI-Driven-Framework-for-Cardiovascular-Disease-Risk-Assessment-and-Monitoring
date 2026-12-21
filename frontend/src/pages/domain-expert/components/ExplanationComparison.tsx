@@ -4,11 +4,12 @@ import type { AssessmentDetail, FeatureContribution, FeatureKey, ModelKey, Predi
 import { comparisonModels, featureMeta, modelLabels } from '../constants';
 import { ApiError, clinicianApi } from '../api';
 import { percent } from '../utils';
+import { compareDirection, deriveAgreement, explanationMatches } from '../explanations';
 import { Badge } from '../../../components/ui/Badge';
 import { Card, CardHeader } from '../../../components/ui/Card';
 
 const TOP_N = 5;
-const NEGLIGIBLE = 0.005; // below half a percentage point, a direction is noise
+const signedNumber = new Intl.NumberFormat('en-US', { signDisplay: 'exceptZero', maximumSignificantDigits: 3 });
 
 type Loaded = { status: "ready"; prediction: PredictionResult } | { status: "loading" } | { status: "error"; error: ApiError };
 
@@ -87,6 +88,8 @@ export function ExplanationComparison({
           </p>
         ) : state.status === "error" ? (
           <p className="rounded-2xl bg-red-50 p-4 text-sm text-red-700">{state.error.message}</p>
+        ) : state.prediction.model_name !== selected || !explanationMatches(state.prediction.xai, state.prediction.risk_score) ? (
+          <p className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-800">This explanation could not be verified for the selected model.</p>
         ) : (
           <ComparisonView prediction={state.prediction} patientValues={patientValues} />
         )}
@@ -103,25 +106,30 @@ function ComparisonView({ prediction, patientValues }: { prediction: PredictionR
   const limeTop = topFeatures(lime);
   const overlap = shapTop.filter((feature) => limeTop.includes(feature)).length;
   const rankCorrelation = spearman(features.map((f) => Math.abs(shap[f] ?? 0)), features.map((f) => Math.abs(lime[f] ?? 0)));
-  const level = overlap >= 4 && rankCorrelation >= 0.6 ? "High" : overlap >= 3 ? "Moderate" : "Low";
+  const { level, matchCount, comparable } = deriveAgreement(prediction.xai);
+  const compared = Math.min(shapTop.length, limeTop.length);
   const maxShap = Math.max(...features.map((f) => Math.abs(shap[f] ?? 0)), 1e-9);
   const maxLime = Math.max(...features.map((f) => Math.abs(lime[f] ?? 0)), 1e-9);
 
   return (
     <div className="space-y-5">
       <div className="grid gap-3 md:grid-cols-4">
-        <Summary label={`High risk · estimated risk ${percent(prediction.risk_score)}`} value={prediction.risk_level === "high" ? "Yes" : "No"} tone={prediction.risk_level === "high" ? "red" : "green"} />
-        <Summary label={`Top-${TOP_N} factors shared`} value={`${overlap} of ${TOP_N}`} />
-        <Summary label="Rank agreement" value={rankCorrelation.toFixed(2)} hint="Spearman correlation of importance" />
-        <Summary label="SHAP–LIME agreement" value={level} tone={level === "High" ? "green" : level === "Moderate" ? "amber" : "red"} />
+        <Summary label="Estimated 10-year risk" value={percent(prediction.risk_score, 2)} tone={prediction.risk_level === "high" ? "red" : prediction.risk_level === "moderate" ? "amber" : "green"} />
+        <Summary label={`Top-${TOP_N} factors shared`} value={compared ? `${overlap} of ${compared}` : "–"} />
+        <Summary label="Rank agreement" value={rankCorrelation?.toFixed(2) ?? "–"} hint="Spearman correlation of absolute contributions" />
+        <Summary label="Same direction" value={comparable ? `${matchCount} of ${comparable}` : "–"} tone={level === "High" ? "green" : level === "Moderate" ? "amber" : level === "Low" ? "red" : undefined} />
       </div>
+      <p className="text-sm leading-6 text-slate-600">
+        SHAP starts at {percent(prediction.xai.shap.base_value, 2)} and shows how each input changes the estimate in percentage points.
+        LIME weights show how a local approximation responds to these inputs. Only SHAP adds up to the model prediction.
+      </p>
 
       <div className="overflow-x-auto rounded-[18px] border border-slate-200">
         <table className="w-full min-w-[820px] text-left text-sm">
           <thead className="bg-slate-50 text-xs uppercase text-slate-500">
             <tr>
               <th className="px-4 py-3 font-bold">Input</th>
-              <th className="px-4 py-3 font-bold">SHAP <span className="normal-case">(pts of risk)</span></th>
+              <th className="px-4 py-3 font-bold">SHAP <span className="normal-case">(percentage points)</span></th>
               <th className="px-4 py-3 font-bold">LIME <span className="normal-case">(local weight)</span></th>
               <th className="px-4 py-3 font-bold">Agree?</th>
             </tr>
@@ -131,23 +139,20 @@ function ComparisonView({ prediction, patientValues }: { prediction: PredictionR
               const s = shap[feature] ?? 0;
               const l = lime[feature] ?? 0;
               const inTop = shapTop.includes(feature) || limeTop.includes(feature);
-              const comparable = Math.abs(s) >= NEGLIGIBLE && Math.abs(l) >= NEGLIGIBLE;
-              const agree = Math.sign(s) === Math.sign(l);
+              const direction = compareDirection(s, l);
               return (
                 <tr key={feature} className={inTop ? "" : "text-slate-400"}>
                   <td className="px-4 py-3">
                     <p className={`font-semibold ${inTop ? "text-slate-900" : ""}`}>{featureMeta[feature].label}</p>
                     <p className="text-xs text-slate-500">{patientValues[feature] ?? "–"}</p>
                   </td>
-                  <td className="px-4 py-3"><DivergingBar value={s} max={maxShap} label={(s * 100).toFixed(1)} highlight={shapTop.includes(feature)} /></td>
-                  <td className="px-4 py-3"><DivergingBar value={l} max={maxLime} label={(l * 100).toFixed(1)} highlight={limeTop.includes(feature)} /></td>
+                  <td className="px-4 py-3"><DivergingBar value={s} max={maxShap} label={signedNumber.format(s * 100)} highlight={shapTop.includes(feature)} /></td>
+                  <td className="px-4 py-3"><DivergingBar value={l} max={maxLime} label={signedNumber.format(l)} highlight={limeTop.includes(feature)} /></td>
                   <td className="px-4 py-3">
-                    {inTop && comparable ? (
-                      <Badge tone={agree ? "green" : "red"}>{agree ? "Same direction" : "Conflict"}</Badge>
-                    ) : inTop ? (
-                      <span className="text-xs text-slate-500">{Math.abs(s) < NEGLIGIBLE && Math.abs(l) < NEGLIGIBLE ? "Both ~0" : "One ~0"}</span>
+                    {direction === "Match" || direction === "Conflict" ? (
+                      <Badge tone={direction === "Match" ? "green" : "red"}>{direction === "Match" ? "Same direction" : "Conflict"}</Badge>
                     ) : (
-                      <span className="text-xs">–</span>
+                      <span className="text-xs text-slate-500">{s === 0 && l === 0 ? "Neutral" : direction}</span>
                     )}
                   </td>
                 </tr>
@@ -156,14 +161,14 @@ function ComparisonView({ prediction, patientValues }: { prediction: PredictionR
           </tbody>
         </table>
       </div>
-      <p className="text-xs text-slate-500">→ raises risk · ← lowers risk · SHAP baseline {percent(prediction.xai.shap.base_value)}</p>
+      <p className="text-xs text-slate-500">Right bars raise the estimate and left bars lower it. Direction counts exclude pairs where either absolute value is below 0.005 (0.5 percentage points for SHAP).</p>
     </div>
   );
 }
 
 /** High-risk yes/no with the model probability. */
 function resultLabel(prediction: PredictionResult) {
-  return `${prediction.risk_level === "high" ? "Yes" : "No"} · ${percent(prediction.risk_score)}`;
+  return `${prediction.risk_level} · ${percent(prediction.risk_score, 2)}`;
 }
 
 function Summary({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: "green" | "amber" | "red" }) {
@@ -185,7 +190,7 @@ function DivergingBar({ value, max, label, highlight }: { value: number; max: nu
         <div className="absolute inset-y-0 left-1/2 w-px bg-slate-300" />
         <div className={`absolute inset-y-0 rounded-full ${color}`} style={value >= 0 ? { left: "50%", width: `${width}%` } : { right: "50%", width: `${width}%` }} />
       </div>
-      <span className={`w-12 text-right text-xs tabular-nums ${highlight ? "font-bold text-slate-900" : ""}`}>{value > 0 ? "+" : ""}{label}</span>
+      <span className={`min-w-16 text-right text-xs tabular-nums ${highlight ? "font-bold text-slate-900" : ""}`}>{label}</span>
     </div>
   );
 }
@@ -195,7 +200,8 @@ function byFeature(contributions: FeatureContribution[]) {
 }
 
 function topFeatures(values: Partial<Record<FeatureKey, number>>) {
-  return (Object.keys(values) as FeatureKey[]).sort((a, b) => Math.abs(values[b] ?? 0) - Math.abs(values[a] ?? 0)).slice(0, TOP_N);
+  return (Object.keys(values) as FeatureKey[]).filter((feature) => values[feature] !== 0)
+    .sort((a, b) => Math.abs(values[b] ?? 0) - Math.abs(values[a] ?? 0)).slice(0, TOP_N);
 }
 
 /** Spearman rank correlation (ties get their average rank). */
@@ -219,5 +225,5 @@ function spearman(a: number[], b: number[]) {
   const cov = ra.reduce((sum, v, i) => sum + (v - ma) * (rb[i] - mb), 0);
   const va = Math.sqrt(ra.reduce((sum, v) => sum + (v - ma) ** 2, 0));
   const vb = Math.sqrt(rb.reduce((sum, v) => sum + (v - mb) ** 2, 0));
-  return va && vb ? cov / (va * vb) : 0;
+  return va && vb ? cov / (va * vb) : null;
 }
