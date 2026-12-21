@@ -103,15 +103,21 @@ The default suite uses in-memory storage and mocked predictions. To exercise rea
 
 ## Reminder Email Notifications
 
-Reminder emails use due reminders from Supabase and send through Resend.
+Reminder emails (including the appointment reminders 1 day and 1 hour before a visit) are sent for due reminders over SMTP (`SMTP_USER` and `SMTP_PASSWORD`); without them, reminders are skipped as not configured. The server-api processor and the Edge Function follow the same rules.
+
+For the prototype, use a separate Gmail account for the project: turn on 2-Step Verification, then create an app password (Google Account → Security → App passwords). Never use your personal account's password.
 
 Configure these values in `.env`:
 
 ```powershell
-RESEND_API_KEY=your_resend_api_key
-REMINDER_EMAIL_FROM=CardioXAI <onboarding@resend.dev>
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=465
+SMTP_USER=your_project_account@gmail.com
+SMTP_PASSWORD=your_16_character_app_password
 REMINDER_PROCESSOR_TOKEN=your_internal_processor_token
 ```
+
+`REMINDER_EMAIL_FROM` is optional; with SMTP it defaults to `CardioXAI <SMTP_USER>`.
 
 Test without sending email:
 
@@ -136,17 +142,22 @@ For reminders to send while the app is closed, deploy the Supabase Edge Function
 Deploy the Edge Function:
 
 ```powershell
-supabase functions deploy process-reminders
+supabase functions deploy process-reminders --project-ref your-project-ref --no-verify-jwt
 ```
 
 Set Edge Function secrets:
 
 ```powershell
-supabase secrets set RESEND_API_KEY=your_resend_api_key
-supabase secrets set REMINDER_EMAIL_FROM="CardioXAI <onboarding@resend.dev>"
+supabase secrets set SMTP_USER=your_project_account@gmail.com
+supabase secrets set SMTP_PASSWORD=your_16_character_app_password
 supabase secrets set REMINDER_PROCESSOR_TOKEN=your_internal_processor_token
-supabase secrets set SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key
 ```
+
+`SUPABASE_URL` and the service-role key are provided to every Edge Function automatically (custom secrets may not start with `SUPABASE_`). `--no-verify-jwt` is needed because the cron job authenticates with `X-Reminder-Processor-Token`, and newer publishable keys are not JWTs; always set `REMINDER_PROCESSOR_TOKEN` when deploying this way.
+
+`SMTP_HOST` and `SMTP_PORT` default to `smtp.gmail.com` and `465` (implicit TLS). Use 465 in the Edge Function (verified 2026-12-21: Supabase reaches Gmail on 465); hosted platforms often block outbound port 587. A send that fails is marked with its error and not retried. Check with `?dry_run=true` first.
+
+Edge Function tests (no Deno needed): `node --test "supabase/functions/process-reminders/*.test.ts"`.
 
 Store scheduler secrets in Supabase Vault from the SQL editor:
 
