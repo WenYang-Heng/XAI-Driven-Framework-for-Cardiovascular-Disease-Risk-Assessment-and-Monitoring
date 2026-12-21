@@ -7,8 +7,6 @@ import re
 
 import pytest
 
-from app.services.action_plan_grounding import v2_enabled
-
 from app.models import ActionPlanPayload
 from app.services import action_plan_constraints, action_plan_planner as planner, action_plan_service, action_plan_usefulness
 from app.services.action_plan_constraints import PROMPT_EXCLUDE, rules
@@ -262,12 +260,7 @@ def test_plan_with_only_locked_items_has_nothing_writable():
 def test_safety_and_medicine_items_are_not_writable():
     items = plan(make_assessment("high", HIGH_SHAP), HIGH_INPUT, prefs={"takes_prescribed_medicine": True})
     fixed = {item.factor_key: item.ai_writable for item in items if item.factor_key in ("medicine_adherence", "activity_safety")}
-    if v2_enabled():
-        assert fixed == {"medicine_adherence": False}
-        assert any("Ask your doctor which activities are safe for you" in i.template["specific_examples"] for i in items)
-        assert any(i.factor_key == "smoking" for i in items)
-    else:
-        assert fixed == {"medicine_adherence": False, "activity_safety": False}
+    assert fixed == {"medicine_adherence": False, "activity_safety": False}
     assert all(item.ai_writable for item in items if item.factor_key not in fixed)
 
 
@@ -298,10 +291,6 @@ SCENARIOS = {
 def test_template_items_match_the_fallback_plan_and_normalising_changes_nothing(name, with_locked):
     assessment, assessment_input, preferences, constraints = setup(**SCENARIOS[name])
     carried = [doctor_item("Saturday BP check", "habits", "blood_pressure")] if with_locked else None
-    if v2_enabled() and with_locked and name == "start_small":
-        with pytest.raises(action_plan_service.ActionPlanConflict):
-            generate_fallback_plan(assessment, assessment_input, preferences, constraints, carried)
-        return
     fallback = generate_fallback_plan(assessment, assessment_input, preferences, constraints, carried)
     composed = compose_template_items(assessment, assessment_input, preferences, constraints, carried)
     assert [item.model_dump() for item in fallback.items] == [

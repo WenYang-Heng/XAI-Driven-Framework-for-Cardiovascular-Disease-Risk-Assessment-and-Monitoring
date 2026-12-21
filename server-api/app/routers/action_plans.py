@@ -36,8 +36,6 @@ async def generate_action_plan(request: ActionPlanGenerateRequest, actor: Sessio
             regenerate=request.regenerate,
             preferences=request.preferences.model_dump() if request.preferences else None,
         )
-    except ActionPlanConflict as error:
-        raise HTTPException(status_code=409, detail=action_plan_service.CONFLICT) from error
     except ValueError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except Exception as error:

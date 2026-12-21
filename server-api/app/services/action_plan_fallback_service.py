@@ -21,7 +21,6 @@ from app.services.action_plan_factors import (
     bp_follow_up,
     bp_reading,
     ordered_factors,
-    shap_drivers,
     without_excluded,
 )
 from app.services.action_plan_goals import spread_days
@@ -156,8 +155,7 @@ def _select_templates(
         top_up=lambda pillar: fallback_item_for("general", pillar, assessment, assessment_input, preferences, constraints),
         closed_pillars={"exercise"} if constraints is not None and not constraints.exercise.allowed else set(),
     )
-    if not v2_enabled():
-        cover_barriers(items, constraints)
+    cover_barriers(items, constraints)
     return items
 
 
@@ -238,15 +236,6 @@ def finalise_items(
         return guarded
 
     # Every pillar covered; start small = one per pillar; otherwise up to the cap; ordered by priority.
-    if constraints and v2_enabled():
-        from app.services.action_plan_allocation import allocate
-
-        drivers = [key for key in shap_drivers(assessment) if key in keys]
-        cap = min(constraints.max_items, 3) if preferences.get("readiness") == "start_small" else constraints.max_items
-        composed = allocate(items, rank, required, included, open_pillars, cap, top_up, drivers)
-        cover_barriers(composed, constraints)
-        return composed
-
     composed = compose_plan(
         items,
         rank,
@@ -318,11 +307,6 @@ def template_for(
     if not builder:
         return None
     item = builder(factor, assessment_input, preferences)
-    if v2_enabled() and pillar == "diet" and factor.key in {"blood_pressure", "weight", "cholesterol", "glucose"}:
-        from app.services.food_swaps import select_food_swaps
-
-        choices = select_food_swaps([factor.key], preferences.get("diets"), 4, constraints=constraints)
-        item["specific_examples"] = [f"{x['try']} instead of {x['instead_of'].lower()}" for x in choices]
     return _finish(item, f"{factor.key}:{pillar}", factor.key, pillar, preferences, constraints, _value_note(factor))
 
 
