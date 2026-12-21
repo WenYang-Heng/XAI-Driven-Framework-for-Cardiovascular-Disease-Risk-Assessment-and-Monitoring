@@ -6,6 +6,7 @@ import { formatDate, formatDayDate, formatTime, formatTimeRange, relativeDay } f
 import { STATUS_META } from "../../../../components/scheduling/labels";
 import type { Appointment, AppointmentStatus, Doctor } from "../../../../lib/appointments/appointmentsService";
 import { SURFACE } from "../../../../components/ui/surface";
+import { clinicAddress, clinicName, specialty } from "./doctorDetails";
 
 const HOUR = 60 * 60 * 1000;
 
@@ -53,9 +54,10 @@ export function AppointmentCard({ appointment, doctor, cutoffHours, onReschedule
             <DetailRow icon={Clock3}>{formatTimeRange(appointment.starts_at, appointment.ends_at)}</DetailRow>
             <DetailRow icon={Stethoscope}>{appointment.reason}</DetailRow>
             <DetailRow icon={UserRound}>
-              With {doctor.full_name}, {doctor.specialty}
+              With {doctor.full_name}
+              {specialty(doctor) ? `, ${specialty(doctor)}` : ""}
             </DetailRow>
-            <DetailRow icon={MapPin}>In-person · {doctor.clinic_name}</DetailRow>
+            <DetailRow icon={MapPin}>In-person · {clinicName(doctor)}</DetailRow>
           </ul>
         </div>
 

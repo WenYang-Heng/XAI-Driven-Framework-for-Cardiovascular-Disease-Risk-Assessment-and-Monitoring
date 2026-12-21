@@ -88,7 +88,7 @@ Keep the boundaries intact:
 -   `src/App.jsx` restores the Supabase session, requests the profile from `GET /api/profile/{user_id}`, maps the role, and renders a workspace.
 -   Role mapping: `ADMIN` → admin; `DOMAIN_EXPERT` → domain expert; other roles (including `PATIENT`) → patient/general-user.
 -   `src/pages/auth/`: authentication screens. Login/registration requires `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`; without them the auth page shows a "Supabase is not configured" error.
--   `src/pages/patient/PatientDashboard.tsx`: patient dashboard, risk explorer (with best achievable), action plan (with "How to reach your targets"), reminders, appointments, and the care navigator chat. What-if questions are answered in the chat (`chatbot/what-if/`, `docs/chatbot-what-if.md`), scored by server-api `simulator.py`.
+-   `src/pages/patient/PatientDashboard.tsx`: patient dashboard, risk explorer (with best achievable), action plan ("How to reach your targets" is built but hidden by `SHOW_TARGET_GUIDANCE` in `action-plan/ActionPlanPage.tsx`), reminders, appointments, and the care navigator chat. What-if questions are answered in the chat (`chatbot/what-if/`, `docs/chatbot-what-if.md`), scored by server-api `simulator.py`.
 -   `src/pages/domain-expert/DomainExpertDashboard.tsx`: domain-expert workflow coordinator.
     -   `components/NewAssessment.tsx`: single and batch inputs.
     -   `components/Results.tsx`: prediction and batch results.

@@ -14,6 +14,9 @@ import type { ActionPlanPageProps, ActionPlanPreferences, GeneratedActionPlan, G
 
 type Message = { tone: "success" | "error"; text: string };
 
+/** "How to reach your targets" is hidden for now; set to true to show it again. */
+const SHOW_TARGET_GUIDANCE = false;
+
 export function ActionPlanPage({ userId, assessmentId, reminders = [], onRemindersChanged, onBookAppointment, guidanceAssessment }: ActionPlanPageProps) {
   const [plan, setPlan] = useState<GeneratedActionPlan | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -233,7 +236,7 @@ export function ActionPlanPage({ userId, assessmentId, reminders = [], onReminde
       </p>
 
       {/* Habits the score does not measure: guidance only, never a number (moved from the retired simulator). */}
-      <GuidanceCards relevant={relevantGuidance(guidanceAssessment)} />
+      {SHOW_TARGET_GUIDANCE ? <GuidanceCards relevant={relevantGuidance(guidanceAssessment)} /> : null}
 
       {userId ? (
         <PreferencesQuestionnaire
@@ -336,7 +339,6 @@ function EmptyPlan({ assessmentId, isGenerating, onCreate }: { assessmentId?: st
         <h3 id="empty-plan-title" className="mt-4 text-lg font-semibold text-slate-900">
           No action plan yet
         </h3>
-        <p className="mt-1 text-sm text-slate-500">Takes about a minute to tailor one.</p>
         <Button onClick={onCreate} disabled={!assessmentId} className="mt-5 px-5">
           {isGenerating ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : null}
           <span className="text-sm font-semibold">Create plan</span>
