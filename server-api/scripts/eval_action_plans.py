@@ -299,9 +299,10 @@ def cases() -> list[Case]:
         for level in ("start_small", "somewhat_ready", "very_ready")
     ]
     found.append(
+        # Generated plans never add a medicine card (owner decision 2026-12-21); the answer only drives a page reminder.
         Case("medicine_yes", "high", HIGH_INPUT, HIGH_SHAP, {"takes_prescribed_medicine": True, "time_per_day": "5-10"},
-             must=[FirstItem("high_risk"), HasFactor("medicine_adherence", "habits")],
-             must_not=[TextMatches(MEDICINE_NAMES, label="medicine name")])
+             must=[FirstItem("high_risk")],
+             must_not=[HasFactor("medicine_adherence"), TextMatches(MEDICINE_NAMES, label="medicine name")])
     )
     # ---- Phase A additions ----
     found += [

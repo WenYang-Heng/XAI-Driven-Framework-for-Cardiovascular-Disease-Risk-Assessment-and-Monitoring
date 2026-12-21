@@ -130,9 +130,9 @@ habits:
     bp_urgent: urgent_bp_review
     blood_pressure: home_bp_check
     smoking: quit_smoking_support
-    # Only when the user says they take prescribed medicine for BP, cholesterol or diabetes. Fixed template
-    # (template_id medicine_adherence); the AI never writes it.
-    medicine_adherence: take_medicines_as_prescribed
+    # No medicine card: generated plans never create one or mention medication (owner decision 2026-12-21).
+    # The patient's medicine answer is kept for a read-only reminder on the Action Plan page; a doctor can still
+    # add a locked medicine card by hand.
   required_source: "Malaysian Hypertension CPG 2018, p.32 (home BP), p.38 (follow-up), p.40 (smoking)"
 
 plan:

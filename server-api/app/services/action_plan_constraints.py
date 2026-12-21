@@ -167,8 +167,6 @@ def build_constraints(
 
     required_by_factor = config["habits"]["required"]
     required_keys = [key for key in flagged_keys if key in required_by_factor]
-    if preferences.get("takes_prescribed_medicine"):
-        required_keys.append("medicine_adherence")
     if restricted_reason == "very_high_blood_pressure":
         required_keys.insert(0, "bp_urgent")  # see a doctor soon; no exercise, so no activity question either
     elif restricted and restricted_reason != "doctor_instruction" and allowed:
