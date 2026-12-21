@@ -17,6 +17,11 @@ import { ErrorBanner, LoadingCard, ReasonPanel, ReviewStatusBadge } from '../com
 export function AssessmentResultPage() {
   const { assessmentId = "" } = useParams();
   const { clinicianId } = useClinician();
+  // Discard model tabs, reviews and agreement scores before rendering another assessment.
+  return <AssessmentResult key={`${clinicianId}:${assessmentId}`} clinicianId={clinicianId} assessmentId={assessmentId} />;
+}
+
+function AssessmentResult({ clinicianId, assessmentId }: { clinicianId: string; assessmentId: string }) {
   const location = useLocation();
   const passedAgreement = (location.state as { agreement?: ModelAgreement } | null)?.agreement ?? null;
   const [assessment, setAssessment] = useState<AssessmentDetail | null>(null);
@@ -28,6 +33,8 @@ export function AssessmentResultPage() {
   useEffect(() => {
     let current = true;
     setAssessment(null);
+    setAgreement(passedAgreement);
+    setError(null);
     clinicianApi
       .assessment(clinicianId, assessmentId)
       .then((body) => current && setAssessment(body))

@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "test": "node --test tests/*.test.mjs",
+    "test:xai": "node --test tests/explanations.test.mjs",
     "lint": "eslint .",
     "preview": "vite preview"
   },

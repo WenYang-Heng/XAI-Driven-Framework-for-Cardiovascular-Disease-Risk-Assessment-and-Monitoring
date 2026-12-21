@@ -1,4 +1,5 @@
 import { API_BASE_URL } from "../../domain-expert/constants";
+import { sessionHeaders } from "../../../lib/supabase";
 
 export type ReminderStatus = "scheduled" | "completed";
 export type ReminderRepeat =
@@ -67,7 +68,9 @@ function browserTimezone(): string | undefined {
 }
 
 export async function fetchReminders(userId: string) {
-  const response = await fetch(`${API_BASE_URL}/api/reminders/${encodeURIComponent(userId)}`);
+  const response = await fetch(`${API_BASE_URL}/api/reminders/${encodeURIComponent(userId)}`, {
+    headers: await sessionHeaders(),
+  });
   if (!response.ok) {
     throw new Error("Unable to load reminders.");
   }
@@ -78,7 +81,7 @@ export async function fetchReminders(userId: string) {
 export async function createReminder(payload: ReminderInput) {
   const response = await fetch(`${API_BASE_URL}/api/reminders`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...await sessionHeaders() },
     body: JSON.stringify({ timezone: browserTimezone(), ...payload }),
   });
   if (!response.ok) {
@@ -91,7 +94,7 @@ export async function createReminder(payload: ReminderInput) {
 export async function completeReminder(reminderId: string, userId: string) {
   const response = await fetch(`${API_BASE_URL}/api/reminders/${encodeURIComponent(reminderId)}?user_id=${encodeURIComponent(userId)}`, {
     method: "PATCH",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...await sessionHeaders() },
     body: JSON.stringify({ status: "completed" }),
   });
   if (!response.ok) {
@@ -104,7 +107,7 @@ export async function completeReminder(reminderId: string, userId: string) {
 export async function updateReminder(reminderId: string, userId: string, payload: Partial<ReminderInput> & { status?: ReminderStatus }) {
   const response = await fetch(`${API_BASE_URL}/api/reminders/${encodeURIComponent(reminderId)}?user_id=${encodeURIComponent(userId)}`, {
     method: "PATCH",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...await sessionHeaders() },
     body: JSON.stringify({ timezone: browserTimezone(), ...payload }),
   });
   if (!response.ok) {
@@ -117,6 +120,7 @@ export async function updateReminder(reminderId: string, userId: string, payload
 export async function deleteReminder(reminderId: string, userId: string) {
   const response = await fetch(`${API_BASE_URL}/api/reminders/${encodeURIComponent(reminderId)}?user_id=${encodeURIComponent(userId)}`, {
     method: "DELETE",
+    headers: await sessionHeaders(),
   });
   if (!response.ok) {
     throw new Error("Unable to delete reminder.");
@@ -128,7 +132,7 @@ export async function sendTestReminderEmail(reminderId: string, userId: string, 
     `${API_BASE_URL}/api/reminders/${encodeURIComponent(reminderId)}/send-test-email?user_id=${encodeURIComponent(userId)}`,
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...await sessionHeaders() },
       body: JSON.stringify({ to_email: toEmail || null, recipient_name: recipientName || null }),
     },
   );

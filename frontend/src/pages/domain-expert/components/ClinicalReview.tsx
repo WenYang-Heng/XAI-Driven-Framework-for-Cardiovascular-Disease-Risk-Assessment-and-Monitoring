@@ -16,7 +16,7 @@ import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardHeader } from '../../../components/ui/Card';
 import { ErrorBanner, RiskBandLegend, RiskGauge, SelectField, SourceTag } from './Shared';
-import { deriveAgreement } from './Xai';
+import { deriveAgreement, explanationMatches } from '../explanations';
 import { ExplanationComparison } from './ExplanationComparison';
 
 export function ClinicalReview({
@@ -73,9 +73,9 @@ export function ClinicalReview({
     );
   }
 
-  const drivers = sortedByMagnitude(assessment.xai?.shap.contributions ?? []).slice(0, 6);
-  const xaiAgreement = assessment.xai ? deriveAgreement(assessment.xai) : null;
-  const outOf100 = Math.round(assessment.risk_score * 100);
+  const xai = explanationMatches(assessment.xai, assessment.risk_score) ? assessment.xai : null;
+  const drivers = sortedByMagnitude(xai?.shap.contributions).filter((item) => item.value !== 0).slice(0, 6);
+  const xaiAgreement = xai ? deriveAgreement(xai) : null;
 
   return (
     <div className="space-y-6">
@@ -92,7 +92,7 @@ export function ClinicalReview({
         <Card className="p-6">
           <RiskGauge riskScore={assessment.risk_score} riskLevel={assessment.risk_level} />
           <p className="mt-5 text-center text-sm leading-6 text-slate-600">
-            Estimated 10-year CVD risk {outOf100}% (model prediction)
+            Estimated 10-year CVD risk {percent(assessment.risk_score, 2)} (model prediction)
           </p>
           <div className="mt-5"><RiskBandLegend /></div>
           {agreement?.available ? <ModelCheck agreement={agreement} /> : null}
@@ -106,7 +106,8 @@ export function ClinicalReview({
             <ul className="mt-5 space-y-3">
               {drivers.map((driver) => {
                 const meta = featureMeta[driver.feature as FeatureKey];
-                const raises = driver.value >= 0;
+                const raises = driver.value > 0;
+                const points = Math.abs(driver.value) * 100;
                 return (
                   <li key={driver.feature} className="flex items-center justify-between gap-4 rounded-2xl border border-slate-200 p-4">
                     <div className="flex items-center gap-3">
@@ -118,7 +119,7 @@ export function ClinicalReview({
                           {meta?.label ?? driver.feature}: {patientValues[driver.feature] ?? "–"}
                         </p>
                         <p className="text-xs text-slate-500">
-                          {raises ? "Adds" : "Takes off"} about {(Math.abs(driver.value) * 100).toFixed(1)} percentage points
+                          {raises ? "Adds" : "Takes off"} {points < 0.1 ? "less than 0.1" : `about ${points.toFixed(1)}`} percentage points
                         </p>
                       </div>
                     </div>
@@ -128,7 +129,11 @@ export function ClinicalReview({
               })}
             </ul>
           ) : (
-            <p className="mt-5 rounded-2xl bg-slate-50 p-4 text-sm text-slate-600">No explanation was stored for this assessment.</p>
+            <p className="mt-5 rounded-2xl bg-slate-50 p-4 text-sm text-slate-600">
+              {xai ? "All SHAP contributions are zero at the reported precision."
+                : assessment.xai ? "The saved explanation is incomplete or inconsistent with this score. Run a new assessment to verify the drivers."
+                : "No explanation was stored for this assessment."}
+            </p>
           )}
           {assessment.explanation?.length ? (
             <ul className="mt-5 space-y-2 rounded-2xl bg-slate-50 p-4 text-sm leading-6 text-slate-700">
@@ -144,7 +149,7 @@ export function ClinicalReview({
         </Card>
       </div>
 
-      {assessment.xai ? <ExplanationComparison clinicianId={clinicianId} assessment={assessment} patientValues={patientValues} /> : null}
+      {xai ? <ExplanationComparison clinicianId={clinicianId} assessment={assessment} patientValues={patientValues} /> : null}
 
       <Card className="p-6">
         <CardHeader title="Inputs used" />
@@ -201,7 +206,7 @@ function ModelCheck({ agreement }: { agreement: ModelAgreement }) {
               <td className="py-2">
                 <Badge tone={score.risk_level === "high" ? "red" : "green"}>{score.risk_level === "high" ? "Yes" : "No"}</Badge>
               </td>
-              <td className="py-2 text-right tabular-nums text-slate-700">{percent(score.risk_score)}</td>
+              <td className="py-2 text-right tabular-nums text-slate-700">{percent(score.risk_score, 2)}</td>
             </tr>
           ))}
         </tbody>

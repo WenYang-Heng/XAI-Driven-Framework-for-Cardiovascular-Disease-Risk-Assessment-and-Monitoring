@@ -33,7 +33,10 @@ Deno.serve(async (request) => {
   }
 
   const expectedToken = Deno.env.get("REMINDER_PROCESSOR_TOKEN") ?? "";
-  if (expectedToken && request.headers.get("X-Reminder-Processor-Token") !== expectedToken) {
+  if (!expectedToken) {
+    return jsonResponse({ success: false, error: "Reminder processing is not configured." }, 503);
+  }
+  if (request.headers.get("X-Reminder-Processor-Token") !== expectedToken) {
     return jsonResponse({ success: false, error: "Invalid reminder processor token." }, 403);
   }
 
