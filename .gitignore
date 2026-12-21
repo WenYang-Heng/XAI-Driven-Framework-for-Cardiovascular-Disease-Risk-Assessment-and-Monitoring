@@ -18,6 +18,9 @@ ENV/
 .env
 .env.*
 !.env.example
+/supabase/.temp/
+/deploy/lightsail/api.env
+/deploy/lightsail/*.pem
 
 # FastAPI and local runtime files
 # Action-plan AI response caches (synthetic evaluation runs; ACTION_PLAN_AI_CACHE_DIR)

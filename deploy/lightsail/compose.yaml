@@ -1,0 +1,90 @@
+name: cardioxai
+
+x-build: &build
+  context: ../..
+  dockerfile: deploy/lightsail/Dockerfile
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: local
+    options:
+      max-size: 5m
+      max-file: "3"
+
+x-python: &python
+  <<: *service
+  read_only: true
+  tmpfs:
+    - /tmp:mode=1777,size=128m
+  security_opt:
+    - no-new-privileges:true
+  cap_drop: [ALL]
+
+services:
+  ml:
+    <<: *python
+    build:
+      <<: *build
+      target: ml
+    networks: [inference]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=4)"]
+      interval: 15s
+      timeout: 6s
+      start_period: 30s
+      retries: 5
+
+  api:
+    <<: *python
+    build:
+      <<: *build
+      target: api
+    networks: [edge, inference]
+    depends_on:
+      ml:
+        condition: service_healthy
+    env_file:
+      - path: ./api.env
+        required: false
+        format: raw
+    environment:
+      SERVER_ML_BASE_URL: http://ml:8001
+      SUPABASE_URL: ${SUPABASE_URL:?Set the Supabase project URL}
+      SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:?Set the publishable key}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+      interval: 15s
+      timeout: 6s
+      start_period: 20s
+      retries: 5
+
+  web:
+    <<: *service
+    build:
+      <<: *build
+      target: web
+      args:
+        VITE_SUPABASE_URL: ${SUPABASE_URL:?Set the Supabase project URL}
+        VITE_SUPABASE_PUBLISHABLE_KEY: ${SUPABASE_PUBLISHABLE_KEY:?Set the publishable key}
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [edge]
+    environment:
+      PUBLIC_IP: ${PUBLIC_IP:?Set the Lightsail static IPv4 address}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - certificates:/data
+      - caddy_config:/config
+
+networks:
+  edge: {}
+  inference:
+    internal: true
+
+volumes:
+  certificates: {}
+  caddy_config: {}
