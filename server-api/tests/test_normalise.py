@@ -136,9 +136,4 @@ def test_fallback_plans_respect_constraints_for_every_combination(client, patien
     assert {item["pillar"] for item in plan["items"]} == pillars
     assert constraint_issues(plan, assessment, inputs, prefs) == []
     if readiness == "start_small":
-        from app.services.action_plan_grounding import v2_enabled
-        if v2_enabled() and mode == "no_exercise":
-            assert len(plan["items"]) == 3
-            assert {"bp_urgent", "blood_pressure"} <= {i["factor_key"] for i in plan["items"] if i["pillar"] == "habits"}
-        else:
-            assert len(plan["items"]) == len(pillars)
+        assert len(plan["items"]) == len(pillars)

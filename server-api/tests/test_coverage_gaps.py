@@ -76,10 +76,6 @@ def test_plans_with_room_include_positive_diet_actions(client, patient):
 def test_medicine_habit_is_added_only_when_the_user_takes_prescribed_medicine(client, patient):
     without = generate(client)
     assert all(item["factor_key"] != "medicine_adherence" for item in without["items"])
-    from app.services.action_plan_grounding import v2_enabled
-    if v2_enabled():
-        # A fixed medicine card leaves no writable visit for two other required habits.
-        patient(assessment_input={"smoking_status": "no", "systolic_bp": 118, "diastolic_bp": 76})
     plan = generate(client, {**PREFS, "takes_prescribed_medicine": True, "readiness": "start_small"})
     medicine = [item for item in plan["items"] if item["factor_key"] == "medicine_adherence"]
     assert len(medicine) == 1

@@ -311,7 +311,7 @@ def _shared_context(
         ],
         # Everyday Malaysian swaps matching the flagged factors and the user's diets; use them in diet items.
         "local_food_swaps": select_food_swaps(
-            [factor.key for factor in factors], (preferences or {}).get("diets") or [], limit=8, constraints=constraints
+            [factor.key for factor in factors], (preferences or {}).get("diets") or [], limit=8
         ),
         # Everyday topics (not risk drivers) for any room left after the flagged factors.
         "lifestyle_topics": [
@@ -912,7 +912,7 @@ def _slots_request_context(slots: list[Any], context: dict[str, Any]) -> dict[st
         "assessment": _assessment_context(assessment),
         "user_preferences": _preferences_context(preferences),
         "bp_follow_up_from_guideline": bp_follow_up(assessment_input),
-        "local_food_swaps": select_food_swaps(covered, (preferences or {}).get("diets") or [], limit=8, constraints=context.get("constraints")),
+        "local_food_swaps": select_food_swaps(covered, (preferences or {}).get("diets") or [], limit=8),
         "slots": [_slot_context(item, factors) for item in slots],
     }
     if constraints is not None:
