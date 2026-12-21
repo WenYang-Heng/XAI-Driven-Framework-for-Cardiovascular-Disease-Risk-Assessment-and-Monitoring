@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { formatDayDate, formatTimeRange, initials } from "../../../../components/scheduling/format";
 import type { Doctor } from "../../../../lib/appointments/appointmentsService";
+import { clinicAddress, clinicName, specialty } from "./doctorDetails";
 
 type AppointmentSummaryProps = {
   doctor: Doctor;
@@ -52,7 +53,7 @@ export function AppointmentSummary({
           <div className="min-w-0 flex-1">
             <h3 className="break-words text-lg font-semibold text-slate-950">{doctor.full_name}</h3>
             <p className="break-words text-sm text-slate-500">
-              {doctor.specialty} · {doctor.clinic_name}
+              {[specialty(doctor), clinicName(doctor)].filter(Boolean).join(" · ")}
             </p>
           </div>
         </div>
@@ -74,11 +75,11 @@ export function AppointmentSummary({
           {showLocation ? (
             <Field
               label="Location"
-              value={doctor.clinic_name}
-              hint={doctor.clinic_address}
+              value={clinicName(doctor)}
+              hint={clinicAddress(doctor)}
             />
           ) : null}
-          {centered ? <Field label="Doctor" value={doctor.full_name} hint={doctor.specialty} /> : null}
+          {centered ? <Field label="Doctor" value={doctor.full_name} hint={specialty(doctor)} /> : null}
         </dl>
         {children}
       </div>

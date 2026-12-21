@@ -244,7 +244,7 @@ export function EmptyState({
 }: {
   icon: typeof ClipboardList;
   title: string;
-  description: string;
+  description?: string;
   actionLabel?: string;
   onAction?: () => void;
 }) {
@@ -255,7 +255,7 @@ export function EmptyState({
           <Icon className="h-7 w-7" />
         </div>
         <h3 className="mt-5 text-xl font-bold text-slate-950">{title}</h3>
-        <p className="mt-3 max-w-xl text-sm leading-6 text-slate-500">{description}</p>
+        {description ? <p className="mt-3 max-w-xl text-sm leading-6 text-slate-500">{description}</p> : null}
         {actionLabel && onAction ? (
           <Button className="mt-6" onClick={onAction}>
             {actionLabel}
