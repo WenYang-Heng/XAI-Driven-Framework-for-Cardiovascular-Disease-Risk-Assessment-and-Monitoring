@@ -19,6 +19,7 @@ from app.services.action_plan_usefulness import word_limits
 from app.services.food_swaps import select_food_swaps
 from app.services.guideline_sources import MALAYSIAN_SOURCE_IDS
 from app.services.action_plan_factors import RiskFactor, bp_follow_up, ordered_factors, shap_drivers, without_excluded
+from app.services.action_plan_grounding import v2_enabled
 
 
 DEFAULT_ACTION_PLAN_MODEL = "gpt-4.1-mini"
@@ -34,6 +35,9 @@ DEFAULT_REASONING_EFFORT = "minimal"
 # is the slot writer's prompt (ACTION_PLAN_GENERATOR=slots).
 PROMPT_VERSION = "action-plan-2026-12-12"
 SLOTS_PROMPT_VERSION = "action-plan-slots-2026-12-13"
+# ACTION_PLAN_V2_ENABLED: the slots prompt with the Commit 4 rules (required checklist lines, slot-local refs, one
+# distinct action per slot, hard word limits). The legacy prompt is never versioned by the flag.
+SLOTS_PROMPT_VERSION_V2 = "action-plan-slots-v2-2026-12-21"
 GENERATORS = ("legacy", "slots")
 # The legacy prompt's word limits, frozen so its requests stay byte-identical. The usefulness check and the slots
 # prompt read the current limits from the rules file (usefulness.word_limits).
@@ -85,7 +89,7 @@ def _sampling() -> dict[str, Any]:
 def generation_settings(generator: str = "legacy") -> dict[str, Any]:
     """Saved in each plan's metadata so a plan can be traced to the prompt, model and settings that wrote it."""
     if generator == "slots":
-        version, prompt = SLOTS_PROMPT_VERSION, _system_prompt_slots()
+        version, prompt = (SLOTS_PROMPT_VERSION_V2 if v2_enabled() else SLOTS_PROMPT_VERSION), _system_prompt_slots()
     else:
         version, prompt = PROMPT_VERSION, _system_prompt()
     digest = hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:12]
@@ -794,6 +798,18 @@ SLOTS_PROMPT_EXCLUDE: dict[str, Any] = {
 }
 
 
+_V2_SLOT_RULES = """
+Plan-wide rules (text that breaks them is rejected and replaced by the app's own wording):
+- The word limits above are hard limits, not suggestions.
+- If a slot lists required_examples, put each of them in specific_examples exactly as written; they are checklist
+  items the app requires on that card. Add your own examples only after them, 4 in total at most.
+- If a slot has also_covers, name each of those factors (or what to do about it) in the reason or an example.
+- source_refs may only use refs from that slot's own guideline_excerpts. A ref from another slot is rejected.
+- Every slot must be a different action. Do not give two slots the same activity, timing and food in other words,
+  and in a rewrite do not restate replace_text in other words.
+"""
+
+
 def _system_prompt_slots() -> str:
     limits = word_limits()
     return f"""
@@ -825,7 +841,7 @@ Length rules (the app shows these on small cards; be brief and plain, no filler)
 - next_step: at most {limits['next_step']} words. barrier_plan: at most {limits['barrier_plan']} words.
 - measure: at most {limits['measure']} words. timeframe: at most {limits['timeframe']} words. target: at most {limits['target']} words.
 - specific_examples: 3 or 4 items, each at most {limits['specific_examples']} words.
-
+{_V2_SLOT_RULES if v2_enabled() else ""}
 Safety and limit rules (constraints holds the limits set by rules and the user's doctor; they are not negotiable):
 - This is a screening estimate, not a diagnosis. Do not diagnose disease or say the user "has" a condition.
 - Do not recommend, name, start, stop or change any medication or supplement, and do not write about medicines.
@@ -896,7 +912,16 @@ def _slot_context(item: Any, factors: dict[str, RiskFactor]) -> dict[str, Any]:
         "guideline_excerpts": [{key: excerpt[key] for key in ("ref", "source", "page", "section", "text")} for excerpt in item.excerpts],
         "numbers_allowed": sorted(item.numbers_allowed, key=lambda number: (float(number), number)),
         "tone_example": item.template.get("title") or "",
+        **({"required_examples": _required_examples(item)} if v2_enabled() else {}),
     }
+
+
+def _required_examples(item: Any) -> list[str]:
+    """The checklist lines the allocation put on this card (action_plan_allocation): they must stay on it."""
+    from app.services.action_plan_allocation import PHRASE_ORDER
+
+    examples = item.template.get("specific_examples") or []
+    return [phrase for phrase in PHRASE_ORDER if phrase in examples]
 
 
 def _slots_request_context(slots: list[Any], context: dict[str, Any]) -> dict[str, Any]:
@@ -962,6 +987,9 @@ def parse_slot_texts(output_text: str, slots: list[Any]) -> dict[str, dict[str, 
             continue
         refs = {excerpt["ref"]: excerpt for excerpt in by_id[slot_id].excerpts}
         text["guideline_sources"] = _sources_for_refs([ref for ref in entry.get("source_refs") or [] if ref in refs], refs)
+        if v2_enabled():
+            # A ref from another slot (or an invented one) is a failed check, not silently dropped (design §5).
+            text["_foreign_refs"] = [str(ref) for ref in entry.get("source_refs") or [] if ref not in refs]
         texts[slot_id] = text
     return texts
 

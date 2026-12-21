@@ -9,7 +9,8 @@ Design: docs/action-plan-generator-architecture.md §4.2 (Commit 3a). Pure: no m
    counts only the actions chosen by this module: the doctor's locked items are always kept and never cause a
    refusal (owner decision 2026-12-21).
 3. Fill the free places, unserved factors first, then by rank, until the whole plan (locks included) reaches the
-   cap: locks never push out a duty, but they do take the places of optional variety.
+   cap: locks never push out a duty, but they do take the places of optional variety. An optional action that is
+   the same as one already chosen (action_plan_duplicates) is skipped.
 4. A risk driver no action covers joins a compatible action with a fixed phrase and an `also_covers` tag
    (`MERGES`), at most two tags per action. A tag alone never counts: the phrase is what the patient sees.
 
@@ -17,10 +18,12 @@ Every combination has a rule id and a fixed phrase, so `allocation_audit` can sh
 duty each action carries.
 """
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from app.services.action_plan_duplicates import same_action
 from app.services.action_plan_pillars import PILLARS, Pillar, candidate_pool
 
 # Returned by the API as-is (HTTP 409); the reason stays in the server log only.
@@ -155,8 +158,11 @@ def allocate(
     for item in sorted(ranked, key=lambda item: covered(item["factor_key"])):
         if len(selected) >= cap:
             break
-        if not chosen(item) and item["factor_key"] not in folded:
-            selected.append(item)
+        if chosen(item) or item["factor_key"] in folded:
+            continue
+        if any(same_action(item, other) for other in selected):
+            continue  # the same action in other words (two walking cards): its driver is merged below instead
+        selected.append(item)
 
     for driver in drivers:
         if covered(driver):
@@ -228,3 +234,31 @@ def allocation_audit(items: list[dict[str, Any]], drivers: list[str]) -> dict[st
     keys = {key for item in items for key in [item.get("factor_key"), *(item.get("also_covers") or [])]}
     unique = {(entry["item"], entry["duty"]): entry for entry in embedded}
     return {"embedded": list(unique.values()), "missed_drivers": [driver for driver in drivers if driver not in keys]}
+
+
+# What a card must say to count for a merged driver when it carries no combination phrase (V2 check on AI text).
+DRIVER_WORDS = {
+    "smoking": ("smok", "cigarette", "quit"),
+    "alcohol": ("alcohol", "drink"),
+    "blood_pressure": ("blood pressure", "bp", "salt", "kuah", "kicap"),
+    "cholesterol": ("cholesterol", "saturated", "fibre", "fiber", "whole grain", "wholegrain", "oats", "santan", "fried"),
+    "glucose": ("sugar", "sweet", "kurang manis", "kosong", "glucose"),
+    "weight": ("weight", "portion", "bmi"),
+    "activity": ("walk", "active", "activity", "move", "stairs"),
+}
+
+
+def unsupported_merges(item: dict[str, Any]) -> list[str]:
+    """Merged drivers (also_covers) the card's text never addresses: neither a combination phrase for the driver
+    nor a word about it in the title, reason, first step or examples. A tag alone never counts."""
+    examples = item.get("specific_examples") or []
+    text = " ".join([str(item.get(field) or "") for field in ("title", "reason", "next_step")] + [str(e) for e in examples]).lower()
+    missing = []
+    for driver in item.get("also_covers") or []:
+        phrases = [c.phrase for c in (*PACKING, *MERGES) if c.duty == driver]
+        words = DRIVER_WORDS.get(driver, (driver.replace("_", " "),))
+        if not any(phrase in examples for phrase in phrases) and not any(
+            re.search(rf"(?<![\w-]){re.escape(word)}", text) for word in words
+        ):
+            missing.append(driver)
+    return missing

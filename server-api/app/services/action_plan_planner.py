@@ -306,7 +306,8 @@ def merge_text(item: PlannedItem, text: dict[str, Any] | None) -> dict[str, Any]
     """
     merged = {**item.template, SLOT_KEY: item.slot_id}
     if text is None or not item.ai_writable:
-        merged["also_covers"] = []
+        # V2: the template keeps the drivers the allocation merged into it (each with its phrase on the card).
+        merged["also_covers"] = list(item.template.get("also_covers") or []) if v2_enabled() else []
         return merged
     for field in ("title", "factor", "difficulty", "reason", "timeframe", "next_step", "barrier_plan", "measure"):
         merged[field] = text[field]
@@ -325,6 +326,12 @@ def merge_text(item: PlannedItem, text: dict[str, Any] | None) -> dict[str, Any]
         template_id=None,
         locked=False,
     )
+    if v2_enabled():
+        # The checklist lines the allocation put on this card stay on it, first (the AI writes the rest).
+        from app.services.action_plan_allocation import carry_embedded
+
+        carry_embedded(item.template, merged, list(item.also_covers))
+        merged["_foreign_refs"] = list(text.get("_foreign_refs") or [])
     return merged
 
 
