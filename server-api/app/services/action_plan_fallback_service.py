@@ -16,7 +16,7 @@ from typing import Any
 
 from app.models import ActionPlanPayload
 from app.services.action_plan_constraints import rules
-from app.services import action_plan_allocation
+from app.services import action_plan_allocation, action_plan_evidence
 from app.services.action_plan_factors import (
     DOCTOR_FOLLOW_UP_KEY,
     RiskFactor,
@@ -30,7 +30,7 @@ from app.services.action_plan_goals import spread_days
 from app.services.action_plan_grounding import v2_enabled
 from app.services.action_plan_lifestyle import TOPICS, lifestyle_topics
 from app.services.action_plan_pillars import PILLARS, Pillar, allowed_pillars, compose_plan, resolve_pillar
-from app.services.food_swaps import swap_examples
+from app.services.food_swaps import swap_examples, swap_text
 
 HYPERTENSION_CPG = "Malaysian Hypertension CPG 2018"
 CVD_PREVENTION_CPG = "Malaysian CVD Prevention CPG 2017"
@@ -297,9 +297,11 @@ def fallback_item_for(
     """
     preferences = preferences or {}
     if factor_key == "activity_safety":
-        return _finish(_activity_safety_item(), "activity_safety:habits", "activity_safety", "habits", preferences, constraints)
+        return _finish(_activity_safety_item(), "activity_safety:habits", "activity_safety", "habits", preferences, constraints,
+                       assessment_input=assessment_input)
     if factor_key == "bp_urgent":
-        return _finish(_bp_urgent_item(assessment_input), "bp_urgent:habits", "bp_urgent", "habits", preferences, constraints)
+        return _finish(_bp_urgent_item(assessment_input), "bp_urgent:habits", "bp_urgent", "habits", preferences, constraints,
+                       assessment_input=assessment_input)
     if factor_key in TOPICS and pillar in allowed_pillars(factor_key):
         template = template_for(TOPICS[factor_key], pillar, assessment_input, preferences, constraints)
         if template:
@@ -323,7 +325,8 @@ def template_for(
     if not builder:
         return None
     item = _with_food_limits(constraints, lambda: builder(factor, assessment_input, preferences))
-    return _finish(item, f"{factor.key}:{pillar}", factor.key, pillar, preferences, constraints, _value_note(factor))
+    return _finish(item, f"{factor.key}:{pillar}", factor.key, pillar, preferences, constraints, _value_note(factor),
+                   assessment_input=assessment_input)
 
 
 def _value_note(factor: RiskFactor) -> str | None:
@@ -335,6 +338,25 @@ def _value_note(factor: RiskFactor) -> str | None:
     return None
 
 
+# V2 short forms of template barrier tips (design §4.3): short enough that two short barrier tactics still fit the
+# word limit, so the template's own advice is kept. Same advice, fewer words; the long form stays for flag off.
+SHORT_BARRIER_PLANS = {
+    "No home monitor? Use the free BP machine at a pharmacy or clinic. Upper-arm devices are preferred; wrist and "
+    "finger devices are not recommended.": "No monitor? Use a free pharmacy or clinic machine; upper-arm cuffs are best.",
+    "Eating out? Ask for less kuah or sauce, or have it on the side.": "Eating out? Ask for less kuah, or sauce on the side.",
+    "If getting a slot is hard, ask about community clinics or a pharmacy health check first.":
+        "Hard to get a slot? Try a community clinic or pharmacy check.",
+    "Eating out? Ask for extra vegetables and less rice, and pick a dish that isn't deep-fried.":
+        "Eating out? Ask for more vegetables, less rice, nothing deep-fried.",
+    "If cravings are strong, ask a clinic or pharmacist about quit support rather than relying on willpower alone.":
+        "Strong cravings? Ask a clinic or pharmacist about quit support.",
+    "If it rains or is too hot, walk indoors (mall, corridor) or do chair exercises at home.":
+        "Rain or heat? Walk indoors or do chair exercises at home.",
+    "Shift work or a late night? Get back to your routine the next day rather than sleeping in.":
+        "Late night or shift work? Return to your routine the next day.",
+}
+
+
 def _finish(
     item: dict[str, Any],
     goal_key: str,
@@ -343,6 +365,7 @@ def _finish(
     preferences: dict[str, Any],
     constraints: Any = None,
     value_note: str | None = None,
+    assessment_input: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     # Templates whose goal size comes from the rules file carry their own goal fields.
     target, sessions, days = GOALS.get(goal_key) or (item.pop("target"), item.pop("sessions_per_week"), item.pop("suggested_days"))
@@ -362,6 +385,12 @@ def _finish(
         finished = _fit_exercise(finished, constraints.exercise, value_note)
     if constraints is not None and not getattr(constraints.exercise, "allowed", True) and pillar != "exercise":
         finished = _without_activity_examples(finished)
+    if v2_enabled():
+        finished["barrier_plan"] = SHORT_BARRIER_PLANS.get(finished.get("barrier_plan"), finished.get("barrier_plan"))
+        # Only citations whose claim is verified and approved for this card (config/action_plan_evidence.yaml).
+        finished["guideline_sources"] = action_plan_evidence.accepted_sources(
+            finished.get("guideline_sources") or [], f"{factor_key}:{pillar}", assessment_input or {}
+        )
     return finished
 
 
@@ -408,7 +437,13 @@ def _fit_exercise(item: dict[str, Any], exercise: Any, value_note: str | None = 
         }
 
     def clamp(text: str) -> str:
-        return _MINUTES.sub(lambda match: f"{min(int(match.group(1)), cap)}{match.group(2)}", text)
+        def fit(match: re.Match[str]) -> str:
+            # V2: "every 30 minutes" is a break interval, not a session length, so the time cap does not apply.
+            if v2_enabled() and re.search(r"\bevery\s*$", text[:match.start()], re.IGNORECASE):
+                return match.group(0)
+            return f"{min(int(match.group(1)), cap)}{match.group(2)}"
+
+        return _MINUTES.sub(fit, text)
 
     fitted = {**item}
     for field in ("target", "next_step"):
@@ -444,11 +479,60 @@ def cover_barriers(items: list[dict[str, Any]], constraints: Any) -> None:
     order = sorted((index for index, item in enumerate(items) if not item.get("locked")), key=lambda index: (len(items[index]["helps_with"]), index))
     if not order:
         return
+    if v2_enabled():
+        _cover_within_budget(items, order, uncovered, tactics, has_tactic)
+        return
     for position, tactic in enumerate(uncovered):
         item = items[order[position % len(order)]]
         if not has_tactic(item, tactic):
             item["barrier_plan"] = f"{item.get('barrier_plan') or ''} {tactic.tactic}".strip()
         item["helps_with"] = [*item["helps_with"], tactic.barrier]
+
+
+# A template's own barrier sentence that must never be dropped to make room (safety or urgent-care wording).
+KEEP_BARRIER_PREFIXES = ("Stop if you feel", "If you feel unwell", "Can't get an appointment", "If you cannot get there")
+
+
+def _cover_within_budget(
+    items: list[dict[str, Any]], order: list[int], uncovered: list[Any], tactics: list[Any], has_tactic: Callable[..., bool]
+) -> None:
+    """V2: the patient's barriers come before a template's generic tip (design §4.3).
+
+    Each uncovered barrier gets its short tactic on the least-tagged card where it fits the word limit (else the
+    least-tagged card). A tip that would still be too long drops the template's own generic sentence, unless it is
+    safety wording, and keeps a short tactic for every barrier the card is tagged with.
+    """
+    limit = int(rules()["usefulness"]["word_limits"]["barrier_plan"])
+    base = {index: str(items[index].get("barrier_plan") or "") for index in order}
+    added: dict[int, list[str]] = {index: [] for index in order}
+
+    def words(*parts: str) -> int:
+        return len(" ".join(part for part in parts if part).split())
+
+    for tactic in uncovered:
+        text = tactic.short_tactic or tactic.tactic
+        ranked = sorted(order, key=lambda index: (len(items[index]["helps_with"]), order.index(index)))
+        fitting = [index for index in ranked if has_tactic(items[index], tactic) or words(base[index], *added[index], text) <= limit]
+        index = (fitting or ranked)[0]
+        if not has_tactic(items[index], tactic):
+            added[index].append(text)
+        items[index]["helps_with"] = [*items[index]["helps_with"], tactic.barrier]
+    by_barrier = {tactic.barrier: tactic for tactic in tactics}
+    for index in order:
+        item = items[index]
+        if not added[index]:
+            continue
+        if words(base[index], *added[index]) <= limit or base[index].startswith(KEEP_BARRIER_PREFIXES):
+            item["barrier_plan"] = " ".join(part for part in (base[index], *added[index]) if part)
+            continue
+        # Drop the generic tip; a barrier only its wording covered gets its short tactic instead.
+        kept = list(added[index])
+        for barrier in item["helps_with"]:
+            tactic = by_barrier.get(barrier)
+            short = tactic.short_tactic or tactic.tactic if tactic else ""
+            if tactic and short not in kept and not has_tactic({**item, "barrier_plan": " ".join(kept)}, tactic):
+                kept.append(short)
+        item["barrier_plan"] = " ".join(kept)
 
 
 # V2: the doctor's food limits while a template is built, so blocked swaps are left out before the 4-example limit
@@ -458,9 +542,18 @@ _FOOD_LIMITS: ContextVar[re.Pattern[str] | None] = ContextVar("action_plan_food_
 
 def _food_examples(factor_keys: list[str], preferences: dict[str, Any], fallback: list[str]) -> list[str]:
     """Malaysian food swaps for this factor and the user's diets, else the template's own examples."""
-    limits = _FOOD_LIMITS.get() if v2_enabled() else None
-    blocked = (lambda text: bool(limits.search(text))) if limits else None
-    return swap_examples(factor_keys, preferences.get("diets") or [], limit=4, blocked=blocked) or fallback
+    if not v2_enabled():
+        return swap_examples(factor_keys, preferences.get("diets") or [], limit=4) or fallback
+    limits = _FOOD_LIMITS.get()
+    max_words = int(rules()["usefulness"]["word_limits"]["specific_examples"])
+
+    def exclude(swap: dict[str, Any]) -> bool:
+        # Both sides of the swap: the doctor's limits, the diet word lists (e.g. "mock meat" for vegetarians), length.
+        blocked = bool(limits and (limits.search(swap["try"]) or limits.search(swap["instead_of"])))
+        off_diet = len(_diet_safe([swap["try"], swap["instead_of"]], preferences)) < 2
+        return blocked or off_diet or len(swap_text(swap).split()) > max_words
+
+    return swap_examples(factor_keys, preferences.get("diets") or [], limit=4, exclude=exclude) or fallback
 
 
 def _with_food_limits(constraints: Any, build: Callable[[], dict[str, Any]]) -> dict[str, Any]:
@@ -695,7 +788,9 @@ def _weight_diet_item(factor: RiskFactor, assessment_input: dict[str, Any], pref
         "factor": factor.label,
         "difficulty": "moderate",
         "reason": (
-            f"{factor.detail} The Malaysian hypertension guideline notes that losing weight lowers blood pressure, "
+            f"{factor.detail} The Malaysian hypertension guideline notes that losing weight lowers blood pressure."
+            if v2_enabled()  # no projected personal effect (design §7.1)
+            else f"{factor.detail} The Malaysian hypertension guideline notes that losing weight lowers blood pressure, "
             "roughly 1 mmHg systolic for every 1 kg lost."
         ),
         "timeframe": "Start this week",
@@ -720,7 +815,11 @@ def _alcohol_item(factor: RiskFactor, assessment_input: dict[str, Any], preferen
         "factor": factor.label,
         "difficulty": "moderate",
         "reason": (
-            "Alcohol raises blood pressure. The Malaysian hypertension guideline advises people who drink to have "
+            # V2: opens with the patient's own answer (design §4.3, "You reported ...").
+            f"You reported drinking alcohol, which raises blood pressure. The Malaysian hypertension guideline advises "
+            f"fewer than {limit} drinks a day. Don't drink for your heart's sake."
+            if v2_enabled()
+            else "Alcohol raises blood pressure. The Malaysian hypertension guideline advises people who drink to have "
             f"fewer than {limit} drinks a day, and drinking less lowers blood pressure. Don't drink for your heart's sake."
         ),
         "timeframe": "Next 7 days",
@@ -749,7 +848,9 @@ def _missing_values_item(factor: RiskFactor, assessment_input: dict[str, Any], p
             "Cholesterol or sugar from a screening report",
             "Your height and weight",
         ],
-        "next_step": "Get one missing value this week and run a new assessment with it.",
+        # V2 avoids "run": with exercise off the activity check reads it as running.
+        "next_step": ("Get one missing value this week and do a new assessment with it." if v2_enabled()
+                      else "Get one missing value this week and run a new assessment with it."),
         "barrier_plan": "If you can't get a value yet, leave it as unknown and update it after your next check-up.",
         "measure": "Missing values recorded",
         "guideline_sources": [RISK_ASSESSMENT_SOURCE],
@@ -1003,7 +1104,7 @@ def urgent_review_plan(assessment_input: dict[str, Any]) -> dict[str, Any]:
         "helps_with": [],
         "also_covers": [],
         "locked": False,
-        "guideline_sources": [FOLLOW_UP_SOURCE],
+        "guideline_sources": action_plan_evidence.accepted_sources([FOLLOW_UP_SOURCE], "bp_urgent:habits", assessment_input),
     }
     return {
         "title": "Urgent Blood Pressure Review",

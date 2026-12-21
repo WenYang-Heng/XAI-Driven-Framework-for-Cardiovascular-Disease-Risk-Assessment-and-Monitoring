@@ -9,6 +9,7 @@ from app.services.action_plan_constraints import build_constraints, rules
 from app.services.action_plan_fallback_service import fallback_item_for, generate_fallback_plan
 from app.services.action_plan_lifestyle import TOPICS, lifestyle_topics
 from app.services.action_plan_quality import review_item
+from app.services.action_plan_grounding import v2_enabled
 from tests.conftest import DEFAULT_INPUT, DEFAULT_TOP_FACTORS, PREFS, USER, generate, make_assessment
 
 CALM = {"systolic_bp": 125, "diastolic_bp": 80, "activity_level": "high"}
@@ -29,7 +30,10 @@ def test_every_topic_has_a_cited_template_that_passes_the_checks(key, pillar):
     constraints = constraints_for(CALM)
     item = fallback_item_for(key, pillar, make_assessment(), CALM, PREFS, constraints)
     assert item["factor_key"] == key and item["pillar"] == pillar
-    assert item["guideline_sources"] and all(source["page"] for source in item["guideline_sources"])
+    if v2_enabled() and key == "sleep":
+        assert item["guideline_sources"] == []  # V2: the sleep claim is still "verify" (action_plan_evidence.yaml)
+    else:
+        assert item["guideline_sources"] and all(source["page"] for source in item["guideline_sources"])
     issues = [issue for issue in review_item(item, set(), constraints) if issue.code != "unsupported_figure"]
     assert issues == []
 

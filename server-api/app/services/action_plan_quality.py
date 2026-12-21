@@ -188,8 +188,12 @@ def review_against_constraints(item: dict[str, Any], constraints: Any, rules: di
             issues.append(Issue("session_cap", f"asks for {sessions} sessions a week (max {exercise.max_sessions_per_week})"))
         session_texts = [str(item.get(field) or "") for field in SESSION_FIELDS]
         session_texts += [str(value) for field in SESSION_LIST_FIELDS for value in item.get(field) or []]
+        from app.services.action_plan_grounding import v2_enabled  # late import: grounding imports this module
+
         for text in session_texts:
             for match in SESSION_MINUTES_PATTERN.finditer(text):
+                if v2_enabled() and re.search(r"\bevery\s*$", text[:match.start()], re.IGNORECASE):
+                    continue  # V2: "every 30 minutes" is a break interval, not a session length
                 minutes = max(int(value) for value in match.groups() if value)
                 if minutes > exercise.max_minutes_per_session:
                     issues.append(Issue("minute_cap", f'"{match.group(0).strip()}" is over {exercise.max_minutes_per_session} minutes a session'))

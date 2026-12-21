@@ -175,13 +175,15 @@ lifestyle:
 barriers:
   # Every barrier the user picks must be addressed by at least one action: the action is tagged "Helps with"
   # that barrier and its barrier plan must contain the tactic (one of `keywords`, checked by
-  # action_plan_quality). `tactic` is the hand-written sentence added when no action covers the barrier.
+  # action_plan_quality). `tactic` is the hand-written sentence added when no action covers the barrier;
+  # `short_tactic` is the V2 form (ACTION_PLAN_V2_ENABLED), short enough that a tip stays within the word limit.
   # `techniques`: behaviour change techniques for the barrier, numbered as in the BCT Taxonomy v1 (Michie et al.,
   # 2013, Ann Behav Med 46:81-95); `hint` is how an action applies it. `best_pillars`: where the barrier's
   # techniques fit best, in order (the planner gives each barrier to an item in the first pillar that has one;
   # barriers with the fewest best pillars are placed first, so a narrow one is not crowded out by a broad one).
   busy:
     tactic: "Short on time? Do the smallest version and attach it to something you already do, like after lunch."
+    short_tactic: "Short on time? Tie it to something you already do."
     keywords: [routine, smallest, short, quick, after, before, while, already do, minutes]
     best_pillars: [exercise, habits]
     techniques:
@@ -190,6 +192,7 @@ barriers:
       - {bct: "8.3", name: "Habit formation", hint: "Do it in the same place at the same time so it becomes automatic."}
   low_energy:
     tactic: "Low on energy? Pick the easiest example and do it at the time of day you usually feel best."
+    short_tactic: "Low on energy? Do the easiest example when you feel best."
     keywords: [easiest, easy, gentle, feel best, energy, rest, slowly]
     best_pillars: [diet, habits, exercise]
     techniques:
@@ -197,6 +200,7 @@ barriers:
       - {bct: "1.2", name: "Problem solving", hint: "Plan it for the time of day energy is usually highest; on low days do a lighter version."}
   cost:
     tactic: "Watching costs? Walking, home cooking and the free BP machines at pharmacies cost little or nothing."
+    short_tactic: "Watching costs? Walking, home cooking and pharmacy BP machines cost little."
     keywords: [free, low-cost, cheap, cheaper, cost, costs, budget, little or nothing, at home]
     best_pillars: [diet, exercise]
     techniques:
@@ -204,6 +208,7 @@ barriers:
       - {bct: "4.1", name: "Instruction on how to perform the behaviour", hint: "Say exactly how to do it cheaply, such as cooking a larger batch with less oil and salt."}
   forgetful:
     tactic: "Tend to forget? Use Remind me on this action to get a reminder at a set time."
+    short_tactic: "Tend to forget? Use Remind me on this action."
     keywords: [remind, reminder, reminders, alarm, phone, calendar, note, routine]
     # The app sets a reminder for each repeating action right after the plan is made (user can remove it).
     reminders_on_by_default: true
@@ -214,6 +219,7 @@ barriers:
       - {bct: "8.3", name: "Habit formation", hint: "Link it to a fixed daily routine, such as after brushing teeth."}
   motivation:
     tactic: "Losing motivation? Track it each day and tell a friend or family member your goal."
+    short_tactic: "Losing motivation? Track it each day and share your goal."
     keywords: [track, friend, family, partner, reward, buddy, together, progress, goal]
     best_pillars: [exercise, diet, habits]
     techniques:
