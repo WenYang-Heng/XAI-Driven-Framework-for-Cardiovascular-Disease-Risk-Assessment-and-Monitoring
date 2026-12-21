@@ -280,7 +280,7 @@ def slot_numbers(
     sources += [item.template.get(field) or "" for field in TEMPLATE_TEXT_FIELDS]
     sources += list(item.template.get("specific_examples") or [])
     if item.pillar == "diet":
-        swaps = select_food_swaps(item.covered_keys, (preferences or {}).get("diets") or [], limit=8)
+        swaps = select_food_swaps(item.covered_keys, (preferences or {}).get("diets") or [], limit=8, constraints=constraints)
         sources += [f"{swap['instead_of']} {swap['try']}" for swap in swaps]
     sources += [factors[key].detail for key in item.covered_keys if key in factors]
     sources += [item.target_size, str(item.sessions_per_week)]
@@ -306,7 +306,7 @@ def merge_text(item: PlannedItem, text: dict[str, Any] | None) -> dict[str, Any]
     """
     merged = {**item.template, SLOT_KEY: item.slot_id}
     if text is None or not item.ai_writable:
-        merged["also_covers"] = []
+        merged["also_covers"] = list(item.also_covers) if v2_enabled() else []
         return merged
     for field in ("title", "factor", "difficulty", "reason", "timeframe", "next_step", "barrier_plan", "measure"):
         merged[field] = text[field]
