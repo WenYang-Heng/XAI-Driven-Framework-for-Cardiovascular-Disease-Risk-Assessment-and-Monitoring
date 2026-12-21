@@ -45,9 +45,12 @@ Finish the patient-side features on top of `main`'s Framingham model, keep every
 - [x] FasterRisk install: already covered by `requirements-fasterrisk.txt` + `pip install --no-deps fasterrisk==0.1.10` (server-ml README). It cannot go in `requirements.txt` (pins old pandas/scikit-learn). Needed at runtime only when a `fasterrisk` model artifact is missing and gets retrained. server-ml 34 passed
 
 ### 2. Reminder notifications
-- [x] Reminder CRUD, email via Resend, `POST /api/reminders/process-due`
+- [x] Reminder CRUD, email sending, `POST /api/reminders/process-due`
 - [x] pg_cron functions (now in `015_patient_engagement.sql`) + Edge Function `process-reminders` (functions not yet in the live DB)
-- [ ] Deploy Edge Function (now with `schedule.ts`), set secrets (optional `REMINDER_DEFAULT_TIMEZONE`) and Vault values, run `schedule_reminder_email_processor`
+- [x] Gmail SMTP sending (2026-12-21): server-api `email_service.py` and the Edge Function (`email_config.ts`, `npm:nodemailer`) send over SMTP only (Resend removed 2026-12-21); server-api 937 passed, Edge Function tests 10 passed. Verified live: project Gmail account set up; local send works; Edge Function deployed (`--no-verify-jwt`, processor token) and sent a real due reminder via SMTP on port 465 (`notified_at` set, no error)
+- [x] Deploy Edge Function (now with `schedule.ts`) and set secrets (SMTP, processor token)
+- [ ] Vault values + `schedule_reminder_email_processor`, then a hands-off check (no manual call)
+- [ ] Reminders page sends a demo email (`send-test-email` to `VITE_DEMO_REMINDER_EMAIL_TO`) 5 s after every new reminder, for any patient: gate it behind a demo setting
 - [x] In-app notifications while the app is open: toast card + optional browser notification when the tab is in the background (frontend only, `reminders/ReminderNotifier.tsx`); type check, lint, build and a due-logic script pass
 - [x] Browser check (test patient, live DB, Malaysia timezone): one-time and every-minute reminders show a card when due; background tab gets a browser notification; reload shows nothing twice; "View reminders" opens the page; no console errors. Test reminders deleted
 - [x] Email repeats follow the patient's timezone (server-api processor and Edge Function): `reminders.timezone` (migration `016_reminder_timezone.sql`, applied to the live DB), sent by the browser; emails show local time. 18 new server tests + 15 Edge Function cases pass; live check: Monday 07:00 MYT stays on Monday. Existing repeating reminders checked: none had drifted
@@ -125,6 +128,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
   - [x] C5 "Also helps with" line on the patient card and the clinician review card
   - [x] C6 tests: fake-client slots tests; action plan, care directive, clinician review and fallback tests run for both generators (6 legacy-AI stub tests legacy only); eval `--generator slots`
   - [ ] Follow the approved evaluation checkpoints and rollout criteria below for any live run.
+  - [ ] Commit 2 (numerical contract): coded, **stashed** (`stash@{0}` on `dev-wy`, "Commit 2 WIP…"); flag-on tests missing (see Known issues)
   - [x] `gpt-5-mini` usable for comparison: priced in the eval (USD 0.25 / 0.025 / 2.00 per 1M, checked 2026-12-18), sends a reasoning effort instead of a temperature (`OPENAI_ACTION_PLAN_REASONING_EFFORT`, default `minimal`; eval flag `--reasoning-effort`), reasoning tokens counted (already inside output tokens). Default model unchanged; `gpt-4.1-mini` requests byte-identical
 
 #### Approved generator commit stack
@@ -170,8 +174,10 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - Branch migrations squashed into one file after `main`'s; `main`'s migrations left untouched because teammates may have applied them. Deliberate exception to "don't edit applied migrations".
 
 ## Known issues and blockers
+- Commit 2 stash (`ACTION_PLAN_V2_ENABLED`, default off): checker moved to `app/services/action_plan_grounding.py` and applied to generation, review/rewrites, swaps and the final plan; slots keep the planned target; BP template says 2 readings (fixes the held-out conflict). Flag off: server-api 931 passed, 8 skipped. Flag on: offline eval 20/20 dev and 11/11 held-out, 0 number violations, both writers (templates only, so AI text is not exercised); tests 924 passed, 7 failed, apparently because stub AI items carry numbers their templates lack (one traced). Still to do: grounded stubs, flag-on variants of those 7, tests for header rejection, swap refusal without a saved goal, slots target kept, 2-readings template. Open question: the final-plan check fails generation instead of falling back to templates.
+- `pytest` with no path fails on an unreadable leftover `server-api/scripts/output/qa-1a33d5e…` folder; run `pytest tests` or delete the folder.
 - Commit 1 offline baseline for both legacy and slots (shared templates). Development passed 20/20, retained 88/88 eligible steps, covered 86.2% of eligible drivers and exceeded the length limit on 33/116 items. Held-out passed 10/11, retained 52/52 steps, covered 72.7% and exceeded the length limit on 12/63 items. No structural goal changes or safety limit failures.
-- Held-out `card_diabetes_and_diagnosed_hypertension` triggered the numerical check on both generations. The saved goal calls for two home readings and the first step says one this week. The evaluation exits 1 until resolved. No template or prompt changes in this baseline.
+- Held-out `card_diabetes_and_diagnosed_hypertension` triggered the numerical check on both generations (goal: two home readings; first step: one this week). Fixed behind the flag in the Commit 2 stash; with the flag off the evaluation still exits 1.
 - Planner: with start small (3 items) and many drivers, the only habits slot is the high-risk check-up, which takes no merges, so smoking/alcohol can stay uncovered (4/6 in `many_drivers_start_small`). In `medicine_yes` the required smoking habit loses its slot to the medicine item (existing compose behaviour); the planner merges smoking into the BP habit instead.
 - Stage 5 phase 3 UI not yet clicked through in a browser (server-api was not running this session).
 - "Cleared on" in standing instructions shows the directive's `updated_at` (last save), not a separate clearance date; no column for it.
@@ -190,7 +196,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 ## Next actions
 0. Stage 3b phase 6: user review in the browser; find the 2 console 404s in the QA run (probably profile/doctor lookups). Typed follow-ups still build on the card's original levers (only "Ask AI how to reach this" sends the tuned ones).
 1. Preserve the Commit 1 baseline for a separate paid run before comparing with Commit 7. Recheck model availability, prices and exchange rate first. The synthetic judge is pinned to `gpt-4.1-mini-2025-04-14` with a 0–2 rubric. Keep the local budget ledger in `server-api/scripts/output/checkpoint-spend.sqlite` across runs. Each checkpoint allows up to RM 2.50 in estimated charges.
-   Next code change is Commit 2, enforcing the contract behind the disabled flag before content tuning. Keep the clinician workflow browser check separate.
+   Commit 2: `git stash pop` on `dev-wy`, add the flag-on tests listed under Known issues, decide the final-check failure behaviour, then commit. Not urgent while the flag is off; required before Commit 7 or turning the flag on. Keep the clinician workflow browser check separate.
 2. Stage 4: manual browser check of the real appointments flow; restore the hours & time-off editor UI.
 3. Browser-check the Login Enter-key fix.
 4. Click through the UI: chatbot, and generate an action plan for the test patient (needs an assessment first; also checks the token auth change).
@@ -234,3 +240,5 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-18: Compared gpt-5-mini vs gpt-4.1-mini prices (cheaper input, dearer output, plus hidden reasoning tokens). Added gpt-5-mini support to the action-plan AI calls and the eval script (reasoning effort, reasoning-token count); server-api 922 passed; offline eval run checked. No paid API calls.
 - 2026-12-21 — Three reviewers examined the generator stack. Two rechecked the single-request design. Incorporated the five approved revisions and preserved pre-draft changes before starting the evaluation.
 - 2026-12-21 — Commit 1 offline evaluation complete. API suite 931 passed and 8 skipped. Frontend TypeScript passed. No live AI calls. The numerical checker covers known English units and phrases. It cannot establish clinical accuracy.
+- 2026-12-21 (later): Reviewed the Commit 2 work in progress. Flag off: 931 passed. Flag on: offline eval clean on both splits, 7 tests fail with stub numbers. Stashed (`stash@{0}`) to switch tasks; no commits.
+- 2026-12-21 (later): Reminder emails switched to Gmail SMTP (project account, app password) in server-api and the Edge Function; Resend removed. Edge Function deployed and sent a real due reminder from Supabase on port 465. Scheduling (Vault + pg_cron) left to do.
