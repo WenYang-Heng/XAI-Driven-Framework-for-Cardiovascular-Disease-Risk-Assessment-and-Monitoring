@@ -1,11 +1,12 @@
 """Run inside the API container. Pass --offline to skip the hosted Auth check in CI."""
+from contextlib import closing
 import json
 import math
 import os
 import sys
 import urllib.request
 
-from app.services.database import database_enabled
+from app.services.database import database_enabled, get_connection
 
 features = dict(sex=0, age=35, current_smoker=0, cigs_per_day=0, bp_meds=0, prevalent_stroke=0,
                 prevalent_hyp=0, diabetes=0, tot_chol=165, sys_bp=110, dia_bp=70, bmi=22, heart_rate=65, glucose=85)
@@ -26,6 +27,14 @@ for model in ("logistic_regression", "random_forest", "xgboost", "neural_network
 print("Verified a synthetic prediction, SHAP, LIME and four global charts.")
 if not database_enabled():
     print("Demo storage is in memory. An API restart clears application records.")
+else:
+    with closing(get_connection()) as connection, connection.cursor() as cursor:
+        if os.getenv("CARDIOXAI_CLINICIAN_DIRECTORY") == "limited":
+            cursor.execute("select id, created_at from cardioxai_backend.clinician_directory limit 0")
+        if os.path.isfile("/etc/ssl/cardioxai-ca.crt"):
+            if not connection.info.ssl_in_use or connection.get_dsn_parameters().get("sslmode") != "verify-full":
+                raise RuntimeError("The direct database connection must verify the TLS certificate and hostname.")
+        print("PostgreSQL storage is connected.")
 
 if sys.argv[1:] == ["--offline"]:
     sys.exit(0)

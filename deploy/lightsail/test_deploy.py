@@ -36,6 +36,7 @@ class DeploymentChecks(unittest.TestCase):
                 names = archive.getnames()
                 self.assertIn("frontend/src/pages/domain-expert/explanations.ts", names)
                 self.assertIn("deploy/lightsail/smoke.py", names)
+                self.assertIn("deploy/lightsail/compose.direct.yaml", names)
                 self.assertIn("server-ml/app/resources/framingham_cvd.csv", names)
                 self.assertIn("server-ml/app/score_cards/framingham.json", names)
                 self.assertIn("server-api/app/data/malaysian_food_swaps.json", names)

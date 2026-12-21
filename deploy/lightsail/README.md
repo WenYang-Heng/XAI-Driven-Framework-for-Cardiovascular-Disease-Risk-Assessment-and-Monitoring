@@ -66,6 +66,8 @@ The first build can take tens of minutes while it computes the charts on 300 exa
 
 **Storage matters for your presentation.** Supabase Auth keeps the login. The default API stores application records in memory. Restarting or replacing the API loses those records. With an approved backend database login, put its SSL-enabled `DATABASE_URL` only in `~/cardioxai/api.env` on the instance. The [Supabase Session pooler](https://supabase.com/docs/guides/database/connecting-to-postgres) supports IPv4. The database must have the project migrations applied. Use one unquoted `NAME=value` per line, with special characters in the database password URL-encoded. Keep all server secrets out of the frontend.
 
+For the [direct PostgreSQL endpoint](https://supabase.com/docs/guides/database/connecting-to-postgres#direct-connection), the dual-stack instance can use IPv6. Place the project's [public CA certificate](https://supabase.com/docs/guides/platform/ssl-enforcement) at `~/cardioxai/supabase-ca.crt` on Ubuntu and make it readable by the API container. Deployment detects this file and enables [the direct connection](compose.direct.yaml) for the API only. Use `sslmode=verify-full&sslrootcert=/etc/ssl/cardioxai-ca.crt&connect_timeout=10` in the connection URL. The deployment check verifies TLS and the database hostname. Keep the password in the server's owner-only `api.env`. No database port is exposed on Lightsail.
+
 For an API database role with no direct access to `auth.users`, set `CARDIOXAI_CLINICIAN_DIRECTORY=limited` in `api.env` after providing the private `cardioxai_backend.clinician_directory` view. It should expose only `id` and `created_at` for accounts whose administrator-assigned role is `DOMAIN_EXPERT`. Keep this schema outside the Data API and restrict access to the server role. The [disposable database setup](../../.github/scripts/prepare_postgres.py) shows the view definition.
 
 Optional OpenAI and Resend credentials are also server-only. Leave them unset for a low-cost demo using fallback responses and in-app reminders. No email scheduler is deployed.
@@ -83,7 +85,7 @@ sudo docker compose logs --tail 60 web api ml
 
 - If SSH times out, check your current IP against the port 22 rule. If authentication fails, check the selected instance key and region.
 - If HTTPS is pending, verify the attached **static IPv4**, check TCP ports 80 and 443 and inspect the web logs. Wait for a trusted certificate before entering credentials.
-- If the build fails before the first launch, inspect the error in the Mac terminal. The `current` link is created after startup. A retry uses cached Docker layers.
+- If the build fails before the first launch, inspect the error in the Mac terminal. The `current` link is updated after the internal service checks pass. A retry uses cached Docker layers.
 - After editing `~/cardioxai/api.env` on Ubuntu, run `sudo docker compose up -d --force-recreate --wait api` from `~/cardioxai/current`. Check that an assessment survives another API restart before relying on persistence.
 
 **After the presentation**, save anything needed, then delete the Lightsail instance and release the static IP. Review any snapshots and remaining resources in Billing. [Stopped instances still incur charges](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-frequently-asked-questions-faq-billing-and-account-management.html). Remove the old IP from Supabase Site URL and Redirect URLs before someone else can be assigned that IP.

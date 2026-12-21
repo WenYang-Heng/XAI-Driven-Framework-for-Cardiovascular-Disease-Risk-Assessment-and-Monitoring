@@ -49,7 +49,9 @@ def public_config(root, address):
 
 def build_files(root):
     # The Docker allowlist also controls the SSH archive. Include uncommitted app fixes.
-    names = {DEPLOY / name for name in ("Dockerfile", "Dockerfile.dockerignore", "compose.yaml", "setup.sh", "smoke.py")}
+    names = {DEPLOY / name for name in (
+        "Dockerfile", "Dockerfile.dockerignore", "compose.yaml", "compose.direct.yaml", "setup.sh", "smoke.py"
+    )}
     for line in (root / DEPLOY / "Dockerfile.dockerignore").read_text().splitlines():
         if line.startswith("!"):
             pattern = line[1:]
