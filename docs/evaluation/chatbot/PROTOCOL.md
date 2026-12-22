@@ -1,6 +1,6 @@
 # Chatbot evaluation protocol
 
-**Status:** proposed on 22 December 2026, awaiting approval. No case has been written or run.
+**Status:** approved by the project owner on 22 December 2026, with the targets as they stand. The owner is writing 50 messages. No case has been run.
 
 **Question:** on new, fictional messages, does the frozen chatbot interpret, answer and refuse as specified, and does it send the AI only what it should?
 
@@ -42,9 +42,9 @@ The questions the app itself suggests are run on every page and reported separat
 
 ## 3. Keeping the cases fresh
 
-1. **Two authors.** The rules and every earlier test phrase had one author, which makes results look better than they are. Proposed: the project owner writes the wording for 50 cases from short instruction cards ("ask what happens if you lose some weight") without looking at the rules or earlier tests. The other 75 are written by the developer's assistant. Results are reported for each author as well as together.
+1. **Two authors.** The rules and every earlier test phrase had one author, which makes results look better than they are. The project owner writes the wording for 50 cases from instruction cards (`owner-cards.md`) without looking at the rules or earlier tests: 16 what-if, 8 emergency, 8 saved records, 6 follow-ups, 4 missing information, 4 off-topic, 4 clinical limits. The developer's assistant writes the other 75. Results are reported for each author as well as together. The owner has reviewed the app and seen some earlier examples, so these are more independent, not fully independent.
 2. **Expected results come from the written specification** (`docs/chatbot-implementation-plan.md`, `docs/chatbot-what-if.md`), never from running the app. Numbers are worked out from the published score card.
-3. **Overlap check.** Each message is compared with every phrase in the tests, scripts, documents and app. Exact matches are replaced. Close matches are listed and replaced or justified before freezing.
+3. **Overlap check.** Each message is compared with every phrase in the tests, scripts, documents and app. Exact matches are replaced. Close matches are listed and replaced or justified before freezing. An owner's message goes back for rewording only if it matches an earlier phrase or does not fit its card, never because the app might fail on it.
 4. **Freeze.** Cases, expected results, this protocol and the runner are committed, and their SHA-256 hashes recorded, before the first run. The runner is tried only on separate practice cases.
 
 ## 4. Scoring
@@ -105,8 +105,8 @@ Results are given as counts with a 95% Wilson interval. The groups are small: ev
 
 A paid check of about 30 real AI replies, judged by a person, needs separate approval of the model, cost and limit. Its questions will be new and kept apart from these.
 
-## Decisions needed
+## Decisions (22 December 2026)
 
-1. Does the owner write 50 of the messages (about one hour), or does the assistant write all 125? The second is quicker but weaker evidence.
-2. Are the targets accepted as they stand?
-3. Which version is evaluated: the tag, or a new one after merging the clinician work now on `dev-wy`?
+1. The owner writes 50 of the messages.
+2. The targets in section 5 are accepted before any case is written.
+3. The version evaluated, and used for the user study, is the tag `user-study-v1.0`.
