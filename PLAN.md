@@ -150,8 +150,11 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
   - [x] 7h conclusions recorded in `docs/evaluation/luna-held-out/README.md` (failed target kept, limits, recommendation, rollback conditions)
   - [x] 7i browser check of the patient and clinician workflow with slots + V2 (`docs/qa/plan_review_qa.cjs`, `docs/qa/qa_server.py`): 26/26; fake AI, in-memory server, no live DB writes. Covers first plan, New plan (same and changed answers), swap, remove, review request, doctor edit/add/finish, locks, standing instructions, AI down, refusal message, BP 186/112 and 215/125, 375 px. Fixed on the way: the doctor page showed cholesterol as mmol/L (it is mg/dL)
   - [x] 7j owner decision (2026-12-22): slots + `ACTION_PLAN_V2_ENABLED` switched on in the local `server-api/.env`, as a documented exception to the 5% repair rule. Code defaults unchanged (legacy, flag off). Roll back: `ACTION_PLAN_GENERATOR=legacy`, `ACTION_PLAN_V2_ENABLED=false`
-  - [ ] Create one real plan in the app (real AI, live DB) before a demo
+  - [x] Real plan created in the app (2026-12-22, real AI, live DB): slots, 3 of 3 AI cards kept, New plan kept the goals with 3 new first steps, no number or limit problems, about RM 0.005
+  - [x] "Continue your prescribed medication" reminder on the Action Plan page (fixed text, shown when the patient answered yes); browser QA 29/29
   - [ ] 8 later improvements, checked on new cases only: "150/95 reading" and rounded risk % refused; "240 mg/dL" read as a dose; "mock meat" refused; "after Subuh" hint in the rules file; very high BP plus too many "always include" topics is refused instead of showing the see-a-doctor card (needs the hidden standing-instructions panel); at 215/125 the card says "now" but the exercise note says "soon"
+  - [ ] 9 advice quality (proposed 2026-12-22, needs a decision; changes the evaluated generator, so check on new cases): sleep as a nightly routine instead of "7 to 9 hours, 3 days a week"; one main action per card with extra duties as a checklist; reasons built on time, readiness and barriers, not BMI repeated on several cards; neutral examples; a separate patient-usefulness rubric
+  - Future work: advice that adapts to progress. Progress is kept only in the browser per plan (`action-plan/progress.ts`), so it needs a table, API and rules first
   - [x] `gpt-5-mini` usable for comparison: priced in the eval (USD 0.25 / 0.025 / 2.00 per 1M, checked 2026-12-18), sends a reasoning effort instead of a temperature (`OPENAI_ACTION_PLAN_REASONING_EFFORT`, default `minimal`; eval flag `--reasoning-effort`), reasoning tokens counted (already inside output tokens). Default model unchanged; `gpt-4.1-mini` requests byte-identical
 
 #### Approved generator commit stack
@@ -230,7 +233,6 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 ## Next actions
 0. Stage 3b phase 6: user review in the browser; find the 2 console 404s in the QA run (probably profile/doctor lookups). Typed follow-ups still build on the card's original levers (only "Ask AI how to reach this" sends the tuned ones).
 1. Preserve the Commit 1 baseline for a separate paid run before comparing with Commit 7. Recheck model availability, prices and exchange rate first. The synthetic judge is pinned to `gpt-4.1-mini-2025-04-14` with a 0–2 rubric. Keep the local budget ledger in `server-api/scripts/output/checkpoint-spend.sqlite` across runs. Each checkpoint allows up to RM 2.50 in estimated charges.
-   Frontend (separate, narrow): read-only "Continue your prescribed medication" banner above the cards in `ActionPlanPage.tsx` when `preferences.takes_prescribed_medicine` is true.
    Next in the stack: the Commit 7 paid run, only after approval. Done: move to `gpt-6-luna`, live check, local `.env` switched, scorer corrected and frozen. Development and held-out runs done. Rollout decided (7j). `gpt-4.1-mini` and embedding prices confirmed unchanged 2026-12-22; RM rate about 4.18-4.19 (code uses 4.17). Run dev for both generators (`--checkpoint 7 --generator legacy|slots --cache-dir eval_cache`), fix prompts only against dev, then held-out once (Luna has no dated version: state the run dates); compare with `scripts.compare_action_plan_evals`. Run tests in both modes (`pytest tests` and `ACTION_PLAN_V2_TESTS=true pytest tests`). Keep the clinician workflow browser check separate.
 2. Stage 4 (optional): cancel inside 24 h (`CANCEL_TOO_LATE`) check.
 3. Browser-check the Login Enter-key fix.
@@ -298,3 +300,4 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-22 (later): Held-out evaluation run once; slots missed the 5% repair target (9.8%), met all others. Not pushed.
 - 2026-12-22 (later): Evaluation conclusions recorded (7h) and patient/clinician workflow browser-checked, 26/26 (7i); cholesterol unit fixed on the doctor page. No defaults changed. Not pushed.
 - 2026-12-22 (later): Switched the local app to slots + V2 by owner decision (7j) and pushed `dev-wy`.
+- 2026-12-22 (later): First real slots plan checked in the live DB; medicine reminder added; advice-quality proposals recorded (item 9).
