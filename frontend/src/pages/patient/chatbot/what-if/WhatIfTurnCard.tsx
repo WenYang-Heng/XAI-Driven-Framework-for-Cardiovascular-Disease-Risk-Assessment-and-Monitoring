@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { ArrowRight, ClipboardList, CloudOff, Leaf, MessageCircleQuestion, RotateCcw } from "lucide-react";
 import type { ChatbotChip, ChatbotWhatIfTurn } from "../chatbotApi";
 import { ChipButton } from "./WhatIfCard";
+import { WhatIfExplanations } from "./WhatIfExplanations";
 import { HABIT_NAMES } from "./whatIfText";
 
 type WhatIfTurnCardProps = {
@@ -70,8 +71,9 @@ export function WhatIfTurnCard({ turn, isLatest, busy, pendingChip, onChip, onRe
       <article aria-label="Pick an option" className="grid min-w-0 gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
         <p className="flex items-center gap-2 text-sm font-semibold text-slate-800">
           <MessageCircleQuestion aria-hidden="true" className="h-4 w-4 shrink-0 text-cyan-700" />
-          Pick an option to try
+          {turn.explanations?.length ? "This needs a different question" : "Pick an option to try"}
         </p>
+        <WhatIfExplanations lines={turn.explanations} />
         {chipRow ?? <p className="text-xs text-slate-500">Ask again with a number, for example "What if I lose 5 kg?"</p>}
         {saltNote}
       </article>
@@ -121,9 +123,10 @@ export function WhatIfTurnCard({ turn, isLatest, busy, pendingChip, onChip, onRe
   }
 
   // no_change: e.g. already a non-smoker, or blood sugar managed with a doctor.
-  if (!chips.length && !turn.salt_substitute) return null;
+  if (!chips.length && !turn.salt_substitute && !turn.explanations?.length) return null;
   return (
-    <article className="grid min-w-0 gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+    <article aria-label="No change" className="grid min-w-0 gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
+      <WhatIfExplanations lines={turn.explanations} />
       {chips.length ? (
         <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
           See what changes your 10-year score <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />

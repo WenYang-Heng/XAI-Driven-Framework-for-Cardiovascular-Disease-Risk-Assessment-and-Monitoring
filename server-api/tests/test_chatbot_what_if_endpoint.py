@@ -75,7 +75,10 @@ def history(monkeypatch):
 
 @pytest.fixture
 def signed_in(monkeypatch):
-    monkeypatch.setitem(app.dependency_overrides, auth.optional_actor, lambda: auth.Actor(USER, "GENERAL_USER"))
+    async def actor(credentials):
+        return auth.Actor(USER, "GENERAL_USER")
+
+    monkeypatch.setattr(auth, "optional_actor", actor)
 
 
 client = TestClient(app)
@@ -123,21 +126,19 @@ def test_card_numbers_come_from_the_simulator(signed_in, history, fake_ml, ai):
     assert "total_points" not in json.dumps(what_if)
 
 
-def test_one_ai_call_and_the_prompt_quotes_only_card_numbers(signed_in, history, fake_ml, ai):
+def test_one_ai_call_and_the_prompt_carries_no_risk_figure(signed_in, history, fake_ml, ai):
     body = ask("What if I quit smoking and lose 5 kg?")
     assert len(ai) == 1
     block = ai[0]["what_if_block"]
-    what_if = body["what_if"]
-    allowed = {what_if["baseline_label"], what_if["scenario_label"], what_if["best_label"], "34%", "24%"}
-    assert set(re.findall(r"<?\d+%", block)) <= allowed
-    assert what_if["change_text"] in block
+    # The app writes the numbers (test_chatbot_numbers.py); the AI only hears which way the estimate moves.
+    assert not re.search(r"\d+%|percentage point|out of 100", block) and "goes DOWN" in block
+    assert body["what_if"]["change_text"].lower() in body["reply"]
     assert "2-3 short sentences" in block
 
     messages = chatbot_ai_service.build_input_messages("q", {}, [], [], [], block)
     assert json.loads(messages[1]["content"])["what_if"] == block
     system = messages[0]["content"]
-    assert "Quote only numbers that appear in that block" in system
-    assert "Never describe a change as a relative percentage" in system
+    assert "Never write a risk number in any form" in system
     assert "Salt substitutes are not recommended" in system
 
 
@@ -145,7 +146,7 @@ def test_stream_done_payload_carries_the_card(signed_in, history, fake_ml, ai):
     response = client.post("/api/chatbot/stream", json={"message": "What if I quit smoking?"})
     assert response.status_code == 200
     found = events(response.text)
-    assert [name for name, _ in found] == ["delta", "delta", "done"]
+    assert [name for name, _ in found] == ["done"]  # checked as a whole before anything is shown
     done = found[-1][1]
     assert done["what_if"]["levers"] == {"smoking": {"action": "quit"}}
     assert done["what_if_turn"]["status"] == "card"

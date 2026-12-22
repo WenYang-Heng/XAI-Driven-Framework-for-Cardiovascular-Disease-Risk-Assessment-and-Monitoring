@@ -1,6 +1,6 @@
 """server-api for browser QA: the real app with the proposed rollout settings, no database, no email and no OpenAI.
 
-    cd server-api && .venv/Scripts/python ../docs/qa/qa_server.py      # http://localhost:8010
+    cd server-api && .venv/Scripts/python ../docs/qa/qa_server.py      # http://localhost:8010 (or QA_PORT)
 
 Everything is kept in memory and lost on exit. Sign-in is still checked against the project's Supabase Auth.
 GET /qa/ai/down makes the fake AI fail, /qa/ai/up brings it back; /qa/ai/calls lists the request kinds sent.
@@ -35,7 +35,7 @@ os.environ.update(OPENAI_API_KEY="qa-fake", ACTION_PLAN_GENERATOR="slots", ACTIO
 import openai  # noqa: E402
 import uvicorn  # noqa: E402
 
-STATE = {"up": True, "calls": []}
+STATE = {"up": True, "calls": [], "chat": "down"}
 
 
 def slot_text(slot: dict, rewrite: bool) -> dict:
@@ -49,7 +49,26 @@ def slot_text(slot: dict, rewrite: bool) -> dict:
     }
 
 
+CHAT = {  # what the fake chat model answers (GET /qa/chat/<name>); "down" raises, so the prepared text is used
+    "good": "Stopping smoking helps your heart and blood vessels. A good first step is to set a quit date.",
+    "numbers": "Your risk would fall to 3%, which is 60% lower risk.",
+    "reversed": "These changes would raise your estimate, so be careful.",
+}
+
+
+def chat_reply(request):
+    STATE["calls"].append("chat")
+    if STATE["chat"] not in CHAT:
+        raise TimeoutError("fake chat outage")
+    text = CHAT[STATE["chat"]]
+    if not request.get("stream"):
+        return SimpleNamespace(output_text=text, usage=None)
+    return iter([SimpleNamespace(type="response.output_text.delta", delta=text[i : i + 9]) for i in range(0, len(text), 9)])
+
+
 def create(**request):
+    if "text" not in request:
+        return chat_reply(request)
     name = request["text"]["format"]["name"]
     STATE["calls"].append(name)
     if not STATE["up"]:
@@ -85,5 +104,25 @@ def qa_ai(action: str) -> dict:
     return {"up": STATE["up"], "calls": list(STATE["calls"])}
 
 
+@app.get("/qa/chat/{mode}")
+def qa_chat(mode: str) -> dict:
+    STATE["chat"] = mode
+    STATE["calls"].clear()
+    return {"chat": mode}
+
+
+read_history = storage.patient_assessment_history
+
+
+@app.get("/qa/storage/{action}")
+def qa_storage(action: str) -> dict:
+    """down: reading saved check-ins fails, as in a database outage."""
+    def down(_user_id):
+        raise ConnectionError("qa: storage is down")
+
+    storage.patient_assessment_history = down if action == "down" else read_history
+    return {"storage": action}
+
+
 if __name__ == "__main__":
-    uvicorn.run(app, host="127.0.0.1", port=8010, log_level="warning")
+    uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("QA_PORT", "8010")), log_level="warning")

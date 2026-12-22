@@ -387,4 +387,6 @@ def test_targets_match_the_frontend_copy():
         target = patient_targets.bp_target_for(diabetes)
         assert (target.systolic, target.diastolic) == (systolic, diastolic)
         assert f"systolic: {systolic}," in source and f"diastolic: {diastolic}," in source
-    assert "VERIFY" in source and "VERIFY" in Path(patient_targets.__file__).read_text(encoding="utf-8")
+        # Both copies cite the same guideline page.
+        page = "p.62" if diabetes == "yes" else "p.45"
+        assert page in target.source and f"(Malaysian Hypertension CPG 2018, {page})" in source
