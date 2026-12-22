@@ -57,9 +57,17 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
     check("AI text that reverses the result is replaced", !/be careful/.test(text) && /percentage points lower/.test(text), text);
     await qa("chat/good"); text = await ask("What if I quit smoking?");
     check("a good explanation is shown under the app's numbers", /With these changes.*With|With these changes/s.test(text) && /blood vessels/.test(text) && /Now \(check-in \d+ \w+ \d{4}\)/i.test(text), text);
+
+    // one what-if after another: the AI hears about the new scenario only, or every change when they are combined
+    const heard = async () => (await (await qa("last-chat")).json()).input.slice(1).map((item) => item.content);
+    const tried = (content) => (/- Changes tried: [^\n]*/.exec(JSON.parse(content).what_if) || [""])[0];
+    await ask("What if I lose 12 kg?"); let input = await heard();
+    check("a new what-if is sent without the last one", input.length === 2 && /Body weight/.test(tried(input[0])) && !/Smoking/.test(tried(input[0])), input);
+    await ask("What if I also quit smoking?"); input = await heard();
+    check("a combined what-if is sent with both changes", input.length === 2 && /Body weight/.test(tried(input[0])) && /Smoking/.test(tried(input[0])), input);
     await qa("chat/down");
     text = await ask("What if I lose 2 kg?");
-    check("no change is explained once", text.split("This score only changes when BMI goes below 25").length === 2 && /No change on this score/i.test(text), text);
+    check("no change is explained once", text.split("For weight, this score only changes when your BMI goes below 25").length === 2 && /No change on this score/i.test(text), text);
     await page.screenshot({ path: path.join(SHOTS, "numbers_no_change.png") });
 
     // fine-tune still works on the new card

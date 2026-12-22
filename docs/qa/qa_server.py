@@ -35,7 +35,7 @@ os.environ.update(OPENAI_API_KEY="qa-fake", ACTION_PLAN_GENERATOR="slots", ACTIO
 import openai  # noqa: E402
 import uvicorn  # noqa: E402
 
-STATE = {"up": True, "calls": [], "chat": "down"}
+STATE = {"up": True, "calls": [], "chat": "down", "last_chat": []}
 
 
 def slot_text(slot: dict, rewrite: bool) -> dict:
@@ -58,6 +58,7 @@ CHAT = {  # what the fake chat model answers (GET /qa/chat/<name>); "down" raise
 
 def chat_reply(request):
     STATE["calls"].append("chat")
+    STATE["last_chat"] = request["input"]
     if STATE["chat"] not in CHAT:
         raise TimeoutError("fake chat outage")
     text = CHAT[STATE["chat"]]
@@ -109,6 +110,12 @@ def qa_chat(mode: str) -> dict:
     STATE["chat"] = mode
     STATE["calls"].clear()
     return {"chat": mode}
+
+
+@app.get("/qa/last-chat")
+def qa_last_chat() -> dict:
+    """The messages of the last chat request, as they would have gone to OpenAI."""
+    return {"input": STATE["last_chat"]}
 
 
 read_history = storage.patient_assessment_history

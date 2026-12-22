@@ -1,6 +1,6 @@
 # CardioXAI chatbot implementation plan
 
-**Status** — Approved by the owner on 22 December 2026 with the corrections below. Commits 1 to 3 are done. Commit 4 is awaiting review and is the safe stopping point. Stop after each commit for review.
+**Status** — Approved by the owner on 22 December 2026 with the corrections below. Commits 1 to 4 are done. Commit 4a, from the review of commit 4, is awaiting review and is the safe stopping point. Stop after each commit for review.
 
 The chatbot should explain a patient's saved cardiovascular assessment, simulate supported changes accurately, recognise potential emergencies and connect patients to their existing care plan. The evaluation should show which answers are correct, where the system fails and what the results can support in the FYP report.
 
@@ -193,6 +193,17 @@ Preserve `_latest_baseline` scoring-model compatibility checks. Remove demo valu
 - Unchanged results state the reason: under 10 cigarettes a day, a cut-off not crossed, only the bottom blood pressure number counted, or rounding.
 - The page sends a result only with a real check-in, marked current or past. The demo score was removed. Leaving an old check-in returns every page, including the action plan, to the newest one.
 - A failed read is reported as unavailable, in the chat and on the Risk Explorer, not as "no assessment".
+
+### Commit 4a — One scenario at a time
+
+Reviewing commit 4 with the real AI found that "What if I lose 1 kg?", asked after "What if I quit smoking?", was explained as both changes together. The numbers were right, but the AI had been sent the earlier messages.
+
+- What-if requests carry no earlier messages, to the AI or to the guideline search. The scenario the application resolved is the whole description, including any change it merged from the last card.
+- An unchanged score is answered by the application alone, with the reason and a next step. The AI is called only if the question also names a habit the score does not use.
+- The reasons name the measurement they are about, for example "For weight, this score only changes when your BMI goes below 25".
+- `tests/test_chatbot_what_if_sequence.py` checks the scenario and the exact messages sent, on both endpoints. No live AI answer has been checked since the change.
+
+**Left for later** — Showing the time when two check-ins share a date (optional). For Commit 5: the suggested question "How do I get there?" can be refused as off-topic, and ordinary follow-ups still receive the last six messages, which may describe several scenarios.
 
 **Phase 1 review** — Demonstrate emergency precedence, clarification, compatible simulations, no-change explanations and immediate stream completion with the AI unavailable.
 

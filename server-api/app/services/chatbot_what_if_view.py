@@ -178,13 +178,13 @@ def _unchanged_reason(lever: str, baseline: PatientAssessmentRequest, scenario: 
     worse = after[field] > before[field]
     if lever == "weight":
         limit = f" (under {weight_for_bmi(CARD_CUT_OFFS['bmi'], baseline.height_cm):g} kg at your height)" if baseline.height_cm else ""
-        rule = "Your BMI is already below 25, the only weight cut-off this score uses" if low else f"This score only changes when BMI goes below 25{limit}"
+        rule = "Your BMI is already below 25, the only weight cut-off this score uses" if low else f"For weight, this score only changes when your BMI goes below 25{limit}"
     elif lever == "blood_pressure":
-        rule = "Your bottom number is already below 100, the only blood pressure cut-off this score uses" if low else "This score only changes when the bottom number goes below 100"
+        rule = "Your bottom number is already below 100, the only blood pressure cut-off this score uses" if low else "For blood pressure readings, this score only changes when the bottom number goes below 100"
     elif lever == "cholesterol":
-        rule = "Your cholesterol is already below 200 mg/dL, the only cholesterol cut-off this score uses" if low else "This score only changes when cholesterol goes below 200 mg/dL"
+        rule = "Your cholesterol is already below 200 mg/dL, the only cholesterol cut-off this score uses" if low else "For cholesterol, this score only changes when the total goes below 200 mg/dL"
     else:
-        rule = "Your blood sugar is already below 126 mg/dL, the only blood sugar cut-off this score uses" if low else "This score only changes when blood sugar goes below 126 mg/dL"
+        rule = "Your blood sugar is already below 126 mg/dL, the only blood sugar cut-off this score uses" if low else "For blood sugar, this score only changes when it goes below 126 mg/dL"
     return f"{rule}, so this doesn't move the number. {NOT_HARMLESS if worse else STILL_HELPS[lever]}"
 
 
@@ -285,6 +285,7 @@ def prompt_block(turn: ChatbotWhatIfTurn, card: ChatbotWhatIf | None) -> str:
             lines.append("- Question: the best the patient could reach on this score (every changeable factor below its cut-off).")
         else:
             lines.append("- Changes tried: " + "; ".join(f"{c.label}: {c.from_value} -> {c.to_value}" for c in card.changes))
+            lines.append("- These are all the changes in this estimate. Never describe any other change as part of it.")
         moves = {-1: "goes DOWN", 0: "DOES NOT CHANGE", 1: "goes UP"}[card.change_direction]
         lines.append(f"- The estimated 10-year chance of a heart attack or stroke {moves} (band now: {card.baseline_band}; with this: {card.scenario_band}).")
         if card.unchanged:
