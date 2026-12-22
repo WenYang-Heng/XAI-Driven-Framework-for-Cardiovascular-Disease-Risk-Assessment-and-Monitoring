@@ -63,7 +63,10 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
     check("asking to see it lists it at once, with no request", /most important first/.test(text) && (await heard()).replies === before, text);
     await qa("chat/numbers"); text = await ask("explain my plan"); check("a wrong number brings back the saved plan", /most important first/.test(text) && !/60%/.test(text), text);
     await qa("chat/down"); text = await ask("explain my plan please"); check("with the AI down the saved plan is shown", /most important first/.test(text), text);
-    await close(); await nav("Reminders"); await qa("chat/good"); await ask("explain my plan again"); check("on another page it links to the plan", (await links().allInnerTexts()).join() === "View Action Plan", await links().allInnerTexts());
+    await close(); const seen = {};
+    for (const name of ["Risk Explorer", "Action Plan", "Reminders", "Appointments"]) { await nav(name); await page.waitForTimeout(500); await open(); seen[name] = (await offered.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")))).slice(0, 2); if (name === "Reminders") await page.screenshot({ path: path.join(SHOTS, "suggestions_reminders.png") }); await close(); }
+    check("each page offers its own questions, also in a chat that is under way", Object.values(seen).every((two) => two.length === 2) && new Set(Object.values(seen).flat()).size === 8, seen);
+    await nav("Reminders"); await qa("chat/good"); await ask("explain my plan again"); check("on another page it links to the plan", (await links().allInnerTexts()).join() === "View Action Plan", await links().allInnerTexts());
     await ask("why is my risk high?"); facts = await context_(); check("the result is talked through with its factors", facts.patient.raising_it_biggest_first.length > 2 && /in 100 people/.test(facts.patient.in_people), facts);
     check("no page errors", errors.length === 0, errors);
   } finally { await browser.close(); }
