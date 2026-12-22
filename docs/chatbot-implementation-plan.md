@@ -1,6 +1,6 @@
 # CardioXAI chatbot implementation plan
 
-**Status** — Approved by the owner on 22 December 2026 with the corrections below. Commits 1 to 4 are done. Commits 4a, 4b and 5 are reviewed and approved. Commit 6 is awaiting review. Stop after each commit for review.
+**Status** — Approved by the owner on 22 December 2026 with the corrections below. Commits 1 to 4 are done. Commits 4a to 6 are reviewed and approved. Commit 6a is awaiting review; 6b (reminder sorting) follows. Then the version is frozen for the user study, Commit 7 is deferred and Commit 8 is kept. Stop after each commit for review.
 
 The chatbot should explain a patient's saved cardiovascular assessment, simulate supported changes accurately, recognise potential emergencies and connect patients to their existing care plan. The evaluation should show which answers are correct, where the system fails and what the results can support in the FYP report.
 
@@ -305,6 +305,14 @@ Apply the minimum-context rule from Commit 5 to every outbound payload. Verify i
 Quote set 2. A question that is not recognised goes to the normal route, where the AI is told to point to the right page and not to guess. All were then corrected and are regression tests (`tests/lookup_phrases.json`). The same author wrote the rules and the phrasings.
 
 **Limits** — The check on AI text is a word list, so unusual wording can pass it. Replies for patients with a limit (including everyone in the high group) arrive in one piece instead of streaming. A patient can still type private details into a question, and those are sent as written.
+
+### Commit 6a — Deleting a check-in
+
+The live review of commit 6 found that a check-in could not be deleted. The first of two delete statements returned no rows, which the database helper treats as an error, so every delete on Postgres failed and was rolled back. In-memory tests could not see this, and the page did not show the error.
+
+- One statement now deletes the patient's own check-in. The schema removes its answers with it and keeps its action plan, unlinked.
+- A failed delete is shown on the Risk Explorer.
+- `tests/test_postgres_assessments.py` runs against a disposable Postgres built from the repository's migrations: 3 of its 6 tests failed before the fix, all pass after it.
 
 **Phase 2 review** — In the browser, try follow-ups and every suggested question, then ask for latest risk, request an explanation, simulate a change, select a saved action, check today's reminders and ask about the next appointment. Repeat a relevant question from another page. Use this as the main viva demonstration.
 

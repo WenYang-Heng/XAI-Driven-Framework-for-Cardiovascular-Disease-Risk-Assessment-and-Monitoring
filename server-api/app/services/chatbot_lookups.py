@@ -267,7 +267,7 @@ def _my_reading(records: Records, _page: dict[str, Any], message: str) -> str:
 def _no_plan(records: Records) -> str:
     if records.latest is None:
         return "You don't have an action plan yet. Take the risk assessment first, then open the Action Plan page and choose Create plan."
-    older = " Your earlier plan was made for an older check-in." if records.has_older_plan else ""
+    older = " You have an earlier plan, but it was made for a different check-in." if records.has_older_plan else ""
     return f"You don't have an action plan for your latest check-in yet.{older} Open the Action Plan page and choose Create plan: it asks a few short questions first."
 
 
