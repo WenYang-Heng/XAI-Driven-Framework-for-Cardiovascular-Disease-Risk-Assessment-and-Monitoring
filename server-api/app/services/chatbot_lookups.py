@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from app.services import chatbot_records as records_module
+from app.services.action_plan_factors import same_encounter_bp
 from app.services.chatbot_numbers import check_in_date, patient_now, to_patient_time
 from app.services.chatbot_records import Limits, Records, Unavailable, factors_of, is_current_score, moment_of
 from app.services.chatbot_router import normalise, route
@@ -140,16 +141,27 @@ def safety_text(limits: Limits) -> str | None:
     return None
 
 
-def stated_reading_text(systolic: float | None, diastolic: float | None) -> str | None:
-    """For a very high blood pressure the patient types in: the same bands and advice as for a saved reading, before anything else."""
+def needs_review_now(systolic: float | None, diastolic: float | None) -> bool:
+    return same_encounter_bp({"systolic_bp": systolic, "diastolic_bp": diastolic})
+
+
+def stated_reading_text(systolic: float | None, diastolic: float | None, someone_else: bool = False) -> str | None:
+    """For a very high blood pressure typed into the chat (`chatbot_readings`): the same bands and advice as for a saved reading."""
     top, bottom = systolic or 0, diastolic or 0
-    reading = f"{top:g}/{bottom:g} mmHg" if top and bottom else f"{top or bottom:g}"
-    if top >= 210 or bottom >= 120:
+    reading = f"{top:g}/{bottom:g} mmHg" if top and bottom else f"{top:g} (top number)" if top else f"{bottom:g} (bottom number)"
+    if needs_review_now(systolic, diastolic):
+        if someone_else:
+            return (
+                f"If their blood pressure is {reading} now, they need medical review without delay. Please take them to a clinic or emergency department now and "
+                "ask for a repeat check. If they feel unwell, call 999."
+            )
         return (
             f"If your blood pressure is {reading} now, you need medical review without delay. Please go to a clinic or emergency department now and "
             "ask for a repeat check. If you feel unwell, call 999."
         )
     if top >= 180 or bottom >= 110:
+        if someone_else:
+            return f"If their blood pressure is {reading}, that is very high. They should see a doctor within one week, or sooner if they feel unwell, and not start new exercise until the doctor says it is safe."
         return f"If your blood pressure is {reading}, that is very high. Please see a doctor within one week, or sooner if you feel unwell, and don't start new exercise until they tell you it is safe."
     return None
 

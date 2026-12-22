@@ -154,7 +154,7 @@ def test_more_ways_to_ask_for_a_record(message, name):
 ])
 def test_a_very_high_reading_that_is_typed_in_gets_advice_not_a_scenario(message, words, chat, ai):  # noqa: F811
     body = chat.ask(message)
-    assert all(word in body["reply"] for word in words) and "Do you want to see" not in body["reply"] and body["what_if_turn"]["chips"] == [] and ai == []
+    assert all(word in body["reply"] for word in words) and "Do you want to see" not in body["reply"] and body["what_if_turn"] is None and body["suggested_questions"] == [] and ai == []
 
 
 def test_just_below_the_very_high_band_is_offered_as_usual(chat):  # noqa: F811

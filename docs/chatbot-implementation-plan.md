@@ -390,6 +390,22 @@ The evaluation showed that new wording was often not recognised, and found one s
 
 Quote set 3 as development evidence. The rules were adjusted slightly after it. The same author wrote the rules and the phrasings. On the 125 evaluation messages the app now gives the designed answer to 115, with no critical failures, but they are no longer unseen, so this is regression evidence only. In 7 of the 10 others the app now asks which change is meant instead of scoring it.
 
+### Commit 9a — Very high blood pressure comes first
+
+The owner's live review of commit 9 found that "my bp is 215/125 and I stopped taking my tablets" got medicine advice only, and that adding "what should I do?" sent the reading to the AI.
+
+- **Order of checks, both endpoints:** emergency symptoms, then a reported reading of 180/110 or above, then sign-in, medicine advice, what-ifs, records and the AI. The first two need no sign-in, database or AI (`chatbot_service.safety_payload`, `chatbot_readings.py`).
+- **Same bands and advice as before.** 210/120 or above is shown as a red alert; 180/110 up to that gets "see a doctor within one week" and no new exercise, as a normal reply.
+- **Not treated as current:** what-ifs, past or denied readings, and general questions ("Is 180/110 dangerous?"). "What should I do if my BP is 215/125?" does get the advice.
+- **New wording, not clinically reviewed:** one sentence after the advice when a stopped or changed medicine is mentioned, and a "their blood pressure" version for someone else's reading.
+
+| Fictional phrasings | First run | Now |
+|---|---|---|
+| Current very high readings, written after the rules | 40/44 | 43/44 |
+| Not current, or not blood pressure | 19/21 | 20/21 |
+
+Known limits: numbers in words ("two fifteen over 125") are missed, and an address such as "215/125 Jalan Ampang" counts as a reading. The advice is in English only. Development evidence, written by the author of the rules.
+
 ### Optional — Approved paid evaluation and reporting
 
 **Approval gate** — Stop until the owner explicitly approves the model, estimated cost and RM limit. Use synthetic information only. Count generation, embeddings, retries and failed requests against the budget.

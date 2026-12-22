@@ -1,4 +1,4 @@
-// Emergency replies in the chat: 1440 and 375 px, signed in, with an expired session, and what is (not) shown around them.
+// Emergency and very high blood pressure replies in the chat: 1440 and 375 px, signed in, with an expired session, and what is (not) shown around them.
 // Needs: docs/qa/qa_server.py on 8010 (in memory, fake AI), server-ml on 8001, vite on 5173.
 const path = require("path"); const fs = require("fs");
 const { chromium } = require(path.join(process.env.USERPROFILE, "AppData/Local/npm-cache/_npx/420ff84f11983ee5/node_modules/playwright"));
@@ -39,9 +39,18 @@ const check = (name, ok, detail = "") => { if (!ok) failed += 1; console.log(`${
       badToken = true;
       await ask("muka saya tiba-tiba senget");
       check(`${width}: Malay reply, even with an expired session`, (await alerts.count()) === 2 && /Hubungi 999 sekarang/.test(await alerts.nth(1).innerText()));
+      await ask("my bp is 215/125 and I stopped taking my tablets");
+      const reading = (await alerts.count()) === 3 ? await alerts.nth(2).innerText() : "";
+      check(`${width}: a very high reading is an alert before the medicine advice, even with an expired session`, /215\/125 mmHg now, you need medical review without delay[\s\S]*999[\s\S]*any medicine you have stopped/.test(reading), reading);
+      await page.screenshot({ path: path.join(SHOTS, `high_reading_${width}.png`) });
       badToken = false;
+      await ask("My BP is 215/125, what should I do?");
+      check(`${width}: the same with a question`, (await alerts.count()) === 4 && /without delay/.test(await alerts.nth(3).innerText()));
+      await ask("my bp is 185/95, can I exercise?");
+      check(`${width}: 185/95 gets the exercise advice, no alert, no buttons`, (await alerts.count()) === 4 && /within one week[\s\S]*don't start new exercise/.test(await drawer.innerText())
+        && (await drawer.getByRole("button", { name: /Book a session|Set a reminder|View Action Plan/ }).count()) === 0);
       await ask("What causes chest pain?");
-      check(`${width}: a general question is not an alert`, (await alerts.count()) === 2);
+      check(`${width}: a general question is not an alert`, (await alerts.count()) === 4);
       await page.reload(); await page.getByLabel("Open Virtual Care Navigator").click();
       check(`${width}: still an alert after a reload`, await alerts.first().waitFor().then(() => true, () => false));
       check(`${width}: no sideways scroll or page errors`, errors.length === 0 && (await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)), errors);
