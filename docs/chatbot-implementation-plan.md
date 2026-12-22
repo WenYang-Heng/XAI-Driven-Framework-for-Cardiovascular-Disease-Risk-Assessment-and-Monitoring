@@ -457,6 +457,15 @@ The owner found the first real AI replies generic, and felt the chat did not hel
 
 Not measured: whether real replies are correct and better understood. General explanations are not checked by the app, so a clinician should read a sample. The user study can ask "what does cholesterol do to your heart?" before and after.
 
+### Commit 13 — What-if without typing
+
+First part of `chatbot-education-and-simulator-architecture.md` (its 10b). A patient had to phrase a what-if correctly before seeing any controls; now one button opens them. Design in `chatbot-what-if.md`, "The editor".
+
+- Frontend only: no change to the scoring, the API or what is sent to the AI.
+- The two other shortcuts in the proposal, "Learn about CVD" and "Understand my result", were not added: the suggested questions already offer both.
+- Not done here (its 10c): offering the old changes again after a newer check-in, and typed what-ifs building on changes that are still only in the editor.
+- Checks: `docs/qa/editor_qa.cjs` (23, at 1280 and 375 pixels) and `frontend/tests/what-if-editor.test.mjs`.
+
 ### Optional — Approved paid evaluation and reporting
 
 **Approval gate** — Stop until the owner explicitly approves the model, estimated cost and RM limit. Use synthetic information only. Count generation, embeddings, retries and failed requests against the budget.

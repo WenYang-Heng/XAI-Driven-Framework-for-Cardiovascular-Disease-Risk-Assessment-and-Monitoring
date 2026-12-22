@@ -97,7 +97,7 @@ async function signIn(browser, email, width) {
       const marked = await p.locator("article").first().innerText(); await p.reload(); await nav("Action Plan"); await p.locator("article").first().waitFor(); await p.waitForTimeout(500);
       check("marking an action is kept after a reload", (await p.locator("article").first().innerText()).split("\n").slice(0, 8).join() === marked.split("\n").slice(0, 8).join(), [marked, await p.locator("article").first().innerText()]);
       const remind = p.locator("article").getByRole("button", { name: "Remind me", exact: true });
-      if (await remind.count()) { await remind.first().click(); await p.waitForTimeout(300); await shot("plan_reminder_form"); await p.locator("article").getByRole("button", { name: "Save", exact: true }).click(); await p.waitForTimeout(900); check("a reminder can be set from an action", /remind/i.test(await body()) && (await p.getByRole("button", { name: /Remove reminder for/ }).count()) === 1, (await body()).slice(0, 900)); }
+      if (await remind.count()) { await remind.first().click(); await p.waitForTimeout(300); await shot("plan_reminder_form"); await p.locator("article").getByRole("button", { name: "Save", exact: true }).click(); await p.getByRole("button", { name: /Remove reminder for/ }).first().waitFor({ timeout: 8000 }).catch(() => {}); check("a reminder can be set from an action", /remind/i.test(await body()) && (await p.getByRole("button", { name: /Remove reminder for/ }).count()) === 1, (await body()).slice(0, 900)); }
     });
 
     // ---- reminders
@@ -114,7 +114,7 @@ async function signIn(browser, email, width) {
       await p.getByRole("heading", { name: "Morning walk" }).waitFor(); check("editing changes the title and time", /7:15|07:15/.test(await body()));
       await p.waitForTimeout(5500); // the demo email is sent 5 seconds after a new reminder
       await button("Delete Morning walk").click(); await p.waitForTimeout(500); if (await button(/^(Delete|Delete reminder|Yes.*)$/).isVisible().catch(() => false)) await button(/^(Delete|Delete reminder|Yes.*)$/).click();
-      await p.waitForTimeout(800); check("deleting removes it", (await p.getByRole("heading", { name: "Morning walk" }).count()) === 0);
+      await p.getByRole("heading", { name: "Morning walk" }).waitFor({ state: "detached", timeout: 8000 }).catch(() => {}); check("deleting removes it", (await p.getByRole("heading", { name: "Morning walk" }).count()) === 0);
     });
 
     // ---- appointments

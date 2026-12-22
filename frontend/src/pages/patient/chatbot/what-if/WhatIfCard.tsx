@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from "react";
-import { ArrowRight, ChevronDown, Info, Loader2, OctagonAlert, Pin, PinOff, Plus, RotateCcw, SlidersHorizontal, TriangleAlert, X } from "lucide-react";
+import { ArrowRight, ChevronDown, Info, Loader2, Pin, PinOff, Plus, RotateCcw, SlidersHorizontal, X } from "lucide-react";
 import { RiskPill } from "../../risk-display";
 import type { ChatbotChip, ChatbotWhatIf, ChatbotWhatIfTurn, WhatIfLevers } from "../chatbotApi";
 import { FineTunePanel } from "./FineTunePanel";
 import { PeopleGrid } from "./PeopleGrid";
 import { useFineTune } from "./useFineTune";
+import { WarningBanner, isDanger } from "./WarningBanner";
 import { WhatIfExplanations } from "./WhatIfExplanations";
-import { DOCTOR_NAMES, HABIT_NAMES, HOW_TO_REACH, LEVER_NAMES } from "./whatIfText";
+import { DOCTOR_NAMES, HABIT_NAMES, HOW_TO_REACH, LEVER_NAMES, MOVES_IN_STEPS, checkInDate, smallCrossingText } from "./whatIfText";
 
 type WhatIfCardProps = {
   /** Text of the reply above the card: notes it already states are not repeated. */
@@ -35,12 +36,6 @@ type WhatIfCardProps = {
   onAskTuned: (levers: WhatIfLevers) => void;
 };
 
-/** "13 Dec 2026". Times without a zone are UTC, as the server stores them. */
-function checkInDate(value: string) {
-  const date = new Date(/(?:Z|[+-]\d\d:?\d\d)$/.test(value) ? value : `${value}Z`);
-  return Number.isNaN(date.getTime()) ? "saved" : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-}
-
 const DELTA_TONE = {
   [-1]: "bg-emerald-50 text-emerald-800 ring-emerald-200",
   [0]: "bg-slate-100 text-slate-700 ring-slate-200",
@@ -62,8 +57,7 @@ export function WhatIfCard(props: WhatIfCardProps) {
   const whatIf = tuneOn && tune.live ? tune.live : props.whatIf;
   const tuneFailed = tuneOn && tune.failed;
   const tunePending = tuneOn && tune.pending;
-  const warnings = [...whatIf.warnings].sort((a, b) => (a.severity === "danger" ? -1 : 0) - (b.severity === "danger" ? -1 : 0));
-  const danger = warnings.some((warning) => warning.severity === "danger");
+  const danger = isDanger(whatIf.warnings);
   const levers = Object.keys(whatIf.levers);
   const changeFor = (lever: string) => whatIf.changes.find((change) => change.lever === lever);
   const targetLabel = whatIf.best_achievable_only ? "Best achievable" : "With these changes";
@@ -79,7 +73,7 @@ export function WhatIfCard(props: WhatIfCardProps) {
       : null;
   const unscored = turn?.unscored ?? [];
   const notes = tuneOn && tune.live
-    ? (whatIf.change_direction === 0 && levers.length ? ["This score moves in steps, so a change can leave the number where it was. It can still make a difference to your heart."] : [])
+    ? (whatIf.change_direction === 0 && levers.length ? [MOVES_IN_STEPS] : [])
     : [...(turn?.explanations ?? []), ...(whatIf.unchanged ?? [])].filter((line) => !props.reply.includes(line));
   const checkIn = whatIf.assessed_at ?? props.whatIf.assessed_at;
 
@@ -95,23 +89,7 @@ export function WhatIfCard(props: WhatIfCardProps) {
       </p>
 
       {/* 1. Safety first: never hidden in a drawer. */}
-      {warnings.length ? (
-        <div className={`grid gap-1.5 px-4 py-3 text-sm leading-5 ${danger ? "bg-rose-50 text-rose-900" : "bg-amber-50 text-amber-900"}`} role={danger ? "alert" : undefined}>
-          {warnings.map((warning) => (
-            <p key={`${warning.code}-${warning.lever ?? "all"}`} className="flex items-start gap-2">
-              {warning.severity === "danger" ? (
-                <OctagonAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-              ) : (
-                <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-              )}
-              <span className="min-w-0">
-                <strong className="font-semibold">{warning.title}.</strong> {warning.message}
-              </span>
-            </p>
-          ))}
-          {danger ? <p className="text-xs font-semibold">This is not a target to aim for.</p> : null}
-        </div>
-      ) : null}
+      <WarningBanner warnings={whatIf.warnings} />
 
       {/* 2. Active changes + pin. */}
       <div className="flex items-start justify-between gap-2 px-4 pt-3">
@@ -343,8 +321,7 @@ export function WhatIfCard(props: WhatIfCardProps) {
         <ul className="grid gap-2 px-2 text-xs leading-5 text-slate-600">
           {whatIf.small_crossings.map((crossing) => (
             <li key={crossing.field}>
-              A small change ({crossing.from_value} → {crossing.to_value}) crossed the score's cut-off of {crossing.threshold}, so the estimate
-              jumps. Real risk changes gradually, so this jump overstates the difference.
+              {smallCrossingText(crossing)}
             </li>
           ))}
           {doctorNote ? <li className="font-semibold text-slate-700">{doctorNote}</li> : null}

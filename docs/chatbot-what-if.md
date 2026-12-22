@@ -101,6 +101,14 @@ Rules added to the system prompt: quote only numbers from the block; no relative
 - **Chips** from the patient's own score: one per changeable rule that applies ("What if I quit smoking?", "What if my bottom BP number dropped below 100?"), plus "What's the best I could reach?". After a card: "Also stop smoking?", "Which change should I start with?", "How do I get there?".
 - Later phase: "Add to my plan" on a card sends the targets to the action plan.
 
+### The editor (no typing, 2026-12-22)
+
+- **Try a what-if** sits in the message box on every patient page and in every conversation (`what-if/WhatIfEditor.tsx`). It is hidden next to emergency advice and disabled while a reply is arriving.
+- It opens over the conversation with all five controls at the values of the newest check-in, whose date is shown. It reuses the Fine-tune controls, so there is one set of rules for limits, steps and wording. Smoking says why there is nothing to change for a non-smoker.
+- Every change is scored by `/simulate`. No chat message, no AI and nothing saved. Undo per change, reset, pin (shared with Compare), **Show in chat** (adds the result as a card that typed follow-ups build on) and **Ask AI how to reach this** (one message).
+- Changes are kept while it is closed, but not after a reload, a new chat or a newer check-in; the last one is explained.
+- Signed out, no check-in, a check-in from another version of the score, and scoring down each say so and show no number.
+
 ## Moves and removals
 
 - Remove: simulator route, nav item, `SimulatorPage.tsx`, Compare view and saved scenarios (`localStorage` key `cardioxai.simulator.scenarios.v1:*` cleared once), presets and tracks.

@@ -169,12 +169,16 @@ export function sameLevers(a: WhatIfLevers, b: WhatIfLevers) {
 
 export class ScoringUnavailableError extends Error {}
 
-/** The saved assessment the card was scored on, as simulator input. */
-export async function loadBaseline(userId: string, assessmentId: string, signal?: AbortSignal): Promise<Intake> {
+async function loadCheckIns(userId: string, signal?: AbortSignal): Promise<AssessmentHistoryItem[]> {
   const response = await sessionFetch(`${API_BASE_URL}/api/patient-assessments/history/${encodeURIComponent(userId)}`, { signal });
   if (!response.ok) throw new Error("Your saved values couldn't be loaded.");
   const data = await response.json();
-  const item = (Array.isArray(data.items) ? data.items : []).find((entry: AssessmentHistoryItem) => entry.assessment_id === assessmentId);
+  return Array.isArray(data.items) ? data.items : [];
+}
+
+/** The saved assessment the card was scored on, as simulator input. */
+export async function loadBaseline(userId: string, assessmentId: string, signal?: AbortSignal): Promise<Intake> {
+  const item = (await loadCheckIns(userId, signal)).find((entry) => entry.assessment_id === assessmentId);
   if (!item) throw new Error("The assessment this result was based on is no longer available.");
   return assessmentIntake(item, userId);
 }
@@ -207,7 +211,7 @@ export async function simulate(baseline: Intake, scenario: Intake, signal: Abort
  * percentages, percentage points from the shown figures, info warnings left out). The high-band caveat follows
  * the projected band only.
  */
-export function liveCard(result: SimulationResponse, card: ChatbotWhatIf, levers: WhatIfLevers, baseline: Intake): ChatbotWhatIf {
+export function liveCard(result: SimulationResponse, card: Pick<ChatbotWhatIf, "assessment_id" | "assessed_at">, levers: WhatIfLevers, baseline: Intake): ChatbotWhatIf {
   const now = result.baseline.risk_percentage;
   const target = result.scenario.risk_percentage;
   const best = result.best_achievable;
@@ -247,5 +251,19 @@ export function liveCard(result: SimulationResponse, card: ChatbotWhatIf, levers
     high_band_caveat: result.scenario.risk_category === "high",
     notes: levers.blood_pressure && saved.diastolic !== null && saved.diastolic >= 100 ? ["bp_with_doctor"] : [],
     disclaimer: result.disclaimer,
+    assessed_at: card.assessed_at,
   };
+}
+
+/** Where a what-if starts without a card: the newest check-in and its own estimate, or why there is none to start from. */
+export type WhatIfStart = { status: "ready"; baseline: Intake; card: ChatbotWhatIf } | { status: "none" | "older_score" };
+
+export async function loadStart(userId: string, signal: AbortSignal): Promise<WhatIfStart> {
+  const newest = (await loadCheckIns(userId, signal))[0];
+  if (!newest) return { status: "none" };
+  const baseline = assessmentIntake(newest, userId);
+  const result = await simulate(baseline, baseline, signal);
+  // Another version of the score uses other rules: its result and a what-if would not be comparable (same rule as the server).
+  if (newest.score_card_version !== result.card_version) return { status: "older_score" };
+  return { status: "ready", baseline, card: liveCard(result, { assessment_id: newest.assessment_id, assessed_at: newest.assessed_at ?? newest.created_at }, {}, baseline) };
 }

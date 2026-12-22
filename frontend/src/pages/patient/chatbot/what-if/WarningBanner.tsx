@@ -1,0 +1,28 @@
+import { OctagonAlert, TriangleAlert } from "lucide-react";
+import type { WhatIfWarning } from "../chatbotApi";
+
+export const isDanger = (warnings: WhatIfWarning[]) => warnings.some((warning) => warning.severity === "danger");
+
+/** Safety warnings for a scenario, most serious first. Never hidden in a drawer. `isScenario` is false for the saved values themselves. */
+export function WarningBanner({ warnings, isScenario = true }: { warnings: WhatIfWarning[]; isScenario?: boolean }) {
+  if (!warnings.length) return null;
+  const danger = isDanger(warnings);
+  const sorted = [...warnings].sort((a, b) => (a.severity === "danger" ? -1 : 0) - (b.severity === "danger" ? -1 : 0));
+  return (
+    <div className={`grid gap-1.5 px-4 py-3 text-sm leading-5 ${danger ? "bg-rose-50 text-rose-900" : "bg-amber-50 text-amber-900"}`} role={danger ? "alert" : undefined}>
+      {sorted.map((warning) => (
+        <p key={`${warning.code}-${warning.lever ?? "all"}`} className="flex items-start gap-2">
+          {warning.severity === "danger" ? (
+            <OctagonAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+          ) : (
+            <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+          )}
+          <span className="min-w-0">
+            <strong className="font-semibold">{warning.title}.</strong> {warning.message}
+          </span>
+        </p>
+      ))}
+      {danger && isScenario ? <p className="text-xs font-semibold">This is not a target to aim for.</p> : null}
+    </div>
+  );
+}
