@@ -3,7 +3,7 @@ import os
 from typing import Any, get_args
 
 import httpx
-from fastapi import UploadFile
+from fastapi import HTTPException, UploadFile
 
 from app.models import (
     BatchPredictionResponse,
@@ -44,6 +44,8 @@ async def get_all_model_metrics() -> ModelMetricsListResponse:
 async def predict(payload: dict[str, Any]) -> PredictionResponse:
     async with httpx.AsyncClient(timeout=60) as client:
         response = await client.post(f"{SERVER_ML_BASE_URL}/predict", json=payload)
+        if response.status_code == 503:
+            raise HTTPException(503, "Verified prediction explanations are unavailable. Please retry.")
         response.raise_for_status()
         return PredictionResponse(**response.json())
 

@@ -14,7 +14,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 import httpx
 
 from app.schemas import ModelName
-from app.services.risk_model import compute_global_shap
+from app.services.risk_model import MODEL_VERSION_PREFIX, compute_global_shap
 
 
 MODEL_NAMES: tuple[ModelName, ...] = (
@@ -111,12 +111,29 @@ def _payload(model_id: str, global_shap: Any) -> dict[str, Any]:
     }
 
 
-def _save_global_shap(model_name: ModelName) -> None:
-    supabase_url, service_key = _supabase_settings()
-    headers = _headers(service_key)
-
+def _save_global_shap(model_name: ModelName, *, local: bool = False) -> None:
     print(f"Computing Global SHAP for {model_name}...")
     global_shap = compute_global_shap(model_name)
+    if global_shap.generation_status != "completed":
+        raise RuntimeError(f"Global SHAP failed for {model_name}: {global_shap.error_message}")
+
+    if local:
+        directory = PROJECT_ROOT.parent / "server-api" / "data" / "global-shap"
+        directory.mkdir(parents=True, exist_ok=True)
+        version = f"{MODEL_VERSION_PREFIX}-{model_name}"
+        row = _payload(model_name, global_shap)
+        row.update(global_explanation_id=f"local-{version}", generated_at=row["updated_at"],
+                   ml_models={"model_name": model_name, "model_version": version})
+        target = directory / f"{version}.json"
+        with tempfile.TemporaryDirectory(dir=directory) as tmp:
+            temporary = Path(tmp) / target.name
+            temporary.write_text(json.dumps(row, allow_nan=False), encoding="utf-8")
+            temporary.replace(target)
+        print(f"Saved {target}")
+        return
+
+    supabase_url, service_key = _supabase_settings()
+    headers = _headers(service_key)
 
     try:
         action = _save_global_shap_rest(supabase_url, headers, model_name, global_shap)
@@ -272,7 +289,8 @@ def _json_nullable_literal(value: Any) -> str:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Compute and save Global SHAP rows to Supabase.")
+    parser = argparse.ArgumentParser(description="Compute and save Global SHAP rows.")
+    parser.add_argument("--local", action="store_true", help="Save charts for server-api in-memory mode without contacting Supabase.")
     parser.add_argument(
         "--model",
         choices=MODEL_NAMES,
@@ -283,7 +301,7 @@ def main() -> None:
 
     models = tuple(args.model) if args.model else MODEL_NAMES
     for model_name in models:
-        _save_global_shap(model_name)
+        _save_global_shap(model_name, local=args.local)
 
 
 if __name__ == "__main__":

@@ -105,7 +105,7 @@ export function HomePage() {
           icon={AlertTriangle}
           label="High risk this month"
           value={String(counts.high_risk_this_month)}
-          detail="≥ 20%"
+          detail="≥ 20% or by guideline"
           tone={counts.high_risk_this_month ? "red" : "slate"}
         />
       </div>
@@ -145,7 +145,7 @@ export function HomePage() {
                 empty="No rising risk."
                 rows={overview.rising_risk.map((row) => ({
                   row,
-                  detail: `${riskLabel(row.previous_risk_level)} → ${riskLabel(row.risk_level)}`,
+                  detail: `${riskLabel(row.previous_risk_level)} → ${riskLabel(row.safety?.risk_category ?? row.risk_level)}`,
                   badge: (
                     <span className="flex items-center gap-1 text-sm font-bold text-red-600">
                       <TrendingUp className="h-4 w-4" />Rising
@@ -184,7 +184,7 @@ export function HomePage() {
                       <span className="block truncate text-sm font-semibold text-slate-900">{patientName(row)}</span>
                       <span className="block text-xs text-slate-500">{formatDate(row.assessed_at)}</span>
                     </span>
-                    <RiskPill outcome={row.outcome} level={row.risk_level} score={row.risk_score} />
+                    <RiskPill outcome={row.outcome} level={row.risk_level} score={row.risk_score} safety={row.safety} />
                   </Link>
                 </li>
               ))}
@@ -214,7 +214,7 @@ function AttentionList({ rows, empty }: { rows: { row: AssessmentListItem; detai
           </div>
           <div className="flex items-center gap-3">
             {badge}
-            <RiskPill outcome={row.outcome} level={row.risk_level} score={row.risk_score} />
+            <RiskPill outcome={row.outcome} level={row.risk_level} score={row.risk_score} safety={row.safety} />
           </div>
         </Link>
       ))}

@@ -145,6 +145,7 @@ function SinceLastVisit({ latest, previous }: { latest: AssessmentListItem; prev
     (key) => now[key] !== undefined && before[key] !== undefined && now[key] !== before[key],
   );
   const change = latest.risk_score - previous.risk_score;
+  const comparable = latest.safety?.score_applies !== false && previous.safety?.score_applies !== false;
 
   return (
     <Card className="p-6">
@@ -156,14 +157,18 @@ function SinceLastVisit({ latest, previous }: { latest: AssessmentListItem; prev
       <div className="mt-5 grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
         <div className="rounded-2xl bg-slate-50 p-5">
           <p className="text-xs font-bold uppercase text-slate-500">Risk</p>
-          <div className="mt-3 flex items-center gap-3">
-            <RiskPill level={previous.risk_level} score={previous.risk_score} />
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <RiskPill level={previous.risk_level} score={previous.risk_score} safety={previous.safety} />
             <ArrowRight className="h-4 w-4 text-slate-400" />
-            <RiskPill level={latest.risk_level} score={latest.risk_score} />
+            <RiskPill level={latest.risk_level} score={latest.risk_score} safety={latest.safety} />
           </div>
-          <p className={`mt-3 text-sm font-bold ${change > 0 ? "text-red-600" : change < 0 ? "text-emerald-600" : "text-slate-600"}`}>
-            {change > 0 ? "+" : ""}{(change * 100).toFixed(1)} percentage points
-          </p>
+          {comparable ? (
+            <p className={`mt-3 text-sm font-bold ${change > 0 ? "text-red-600" : change < 0 ? "text-emerald-600" : "text-slate-600"}`}>
+              Model estimate {change > 0 ? "+" : ""}{(change * 100).toFixed(1)} percentage points
+            </p>
+          ) : (
+            <p className="mt-3 text-sm text-slate-600">Scores can't be compared: the model does not apply to this patient.</p>
+          )}
         </div>
         <div className="space-y-4">
           <div>
