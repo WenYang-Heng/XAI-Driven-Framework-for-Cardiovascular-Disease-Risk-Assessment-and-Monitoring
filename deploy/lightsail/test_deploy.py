@@ -47,6 +47,12 @@ class DeploymentChecks(unittest.TestCase):
                     b"SUPABASE_PUBLISHABLE_KEY=sb_publishable_demo\n"
                 ))
 
+    def test_every_api_config_file_is_deployed(self):
+        # The API opens these at runtime; a missing one only fails when a plan is generated.
+        config = {path.relative_to(deploy.ROOT) for path in (deploy.ROOT / "server-api/app/config").glob("*.yaml")}
+        self.assertTrue(config)
+        self.assertEqual(config - set(deploy.build_files(deploy.ROOT)), set())
+
     def test_wrong_key_type_is_rejected_before_upload(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
