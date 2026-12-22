@@ -57,7 +57,12 @@ Open:
 - `GET /api/history/predictions/{user_id}`
 - `GET /api/history/uploads/{user_id}`
 - `GET /api/history/uploads/detail/{upload_id}`
-- `GET /api/admin/summary`
+- `POST /api/activity/login`, `POST /api/activity/logout`: record the signed-in user's sign-in or sign-out
+- `GET /api/admin/overview?days=30`: assessments by risk level and day, active users, failed runs
+- `GET /api/admin/performance`: model results against the targets (last saved results when server-ml is down)
+- `GET /api/admin/fairness?model_name=`, `GET /api/admin/drift?days=90`: calculated by server-ml
+- `GET /api/admin/activity-logs`: `page`, `page_size`, `search`, `sort_order`, `category`, `status`, `days`
+- `POST /api/admin/reports`: `{"days": 30}`, everything above in one report
 - `POST /api/reminders/process-due?dry_run=true`
 - `POST /api/chatbot/message`, `POST /api/chatbot/stream` (server-sent events)
 - `GET /api/admin/models`: models with the admin-selected default

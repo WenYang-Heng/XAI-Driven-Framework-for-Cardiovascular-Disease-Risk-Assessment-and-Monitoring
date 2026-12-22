@@ -41,6 +41,28 @@ async def get_all_model_metrics() -> ModelMetricsListResponse:
     return ModelMetricsListResponse(metrics=list(metrics))
 
 
+async def get_reference_score() -> dict[str, Any]:
+    """The published Framingham score, measured on the same test patients as our models."""
+    async with httpx.AsyncClient(timeout=60) as client:
+        response = await client.get(f"{SERVER_ML_BASE_URL}/models/fasterrisk/score-card")
+        response.raise_for_status()
+        return response.json()["reference"]
+
+
+async def get_fairness(model_name: str) -> dict[str, Any]:
+    async with httpx.AsyncClient(timeout=120) as client:
+        response = await client.get(f"{SERVER_ML_BASE_URL}/monitoring/fairness/{model_name}")
+        response.raise_for_status()
+        return response.json()
+
+
+async def compute_drift(records: list[dict[str, Any]]) -> dict[str, Any]:
+    async with httpx.AsyncClient(timeout=60) as client:
+        response = await client.post(f"{SERVER_ML_BASE_URL}/monitoring/drift", json={"records": records})
+        response.raise_for_status()
+        return response.json()
+
+
 async def predict(payload: dict[str, Any]) -> PredictionResponse:
     async with httpx.AsyncClient(timeout=60) as client:
         response = await client.post(f"{SERVER_ML_BASE_URL}/predict", json=payload)

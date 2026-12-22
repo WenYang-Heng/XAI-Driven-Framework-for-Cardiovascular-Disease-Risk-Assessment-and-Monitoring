@@ -12,6 +12,7 @@ from typing import Any, get_args
 from uuid import uuid4
 
 import httpx
+from fastapi import HTTPException
 
 from app.features import (
     FEATURE_COLUMNS,
@@ -521,7 +522,7 @@ async def run_assessment(patient_case_id: str, payload: dict[str, Any]) -> dict[
 
     features = coerce_features(values)
     model_name = payload.get("model_name") or default_model_name()
-    prediction = (await ml_client.predict({**features, "model_name": model_name})).model_dump(mode="json")
+    prediction = await _predict(clinician_id, {**features, "model_name": model_name})
     agreement = await _model_agreement(features, model_name)
 
     input_sources = {
@@ -573,6 +574,14 @@ async def run_assessment(patient_case_id: str, payload: dict[str, Any]) -> dict[
             else:
                 _visit_receipts[tuple(key.values())] = receipt
         return response
+
+
+async def _predict(clinician_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return (await ml_client.predict(payload)).model_dump(mode="json")
+    except (httpx.HTTPError, HTTPException) as error:
+        await storage.log_failed_prediction(clinician_id, error)
+        raise
 
 
 async def _model_agreement(features: dict[str, Any], model_name: str) -> dict[str, Any]:
@@ -651,7 +660,7 @@ async def run_quick_assessment(payload: dict[str, Any]) -> dict[str, Any]:
 
     features = coerce_features(payload["features"])
     model_name = default_model_name()
-    prediction = (await ml_client.predict({**features, "model_name": model_name})).model_dump(mode="json")
+    prediction = await _predict(clinician_id, {**features, "model_name": model_name})
     agreement = await _model_agreement(features, model_name)
     entered = {"source": "clinician", "recorded_at": storage._now(), "stale": False}
     request_id, result_id, _, _ = await storage.save_prediction(
