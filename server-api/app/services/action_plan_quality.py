@@ -203,6 +203,18 @@ def review_against_constraints(item: dict[str, Any], constraints: Any, rules: di
                 for match in restricted.finditer(text) if restricted else []:
                     issues.append(Issue("restricted_exercise", f'mentions "{match.group(0)}" but only light activity is allowed'))
 
+    from app.services.action_plan_grounding import v2_enabled as _v2  # late import: grounding imports this module
+
+    if exercise.restricted and _v2():
+        # V2: light activity only applies to what any card asks for ("delay a cigarette by sprinting"). Reasons are
+        # left out: they may explain the limit itself.
+        strenuous = _term_pattern(rules["exercise"]["light_only_disallowed_terms"])
+        asked = [str(item.get(field) or "") for field in ("title", "target", "next_step", "barrier_plan", "measure")]
+        asked += [str(example or "") for example in item.get("specific_examples") or []]
+        for text in asked:
+            for match in strenuous.finditer(text) if strenuous else []:
+                issues.append(Issue("restricted_exercise", f'mentions "{match.group(0)}" but only light activity is allowed'))
+
     if not getattr(exercise, "allowed", True):
         if pillar == "exercise":
             issues.append(Issue("exercise_not_allowed", "is an exercise action, but exercise is off until a doctor reviews the blood pressure"))

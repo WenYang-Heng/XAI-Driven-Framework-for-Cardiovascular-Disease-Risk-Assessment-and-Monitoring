@@ -17,20 +17,23 @@ from app.services import action_plan_ai_service, action_plan_duplicates, action_
 from app.services.action_plan_allocation import PACKING
 from app.services.action_plan_goals import WEEK_ORDER
 from app.services.action_plan_grounding import _WORDS, Allowlist, number_errors
+from app.services.action_plan_limited_items import encourages_limited_item
 from app.services.action_plan_usefulness import activity_groups, ai_writable, check_goal_mismatch, check_vague
 
 _WITHIN = re.compile(r"\bwithin\b", re.IGNORECASE)
-_EVERY_DAY = re.compile(r"\b(daily|(?:every|each) (?:single )?(?:day|morning|afternoon|evening|night)|nightly)\b", re.IGNORECASE)
+# A repeating schedule. The card already shows the goal's days, so a first step must not state one of its own.
+_PERIOD = (r"(?:day|weekday|weekend|week|fortnight|month|hour|morning|afternoon|evening|night|noon|meal|breakfast|lunch|dinner|"
+           + "|".join(WEEK_ORDER) + ")")
+_RECURRING = re.compile(
+    rf"\b(?:(?:every|each)(?: (?:single|other|second|third|alternate|few|\w+ing))? (?:\d+ )?{_PERIOD}s?|alternate (?:week)?days|most (?:week)?days|"
+    r"daily|nightly|weekly|hourly|weekdays|weekends|" + "|".join(f"{day}s" for day in WEEK_ORDER)
+    + rf"|(?:{'|'.join(WEEK_ORDER)}) (?:to|through|until|till) (?:{'|'.join(WEEK_ORDER)})|(?:all|whole|entire) (?:day|week)|"
+    r"throughout the (?:day|week)|twice|thrice|\w+ times|once (?:a|per|every|each) \w+)\b", re.IGNORECASE)
+_DAILY = re.compile(r"\b(?:daily|(?:every|each) (?:single )?day)\b", re.IGNORECASE)
+_WEEKEND = re.compile(r"\bweekend\b", re.IGNORECASE)
 # "five 10-minute walks", "4 easy 5-minute walks": the count before a sized activity (the number check reads only the size).
 _COUNT = re.compile(r"\b(\d+|" + "|".join(_WORDS) + r")(?: [a-z]+)? \d+[- ]min", re.IGNORECASE)
 _DAY = re.compile(r"\b(" + "|".join(WEEK_ORDER) + r")s?\b", re.IGNORECASE)
-# A step may name something the plan wants less of only while cutting it down, swapping it or avoiding it.
-_LIMITED = re.compile(
-    r"\b(cigarettes?|smok\w+|rokok|vap\w+|alcohol\w*|beers?|wine|liquor|sweet\w*|sugar\w*|teh tarik|sirap|soft drinks?|"
-    r"kuih|fried|salt|salty|santan|kicap)\b", re.IGNORECASE)
-_LIMITING = re.compile(
-    r"\b(less|fewer|lower|reduc\w+|cut|smaller|skip|without|instead|swap\w*|replac\w+|switch|avoid|no|not|unsweetened|"
-    r"kurang|kosong|delay|wait|quit|stop|put off|leave out|free|rather than|on the side|taste)\b", re.IGNORECASE)
 _DUTY_PHRASES = frozenset(combination.phrase for combination in PACKING)
 
 
@@ -53,6 +56,17 @@ def _tokens(text: str) -> set[str]:
     return {token for token in action_plan_duplicates._tokens(text) if token not in action_plan_duplicates.STOPWORDS}
 
 
+def _states_another_schedule(item: dict[str, Any], step: str) -> bool:
+    """The step repeats on a schedule of its own. Allowed: words the goal itself uses ("every 30 minutes"), and
+    "every day" when the goal is 7 times a week."""
+    target = item["target"].lower()
+    for match in _RECURRING.finditer(step):
+        daily = int(item["sessions_per_week"]) == 7 and _DAILY.fullmatch(match[0])
+        if not daily and match[0].lower() not in target:
+            return True
+    return False
+
+
 def _step_issues(
     item: dict[str, Any],
     step: str,
@@ -73,10 +87,11 @@ def _step_issues(
     counts = {int(_WORDS.get(count.lower(), count)) for count in _COUNT.findall(step)}
     if not counts <= {1, int(item["sessions_per_week"])}:
         return "goal_amount_mismatch"
-    if int(item["sessions_per_week"]) < 7 and _EVERY_DAY.search(step):
+    if _states_another_schedule(item, step):
         return "goal_frequency_mismatch"
     days = {day.lower() for day in _DAY.findall(step)}
-    if item["suggested_days"] and not days <= set(item["suggested_days"]):
+    if item["suggested_days"] and (not days <= set(item["suggested_days"])
+                                   or _WEEKEND.search(step) and not {"saturday", "sunday"} & set(item["suggested_days"])):
         return "goal_days_mismatch"
     if check_goal_mismatch(candidate)[0] == "fail":
         return "goal_activity_mismatch"
@@ -88,7 +103,7 @@ def _step_issues(
         before = old.direction | goal.direction
         if direction in new.direction and opposite in before and direction not in before:
             return "opposite_direction"
-    if _LIMITED.search(step) and not _LIMITING.search(step):
+    if encourages_limited_item(step):
         return "encourages_limited_item"
     # A step must be about its goal: the same kind of activity, or a shared meaningful word.
     context = f"{item['title']} {item['target']} {item['next_step']}"

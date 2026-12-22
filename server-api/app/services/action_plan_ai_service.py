@@ -39,7 +39,7 @@ SLOTS_PROMPT_VERSION = "action-plan-slots-2026-12-13"
 # distinct action per slot, hard word limits). The legacy prompt is never versioned by the flag.
 SLOTS_PROMPT_VERSION_V2 = "action-plan-slots-v2-2026-12-21"
 # ACTION_PLAN_V2_ENABLED: the first-steps-only request on an eligible New plan (action_plan_steps).
-STEPS_PROMPT_VERSION = "action-plan-steps-2026-12-22"
+STEPS_PROMPT_VERSION = "action-plan-steps-v2-2026-12-22"
 STEPS_MAX_OUTPUT_TOKENS = 1000
 GENERATORS = ("legacy", "slots")
 # The legacy prompt's word limits, frozen so its requests stay byte-identical. The usefulness check and the slots
@@ -1084,12 +1084,14 @@ Rules:
 - next_step is one concrete thing to do this week that leads to the slot's goal, and is clearly different from
   current_step: another cue, place, time of day or way to prepare. At most {limit} words, in plain language.
 - Keep the goal's activity, amount and frequency exactly. Do not add any other number, duration or amount. If you
-  name a weekday, use one of the goal's suggested_days. Do not say "daily" or "every day" unless the goal is 7 times
-  a week.
+  name a weekday, use one of the goal's suggested_days. Never state a repeating schedule ("every day", "each
+  weekend", "on weekdays", "twice"): the app already shows the goal's schedule.
+- Cigarettes, alcohol and sweet, salty or fried food may only be cut down, skipped, delayed or swapped away from. Write
+  swaps as "swap [the usual item] for [the healthier one]".
 - Mention the goal's activity or food, so the step makes sense on its own. Every slot needs a different step.
 - Fit user_preferences (time, readiness, barriers). Food must fit the diets (halal: no pork, lard or alcohol;
   vegetarian: no meat, poultry or fish). Prefer Malaysian foods and places. Avoid vague advice such as "eat healthy".
-- Follow limits: if activity_allowed is false, ask for no physical activity; if light_activity_only is true, only easy
+- Follow limits in every slot, whatever its pillar: if activity_allowed is false, ask for no physical activity; if light_activity_only is true, only easy
   walking or gentle stretching. Never give heart-rate numbers.
 - Do not diagnose. Do not mention any medicine, supplement, salt substitute, symptom, test result or doctor's order.
 Return only JSON matching the schema, with each slot_id once.

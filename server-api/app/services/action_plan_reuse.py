@@ -21,7 +21,7 @@ from app.services.action_plan_pillars import FACTOR_PILLARS, PILLARS, allowed_pi
 
 KEY_VERSION = 1
 # Bump when templates, allocation or checks change what a plan would contain for the same inputs.
-GENERATOR_REVISION = "commit5-2026-12-21"
+GENERATOR_REVISION = "commit6a-2026-12-22"
 _CONFIG = Path(__file__).resolve().parent.parent / "config"
 CONTENT_FIELDS = ("title", "priority", "factor", "difficulty", "reason", "timeframe", "specific_examples", "next_step",
                   "barrier_plan", "measure", "source", "locked")
