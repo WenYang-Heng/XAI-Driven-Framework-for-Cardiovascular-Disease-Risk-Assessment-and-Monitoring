@@ -219,6 +219,18 @@ def test_no_request_when_every_slot_is_excluded(client, first, transport, monkey
     assert transport.requests == [] and report["requests"] == 0 and report["fallback_rate"] is None
 
 
+def test_the_prompts_ask_for_short_steps_and_whole_goals():
+    steps_prompt, slots_prompt = ai._system_prompt_steps(), ai._system_prompt_slots()
+    assert "about 12 words" in steps_prompt and "over 18 words is rejected" in steps_prompt
+    assert "Never split the goal" in slots_prompt and "mg/dL" in slots_prompt
+
+
+def test_flag_off_keeps_the_old_slots_prompt(monkeypatch):
+    monkeypatch.setenv("ACTION_PLAN_V2_ENABLED", "false")
+    assert "Never split the goal" not in ai._system_prompt_slots()
+    assert ai.generation_settings("slots")["prompt_version"].startswith("action-plan-slots-2026-12-13+")
+
+
 # ---------- failures keep the saved step ----------
 
 
@@ -356,6 +368,8 @@ def test_everyday_words_are_not_read_as_activity_on_other_cards(monkeypatch):
     light = CareDirective(exercise_clearance="light")
     assert outcome(DRINK, "Try skipping the sugar in your kopi on Monday.", monkeypatch, directive=light) == "accepted"
     assert outcome(SMOKE, "Delay a cigarette with an easy walk on Monday.", monkeypatch, directive=light) == "accepted"
+    late = {**SMOKE, "barrier_plan": "If a busy evening runs late, start again tomorrow."}
+    assert outcome(late, "Delay the cigarette after lunch by 10 minutes on Monday.", monkeypatch, directive=light) == "accepted"
 
 
 def test_the_wider_activity_check_is_v2_only(monkeypatch):
@@ -390,6 +404,32 @@ def test_steps_that_cut_down_a_limited_item_pass(step):
     "Swap teh tarik for water and have a cigarette.", "Have less water and more sugar.", "Add kicap to your rice.",
 ])
 def test_steps_that_go_the_wrong_way_or_are_unclear_are_rejected(step):
+    assert encourages_limited_item(step)
+
+
+@pytest.mark.parametrize("step", [
+    # Written by the model in the development run and wrongly rejected (docs/evaluation/luna-development).
+    "Keep cigarettes out of reach during lunch, then delay a cigarette by 10 minutes.",
+    "Keep cigarettes out of your work bag so delaying one by 10 minutes is easier.",
+    "When you reach for a cigarette during a work break, delay it by 10 minutes.",
+    "When you reach for a cigarette, set a phone timer for 10 minutes before smoking.",
+    "When you reach for a cigarette, put it aside and finish a glass of water before lighting it.",
+    "Before leaving home on Monday, choose which cigarette to delay by 10 minutes.",
+    "At lunch, choose a lower-salt meal by asking for less kicap with your nasi campur.",
+    "Choose a Friday dinner such as grilled ikan bakar with less salty seasoning for your lower-salt meal.",
+])
+def test_real_steps_that_hold_off_a_limited_item_pass(step):
+    assert not encourages_limited_item(step)
+
+
+@pytest.mark.parametrize("step", [
+    "When you reach for a cigarette, enjoy it slowly.", "When you want a cigarette, have one after lunch.",
+    "When you reach for a cigarette, delay lunch by 10 minutes.", "Before lighting a cigarette, order teh tarik.",
+    "Keep cigarettes in your work bag.", "Keep cigarettes close at lunch.", "Put your lunch away and light a cigarette.",
+    "Choose which cigarette to enjoy on Monday.", "Ask for less rice with extra kicap.", "Delay a walk, then have a cigarette.",
+    "Wait for lunch before having a cigarette.", "When you want a sweet drink, order teh tarik.",
+])
+def test_look_alikes_that_do_not_hold_off_are_still_rejected(step):
     assert encourages_limited_item(step)
 
 

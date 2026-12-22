@@ -34,9 +34,9 @@ PROMPT_VERSION = "action-plan-2026-12-12"
 SLOTS_PROMPT_VERSION = "action-plan-slots-2026-12-13"
 # ACTION_PLAN_V2_ENABLED: the slots prompt with the Commit 4 rules (required checklist lines, slot-local refs, one
 # distinct action per slot, hard word limits). The legacy prompt is never versioned by the flag.
-SLOTS_PROMPT_VERSION_V2 = "action-plan-slots-v2-2026-12-21"
+SLOTS_PROMPT_VERSION_V2 = "action-plan-slots-v2-2026-12-22"
 # ACTION_PLAN_V2_ENABLED: the first-steps-only request on an eligible New plan (action_plan_steps).
-STEPS_PROMPT_VERSION = "action-plan-steps-v2-2026-12-22"
+STEPS_PROMPT_VERSION = "action-plan-steps-v3-2026-12-22"
 STEPS_MAX_OUTPUT_TOKENS = 1000
 GENERATORS = ("legacy", "slots")
 # The legacy prompt's word limits, frozen so its requests stay byte-identical. The usefulness check and the slots
@@ -837,7 +837,10 @@ SLOTS_PROMPT_EXCLUDE: dict[str, Any] = {
 
 _V2_SLOT_RULES = """
 Plan-wide rules (text that breaks them is rejected and replaced by the app's own wording):
-- The word limits above are hard limits, not suggestions.
+- The word limits above are hard limits, not suggestions. Aim for 12 words in next_step and 6 in measure.
+- Never split the goal into parts or give a smaller amount, in any field or example: for "2 home BP readings" do not
+  write "take one reading on Monday"; write "take your readings on Monday and Thursday", or no amount.
+- Always write a cholesterol value with its unit, mg/dL.
 - If a slot lists required_examples, put each of them in specific_examples exactly as written; they are checklist
   items the app requires on that card. Add your own examples only after them, 4 in total at most.
 - If a slot has also_covers, name each of those factors (or what to do about it) in the reason or an example.
@@ -1081,7 +1084,8 @@ decided and must not change. For each slot in `slots`, write one new next_step, 
 
 Rules:
 - next_step is one concrete thing to do this week that leads to the slot's goal, and is clearly different from
-  current_step: another cue, place, time of day or way to prepare. At most {limit} words, in plain language.
+  current_step: another cue, place, time of day or way to prepare.
+- Keep it short: one plain sentence of about 12 words with one idea. A step over {limit} words is rejected.
 - Keep the goal's activity, amount and frequency exactly. Do not add any other number, duration or amount. If you
   name a weekday, use one of the goal's suggested_days. Never state a repeating schedule ("every day", "each
   weekend", "on weekdays", "twice"): the app already shows the goal's schedule.

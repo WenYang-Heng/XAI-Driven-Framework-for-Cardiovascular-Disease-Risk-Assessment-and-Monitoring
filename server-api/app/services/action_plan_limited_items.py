@@ -22,12 +22,22 @@ _NOT_LIMITED_DISHES = {"kopi", "every meal", "fried", "full sugar"}  # too gener
 _LIMITER = (r"less|fewer|lower|low|reduc\w+|cut|cutting|half|halve|smaller|skip|skipping|without|avoid\w*|no|not|zero|delay\w*|"
             r"wait\w*|quit\w*|stop\w*|put off|putting off|hold off|leave out|leaving out|limit\w*|taste|log|track|note|write down|"
             r"count|don't|never|kurang|tanpa|resist\w*|remove|throw away|trim")
-_GOVERNS = re.compile(rf"\b(?:{_LIMITER})\b((?:[\s-]+[\w'’]+){{0,6}})[\s-]*$")
+_LIMITERS = re.compile(rf"\b(?:{_LIMITER})\b")
+_GOVERNED_WORDS = 6
 _BREAKS = re.compile(r"\b(for|with|to|then|have|having|enjoy|enjoying)\b")
 # "Don't skip your cigarette": the limiting word itself is undone.
 _UNDONE = re.compile(r"\b(?:don't|never|no need to|why not|stop|avoid|without)\s+(?:cut|cutting|skip|skipping|delay\w*|avoid\w*|reduc\w+|"
                      r"limit\w*|quit\w*|stop\w*|wait\w*|have|having)\b")
-_AFTER = re.compile(r"^(?:[\s-]free\b|[\s-]+(?:cravings?|urges?|triggers?|kurang manis|kosong|tanpa gula)\b)")
+_AFTER = re.compile(r"^(?:[\s-]free\b|\s+to (?:delay|skip)\b|[\s-]+(?:cravings?|urges?|triggers?|kurang manis|kosong|tanpa gula)\b)")
+# Out of reach: "keep cigarettes out of your work bag", "move your cigarette pack away".
+_PUT = re.compile(r"\b(?:keep|put|move|leave|store|place)(?: (?:your|the|any))?\s*$")
+_AWAY = re.compile(r"^(?: packs?)?(?: \w+)? (?:out of|away)\b")
+# The moment of wanting one ("when you reach for a cigarette", "before lighting a cigarette") is fine to name only when
+# the same sentence says to hold off.
+_URGE = re.compile(
+    r"\b(?:(?:when|whenever|if|each time) you (?:reach for|want|crave|feel like)(?: (?:a|your|the|another))?|"
+    r"before (?:lighting|having)(?: (?:a|your|the))?|before)\s*$")
+_HOLD_OFF = re.compile(r"\b(?:delay(?:ing)? (?:it|that|one)|wait \d+|put it (?:aside|down|away|back)|set it aside|skip it|leave it|timer for \d+ minutes)\b")
 _ON_THE_SIDE = re.compile(r"^\s+on the side\b")
 _SAUCES = ("kicap", "santan", "salt", "budu", "belacan")
 
@@ -59,18 +69,31 @@ def _limited() -> re.Pattern[str]:
     return re.compile(rf"\b(?:{'|'.join(dishes)}|{_BASE})\b")
 
 
+def _limits(before: str) -> bool:
+    """The nearest limiting word reaches the item: at most a few words away, with nothing in between that turns the
+    sentence ("delay lunch for a cigarette")."""
+    found = list(_LIMITERS.finditer(before))
+    if not found:
+        return False
+    between = before[found[-1].end():]
+    return len(re.findall(r"[\w'’]+", between)) <= _GOVERNED_WORDS and not _BREAKS.search(between)
+
+
 def _governed(text: str) -> bool:
     """Every limited item in `text` is being cut down, avoided or logged."""
     if _UNDONE.search(text) and _limited().search(text):
         return False
+    holds_off = bool(_HOLD_OFF.search(text))
     carried = False  # "less salt and kicap": the limiting word also covers the next item in the list
     for piece in re.split(r",|\b(?:and|or|but|then)\b", text):
         ok = None
         for match in _limited().finditer(piece):
             before, after = piece[:match.start()], piece[match.end():]
-            governs = _GOVERNS.search(before)
+            governs = _limits(before)
             ok = bool(
-                (governs and not _BREAKS.search(governs[1]))
+                governs
+                or (_PUT.search(before) and _AWAY.match(after))
+                or (holds_off and _URGE.search(before))
                 or _AFTER.match(after)
                 or (match[0] in _SAUCES and _ON_THE_SIDE.match(after))
                 or (carried and not before.split())

@@ -195,3 +195,25 @@ def test_bp_template_first_step_matches_its_goal(monkeypatch, enabled, expected)
     item = action_plan_fallback_service.fallback_item_for("blood_pressure", "habits", assessment, inputs, PREFS, limits)
     assert item["target"] == template_goal("blood_pressure", "habits", inputs)["target"]
     assert item["next_step"].startswith(expected)
+
+
+# ---------- "one reading alone does not confirm": advice, not an amount (7f.4) ----------
+
+
+@pytest.mark.parametrize("text, allowed", [
+    ("Your reading was 145/92 mmHg. One reading alone does not confirm high blood pressure.", True),
+    ("Your reported reading was 145/92; a single home reading can’t confirm a condition.", True),
+    ("Checking at home helps without treating one reading as a diagnosis.", True),
+    ("One reading alone does not confirm it, so take two home readings.", True),
+    ("One reading confirms high blood pressure.", False),
+    ("Take one reading on Monday.", False),
+    ("One reading is enough this week.", False),
+    ("Take 2 home readings.", True), ("Take two home blood pressure readings.", True), ("Take five home blood pressure readings.", False),
+    ("One reading alone does not confirm it, so take five home readings.", False),
+    ("Your reading was 160/100. One reading alone does not confirm it.", False),
+])
+def test_only_the_single_reading_caution_is_skipped(text, allowed):
+    from app.services.action_plan_grounding import allowlist, number_errors
+
+    template = {"factor_key": "blood_pressure", "target": "2 home BP readings", "sessions_per_week": 2}
+    assert (number_errors(text, allowlist(DEFAULT_INPUT, 0.2, template, template)) == []) is allowed

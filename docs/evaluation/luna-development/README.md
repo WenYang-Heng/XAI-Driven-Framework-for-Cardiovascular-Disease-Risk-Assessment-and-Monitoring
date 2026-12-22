@@ -25,3 +25,18 @@ Seeded doctor case left out of the writer figures. Money spent: RM 0.374.
 ## Limits
 
 20 synthetic cases and one run each: small differences mean little. Luna wrote and judged the plans, so judge scores are secondary. Any change made because of these results has to be checked on development cases again before the held-out run.
+
+## Corrections made from these results (before any second run)
+
+| Change | Kind | Applies to |
+|---|---|---|
+| "One reading alone does not confirm ..." is advice, not an amount | check | both generators |
+| A step may name a cigarette or sweet drink while keeping it out of reach or holding off | check | both |
+| "Five home readings" is now read as an amount (it slipped through before: stricter) | check | both |
+| "Runs late" is not strenuous exercise | check | both |
+| Do not split the goal; write mg/dL; aim for shorter text | prompt | slots writer |
+| First steps of about 12 words | prompt | first steps, both |
+
+The legacy writer's prompt was not changed. The same saved answers judged by the corrected checks: slots 18 to 12 repaired cards of 102, legacy 73 of 84 both times; 17 of the 18 wrongly rejected first steps now pass, and 12 unsafe look-alikes are still rejected. The prompt changes have not been measured yet.
+
+The figures in the table above were made with scoring `b1901e275773` and rules `052c5f6ec773`; the corrected versions are scoring `0a533b0a60f2` and rules `692dddd00b84`, so the two sets are not directly comparable.
