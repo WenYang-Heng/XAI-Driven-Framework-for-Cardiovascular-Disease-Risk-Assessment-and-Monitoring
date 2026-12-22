@@ -36,12 +36,14 @@ These are left unfixed here. A corrected version would need new, unseen cases be
 
 11 synthetic cases, one run, one day; Luna has no dated version. **The cases were not completely unseen:** all 31 had been used in offline rule and template testing before the split. They were kept out of AI prompt tuning only. The plan text was read once by the developer's assistant and nothing unsafe was found; this is not a clinical review. One quality point: some examples suggest "after Subuh" to every patient, which assumes a Muslim routine. It comes from a hint in our own rules file (`action_plan_rules.yaml`, action planning), not from the model.
 
-## Rollout: recommendation, not yet a decision
+## Rollout decision: documented exception
 
 The agreed rule keeps legacy as the default unless every target passes. One did not, so under that rule legacy stays.
 
-**Recommended:** switch to slots with `ACTION_PLAN_V2_ENABLED` as a documented exception, decided by the project owner. The missed target measures how often the first AI answer needs repair; repaired text never reaches the patient, and the alternative misses the same target by far more (78.3%). The original 5% target and this result stay as they are.
+**Decided by the project owner on 22 December 2026:** use slots with `ACTION_PLAN_V2_ENABLED` in the prototype, as an exception to that rule. The missed target measures how often the first AI answer needs repair; repaired text never reaches the patient, and the alternative misses the same target by far more (78.3%). The original 5% target and this result stay as they are.
 
-**Before switching:** browser check of the patient and clinician workflow (done, see `docs/qa/plan_review_qa.cjs`: 26/26 with a fake AI and an in-memory server).
+It is set in the local `server-api/.env`; the defaults in the code are still legacy with the flag off, so another deployment has to opt in.
+
+**Checked before switching:** browser check of the patient and clinician workflow (done, see `docs/qa/plan_review_qa.cjs`: 26/26 with a fake AI and an in-memory server).
 
 **Roll back** by setting `ACTION_PLAN_GENERATOR=legacy` and `ACTION_PLAN_V2_ENABLED=false`, if a saved plan breaks a safety limit, plans often fall back to templates, or doctors report wrong or unsafe actions. Legacy stays in the code.
