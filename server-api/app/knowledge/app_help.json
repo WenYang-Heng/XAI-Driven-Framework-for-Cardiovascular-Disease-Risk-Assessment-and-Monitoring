@@ -107,8 +107,8 @@
       "topic": "appointments",
       "pages": ["appointments"],
       "keywords": ["appointment", "book", "doctor", "reschedule", "follow-up visit", "clinic visit"],
-      "content": "The Appointments page lets you book, reschedule or cancel a follow-up appointment with your assigned doctor. In this prototype, appointments use demo data and are not sent to a real clinic.",
-      "safe_response_hint": "Mention that appointments are demo data in this prototype.",
+      "content": "The Appointments page lets you book, reschedule or cancel a follow-up appointment with your assigned doctor. Choose a day and a free time, then confirm. You can also ask for an email reminder before the visit.",
+      "safe_response_hint": "Point to the Appointments page. The chat cannot book for the user.",
       "source_name": "CardioXAI app guide"
     },
     {

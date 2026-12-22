@@ -267,11 +267,11 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
 
   const sendChip = (chip: ChatbotChip) => {
     setStarterChips([]);
-    // Starter chips begin a new scenario; card chips build on the last one.
+    // Starter chips begin a new scenario; card chips build on the last one, and its questions ("How do I get there?") are about it.
     const starter = starterChips.includes(chip);
     void sendMessage(
       chip.message,
-      chip.from_chip && !starter ? { fromChip: true, chipLabel: chip.label } : { levers: null, fromChip: chip.from_chip, chipLabel: chip.label },
+      starter ? { levers: null, fromChip: chip.from_chip, chipLabel: chip.label } : { fromChip: chip.from_chip, chipLabel: chip.label },
     );
   };
 

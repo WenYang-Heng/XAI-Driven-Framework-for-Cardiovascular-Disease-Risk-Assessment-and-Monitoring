@@ -35,7 +35,7 @@ os.environ.update(OPENAI_API_KEY="qa-fake", ACTION_PLAN_GENERATOR="slots", ACTIO
 import openai  # noqa: E402
 import uvicorn  # noqa: E402
 
-STATE = {"up": True, "calls": [], "chat": "down", "last_chat": []}
+STATE = {"up": True, "calls": [], "chat": "down", "last_chat": [], "embeddings": 0}
 
 
 def slot_text(slot: dict, rewrite: bool) -> dict:
@@ -83,6 +83,7 @@ def create(**request):
 
 
 def no_embeddings(**_request):
+    STATE["embeddings"] += 1
     raise RuntimeError("no embeddings in QA")
 
 
@@ -114,8 +115,8 @@ def qa_chat(mode: str) -> dict:
 
 @app.get("/qa/last-chat")
 def qa_last_chat() -> dict:
-    """The messages of the last chat request, as they would have gone to OpenAI."""
-    return {"input": STATE["last_chat"]}
+    """The messages of the last chat request, as they would have gone to OpenAI, and the requests made so far."""
+    return {"input": STATE["last_chat"], "replies": STATE["calls"].count("chat"), "embeddings": STATE["embeddings"]}
 
 
 read_history = storage.patient_assessment_history

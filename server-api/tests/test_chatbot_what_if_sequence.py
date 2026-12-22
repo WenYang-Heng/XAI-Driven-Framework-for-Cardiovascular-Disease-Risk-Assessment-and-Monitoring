@@ -103,10 +103,10 @@ def test_habits_asked_with_an_unchanged_score_still_get_advice(chat, ai):  # noq
     assert body["what_if"]["change_direction"] == 0 and body["what_if_turn"]["unscored"] == ["activity"] and len(ai) == 1
 
 
-def test_an_ordinary_follow_up_still_has_the_conversation(chat, ai):  # noqa: F811
+def test_an_ordinary_question_after_a_what_if_stands_alone(chat, ai):  # noqa: F811
     chat.ask("What if I quit smoking?")
     chat.ask("How does quitting smoking help my heart?")
-    assert ai[-1]["what_if_block"] is None and len(outgoing(ai[-1])) == 4
+    assert ai[-1]["what_if_block"] is None and len(outgoing(ai[-1])) == 2
 
 
 # ---------------------------------------------------------------- which change moved the score (4b)
@@ -171,3 +171,10 @@ def test_the_ai_may_not_explain_the_score(text, shown, chat, monkeypatch):
 def test_no_extra_scoring_calls(chat, fake_ml):  # noqa: F811
     chat.ask("What if I quit smoking and lose 1 kg?")
     assert len(fake_ml) == 2
+
+
+@pytest.mark.parametrize("message", ["What if my blood sugar is normal?", "What if I weigh 82 kg?", "What if I weigh 82 kg and walk more?"])
+def test_a_what_if_that_matches_the_check_in_says_so(message, chat, ai):  # noqa: F811
+    body = chat.ask(message)
+    assert body["what_if"]["changes"] == [] and "already the value in your check-in" in body["reply"]
+    assert len(ai) == ("walk" in message)

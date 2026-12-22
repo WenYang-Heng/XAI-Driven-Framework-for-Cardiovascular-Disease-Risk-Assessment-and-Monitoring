@@ -19,7 +19,7 @@ from app.models import (
 )
 from app.services import score_card
 from app.services.chatbot_what_if import Chip, parse
-from app.services.patient_targets import CARD_CUT_OFFS, weight_for_bmi
+from app.services.patient_targets import BMI_GOAL, CARD_CUT_OFFS, weight_for_bmi
 
 LEVER_LABELS = {
     "smoking": "Stop smoking",
@@ -86,6 +86,7 @@ def build_card(
     best_achievable_only: bool,
     unchanged: list[str] | None = None,
     assessed_at: str | None = None,
+    worse: set[str] | None = None,
 ) -> ChatbotWhatIf:
     best = result.best_achievable
     now = result.baseline.risk_percentage
@@ -103,6 +104,8 @@ def build_card(
             change_text=describe_change(now, change.risk_score_alone * 100)[0],
             rank=change.rank,
             small_crossing=change.small_crossing,
+            effect=-1 if change.points_removed > 0 else 1 if change.points_removed < 0 else 0,
+            worse=change.lever in (worse or set()),
         )
         for change in sorted(result.changes, key=lambda change: change.rank)
     ]
@@ -130,7 +133,7 @@ def build_card(
         high_band_caveat="high" in {result.baseline.risk_category, target_band},
         notes=notes,
         disclaimer=result.disclaimer,
-        moved=[] if best_achievable_only else moved_text(result),
+        moved=moved_text(changes, cancel_out=result.scenario.total_points == result.baseline.total_points) if len(changes) > 1 else [],
         unchanged=unchanged or [],
         assessed_at=assessed_at,
     )
@@ -147,20 +150,31 @@ MOVED_NAMES = {
 }
 
 
-def moved_text(result: PatientSimulationResponse) -> list[str]:
-    """With two or more changes: which lowered and which raised the estimate. The score adds up fixed points per factor, so
-    each change's own points hold in the combined scenario too. A single change is already covered by the main sentence."""
-    if len(result.changes) < 2:
-        return []
+def worse_changes(baseline: PatientAssessmentRequest, scenario: PatientAssessmentRequest) -> set[str]:
+    """The changes that go the unhealthy way. The estimate may still fall when another change helps more."""
+    before, unknown = score_card.card_inputs(baseline)  # an unknown value has a stand-in, so there is nothing to compare with
+    after, _ = score_card.card_inputs(scenario)
+    fields = {"cholesterol": ("totChol", "cholesterol"), "glucose": ("glucose", "glucose"), "blood_pressure": ("diaBP", "diastolic_bp")}
+    worse = {lever for lever, (name, answer) in fields.items() if answer not in unknown and after[name] > before[name]}
+    if (scenario.systolic_bp or 0) > (baseline.systolic_bp or math.inf):
+        worse.add("blood_pressure")
+    if "bmi" not in unknown and after["BMI"] > max(before["BMI"], BMI_GOAL):  # gaining weight from a low one is not a bad thing
+        worse.add("weight")
+    return worse
+
+
+def moved_text(changes: list[ChatbotWhatIfChange], cancel_out: bool = False) -> list[str]:
+    """Which changes lower and which raise the estimate. The score adds up fixed points per factor, so each change's own
+    effect holds in the combined scenario too. The main sentence already covers a single change."""
     lines = []
     for verb, names in (
-        ("lower", [MOVED_NAMES[change.lever] for change in result.changes if change.points_removed > 0]),
-        ("raise", [MOVED_NAMES[change.lever] for change in result.changes if change.points_removed < 0]),
+        ("lower", [MOVED_NAMES[change.lever] for change in changes if change.effect < 0]),
+        ("raise", [MOVED_NAMES[change.lever] for change in changes if change.effect > 0]),
     ):
         if names:
             listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
             lines.append(f"{listed[0].upper()}{listed[1:]} {f'{verb}s' if len(names) == 1 else f'each {verb}'} your estimate.")
-    if len(lines) == 2 and result.scenario.total_points == result.baseline.total_points:
+    if len(lines) == 2 and cancel_out:
         lines.append("Together they cancel out on this score.")
     return lines
 
@@ -183,6 +197,8 @@ def unchanged_reasons(
     if best_only:
         same = abs(target - now) < 0.05
         return ["Every factor you can change is already on the better side of this score's cut-offs, so there is nothing lower to show."] if same else []
+    if not result.changes:
+        return ["That is already the value in your check-in, so nothing changes."]
     before, _ = score_card.card_inputs(baseline)
     after, _ = score_card.card_inputs(scenario)
     reasons = [_unchanged_reason(change.lever, baseline, scenario, before, after) for change in result.changes if change.points_removed == 0]
@@ -304,14 +320,61 @@ def follow_up_chips(baseline: PatientAssessmentRequest, card: ChatbotWhatIf) -> 
 # ---------- AI prompt block ----------
 
 
-def advice_request(turn: ChatbotWhatIfTurn, card: ChatbotWhatIf) -> str:
+def first_step(changes: list[ChatbotWhatIfChange]) -> ChatbotWhatIfChange:
+    """The change to work on first: the biggest effect among the healthy ones."""
+    return next((change for change in changes if not change.worse), changes[0])
+
+
+# ---------- a question about the last scenario ----------
+
+GOALS = {
+    "smoking": "stopping smoking",
+    "weight": "reaching and keeping a healthy weight",
+    "blood_pressure": "reaching a healthy blood pressure",
+    "cholesterol": "lowering cholesterol",
+    "glucose": "keeping blood sugar in a healthy range",
+}
+
+
+def score_line_levers(baseline: PatientAssessmentRequest) -> dict[str, dict[str, Any]]:
+    """Every changeable score rule that applies to the patient, as one scenario (what "the best I could reach" stands for)."""
+    levers: dict[str, dict[str, Any]] = {}
+    for item in score_line_chips(baseline):
+        if item.message in CHIP_LEVER and (parsed := parse(item.message)):
+            levers.update(parsed.levers)
+    return levers
+
+
+def why_text(card: ChatbotWhatIf) -> str:
+    """Which changes moved the estimate and why the others did not, for "why?"."""
+    lines = [*moved_text(card.changes, cancel_out=card.change_direction == 0), *card.unchanged]
+    listed = "\n".join(f"- {line}" for line in lines)
+    return f"This score adds points for a few risk factors, each with a fixed cut-off. Only a change that crosses one moves your estimate.\n\n{listed}".strip()
+
+
+def which_first_text(card: ChatbotWhatIf) -> str:
+    """The change with the biggest effect on its own, for "which change should I start with?"."""
+    helpful = [change for change in card.changes if change.effect < 0]
+    if not helpful:
+        return "None of these changes moves this score, but healthy habits still help your heart. Pick the one that feels easiest to keep up."
+    top = [change for change in helpful if change.change_text == helpful[0].change_text]
+    size = helpful[0].change_text.lower()
+    names = [MOVED_NAMES[change.lever] for change in top]
+    if len(names) == 1:
+        return f"On this score, start with {names[0]}. On its own it makes your estimate {size}."
+    return f"On this score, {', '.join(names[:-1])} and {names[-1]} make the same difference on their own (each {size}), so start with the one that feels easiest to keep up."
+
+
+def advice_request(turn: ChatbotWhatIfTurn, card: ChatbotWhatIf, other_questions: list[str] | None = None) -> str:
     """What the AI is asked when there is a card. The patient's own words ("what if I also...") ask about the score, which
     the app has answered, and can point at a scenario the AI does not see."""
-    topics = [change.label.lower() for change in card.changes] + [HABIT_LABELS[habit] for habit in turn.unscored]
-    return f"Give me practical advice on: {', '.join(topics) or 'lowering my heart risk'}."
+    topics = [f"avoiding a rise in {c.label.lower()}" if c.worse else c.label.lower() for c in card.changes]
+    topics += [HABIT_LABELS[habit] for habit in turn.unscored]
+    request = f"Give me practical advice on: {', '.join(topics) or 'lowering my heart risk'}."
+    return f"{request} Also answer this: {' '.join(other_questions)}" if other_questions else request
 
 
-def prompt_block(turn: ChatbotWhatIfTurn, card: ChatbotWhatIf | None) -> str:
+def prompt_block(turn: ChatbotWhatIfTurn, card: ChatbotWhatIf | None, other_questions: bool = False) -> str:
     """The what-if facts for the single AI call, in words. With a card the AI only advises: the app has already written the
     numbers, which way the estimate moves and which changes moved it, so none of that is passed on."""
     lines: list[str] = []
@@ -321,15 +384,13 @@ def prompt_block(turn: ChatbotWhatIfTurn, card: ChatbotWhatIf | None) -> str:
             lines.append("- The patient asked about improving every factor they can change.")
             if card.with_your_doctor:
                 lines.append("- Worked on with their doctor: " + ", ".join(DOCTOR_LABELS.get(item, item) for item in card.with_your_doctor) + ".")
-        else:
-            lines.append("- Changes to advise on: " + "; ".join(f"{c.label}: {c.from_value} -> {c.to_value}" for c in card.changes))
-            lines.append(f"- One next step for: {card.changes[0].label}.")
-        if card.change_direction > 0:
-            lines.append("- What was tried is not a health goal: advise the healthier direction instead.")
+        elif card.changes:
+            lines.append("- Changes to advise on: " + "; ".join(f"{c.label}: {c.from_value} -> {c.to_value}" + (" (NOT a goal: advise how to avoid it)" if c.worse else "") for c in card.changes))
+            lines.append(f"- One next step for: {first_step(card.changes).label}.")
         if card.warnings:
             lines.append("- Safety cautions: " + "; ".join(w.title for w in card.warnings) + ".")
         lines.append("- Write only about health and habits. Do not mention the estimate or the score, or whether a change counts towards it.")
-        lines.append("- Reply in 2-3 short sentences.")
+        lines.append("- Reply in 2-3 short sentences" + (", then answer the other question in 1-2 more." if other_questions else "."))
     else:
         lines.append(f"WHAT-IF STATUS: {turn.status}. Do not quote any risk number or percentage.")
         lines.append(
