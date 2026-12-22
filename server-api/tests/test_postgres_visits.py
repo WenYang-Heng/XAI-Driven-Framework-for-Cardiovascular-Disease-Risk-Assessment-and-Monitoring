@@ -10,13 +10,16 @@ import psycopg2
 import pytest
 
 from app.models import PredictionResponse
-from app.services import clinical, ml_client, storage
+from app.services import clinical, database, ml_client, storage
 
 
 @pytest.mark.skipif(not os.getenv("CARDIOXAI_TEST_DATABASE_URL"), reason="requires disposable Postgres")
 def test_visit_commit_retry_and_history_in_postgres(monkeypatch):
     dsn = os.environ["CARDIOXAI_TEST_DATABASE_URL"]
     monkeypatch.setenv("DATABASE_URL", dsn)
+    # The suite's default fixture forces storage into memory. This opt-in test
+    # needs both the clinician and storage services on the same disposable DB.
+    monkeypatch.setattr(storage, "database_enabled", database.database_enabled)
     clinician = str(uuid4())
     # The disposable database supplies the Supabase auth.users foreign key.
     with closing(psycopg2.connect(dsn)) as conn, conn, conn.cursor() as cursor:

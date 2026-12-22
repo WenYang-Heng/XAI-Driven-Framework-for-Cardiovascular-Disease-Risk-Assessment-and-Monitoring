@@ -1,5 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Lock
 from typing import Any
 
 import joblib
@@ -78,9 +80,12 @@ HIGH_RISK_THRESHOLD = 0.20
 TRAINING_AGE_RANGE = (32, 70)
 
 BACKGROUND_SAMPLE_SIZE = 100
-# "auto" = 2 * n_features + 2048 coalitions. Far fewer (e.g. 80) leaves some features at exactly 0
-# and makes values change between runs; "auto" costs ~0.1 s per patient for these models.
+# "auto" considers up to 2 * n_features + 2048 coalitions. A smaller sample
+# previously obscured several of the weaker contributions in these models.
 LOCAL_SHAP_NSAMPLES = "auto"
+_KERNEL_SAMPLING_LOCK = Lock()
+# Keep the direction comparison consistent with the clinician table.
+MIN_DIRECTION_MAGNITUDE = 0.005
 MODEL_ARTIFACT_DIR = Path(__file__).resolve().parents[2] / "data" / "models"
 
 MODEL_INFOS = [
@@ -111,6 +116,7 @@ MODEL_INFOS = [
     ),
 ]
 MODEL_CACHE_SIZE = len(MODEL_INFOS)
+_MODEL_LOAD_LOCKS = {model.name: Lock() for model in MODEL_INFOS}
 
 FEATURE_LABELS = {
     "sex": "Sex",
@@ -130,6 +136,10 @@ FEATURE_LABELS = {
 }
 
 GLOBAL_FEATURE_DISPLAY_NAMES = FEATURE_LABELS
+
+
+class ExplanationError(RuntimeError):
+    """The prediction cannot be paired with a reliable local explanation."""
 
 
 class XGBoostModel:
@@ -177,11 +187,12 @@ def get_evaluation_split() -> tuple[pd.DataFrame, pd.DataFrame, pd.Series, pd.Se
 
 @lru_cache(maxsize=MODEL_CACHE_SIZE)
 def get_model(model_name: ModelName) -> Any:
-    stored_model = _load_model_artifact(model_name)
-    if stored_model is not None:
-        return stored_model
-
-    return train_and_save_model(model_name)
+    # lru_cache can invoke a cold loader concurrently for the same model.
+    with _MODEL_LOAD_LOCKS[model_name]:
+        stored_model = _load_model_artifact(model_name)
+        if stored_model is not None:
+            return stored_model
+        return train_and_save_model(model_name)
 
 
 def train_and_save_model(model_name: ModelName) -> Any:
@@ -253,7 +264,7 @@ def predict_risk(request: RiskPredictionRequest) -> RiskPredictionResponse:
     risk_level = _model_risk_level(model, input_frame, risk_score)
     predicted_class = 1 if risk_level == "high" else 0
     explanation = _build_explanation(request)
-    xai = _build_xai_explanation(request.model_name, model, input_frame, risk_score, risk_level, explanation)
+    xai = _build_xai_explanation(request.model_name, model, input_frame, risk_score, risk_level)
 
     return RiskPredictionResponse(
         model_name=request.model_name,
@@ -334,10 +345,16 @@ def compute_global_shap(model_name: ModelName) -> GlobalShapResponse:
         sample = _global_shap_sample(X)
         explainer, shap_input, explainer_type = _global_shap_explainer_and_input(model_name, model, sample)
         if explainer_type == "KernelExplainer":
-            raw_values = explainer.shap_values(shap_input, nsamples=LOCAL_SHAP_NSAMPLES, l1_reg=False)
+            # Release the sampler between examples so a chart cannot monopolize predictions.
+            raw_values = np.concatenate([
+                _kernel_shap_values(explainer, row[None, :], seed=42 + index)
+                for index, row in enumerate(shap_input)
+            ])
         else:
             raw_values = explainer.shap_values(shap_input)
         shap_values = _class_one_matrix(raw_values)
+        if len(shap_values) != len(sample) or not np.isfinite(shap_values).all():
+            raise ValueError("Global SHAP returned incomplete or non-finite contributions.")
         feature_importance = _global_feature_importance(shap_values)
 
         return GlobalShapResponse(
@@ -425,6 +442,12 @@ def _load_model_artifact(model_name: ModelName) -> Any | None:
 
     artifact = joblib.load(artifact_path)
     if isinstance(artifact, dict):
+        # Older CHD artifacts can have the same training strategy and 14 inputs.
+        if (
+            artifact.get("model_name") != model_name
+            or artifact.get("model_version") != f"{MODEL_VERSION_PREFIX}-{model_name}"
+        ):
+            return None
         if artifact.get("feature_columns") != FEATURE_COLUMNS:
             return None
         if artifact.get("training_strategy") != MODEL_TRAINING_STRATEGY:
@@ -444,7 +467,12 @@ def _save_model_artifact(model_name: ModelName, model: Any) -> None:
         "feature_columns": FEATURE_COLUMNS,
         "model": model,
     }
-    joblib.dump(artifact, _model_artifact_path(model_name))
+    # A second worker must never read a partially written model.
+    with TemporaryDirectory(dir=MODEL_ARTIFACT_DIR) as directory:
+        target = _model_artifact_path(model_name)
+        temporary = Path(directory) / target.name
+        joblib.dump(artifact, temporary)
+        temporary.replace(target)
 
 
 def _feature_payload(request: RiskPredictionRequest) -> dict[str, float | int]:
@@ -507,22 +535,23 @@ def _build_explanation(request: RiskPredictionRequest) -> list[str]:
 
 @lru_cache(maxsize=1)
 def _background_sample() -> pd.DataFrame:
-    # 100 rows keeps rare conditions (BP meds ~3%, diabetes ~3%, stroke ~0.6%) represented, so
-    # "average patient" baselines and LIME's feature statistics reflect the real population.
+    # Keep the reference population stable across assessments.
     X, _ = load_heart_disease_data()
     complete = X.dropna()
     sample_size = min(BACKGROUND_SAMPLE_SIZE, len(complete))
     return complete.sample(n=sample_size, random_state=42).reset_index(drop=True)
 
 
-@lru_cache(maxsize=MODEL_CACHE_SIZE)
-def _lime_explainer(model_name: ModelName) -> Any:
+# Only the trained models and reference data are shared. Kernel SHAP mutates its
+# working arrays during a prediction, and LIME advances its random generator.
+def _lime_explainer() -> Any:
     from lime.lime_tabular import LimeTabularExplainer
 
-    background = _background_sample()
+    binary = {"sex", "current_smoker", "bp_meds", "prevalent_stroke", "prevalent_hyp", "diabetes"}
     return LimeTabularExplainer(
-        training_data=background.to_numpy(dtype=float),
+        training_data=_background_sample().to_numpy(dtype=float, copy=True),
         feature_names=FEATURE_COLUMNS,
+        categorical_features=[i for i, name in enumerate(FEATURE_COLUMNS) if name in binary],
         class_names=["No CVD within 10 years", "CVD within 10 years"],
         mode="classification",
         discretize_continuous=True,
@@ -530,11 +559,9 @@ def _lime_explainer(model_name: ModelName) -> Any:
     )
 
 
-@lru_cache(maxsize=4)
-def _tree_shap_explainer(model_name: ModelName) -> Any:
+def _tree_shap_explainer(model_name: ModelName, model: Any) -> Any:
     import shap
 
-    model = get_model(model_name)
     background = _background_sample()
 
     if model_name == "xgboost":
@@ -558,15 +585,18 @@ def _build_xai_explanation(
     input_frame: pd.DataFrame,
     risk_score: float,
     risk_level: str,
-    explanation: list[str],
 ) -> XaiExplanation:
-    shap_explanation = _build_shap_explanation(model_name, model, input_frame, risk_score)
-    lime_explanation = _build_lime_explanation(model_name, model, input_frame)
+    try:
+        shap_explanation = _build_shap_explanation(model_name, model, input_frame, risk_score)
+        lime_explanation = _build_lime_explanation(model, input_frame)
+    except Exception as error:
+        # Batch predictions can mark this row failed. Never substitute a different
+        # attribution method or save an incomplete explanation under either name.
+        raise ExplanationError("Could not verify SHAP and LIME for this prediction. Please retry.") from error
     summary = _build_xai_summary(
         risk_level,
         shap_explanation.contributions,
         lime_explanation.contributions,
-        explanation,
     )
 
     return XaiExplanation(
@@ -603,49 +633,50 @@ def _build_shap_explanation(
     input_frame: pd.DataFrame,
     risk_score: float,
 ) -> ShapExplanation:
-    try:
-        if model_name in ("random_forest", "xgboost"):
-            explainer = _tree_shap_explainer(model_name)
-            input_values = _tree_model_input(model_name, model, input_frame)
-            raw_values = explainer.shap_values(input_values)
-            shap_values = _class_one_values(raw_values)
-            base_value = _class_one_base_value(explainer.expected_value)
-        else:
-            explainer, base_value = _kernel_shap_explainer(model_name)
-            # l1_reg=False: SHAP's default feature selection would force small contributions to exactly 0.
-            raw_values = explainer.shap_values(
-                input_frame.to_numpy(dtype=float), nsamples=LOCAL_SHAP_NSAMPLES, l1_reg=False
-            )
-            shap_values = _class_one_values(raw_values)
-    except Exception:
-        return _fallback_shap_explanation(model, input_frame, risk_score)
+    if model_name in ("random_forest", "xgboost"):
+        explainer = _tree_shap_explainer(model_name, model)
+        raw_values = explainer.shap_values(_tree_model_input(model_name, model, input_frame))
+    else:
+        explainer = _kernel_shap_explainer(model)
+        raw_values = _kernel_shap_values(explainer, input_frame.to_numpy(dtype=float))
 
-    values = np.asarray(shap_values, dtype=float).reshape(-1)
-    contributions = _contributions_from_values(values)
+    values = _class_one_matrix(raw_values)
+    base_value = _class_one_base_value(explainer.expected_value)
+    # The public risk score is rounded to four decimals. Allow half a unit
+    # at that precision plus a small margin for tree arithmetic.
+    if len(values) != 1 or not np.isclose(base_value + values.sum(), risk_score, atol=6e-5, rtol=0):
+        raise ValueError("SHAP contributions do not reconstruct this prediction.")
     return ShapExplanation(
-        base_value=round(float(base_value), 4),
-        final_value=round(float(risk_score), 4),
-        contributions=contributions,
+        base_value=round(base_value, 6),
+        final_value=risk_score,
+        contributions=_contributions_from_values(values[0]),
     )
 
 
-@lru_cache(maxsize=MODEL_CACHE_SIZE)
-def _kernel_shap_explainer(model_name: ModelName) -> tuple[Any, float]:
-    import shap
+def _kernel_shap_values(explainer: Any, inputs: np.ndarray, *, seed: int = 42) -> np.ndarray:
+    # SHAP 0.46 samples coalitions with np.random.choice and permutation.
+    # It has no per-explainer generator. Protect that state across all models.
+    with _KERNEL_SAMPLING_LOCK:
+        previous = np.random.get_state()
+        try:
+            np.random.seed(seed)
+            return explainer.shap_values(inputs, nsamples=LOCAL_SHAP_NSAMPLES, l1_reg=False, silent=True)
+        finally:
+            np.random.set_state(previous)
 
-    model = get_model(model_name)
-    background = _background_sample()
+
+def _kernel_shap_explainer(model: Any) -> Any:
+    import shap
 
     def predict_positive(data: Any) -> np.ndarray:
         frame = pd.DataFrame(data, columns=FEATURE_COLUMNS)
         return model.predict_proba(frame)[:, 1]
 
-    explainer = shap.KernelExplainer(predict_positive, background.to_numpy(dtype=float))
-    return explainer, float(explainer.expected_value)
+    return shap.KernelExplainer(predict_positive, _background_sample().to_numpy(dtype=float, copy=True))
 
 
-def _build_lime_explanation(model_name: ModelName, model: Any, input_frame: pd.DataFrame) -> LimeExplanation:
-    explainer = _lime_explainer(model_name)
+def _build_lime_explanation(model: Any, input_frame: pd.DataFrame) -> LimeExplanation:
+    explainer = _lime_explainer()
 
     def predict(data: Any) -> np.ndarray:
         frame = pd.DataFrame(data, columns=FEATURE_COLUMNS)
@@ -657,8 +688,12 @@ def _build_lime_explanation(model_name: ModelName, model: Any, input_frame: pd.D
         num_features=len(FEATURE_COLUMNS),
         labels=(1,),
     )
-    values_by_index = dict(explanation.local_exp.get(1, []))
-    values = [float(values_by_index.get(index, 0.0)) for index in range(len(FEATURE_COLUMNS))]
+    weights = explanation.local_exp[1]
+    values_by_index = dict(weights)
+    indices = range(len(FEATURE_COLUMNS))
+    if len(weights) != len(indices) or values_by_index.keys() != set(indices):
+        raise ValueError("LIME must report exactly one weight per feature.")
+    values = [values_by_index[index] for index in indices]
     return LimeExplanation(contributions=_contributions_from_values(values))
 
 
@@ -702,14 +737,7 @@ def _global_shap_explainer_and_input(model_name: ModelName, model: Any, sample: 
     # LinearExplainer would report logistic regression in log-odds; KernelExplainer keeps every
     # model's global SHAP in probability units, matching the per-patient explanations.
     if model_name in ("logistic_regression", "neural_network", "fasterrisk"):
-        background = _background_sample()
-
-        def predict_positive(data: Any) -> np.ndarray:
-            frame = pd.DataFrame(data, columns=FEATURE_COLUMNS)
-            return model.predict_proba(frame)[:, 1]
-
-        explainer = shap.KernelExplainer(predict_positive, background.to_numpy(dtype=float))
-        return explainer, sample.to_numpy(dtype=float), "KernelExplainer"
+        return _kernel_shap_explainer(model), sample.to_numpy(dtype=float), "KernelExplainer"
 
     raise ValueError(f"Global SHAP is not supported for model: {model_name}")
 
@@ -787,54 +815,23 @@ def _global_shap_unavailable(model_name: ModelName) -> GlobalShapResponse:
     )
 
 
-def _fallback_shap_explanation(model: Any, input_frame: pd.DataFrame, risk_score: float) -> ShapExplanation:
-    background = _background_sample()
-    baseline_row = background.mean(numeric_only=True)
-    baseline_frame = pd.DataFrame([baseline_row], columns=FEATURE_COLUMNS)
-    base_value = float(model.predict_proba(baseline_frame)[0][1])
-
-    raw_values: list[float] = []
-    for feature in FEATURE_COLUMNS:
-        perturbed = input_frame.copy()
-        perturbed.loc[:, feature] = baseline_row[feature]
-        perturbed_score = float(model.predict_proba(perturbed)[0][1])
-        raw_values.append(float(risk_score) - perturbed_score)
-
-    raw_total = sum(raw_values)
-    target_total = float(risk_score) - base_value
-    if abs(raw_total) > 1e-9:
-        values = [value * (target_total / raw_total) for value in raw_values]
-    else:
-        values = [0.0 for _ in raw_values]
-
-    return ShapExplanation(
-        base_value=round(base_value, 4),
-        final_value=round(float(risk_score), 4),
-        contributions=_contributions_from_values(values),
-    )
-
-
-def _class_one_values(raw_values: Any) -> np.ndarray:
-    if isinstance(raw_values, list):
-        return np.asarray(raw_values[1])
-
-    values = np.asarray(raw_values)
-    if values.ndim == 3:
-        return values[:, :, 1]
-    return values
-
-
 def _class_one_base_value(expected_value: Any) -> float:
-    if isinstance(expected_value, (list, tuple, np.ndarray)):
-        return float(np.asarray(expected_value).reshape(-1)[1])
-    return float(expected_value)
+    values = np.asarray(expected_value, dtype=float).reshape(-1)
+    if len(values) not in (1, 2):
+        raise ValueError("Expected one probability or two class probabilities for the SHAP baseline.")
+    baseline = float(values[-1])
+    if not 0 <= baseline <= 1:
+        raise ValueError("SHAP baseline is not a probability.")
+    return baseline
 
 
 def _contributions_from_values(values: Any) -> list[FeatureContribution]:
-    flattened = np.asarray(values, dtype=float).reshape(-1)
+    values = np.asarray(values, dtype=float)
+    if values.shape != (len(FEATURE_COLUMNS),) or not np.isfinite(values).all():
+        raise ValueError("Expected one finite contribution per input feature.")
     return [
-        FeatureContribution(feature=feature, value=round(float(flattened[index]), 4))
-        for index, feature in enumerate(FEATURE_COLUMNS)
+        FeatureContribution(feature=feature, value=round(float(value), 6))
+        for feature, value in zip(FEATURE_COLUMNS, values, strict=True)
     ]
 
 
@@ -842,31 +839,43 @@ def _build_xai_summary(
     risk_level: str,
     shap_contributions: list[FeatureContribution],
     lime_contributions: list[FeatureContribution],
-    explanation: list[str],
 ) -> list[str]:
-    positive = sorted(shap_contributions, key=lambda item: item.value, reverse=True)
-    negative = sorted(shap_contributions, key=lambda item: item.value)
-    lime_top = sorted(lime_contributions, key=lambda item: abs(item.value), reverse=True)
-    shap_top_names = [_feature_label(item.feature) for item in positive[:3]]
-    reducing_name = _feature_label(negative[0].feature)
-    lime_top_names = [_feature_label(item.feature) for item in lime_top[:3]]
-    overlapping = sorted(set(shap_top_names).intersection(lime_top_names))
-    agreement_text = (
-        f"Both SHAP and LIME highlight {', '.join(overlapping)} as important local drivers."
-        if overlapping
-        else "SHAP and LIME emphasize different local drivers, so this explanation should be reviewed carefully."
-    )
+    def ranked(items: list[FeatureContribution]) -> list[FeatureContribution]:
+        return sorted((item for item in items if item.value != 0), key=lambda item: abs(item.value), reverse=True)
 
-    summary = [
-        f"The model classified this assessment as {risk_level} risk based on the current clinical feature values.",
-        f"The prediction was mainly driven upward by {shap_top_names[0]}, {shap_top_names[1]}, and {shap_top_names[2]}.",
-        f"{reducing_name} had the strongest reducing effect in this model output.",
-        agreement_text,
+    def labels(names: list[str]) -> str:
+        if len(names) < 3:
+            return " and ".join(names)
+        return f"{', '.join(names[:-1])}, and {names[-1]}"
+
+    shap = ranked(shap_contributions)
+    lime = {item.feature: item.value for item in ranked(lime_contributions)[:3]}
+    positive = [_feature_label(item.feature) for item in shap if item.value > 0][:3]
+    negative = [_feature_label(item.feature) for item in shap if item.value < 0][:3]
+    summary = [f"The model classified this assessment as {risk_level} risk."]
+
+    if positive:
+        summary.append(f"SHAP shows that {labels(positive)} increased the estimate.")
+    if negative:
+        summary.append(f"SHAP shows that {labels(negative)} decreased the estimate.")
+    if not shap:
+        summary.append("No SHAP contribution differed from zero at the reported precision.")
+
+    shared = [item for item in shap[:3] if item.feature in lime]
+    comparable = [
+        item for item in shared if min(abs(item.value), abs(lime[item.feature])) >= MIN_DIRECTION_MAGNITUDE
     ]
-    if explanation:
-        summary.append(explanation[0])
+    agreement = [_feature_label(item.feature) for item in comparable if item.value * lime[item.feature] > 0]
+    conflicts = [_feature_label(item.feature) for item in comparable if item.value * lime[item.feature] < 0]
+    if agreement:
+        summary.append(f"SHAP and LIME agree on the direction of {labels(agreement)}.")
+    if conflicts:
+        summary.append(f"SHAP and LIME indicate opposite directions for {labels(conflicts)}.")
+    if shap and lime and not shared:
+        summary.append("SHAP and LIME highlight different leading factors for this assessment.")
     summary.append("This explanation supports clinical review and should not be treated as a standalone diagnosis.")
     return summary
+
 
 def _feature_label(feature: str) -> str:
     return FEATURE_LABELS.get(feature, feature)

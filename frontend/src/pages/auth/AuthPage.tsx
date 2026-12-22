@@ -6,6 +6,7 @@ import {
   Lock,
   Mail,
   ShieldCheck,
+  Stethoscope,
   User,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -17,11 +18,17 @@ import { sessionHeaders, supabase, supabaseConfigured, workspaceRole } from "../
 
 type AuthMode = "login" | "register" | "forgot-password" | "reset-password";
 export type UserRole = "general-user" | "domain-expert" | "admin";
+type AccountType = Exclude<UserRole, "admin">;
+const registrationOptions = [
+  { type: "general-user", label: "Patient", icon: User, detail: "Start a risk assessment right away." },
+  { type: "domain-expert", label: "Domain Expert", icon: Stethoscope, detail: "Requires admin approval." },
+] as const;
 export type AuthenticatedUser = {
   id: string;
   email: string;
   fullName?: string;
   role: UserRole;
+  expertRequested?: boolean;
 };
 
 export function AuthPage({
@@ -34,6 +41,7 @@ export function AuthPage({
   onPasswordResetComplete?: () => void;
 }) {
   const [mode, setMode] = useState<AuthMode>(initialMode);
+  const [accountType, setAccountType] = useState<AccountType>("general-user");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -120,6 +128,7 @@ export function AuthPage({
                   try {
                     const result = await authenticate({
                       mode,
+                      accountType,
                       fullName,
                       email,
                       password,
@@ -137,13 +146,6 @@ export function AuthPage({
                       onPasswordResetComplete?.();
                       return;
                     }
-                    if (result.status === "confirmation_required") {
-                      setNotice(result.message);
-                      setMode("login");
-                      setPassword("");
-                      setConfirmPassword("");
-                      return;
-                    }
                     onAuthenticated?.(result.user.role, result.user);
                   } catch (authError) {
                     setError(authError instanceof Error ? authError.message : "Authentication failed.");
@@ -152,6 +154,32 @@ export function AuthPage({
                   }
                 }}
               >
+                {isRegister ? (
+                  <fieldset disabled={isLoading}>
+                    <legend className="mb-2 text-sm font-semibold text-slate-700">Register as</legend>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      {registrationOptions.map(({ type, label, detail, icon: Icon }) => (
+                        <label key={type} className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 transition focus-within:ring-4 focus-within:ring-cyan-100 ${
+                          accountType === type ? "border-cyan-600 bg-cyan-50" : "border-slate-200 bg-white hover:border-cyan-300"
+                        }`}>
+                          <Icon className="mt-0.5 h-5 w-5 shrink-0 text-cyan-700" aria-hidden="true" />
+                          <span className="flex-1">
+                            <span className="block text-sm font-bold">{label}</span>
+                            <span className="mt-1 block text-xs leading-5 text-slate-600">{detail}</span>
+                          </span>
+                          <input type="radio" name="accountType" aria-label={label} value={type}
+                            checked={accountType === type} onChange={() => setAccountType(type)}
+                            className="mt-1 h-4 w-4 shrink-0 accent-cyan-700" />
+                        </label>
+                      ))}
+                    </div>
+                    {accountType === "domain-expert" && (
+                      <p role="status" className="mt-3 text-sm leading-5 text-slate-600">
+                        You can use the patient dashboard while an admin reviews your request. Check your status there.
+                      </p>
+                    )}
+                  </fieldset>
+                ) : null}
                 {isRegister ? (
                   <AuthField
                     label="Full name"
@@ -229,7 +257,7 @@ export function AuthPage({
                 ) : null}
 
                 <Button className="mt-2 w-full" type="submit" disabled={isLoading}>
-                  {isLoading ? "Working..." : pageCopy.buttonLabel}
+                  {isLoading ? "Working..." : isRegister && accountType === "domain-expert" ? "Create account and request access" : pageCopy.buttonLabel}
                   <ArrowRight className="h-4 w-4" />
                 </Button>
 
@@ -356,21 +384,22 @@ function AuthField({
   );
 }
 
-async function authenticate({
+export async function authenticate({
   mode,
+  accountType = "general-user",
   fullName,
   email,
   password,
   confirmPassword,
 }: {
   mode: AuthMode;
+  accountType?: AccountType;
   fullName: string;
   email: string;
   password: string;
   confirmPassword: string;
 }): Promise<
   | { status: "authenticated"; user: AuthenticatedUser }
-  | { status: "confirmation_required"; message: string }
   | { status: "reset_email_sent"; message: string }
   | { status: "password_updated"; message: string }
 > {
@@ -425,59 +454,41 @@ async function authenticate({
     throw new Error("Passwords do not match.");
   }
 
-  if (mode === "register") {
-    const authResponse = await supabase.auth.signUp({
-      email,
-      password,
-      options: {
-        data: {
-          full_name: fullName,
-        },
-      },
-    });
-
-    if (authResponse.error) {
-      throw authResponse.error;
-    }
-
-    const user = authResponse.data.user;
-    if (user && authResponse.data.session) {
-      try {
-        await upsertProfile({
-          userId: user.id,
-          fullName: fullName || email,
-          email: user.email ?? email,
-        });
-      } catch {
-        // Registration should still show the confirmation prompt. The profile
-        // can be repaired on first confirmed login.
-      }
-    }
-
-    return {
-      status: "confirmation_required",
-      message: "Account created. Please check your email and confirm your account before logging in.",
-    };
+  const requestingExpert = mode === "register" && accountType === "domain-expert";
+  if (requestingExpert && !fullName.trim()) {
+    throw new Error("Enter your full name for the administrator reviewing your request.");
   }
-
-  const authResponse = await supabase.auth.signInWithPassword({ email, password });
+  // Supabase records this preference during signup. Only app_metadata grants a workspace.
+  const authResponse = mode === "register"
+    ? await supabase.auth.signUp({ email, password, options: { data: {
+        full_name: fullName.trim(),
+        ...(requestingExpert ? { requested_role: "DOMAIN_EXPERT" } : {}),
+      } } })
+    : await supabase.auth.signInWithPassword({ email, password });
   if (authResponse.error) {
     throw authResponse.error;
   }
 
-  const user = authResponse.data.user;
+  // A signup response can include a user without a usable session.
+  const user = authResponse.data.session?.user;
   if (!user) {
-    throw new Error("No Supabase user was returned. Check your email verification status.");
+    throw new Error(mode === "register"
+      ? "Registration did not start a session. Ask the project administrator to check the signup settings."
+      : "Your session could not be started. Please try signing in again.");
   }
 
-  let profile = await loadProfile(user.id);
+  let profile = mode === "register" ? null : await loadProfile(user.id);
   if (!profile) {
-    await upsertProfile({
-      userId: user.id,
-      fullName: user.user_metadata?.full_name ?? email,
-      email: user.email ?? email,
-    });
-    profile = await loadProfile(user.id);
+    try {
+      profile = await upsertProfile({
+        userId: user.id,
+        fullName: user.user_metadata?.full_name || fullName.trim() || email,
+        email: user.email ?? email,
+      });
+    } catch (error) {
+      if (mode !== "register") throw error;
+      throw new Error("Your account was created, but we couldn't save your profile. Sign in again to finish setup.");
+    }
   }
   const appRole = workspaceRole(user.app_metadata?.role);
 
@@ -488,6 +499,7 @@ async function authenticate({
       email: user.email ?? email,
       fullName: profile?.full_name ?? user.user_metadata?.full_name,
       role: appRole,
+      expertRequested: requestingExpert || user.user_metadata?.requested_role === "DOMAIN_EXPERT",
     },
   };
 }
@@ -512,15 +524,18 @@ async function upsertProfile({
   });
 
   if (!profileResponse.ok) {
-    throw new Error("Profile setup failed. Check server-api and Supabase database connection.");
+    throw new Error("We couldn't save your profile. Please try signing in again later.");
   }
+  const data = (await profileResponse.json()) as { profile?: { full_name?: string } };
+  return data.profile ?? null;
 }
 
-async function loadProfile(userId: string): Promise<{ role?: string; full_name?: string } | null> {
+async function loadProfile(userId: string): Promise<{ full_name?: string } | null> {
   const response = await fetch(`${API_BASE_URL}/api/profile/${userId}`, { headers: await sessionHeaders() });
+  if (response.status === 404) return null;
   if (!response.ok) {
-    return null;
+    throw new Error("We couldn't load your profile. Please try signing in again later.");
   }
-  const data = (await response.json()) as { profile?: { role?: string; full_name?: string } };
+  const data = (await response.json()) as { profile?: { full_name?: string } };
   return data.profile ?? null;
 }

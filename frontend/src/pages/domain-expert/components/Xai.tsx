@@ -4,13 +4,12 @@ import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis
 import type { FeatureContribution, GlobalShapExplanation, XaiExplanation } from '../types';
 import { xaiTabs, type XaiTab } from '../constants';
 import { displayContributions, percent, sortedByMagnitude } from '../utils';
+import { compareDirection, deriveAgreement, type AgreementStatus } from '../explanations';
 import { Badge } from '../../../components/ui/Badge';
 import { Card, CardHeader } from '../../../components/ui/Card';
 
 type DisplayContribution = FeatureContribution & { featureLabel: string };
-type DirectionLabel = "Increases Risk" | "Reduces Risk";
-type AgreementLevel = "High" | "Moderate" | "Low" | "Unavailable";
-type AgreementStatus = "Match" | "Conflict" | "Missing";
+type DirectionLabel = "Increases Risk" | "Reduces Risk" | "Neutral";
 
 /** Full SHAP / LIME detail for one assessment, shown under "Technical details" on the Clinical Review. */
 export function TechnicalXai({
@@ -89,7 +88,7 @@ function ContributionPanel({
             <Tooltip formatter={(value) => [signed(Number(value)), directionLabel(Number(value))]} />
             <Bar dataKey="value" radius={[8, 8, 8, 8]}>
               {rows.map((entry) => (
-                <Cell key={entry.feature} fill={entry.value >= 0 ? "#f97316" : "#10b981"} />
+                <Cell key={entry.feature} fill={entry.value === 0 ? "#94a3b8" : entry.value > 0 ? "#f97316" : "#10b981"} />
               ))}
             </Bar>
           </BarChart>
@@ -126,14 +125,14 @@ function ComparisonPanel({ xai }: { xai: XaiExplanation }) {
   const agreement = deriveAgreement(xai);
 
   if (agreement.level === "Unavailable") {
-    return <MethodEmptyState title="Cannot compare SHAP and LIME" description="One of the two explanations is missing." />;
+    return <MethodEmptyState title="Cannot compare SHAP and LIME" description="No features have a clear direction in both explanations." />;
   }
 
   return (
     <div className="space-y-4">
       <div className="grid gap-3 md:grid-cols-3">
         <SummaryPill label="Agreement" value={agreement.level} />
-        <SummaryPill label="Same direction" value={`${agreement.matchCount} of ${rows.length} features`} />
+        <SummaryPill label="Same direction" value={`${agreement.matchCount} of ${agreement.comparable} comparable features`} />
         <div className="rounded-2xl bg-slate-50 p-4 text-sm leading-6 text-slate-600">
           Low agreement means the two methods tell different stories. Treat the drivers with caution.
         </div>
@@ -239,6 +238,7 @@ function SummaryPill({ label, value }: { label: string; value: string }) {
 }
 
 function DirectionBadge({ direction }: { direction: DirectionLabel }) {
+  if (direction === "Neutral") return <Badge tone="slate">Neutral</Badge>;
   return (
     <Badge tone={direction === "Increases Risk" ? "amber" : "green"}>
       {direction === "Increases Risk" ? <ArrowUp className="mr-1 h-3 w-3" /> : <ArrowDown className="mr-1 h-3 w-3" />}
@@ -250,17 +250,6 @@ function DirectionBadge({ direction }: { direction: DirectionLabel }) {
 function AgreementBadge({ status }: { status: AgreementStatus }) {
   const tone = status === "Match" ? "green" : status === "Conflict" ? "red" : "slate";
   return <Badge tone={tone}>{status}</Badge>;
-}
-
-export function deriveAgreement(xai: XaiExplanation): { level: AgreementLevel; matchCount: number } {
-  const rows = deriveComparisonRows(xai);
-  const comparable = rows.filter((row) => row.shapDirection && row.limeDirection).length;
-  if (!comparable) {
-    return { level: "Unavailable", matchCount: 0 };
-  }
-  const matchCount = rows.filter((row) => row.agreement === "Match").length;
-  const ratio = matchCount / comparable;
-  return { level: ratio >= 0.75 ? "High" : ratio >= 0.4 ? "Moderate" : "Low", matchCount };
 }
 
 function deriveComparisonRows(xai: XaiExplanation) {
@@ -278,7 +267,7 @@ function deriveComparisonRows(xai: XaiExplanation) {
     const limeRow = lime.get(feature);
     const shapDirection = shapRow ? directionLabel(shapRow.value) : null;
     const limeDirection = limeRow ? directionLabel(limeRow.value) : null;
-    const agreement: AgreementStatus = !shapRow || !limeRow ? "Missing" : shapDirection === limeDirection ? "Match" : "Conflict";
+    const agreement = compareDirection(shapRow?.value, limeRow?.value);
     return {
       feature,
       featureLabel: shapRow?.featureLabel ?? limeRow?.featureLabel ?? feature,
@@ -290,9 +279,9 @@ function deriveComparisonRows(xai: XaiExplanation) {
 }
 
 function directionLabel(value: number): DirectionLabel {
-  return value >= 0 ? "Increases Risk" : "Reduces Risk";
+  return value === 0 ? "Neutral" : value > 0 ? "Increases Risk" : "Reduces Risk";
 }
 
 function signed(value: number) {
-  return `${value > 0 ? "+" : ""}${value.toFixed(4)}`;
+  return `${value > 0 ? "+" : ""}${value.toFixed(6)}`;
 }
