@@ -5,7 +5,7 @@ Percentages are rough estimates of remaining work, not measurements.
 
 Last updated: 2026-12-22 · Branch: `dev-wy`
 
-## Overall progress: ~94%
+## Overall progress: ~96%
 
 | Stage | Status | Progress |
 |---|---|---|
@@ -113,11 +113,11 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - [x] Phase 2 edge cases: doctor items get structural/acute checks only (no AI-only checks); `ok` verdicts only for `reviewed`/`reviewed_with_changes`, never twice; `acknowledged_safety_flags` saved as sent; clearance `none` below 180/110 confirmed as `doctor_instruction`. `constraints.doctor` gains `why` + caps (kept out of the AI prompt). 6 new/updated tests; server-api 542 passed; offline eval 0 violations
 - [x] Phase 3 UI coded: `/reviews` queue (tabs, sidebar count, Home card) and `/reviews/:planId` (patient context, edit/add/remove with reason codes, finish review, standing instructions slide-over with unsaved-change guard); patient review status line + "Ask my doctor", "From your doctor" note, doctor lines in "Why these limits?", locked cards, no-exercise note by reason. Type check, lint, build pass
 - [x] Phase 3 browser check, done 2026-12-22 in memory instead of on the live DB (7i); standing instructions checked through the API because their panel is hidden (`SHOW_STANDING_INSTRUCTIONS`). Original item (doctor + patient test accounts, live DB): request review → queue → edit/add/remove → finish → patient sees status, note, locked card; standing instructions → regenerate; 409 with no doctor
-- [ ] Phase 4 (budget RM 5, target ≈ RM 1.20, `gpt-4.1-mini` only): measure, then improve generation
+- [x] Phase 4 (budget RM 5): measured and improved generation; optional follow-ups are items 8 and 9 below
   - [x] A1 usefulness checks, score only (`action_plan_usefulness.py`: personal value, local food, vague, word limits, goal/step match; driver/barrier/pillar coverage, AI share); prompt length rules built from the same limits (prompt hash unchanged)
   - [x] A2 27 eval cases (17 existing + 10 new) with must/must-not rules (`scripts/eval_rules.py`); flags `--cases`, `--cache-dir`, `--replay-only`, `--max-cost-rm`, `--generator`, `--model`; database blocked in the script
   - [x] A3 one path for AI calls with a disk cache (also caches guideline retrieval; off in production) and token counts per plan (`metadata.ai_usage`, counts only); prices checked 2026-12-13
-  - [ ] A4 baseline run with the real AI (user runs it)
+  - [x] ~~A4 baseline run with the real AI~~: replaced by the 7f-7g evaluation on `gpt-6-luna`
   - [x] Template gaps found offline: activity examples dropped from non-exercise templates when exercise is off (smoking "short walk"), and the exercise-off check now also reads examples; BP home check and light-only weight/activity items quote the patient's value
   - [x] Word limits loosened in the rules file (title 10, next step 18, barrier plan 35, examples 18) for the usefulness check and the slots prompt; the legacy prompt keeps its original limits so its requests stay unchanged
   - [x] B3 behaviour-change techniques per barrier (BCT Taxonomy v1 codes, hints, best pillars) in the rules file and `BarrierTactic`; kept out of the legacy prompt
@@ -128,7 +128,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
   - [x] C4 wiring: `ACTION_PLAN_GENERATOR=legacy|slots` (default legacy); slots = plan → write → check (rewrites and replacements keep goal, barriers, merged drivers) → normalise → save; swap on slots plans keeps the structure; metadata `generator`, `slots` (structure only), `ai_usage`; barriers placed most-constrained first
   - [x] C5 "Also helps with" line on the patient card and the clinician review card
   - [x] C6 tests: fake-client slots tests; action plan, care directive, clinician review and fallback tests run for both generators (6 legacy-AI stub tests legacy only); eval `--generator slots`
-  - [ ] Follow the approved evaluation checkpoints and rollout criteria below for any live run.
+  - [x] Evaluation checkpoints and rollout criteria followed (7a-7j)
   - [x] Commit 2 (numerical contract, `481b293`): checker in `action_plan_grounding.py` on generation, rewrites, swaps and the final plan; heading failure → template plan; final-check failure → failing items get their template, plan finalised again, second failure stops. server-api 951 passed with the flag off and with `ACTION_PLAN_V2_TESTS=true`; offline eval flag on 20/20 dev, 11/11 held-out, 0 number violations (templates only)
   - [x] Commit 3a (allocation, design §4.2/§4.6, flag on only): duties reserved before variety, approved checklist packing (visit: activity question, BP log, quit support, alcohol-free days; BP habit: quit support under start small), drivers merged with a fixed phrase + tag (≤2), locks never refused or used as hosts; systolic ≥210 or diastolic ≥120 → one fixed urgent card (no writer, reminders or reassessment); unbuildable → 409 with the fixed message, nothing saved; swaps keep carried phrases and tags; blocked foods filtered before the 4-example limit; allocation audit in metadata. server-api 976 passed in both flag modes. Offline eval flag on, before → after: dev drivers 51/58 → 58/58, over-length 33/116 → 26/116; held-out 24/33 → 33/33, 12/63 → 11/63; all case rules, 0 limit/number/goal violations (templates only)
   - [x] Commit 3b (design §4.3, §5, §7.2, flag on only): evidence mapping `config/action_plan_evidence.yaml` (21 citations → chunk id + SHA-256 digest + status + approved cards; 18 accepted) applied by `action_plan_evidence.py`, claim ids in plan metadata; short barrier tactics/tips with barriers before generic tips (safety tips kept); food swaps filtered for blocked foods, diet words and length before the limit; alcohol reason states the patient's answer, weight reason drops the per-kg promise; sitting interval no longer capped. Template grid (`tests/template_grid.py`, 11 patients × 54 preference sets × 4 directives) + independent number inventory `tests/template_quantities.yaml`. server-api 992 passed in both flag modes. Offline eval flag on: over-length dev 26/116 → 0/116, held-out 11/63 → 0/63; coverage, case rules and 0 violations unchanged; other usefulness checks unchanged (templates only)
@@ -231,17 +231,23 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - Test clinician and patient have no data yet, so patient/assessment detail pages were not exercised.
 
 ## Next actions
-0. Stage 3b phase 6: user review in the browser; find the 2 console 404s in the QA run (probably profile/doctor lookups). Typed follow-ups still build on the card's original levers (only "Ask AI how to reach this" sends the tuned ones).
-1. Preserve the Commit 1 baseline for a separate paid run before comparing with Commit 7. Recheck model availability, prices and exchange rate first. The synthetic judge is pinned to `gpt-4.1-mini-2025-04-14` with a 0–2 rubric. Keep the local budget ledger in `server-api/scripts/output/checkpoint-spend.sqlite` across runs. Each checkpoint allows up to RM 2.50 in estimated charges.
-   Next in the stack: the Commit 7 paid run, only after approval. Done: move to `gpt-6-luna`, live check, local `.env` switched, scorer corrected and frozen. Development and held-out runs done. Rollout decided (7j). `gpt-4.1-mini` and embedding prices confirmed unchanged 2026-12-22; RM rate about 4.18-4.19 (code uses 4.17). Run dev for both generators (`--checkpoint 7 --generator legacy|slots --cache-dir eval_cache`), fix prompts only against dev, then held-out once (Luna has no dated version: state the run dates); compare with `scripts.compare_action_plan_evals`. Run tests in both modes (`pytest tests` and `ACTION_PLAN_V2_TESTS=true pytest tests`). Keep the clinician workflow browser check separate.
-2. Stage 4 (optional): cancel inside 24 h (`CANCEL_TOO_LATE`) check.
-3. Browser-check the Login Enter-key fix.
-4. Click through the UI: chatbot, and generate an action plan for the test patient (needs an assessment first; also checks the token auth change).
-5. Stage 2: gate the Reminders page demo email behind a demo setting.
-6. Telegram reminders ("Connect Telegram" link, webhook Edge Function, `telegram` channel), if wanted.
-7. Stage 3 close-out: verify the CPG figures; write the report section.
-8. Stage 3/3b report section (patient vs clinician card boundary, chat what-if, FR-06 evidence in `docs/chatbot-what-if.md`); update the viva prep doc, which still describes the simulator page.
-9. UI polish: patient Action Plan page simplified 2026-12-12 to a calm, minimal look: quiet status row (draft/review text, Safety-checked, ghost Edit preferences / New plan); one primary review button level with the title; "Tailored to" as inline text; doctor notes docked as an inset footer of the header card ("Review note from Dr. …", "Ongoing advice from your doctor"; hidden when there is no note); goal as one muted line (days · N of M done this week · Helps with); Swap/Remove in a ⋯ menu with confirmation; "Sources (N)" toggle; "Remind me to recheck"; lighter top bar. Checked with screenshots (1280px, 390px, clinician review screen) using fictional preview data; not yet seen with real data. Other pages not polished yet.
+
+**Handover, 2026-12-22.** The action-plan generator is finished and evaluated. The local app runs slots + `ACTION_PLAN_V2_ENABLED` on `gpt-6-luna`. Waiting on the owner: the report/viva date, which decides between 1 and 2. Recommended if the date is close: 1, and use 2 as "limitations and future work".
+
+1. **Report and viva.**
+   - Evaluation section from `docs/evaluation/luna-held-out/README.md`. Say "reserved from AI prompt tuning", not "unseen"; report the missed 5% repair target (9.8%); state the run date (Luna has no dated version).
+   - Score-card section (patient 8-rule vs clinician 6-rule card), chat what-if and FR-06 evidence (`docs/chatbot-what-if.md`).
+   - The viva prep document still describes the removed simulator page.
+   - Verify the CPG figures marked `VERIFY` (stage 3).
+2. **Advice-quality round (items 8 and 9 in stage 5), only if approved.** First tag the evaluated version: commit `084b596` (frozen generator). Then the changes, tested for free; then about 10 new synthetic cases run once, slots only, about RM 0.10. Never re-run the 11 held-out cases as evidence.
+3. **Before a demo:** re-enable the reminder email schedule (stage 2); any other machine needs the same `.env` lines (`gpt-6-luna` twice before 2027-01-14, `ACTION_PLAN_GENERATOR=slots`, `ACTION_PLAN_V2_ENABLED=true`).
+4. **Small fixes:** gate the Reminders page demo email behind a setting; browser-check the Login Enter-key fix; optional `CANCEL_TOO_LATE` check.
+5. Optional: Telegram reminders; missing guideline PDFs (stage 6).
+
+**How to run things** (from `server-api/`)
+- Paid evaluation runs need the owner's approval each time, with a limit. Ledger: `scripts/output/checkpoint-spend.sqlite` (RM 1.11 of 2.50 used); answers are cached in `scripts/output/eval_cache` and replay for free (`--replay-only`). Both folders are local only: do not delete them.
+- Tests in both modes: `pytest tests` and `ACTION_PLAN_V2_TESTS=true pytest tests`. Tests do not read the model from `.env`.
+- Browser QA with a fake AI and no database: `docs/qa/qa_server.py` (port 8010) + server-ml (8001) + vite (5173), then `node docs/qa/plan_review_qa.cjs` (29 checks).
 
 ## Session log
 - 2026-12-12: Recovered context, committed pending chatbot/UI work, merged `main` on `merge-main`, verified with tests and a smoke run. Created this plan. Browser check of all pages: no crashes; found the issues listed above; Supabase project domain no longer resolves.
