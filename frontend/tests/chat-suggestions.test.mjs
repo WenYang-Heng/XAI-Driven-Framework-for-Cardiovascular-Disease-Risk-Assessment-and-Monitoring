@@ -8,7 +8,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true },
 });
 after(() => vite.close());
-const { pageKey, pageQuestions } = await vite.ssrLoadModule('/src/pages/patient/chatbot/guidedQuestions.ts');
+const { LEARN_TOPICS, hasResult, pageKey, pageQuestions, resultStarters } = await vite.ssrLoadModule('/src/pages/patient/chatbot/guidedQuestions.ts');
 
 const patient = {
   assessment_status: 'current', risk_score: 36.2, risk_category: 'High Risk', assigned_doctor: 'Dr Lim',
@@ -43,4 +43,19 @@ test('no result: nothing refers to a score or a plan the patient does not have',
 
 test('what was asked already is left out', () => {
   assert.ok(!pageQuestions(pages.result, ['what does my risk score mean?']).some((text) => /score mean/.test(text)));
+});
+
+test('the start list about results only refers to a result that is there', () => {
+  const saved = { page: 'reminders', latest_assessment_id: 'a1' }; // this page does not know the status
+  assert.equal(hasResult(saved), true);
+  assert.ok(resultStarters(saved).includes('Why is my risk at this level?'));
+  for (const context of [{ page: 'reminders', latest_assessment_id: null }, { ...saved, assessment_status: 'none' }, { ...saved, assessment_status: 'unavailable' }]) {
+    assert.equal(hasResult(context), false);
+    assert.ok(resultStarters(context).every((question) => !/\bmy\b/.test(question)));
+  }
+});
+
+test('the topics to learn about are different questions, and none is about the patient', () => {
+  assert.equal(new Set(LEARN_TOPICS.map((topic) => topic.question)).size, LEARN_TOPICS.length);
+  assert.ok(LEARN_TOPICS.every((topic) => !/\bmy (?!heart|arteries)/.test(topic.question)));
 });

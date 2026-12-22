@@ -26,6 +26,29 @@ export function pageQuestions(context: ChatbotPageContext, asked: string[] = [])
     .slice(0, MAX_QUESTIONS);
 }
 
+/** Topics of the "Learn about CVD" list: what is shown, and what is asked. All general, so no saved value is involved. */
+export const LEARN_TOPICS = [
+  { label: "What heart disease is", question: "What is cardiovascular disease?" },
+  { label: "Heart attack: what causes it", question: "What causes a heart attack?" },
+  { label: "Stroke: the warning signs", question: "What are the warning signs of a stroke?" },
+  { label: "Cholesterol and your arteries", question: "What does high cholesterol do to my arteries?" },
+  { label: "High blood pressure", question: "Why is high blood pressure dangerous?" },
+  { label: "Smoking and the heart", question: "How does smoking damage my heart?" },
+  { label: "Prevention: keeping arteries healthy", question: "How can I keep my arteries healthy?" },
+];
+
+/** A saved check-in to talk about. Every page knows its id; not every page knows its status. */
+export function hasResult(context: ChatbotPageContext) {
+  return Boolean(context.latest_assessment_id) && context.assessment_status !== "none" && context.assessment_status !== "unavailable";
+}
+
+/** The "Understand my results" list. Without a result nothing in it refers to one. */
+export function resultStarters(context: ChatbotPageContext) {
+  return hasResult(context)
+    ? ["What is my latest risk?", "Why is my risk at this level?", "What does my risk score mean?", "Has my risk changed since last time?"]
+    : ["How do I take the risk assessment?", "What does the risk assessment ask?", "What is a CVD risk score?"];
+}
+
 function questionsFor(context: ChatbotPageContext, noResult: boolean): string[] {
   const doctor = typeof context.assigned_doctor === "string" && context.assigned_doctor.trim() ? context.assigned_doctor.trim() : null;
   switch (pageKey(context)) {

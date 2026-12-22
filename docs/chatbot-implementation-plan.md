@@ -517,6 +517,14 @@ The review of 14a found that "Your LDL is normal" was visible while it streamed,
 - **Subject:** while a general question is discussed, a proposal, a what-if included, has to name the present subject or one that belongs with it (`_RELATED` in `chatbot_suggestions.py`), be about heart disease in general, or point back ("Can young people get it too?"). In a talk about the result or the plan any factor is fine.
 - Prepared questions fill the places of dropped ones, as before. The six questions the real AI wrote in the live check all still pass.
 
+### Commit 14c — Three ways into an empty chat
+
+- **Learn about CVD** opens seven topics, **Understand my results** four questions about the saved result (or three about taking the assessment when there is none), **Try a what-if** the editor. Frontend only (`StartCards.tsx`, lists in `guidedQuestions.ts`).
+- Opening a list asks nothing; a request is sent only when a question is chosen. Typing works at any point, and typed text is kept.
+- Shown only before the first message, and not when a page opened the chat with its own what-ifs. The page's own questions and the permanent what-if button stay.
+- The greeting and the hint in the text box are shorter, so everything fits on a small phone (375 x 667).
+- Checks: `docs/qa/start_qa.cjs` (16, both widths); a server test sends every listed question and checks that topics are answered without saved values.
+
 ### Optional — Approved paid evaluation and reporting
 
 **Approval gate** — Stop until the owner explicitly approves the model, estimated cost and RM limit. Use synthetic information only. Count generation, embeddings, retries and failed requests against the budget.
