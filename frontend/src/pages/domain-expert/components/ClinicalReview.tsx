@@ -11,7 +11,7 @@ import type {
 } from '../types';
 import { clinicalActionLabels, featureMeta, modelLabels } from '../constants';
 import { ApiError, clinicianApi } from '../api';
-import { formatDate, formatFeatureValue, percent, riskLabel, sortedByMagnitude } from '../utils';
+import { formatDate, formatFeatureValue, percent, riskLabel, riskPercent, sortedByMagnitude, withLabUnits } from '../utils';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardHeader } from '../../../components/ui/Card';
@@ -45,6 +45,7 @@ export function ClinicalReview({
       : "Historical prediction · outcome unverified";
     return (
       <div className="space-y-6">
+        <NotADiagnosis />
         <Card className="p-6">
           <CardHeader title={label} subtitle={assessment.model_version ?? "Model version unavailable"} />
           <p>{assessment.patient?.display_name ?? assessment.patient?.patient_reference_id} · {formatDate(assessment.assessed_at)}</p>
@@ -91,6 +92,7 @@ export function ClinicalReview({
         </p>
       </div>
 
+      <NotADiagnosis />
       <SafetyAlerts safety={assessment.safety} />
 
       {scoreApplies ? (
@@ -99,7 +101,7 @@ export function ClinicalReview({
           <Card className="p-6">
             <GuidelineCategory level={shown.level} />
             <p className="mt-5 rounded-2xl bg-slate-50 p-4 text-sm leading-6 text-slate-600">
-              The model alone estimates a 10-year CVD risk of {percent(assessment.risk_score, 2)}. Do not use this figure to
+              The model alone estimates a 10-year CVD risk of {riskPercent(assessment.risk_score)}. Do not use this figure to
               rule out high risk for this patient.
             </p>
           </Card>
@@ -107,7 +109,7 @@ export function ClinicalReview({
           <Card className="p-6">
             <RiskGauge riskScore={assessment.risk_score} riskLevel={assessment.risk_level} />
             <p className="mt-5 text-center text-sm leading-6 text-slate-600">
-              Estimated 10-year CVD risk {percent(assessment.risk_score, 2)} (model prediction)
+              Estimated 10-year CVD risk {riskPercent(assessment.risk_score)} (model prediction)
             </p>
             <div className="mt-5"><RiskBandLegend /></div>
             {agreement?.available ? <ModelCheck agreement={agreement} /> : null}
@@ -153,7 +155,7 @@ export function ClinicalReview({
           )}
           {assessment.explanation?.length ? (
             <ul className="mt-5 space-y-2 rounded-2xl bg-slate-50 p-4 text-sm leading-6 text-slate-700">
-              {assessment.explanation.map((line) => <li key={line}>• {line}</li>)}
+              {assessment.explanation.map((line) => <li key={line}>• {withLabUnits(line)}</li>)}
             </ul>
           ) : null}
           {xaiAgreement && xaiAgreement.level === "Low" ? (
@@ -206,6 +208,11 @@ export function ClinicalReview({
   );
 }
 
+/** On screen only: the printed report states this in its heading. */
+function NotADiagnosis() {
+  return <p className="text-sm text-slate-600 print:hidden">This result supports clinical judgement. It is not a diagnosis.</p>;
+}
+
 /** Takes the place of the gauge when a guideline rule, not the model, sets the category. */
 function GuidelineCategory({ level }: { level: RiskLevel }) {
   return (
@@ -241,7 +248,7 @@ function ModelCheck({ agreement }: { agreement: ModelAgreement }) {
               <td className="py-2">
                 <Badge tone={score.risk_level === "high" ? "red" : "green"}>{score.risk_level === "high" ? "Yes" : "No"}</Badge>
               </td>
-              <td className="py-2 text-right tabular-nums text-slate-700">{percent(score.risk_score, 2)}</td>
+              <td className="py-2 text-right tabular-nums text-slate-700">{riskPercent(score.risk_score)}</td>
             </tr>
           ))}
         </tbody>
