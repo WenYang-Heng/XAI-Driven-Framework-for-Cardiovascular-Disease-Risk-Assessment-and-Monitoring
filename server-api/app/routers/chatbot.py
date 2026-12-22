@@ -5,14 +5,14 @@ from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.models import ChatbotMessageRequest, ChatbotMessageResponse
-from app.services import auth, chatbot_emergency, chatbot_service
+from app.services import auth, chatbot_service
 from app.services.chatbot_what_if import InvalidLevers
 
 
 router = APIRouter(prefix="/api/chatbot", tags=["chatbot"])
 
-# Only read here. The session is checked in the handlers, after the emergency check: an expired session or a slow sign-in
-# service must never hold back "call 999".
+# Only read here. The session is checked in the handlers, after the safety check (emergency symptoms, a very high
+# blood pressure): an expired session or a slow sign-in service must never hold back "call 999".
 Credentials = Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))]
 
 INVALID_LEVERS = {"code": "INVALID_WHAT_IF", "message": "That what-if can't be tried. Please ask again."}
@@ -22,8 +22,8 @@ INVALID_LEVERS = {"code": "INVALID_WHAT_IF", "message": "That what-if can't be t
 async def send_chatbot_message(request: ChatbotMessageRequest, credentials: Credentials) -> dict:
     if not request.message.strip():
         raise HTTPException(status_code=422, detail="Message cannot be empty.")
-    if chatbot_emergency.assess(request.message) == "emergency":
-        return chatbot_service.emergency_payload(request.message)
+    if payload := chatbot_service.safety_payload(request.message):
+        return payload
     actor = await auth.optional_actor(credentials)
 
     try:
@@ -50,8 +50,7 @@ async def stream_chatbot_message(request: ChatbotMessageRequest, credentials: Cr
     before the response starts; the stream itself only carries the single AI call."""
     if not request.message.strip():
         raise HTTPException(status_code=422, detail="Message cannot be empty.")
-    if chatbot_emergency.assess(request.message) == "emergency":
-        payload = chatbot_service.emergency_payload(request.message)
+    if payload := chatbot_service.safety_payload(request.message):
         return StreamingResponse(iter([chatbot_service._sse("done", payload)]), media_type="text/event-stream")
     actor = await auth.optional_actor(credentials)
 

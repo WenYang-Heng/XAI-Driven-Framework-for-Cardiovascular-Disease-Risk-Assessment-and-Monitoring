@@ -66,7 +66,6 @@ export function WhatIfTurnCard({ turn, isLatest, busy, pendingChip, onChip, onRe
     );
   }
 
-  if (turn.notes.includes("high_reading")) return null; // the reply says what to do; there is nothing to try out
   if (turn.status === "clarify") {
     return (
       <article aria-label="Pick an option" className="grid min-w-0 gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">

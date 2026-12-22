@@ -23,6 +23,7 @@ from app.services import (
     chatbot_fallback_service,
     chatbot_lookups,
     chatbot_rag_service,
+    chatbot_readings,
     chatbot_what_if,
     chatbot_what_if_meaning,
     chatbot_what_if_view,
@@ -127,16 +128,29 @@ class Baseline:
     problem: str | None = None  # none | older_score | unusable_record | storage_unavailable
 
 
-def emergency_payload(message: str) -> dict[str, Any]:
-    """The whole reply to a possible emergency, the same for both endpoints. Needs no other service."""
-    _log("emergency_escalated")
+def safety_payload(message: str) -> dict[str, Any] | None:
+    """The whole reply when safety comes before anything else in the message, the same for both endpoints, or None. In order:
+    possible emergency symptoms, then a very high blood pressure reported now. Needs no sign-in, record or AI."""
+    if chatbot_emergency.assess(message) == "emergency":
+        _log("emergency_escalated")
+        return _fixed_payload(chatbot_emergency.reply(message), urgent=True)
+    if reading := chatbot_readings.reply(message):
+        text, urgent = reading
+        _log(f"high_reading urgent={int(urgent)}")
+        if chatbot_emergency.assess(message) == "past":
+            text += f"\n\n{chatbot_emergency.past_note(message)}"
+        return _fixed_payload(text, urgent)
+    return None
+
+
+def _fixed_payload(text: str, urgent: bool) -> dict[str, Any]:
     return {
-        "reply": chatbot_emergency.reply(message),
+        "reply": text,
         "suggested_questions": [],
         "sources": [],
         "what_if": None,
         "what_if_turn": None,
-        "urgent": True,
+        "urgent": urgent,
         "show_actions": False,
     }
 
@@ -307,9 +321,6 @@ async def prepare_turn(
 
 def _offer(parsed: ParsedWhatIf) -> ChatbotWhatIfTurn:
     """The patient stated a change without asking about it: say how it was read and ask, instead of guessing or passing it by."""
-    reading = parsed.levers.get("blood_pressure", {})
-    if warning := chatbot_lookups.stated_reading_text(reading.get("systolic"), reading.get("diastolic")):
-        return ChatbotWhatIfTurn(status="clarify", notes=["high_reading"], explanations=[warning])
     words, question = chatbot_what_if.as_question(parsed.levers)
     left_out = chatbot_what_if_meaning.left_out_text([item.lever for item in parsed.clarify])
     return ChatbotWhatIfTurn(
@@ -336,7 +347,8 @@ def _read_what_if(message: str, levers: dict[str, Any] | None, from_chip: bool) 
                 return parsed, others
     parsed = chatbot_what_if.parse(message, previous_levers=levers, from_chip=from_chip)
     if parsed is None and not chatbot_what_if_meaning.changes_medicine(normalise(message)) and chatbot_lookups.find(message) is None:
-        parsed = chatbot_what_if.stated_change(message)
+        # A very high reading that is current was answered before this; one from the past is nothing to try out.
+        parsed = None if chatbot_readings.mentions_high_reading(message) else chatbot_what_if.stated_change(message)
     return parsed, []
 
 
@@ -382,6 +394,9 @@ async def _prepare_question(turn: PreparedTurn, recent: list[ChatbotHistoryMessa
 
     if chatbot_what_if_meaning.changes_medicine(normalise(question)):
         turn.prepared = chatbot_what_if_meaning.CHANGES_MEDICINE_TEXT
+        return
+    if subject is not None and subject.kind == "high_reading" and (found.refers_back or _YES.search(normalise(question))):
+        turn.prepared = chatbot_readings.reply(subject.message)[0]  # "why?", "what now?": the same advice still comes first
         return
     if actor is not None and subject is not None and subject.kind == "unanswered" and _YES.search(normalise(question)):
         stated = chatbot_what_if.stated_change(subject.message)
@@ -575,6 +590,7 @@ class Subject:
     """The earlier question a follow-up is about."""
 
     kind: str  # question | lookup (answered from the patient's records) | scenario (a what-if with a card) | unanswered (without one)
+    # | high_reading (a very high blood pressure the patient reported)
     index: int
     message: str
 
@@ -590,6 +606,8 @@ def _find_subject(recent: list[ChatbotHistoryMessage], actor: Actor | None) -> S
             return Subject("scenario", index, item.content)
         if reply is None or not reply.content or reply.content == OUT_OF_SCOPE_RESPONSE:
             return None
+        if chatbot_readings.current_high_reading(item.content):
+            return Subject("high_reading", index, item.content)
         parsed = (chatbot_what_if.parse(item.content) or chatbot_what_if.stated_change(item.content)) if actor else None
         if parsed is not None and not (parsed.unscored and not parsed.levers and not parsed.clarify):
             return Subject("unanswered", index, item.content)
