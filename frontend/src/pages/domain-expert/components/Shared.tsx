@@ -1,8 +1,9 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { AlertCircle, ClipboardList, Loader2 } from 'lucide-react';
-import type { AssessmentDetail, DataSource, ModelPerformance, RiskLevel } from '../types';
+import { AlertCircle, AlertTriangle, ClipboardList, Loader2 } from 'lucide-react';
+import type { AssessmentDetail, ClinicalSafety, DataSource, ModelPerformance, RiskLevel } from '../types';
 import { riskBands, sourceLabels } from '../constants';
 import { ageLabel, percent, riskLabel, riskTone } from '../utils';
+import { riskDisplay } from '../safety';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardHeader } from '../../../components/ui/Card';
@@ -185,19 +186,44 @@ export function RiskBandLegend() {
   );
 }
 
-export function RiskPill({ level, score, outcome }: {
+/** Guideline findings that take precedence over the model, shown above the result. */
+export function SafetyAlerts({ safety }: { safety?: ClinicalSafety | null }) {
+  if (!safety?.alerts.length) {
+    return null;
+  }
+  return (
+    <div role="alert" className="space-y-3">
+      {safety.alerts.map((alert) => (
+        <div
+          key={alert.code}
+          className={`flex gap-3 rounded-2xl border px-5 py-4 text-sm leading-6 ${
+            alert.severity === "urgent" ? "border-red-300 bg-red-50 text-red-900" : "border-amber-300 bg-amber-50 text-amber-900"
+          }`}
+        >
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+          <div>
+            <p className="font-bold">{alert.title}</p>
+            <p>{alert.message}</p>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function RiskPill({ level, score, safety, outcome }: {
   level?: RiskLevel | null;
   score?: number | null;
+  safety?: ClinicalSafety | null;
   outcome?: AssessmentDetail["outcome"];
 }) {
   if (!level) {
     return <Badge tone="slate">No assessment</Badge>;
   }
-  const detail = score !== null && score !== undefined ? percent(score, 2) : null;
+  const shown = riskDisplay(level, score, safety);
   return (
-    <Badge tone={riskTone(level)} className="whitespace-nowrap">
-      {riskLabel(level)}
-      {detail ? ` · ${detail}` : ""}
+    <Badge tone={riskTone(shown.level)} className="whitespace-nowrap">
+      {shown.text}
       {outcome === "cleveland_disease" ? " · Cleveland" : outcome === "unknown" ? " · Outcome unverified" : ""}
     </Badge>
   );

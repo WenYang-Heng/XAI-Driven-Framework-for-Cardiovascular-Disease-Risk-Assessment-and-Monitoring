@@ -164,7 +164,7 @@ function ChoosePatient({ clinicianId, onPick, onQuick }: { clinicianId: string; 
                   {patient.latest_assessed_at ? ` · last assessed ${formatDate(patient.latest_assessed_at)}` : " · not assessed yet"}
                 </span>
               </span>
-              {patient.latest_risk_level ? <RiskPill level={patient.latest_risk_level} score={patient.latest_risk_score} /> : null}
+              {patient.latest_risk_level ? <RiskPill level={patient.latest_risk_level} score={patient.latest_risk_score} safety={patient.latest_safety} /> : null}
             </button>
           ))}
         </div>
