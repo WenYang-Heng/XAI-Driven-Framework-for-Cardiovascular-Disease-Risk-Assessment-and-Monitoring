@@ -487,6 +487,15 @@ The first real answer to "What does high cholesterol do to my arteries?" brought
 
 Not measured: real replies. Everything ran with a fake AI, so depth, tone and the combined search still need a look with the real one.
 
+### Commit 14a.1 — No LDL claim on screen
+
+The review of 14a found that "Your LDL is normal" was visible while it streamed, and that "Your LDL is high and can damage arteries" passed, because one "can" or "not" anywhere excused the sentence.
+
+- **Before it is shown:** a sentence that may turn into a statement about the patient's LDL, HDL or triglycerides waits until it is whole and checked, as sentences with figures already do. Everything else still streams.
+- **What counts as a claim:** whose it is, which part, and how it is ("your LDL is high"). Only words before it in its own clause can excuse it ("if", "whether", "does not mean").
+- A refused reply is replaced as a whole by the prepared text, which is general: keeping the rest could leave "so there is nothing to worry about" behind. No second request.
+- Tested with 38 claims and 27 allowed sentences, in pieces of different sizes, on both endpoints. It is still a fixed rule: an unusual wording can get past it, so the instruction to the AI stays the first line of defence and the clinician sample should look for this.
+
 ### Optional — Approved paid evaluation and reporting
 
 **Approval gate** — Stop until the owner explicitly approves the model, estimated cost and RM limit. Use synthetic information only. Count generation, embeddings, retries and failed requests against the budget.

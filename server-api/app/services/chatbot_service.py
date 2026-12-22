@@ -271,16 +271,21 @@ def stream_chatbot_events(turn: PreparedTurn) -> Iterator[str]:
         tail: list[str] = []
         for delta in chatbot_suggestions.hold_back(chatbot_ai_service.stream_ai_reply(**_ai_arguments(turn)), tail):
             waiting += delta
-            # Show text as it arrives, except a sentence that holds a figure: that one waits until it can be checked.
+            # Show text as it arrives, except a sentence with a figure or one that may state their LDL: those wait until they
+            # can be checked. What is refused here was never on screen.
             *finished, sentence = SENTENCE_END.split(sentence + delta)
             if any(_wrong_number(turn, part, known) for part in finished):
                 raise UnsupportedFigure
-            if not may_be_a_figure(sentence) and not (turn.record_text and re.search(r"\d", sentence)):
+            if finished and chatbot_teaching.invents_ldl((shown + waiting)[: len(shown + waiting) - len(sentence)]):
+                raise UnsupportedClaim
+            if not may_be_a_figure(sentence) and not chatbot_teaching.may_become_a_claim(sentence, shown) and not (turn.record_text and re.search(r"\d", sentence)):
                 shown += waiting
                 yield _sse("delta", {"text": waiting})
                 waiting = ""
         if _wrong_number(turn, sentence, known):
             raise UnsupportedFigure
+        if chatbot_teaching.invents_ldl(shown + waiting):
+            raise UnsupportedClaim
         if waiting:
             shown += waiting
             yield _sse("delta", {"text": waiting})
@@ -296,6 +301,10 @@ def stream_chatbot_events(turn: PreparedTurn) -> Iterator[str]:
 
 class UnsupportedFigure(Exception):
     """The AI gave the patient a risk figure that is not in anything it was shown."""
+
+
+class UnsupportedClaim(Exception):
+    """The AI said how the patient's LDL, HDL or triglycerides are; the app has total cholesterol only."""
 
 
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
