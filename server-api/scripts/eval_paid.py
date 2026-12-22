@@ -102,7 +102,7 @@ class Budget:
 
         # The generator, retrieval service and judge all import OpenAI at call time.
         def client(**options):
-            real = OpenAI(**options, max_retries=0)
+            real = OpenAI(**{**options, "max_retries": 0})
             return SimpleNamespace(
                 responses=SimpleNamespace(create=lambda **kw: self.send(real.responses.create, **kw)),
                 embeddings=SimpleNamespace(create=lambda **kw: self.send(real.embeddings.create, **kw)),

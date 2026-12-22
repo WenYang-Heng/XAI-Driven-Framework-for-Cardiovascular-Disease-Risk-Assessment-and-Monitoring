@@ -1,0 +1,179 @@
+"""Vary only the first steps on an eligible "New plan" (ACTION_PLAN_V2_ENABLED). Design:
+docs/action-plan-generator-architecture.md §4.5 (Commit 6).
+
+The goals are already frozen (action_plan_reuse). This sends the machine-written goals and the few limits a first
+step must respect in at most one AI request, checks every suggestion on its own, and keeps the saved step whenever a
+suggestion is missing, unsafe, unrelated, repeated or the AI is unavailable. Nothing else on a card can change.
+Never sent: ids, health values, the doctor's items or words, foods the doctor ruled out (checked here instead).
+"""
+
+import re
+import sys
+from collections import Counter
+from collections.abc import Callable
+from typing import Any
+
+from app.services import action_plan_ai_service, action_plan_duplicates, action_plan_quality
+from app.services.action_plan_allocation import PACKING
+from app.services.action_plan_goals import WEEK_ORDER
+from app.services.action_plan_grounding import _WORDS, Allowlist, number_errors
+from app.services.action_plan_usefulness import activity_groups, ai_writable, check_goal_mismatch, check_vague
+
+_WITHIN = re.compile(r"\bwithin\b", re.IGNORECASE)
+_EVERY_DAY = re.compile(r"\b(daily|(?:every|each) (?:single )?(?:day|morning|afternoon|evening|night)|nightly)\b", re.IGNORECASE)
+# "five 10-minute walks", "4 easy 5-minute walks": the count before a sized activity (the number check reads only the size).
+_COUNT = re.compile(r"\b(\d+|" + "|".join(_WORDS) + r")(?: [a-z]+)? \d+[- ]min", re.IGNORECASE)
+_DAY = re.compile(r"\b(" + "|".join(WEEK_ORDER) + r")s?\b", re.IGNORECASE)
+# A step may name something the plan wants less of only while cutting it down, swapping it or avoiding it.
+_LIMITED = re.compile(
+    r"\b(cigarettes?|smok\w+|rokok|vap\w+|alcohol\w*|beers?|wine|liquor|sweet\w*|sugar\w*|teh tarik|sirap|soft drinks?|"
+    r"kuih|fried|salt|salty|santan|kicap)\b", re.IGNORECASE)
+_LIMITING = re.compile(
+    r"\b(less|fewer|lower|reduc\w+|cut|smaller|skip|without|instead|swap\w*|replac\w+|switch|avoid|no|not|unsweetened|"
+    r"kurang|kosong|delay|wait|quit|stop|put off|leave out|free|rather than|on the side|taste)\b", re.IGNORECASE)
+_DUTY_PHRASES = frozenset(combination.phrase for combination in PACKING)
+
+
+def skip_reason(item: dict[str, Any]) -> str | None:
+    """Why this action's first step is never varied, or None when it is eligible."""
+    if item.get("locked") or item.get("source") == "doctor":
+        return "doctor"
+    if item.get("template_id") or not ai_writable(item):
+        return "safety"  # urgent blood pressure, activity safety, fixed templates
+    if item.get("factor_key") == "high_risk":
+        return "check_up"
+    if any(_WITHIN.search(str(item.get(field) or "")) for field in ("timeframe", "next_step", "target")):
+        return "time_critical"
+    if _DUTY_PHRASES & set(item.get("specific_examples") or []):
+        return "fixed_checklist"
+    return None
+
+
+def _tokens(text: str) -> set[str]:
+    return {token for token in action_plan_duplicates._tokens(text) if token not in action_plan_duplicates.STOPWORDS}
+
+
+def _step_issues(
+    item: dict[str, Any],
+    step: str,
+    allowed: Allowlist,
+    others: list[dict[str, Any]],
+    review: Callable[[dict[str, Any], list[dict[str, Any]]], list[action_plan_quality.Issue]],
+) -> str | None:
+    """The first reason `step` can't replace this action's saved step, or None. `others`: every other action, both as
+    saved and with the steps already accepted."""
+    candidate = {**item, "next_step": step}
+    # Only problems the new step introduces: the rest of the card was validated before reuse.
+    known = {(issue.code, issue.detail) for issue in review(item, others)}
+    for issue in review(candidate, others):
+        if (issue.code, issue.detail) not in known:
+            return issue.code
+    if number_errors(step, allowed):
+        return "goal_amount_mismatch"
+    counts = {int(_WORDS.get(count.lower(), count)) for count in _COUNT.findall(step)}
+    if not counts <= {1, int(item["sessions_per_week"])}:
+        return "goal_amount_mismatch"
+    if int(item["sessions_per_week"]) < 7 and _EVERY_DAY.search(step):
+        return "goal_frequency_mismatch"
+    days = {day.lower() for day in _DAY.findall(step)}
+    if item["suggested_days"] and not days <= set(item["suggested_days"]):
+        return "goal_days_mismatch"
+    if check_goal_mismatch(candidate)[0] == "fail":
+        return "goal_activity_mismatch"
+    if check_vague({"next_step": step})[0] == "fail":
+        return "vague"
+    old, new = (action_plan_duplicates.signature({"next_step": text}) for text in (item["next_step"], step))
+    goal = action_plan_duplicates.signature({"next_step": f"{item['title']} {item['target']}"})
+    for direction, opposite in (("less", "more"), ("more", "less")):
+        before = old.direction | goal.direction
+        if direction in new.direction and opposite in before and direction not in before:
+            return "opposite_direction"
+    if _LIMITED.search(step) and not _LIMITING.search(step):
+        return "encourages_limited_item"
+    # A step must be about its goal: the same kind of activity, or a shared meaningful word.
+    context = f"{item['title']} {item['target']} {item['next_step']}"
+    if not activity_groups(step) & activity_groups(context) and not _tokens(step) & _tokens(context):
+        return "unrelated_to_goal"
+    if any(_tokens(step) == _tokens(other["next_step"]) for other in others):
+        return "duplicate_action"
+    return None
+
+
+def vary_first_steps(
+    items: list[dict[str, Any]],
+    preferences: dict[str, Any] | None,
+    constraints: Any,
+    allowed_for: Callable[[dict[str, Any]], Allowlist],
+    review: Callable[[dict[str, Any], list[dict[str, Any]]], list[action_plan_quality.Issue]],
+    plan_problem: Callable[[list[dict[str, Any]]], str | None],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """(the items, some with a new `next_step`, and the outcome counts saved with the plan).
+
+    `plan_problem` checks the whole plan; any problem restores every saved step. Counts and codes only: rejected
+    text is never kept or logged.
+    """
+    skipped: Counter[str] = Counter()
+    eligible: dict[str, int] = {}
+    for index, item in enumerate(items):
+        reason = skip_reason(item)
+        if reason:
+            skipped[reason] += 1
+        elif len(eligible) >= len(action_plan_ai_service.SLOT_IDS):
+            skipped["over_request_limit"] += 1
+        else:
+            eligible[action_plan_ai_service.SLOT_IDS[len(eligible)]] = index
+
+    outcomes: dict[int, str] = {}
+    varied = list(items)
+    report: dict[str, Any] = {"mode": "first_steps", "requests": 0}
+    if eligible:
+        slots = [{
+            "slot_id": slot_id,
+            "pillar": items[index]["pillar"],
+            "goal": {field: items[index][field] for field in ("target", "sessions_per_week", "suggested_days")},
+            "current_step": items[index]["next_step"],
+        } for slot_id, index in eligible.items()]
+        suggestions: dict[str, str] = {}
+        failures: dict[str, str] = {}
+        with action_plan_ai_service.single_request() as cap:
+            try:
+                suggestions, failures = action_plan_ai_service.generate_ai_first_steps(slots, preferences, constraints)
+            except action_plan_ai_service.AICacheMiss:
+                raise  # replay-only evaluation: stop, never report a miss as a fallback
+            except Exception as error:
+                # The type only: a provider message can repeat the request.
+                print(f"[action-plan] first_steps_unavailable reason={type(error).__name__}", file=sys.stderr, flush=True)
+                failures = dict.fromkeys(eligible, "ai_unavailable")
+        report["requests"] = cap.sent
+        report.update(action_plan_ai_service.first_steps_settings())
+        for slot_id, index in eligible.items():
+            if slot_id not in suggestions:
+                outcomes[index] = failures.get(slot_id, "missing")
+                continue
+            item = items[index]
+            step = action_plan_quality.strip_refs({"next_step": suggestions[slot_id]})[0]["next_step"].strip()
+            if not step:
+                outcomes[index] = "invalid_entry"
+            elif _tokens(step) == _tokens(item["next_step"]):
+                outcomes[index] = "unchanged"  # a safe answer, but not a variation
+            else:
+                others = [other for position, other in enumerate(items) if position != index]
+                others += [varied[position] for position, outcome in outcomes.items() if outcome == "accepted"]
+                problem = _step_issues(item, step, allowed_for(item), others, review)
+                outcomes[index] = problem or "accepted"
+                if problem is None:
+                    varied[index] = {**item, "next_step": step, "step_source": "ai"}
+        if "accepted" in outcomes.values() and plan_problem(varied):
+            varied = list(items)
+            outcomes = {index: "plan_check_failed" if outcome == "accepted" else outcome for index, outcome in outcomes.items()}
+
+    counts = Counter(outcomes.values())
+    accepted, unchanged = counts.pop("accepted", 0), counts.pop("unchanged", 0)
+    fallback = sum(counts.values())
+    report.update(
+        eligible=len(eligible), accepted=accepted, unchanged=unchanged, fallback=fallback,
+        fallback_reasons=dict(counts), skipped=dict(skipped),
+        # No eligible steps: undefined, not zero.
+        fallback_rate=round(fallback / len(eligible), 3) if eligible else None,
+    )
+    return varied, report

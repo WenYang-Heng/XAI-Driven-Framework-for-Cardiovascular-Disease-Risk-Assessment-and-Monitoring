@@ -5,8 +5,8 @@ Every new V2 plan stores `plan_key`: a versioned SHA-256 key over canonical JSON
 plan (assessment and card version, validated answers, effective limits, the doctor's instructions and their
 revision, the rules/evidence/generator revision). An explicit regeneration whose key equals the latest plan's,
 and whose saved structure is valid and still safe, reuses that plan's actions in their saved order: same goals,
-merged drivers, locks and wording, fresh ids, a new unreviewed plan, and no AI call. Anything else takes the normal
-planning path, with the reason recorded. The saved structure is checked raw, before any helper could repair it.
+merged drivers, locks and wording, fresh ids, a new unreviewed plan. Anything else takes the normal
+planning path, with the reason recorded. Then only the first steps may vary (action_plan_steps, Commit 6). The saved structure is checked raw, before any helper could repair it.
 """
 
 import hashlib
@@ -152,6 +152,8 @@ def reusable_items(
             "helps_with": list(helps),
             "also_covers": list(also),
             "guideline_sources": list(extra.get("guideline_sources") or []),
+            # Who wrote the first step, when it isn't the action's own author (action_plan_steps).
+            **({"step_source": "ai"} if extra.get("step_source") == "ai" else {}),
         })
     return items, "reused"
 

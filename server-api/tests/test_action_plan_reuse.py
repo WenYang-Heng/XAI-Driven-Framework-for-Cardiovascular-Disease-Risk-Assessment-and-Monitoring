@@ -120,11 +120,13 @@ def test_legacy_ai_plan_keeps_its_wording_and_goals(client, patient, monkeypatch
     assert again["generated_by"] == first["generated_by"]
 
 
-def test_slots_plan_is_reused_without_calling_the_ai(slot_ai, patient, client):
+def test_slots_plan_is_reused_with_one_first_steps_request_at_most(slot_ai, patient, client):
     first = run_generate()
     calls = len(slot_ai.requests)
     again = regenerate(client).json()["action_plan"]
-    assert len(slot_ai.requests) == calls  # zero calls on reuse
+    assert len(slot_ai.requests) == calls + 1  # first steps only (Commit 6); this fake answers with whole slots
+    assert slot_ai.requests[-1]["text"]["format"]["name"] == "first_steps"
+    assert [item["next_step"] for item in again["items"]] == [item["next_step"] for item in first["items"]]
     assert again["generation_metadata"]["reuse"]["reused"] is True and signatures(again) == signatures(first)
     assert again["generation"]["prompt_version"] == first["generation"]["prompt_version"]
 
