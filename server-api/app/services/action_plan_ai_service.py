@@ -5,12 +5,13 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 from app.models import ActionPlanItemPayload, ActionPlanPayload
-from app.services import chatbot_rag_service
+from app.services import chatbot_rag_service, openai_models
 from app.services.action_plan_constraints import PROMPT_EXCLUDE
 from app.services.action_plan_pillars import PILLARS, allowed_pillars
 from app.services.action_plan_lifestyle import lifestyle_topics
@@ -22,14 +23,10 @@ from app.services.action_plan_factors import RiskFactor, bp_follow_up, ordered_f
 from app.services.action_plan_grounding import v2_enabled
 
 
-DEFAULT_ACTION_PLAN_MODEL = "gpt-4.1-mini"
-# Low temperature for consistent, reproducible plans (override with OPENAI_ACTION_PLAN_TEMPERATURE).
+DEFAULT_ACTION_PLAN_MODEL = openai_models.DEFAULT_MODEL
+# Low temperature for consistent plans, for models that take one (override with OPENAI_ACTION_PLAN_TEMPERATURE).
+# Reasoning models get an effort instead (OPENAI_ACTION_PLAN_REASONING_EFFORT; rules in openai_models).
 DEFAULT_TEMPERATURE = 0.2
-# Reasoning models (gpt-5 family, o-series) reject a custom temperature; they get a reasoning effort instead
-# (override with OPENAI_ACTION_PLAN_REASONING_EFFORT). "minimal" keeps the hidden reasoning tokens, billed as
-# output, as few as possible.
-REASONING_MODEL_PREFIXES = ("gpt-5", "o1", "o3", "o4")
-DEFAULT_REASONING_EFFORT = "minimal"
 # Bump when the prompt or output schema changes; saved with every plan (with a hash of the prompt text).
 # PROMPT_VERSION is the legacy whole-plan prompt (kept as it is: the A4 baseline measures it); SLOTS_PROMPT_VERSION
 # is the slot writer's prompt (ACTION_PLAN_GENERATOR=slots).
@@ -73,20 +70,17 @@ def temperature() -> float:
 
 
 def is_reasoning_model(model: str | None = None) -> bool:
-    name = (model or action_plan_model()).strip().lower()
-    return name.startswith(REASONING_MODEL_PREFIXES) and not name.startswith("gpt-5-chat")
+    return openai_models.is_reasoning_model(model or action_plan_model())
 
 
-def reasoning_effort() -> str:
-    return os.getenv("OPENAI_ACTION_PLAN_REASONING_EFFORT", DEFAULT_REASONING_EFFORT).strip().lower()
+def reasoning_effort() -> str | None:
+    return openai_models.reasoning_effort(action_plan_model(), os.getenv("OPENAI_ACTION_PLAN_REASONING_EFFORT"))
 
 
 def _sampling() -> dict[str, Any]:
     """The sampling setting for a request: a temperature, or a reasoning effort for reasoning models. Other models
     get exactly the old {"temperature": ...}, so their requests (and cache keys) are unchanged."""
-    if is_reasoning_model():
-        return {"reasoning": {"effort": reasoning_effort()}}
-    return {"temperature": temperature()}
+    return openai_models.request_settings(action_plan_model(), os.getenv("OPENAI_ACTION_PLAN_REASONING_EFFORT"), temperature())
 
 
 def generation_settings(generator: str = "legacy") -> dict[str, Any]:
@@ -183,6 +177,8 @@ class AIUsage:
     cache_hits: int = 0
     input_tokens: int = 0
     cached_input_tokens: int = 0
+    # Input stored in OpenAI's prompt cache, billed at its own rate by GPT-5.6 and later (part of input_tokens).
+    cache_write_tokens: int = 0
     output_tokens: int = 0
     # Hidden reasoning tokens of reasoning models: already included in output_tokens (and billed as output).
     reasoning_tokens: int = 0
@@ -190,18 +186,21 @@ class AIUsage:
     live_calls: int = 0
     live_input_tokens: int = 0
     live_cached_input_tokens: int = 0
+    live_cache_write_tokens: int = 0
     live_output_tokens: int = 0
 
     def add(self, usage: dict[str, int], live: bool) -> None:
         self.calls += 1
         self.input_tokens += usage.get("input_tokens", 0)
         self.cached_input_tokens += usage.get("cached_input_tokens", 0)
+        self.cache_write_tokens += usage.get("cache_write_tokens", 0)
         self.output_tokens += usage.get("output_tokens", 0)
         self.reasoning_tokens += usage.get("reasoning_tokens", 0)
         if live:
             self.live_calls += 1
             self.live_input_tokens += usage.get("input_tokens", 0)
             self.live_cached_input_tokens += usage.get("cached_input_tokens", 0)
+            self.live_cache_write_tokens += usage.get("cache_write_tokens", 0)
             self.live_output_tokens += usage.get("output_tokens", 0)
         else:
             self.cache_hits += 1
@@ -225,21 +224,16 @@ def track_usage() -> Iterator[AIUsage]:
 
 
 def _usage_counts(usage: Any) -> dict[str, int]:
-    """input/cached/output/reasoning token counts from a Responses API usage object (or a cached dict).
-    reasoning_tokens is part of output_tokens, not extra."""
-    keys = ("input_tokens", "cached_input_tokens", "output_tokens", "reasoning_tokens")
-    if usage is None:
-        return dict.fromkeys(keys, 0)
+    """openai_models.usage_counts, also for the dict kept in the evaluation cache (older entries lack some counts)."""
     if isinstance(usage, dict):
-        return {key: int(usage.get(key) or 0) for key in keys}
-    details = getattr(usage, "input_tokens_details", None)
-    output_details = getattr(usage, "output_tokens_details", None)
-    return {
-        "input_tokens": int(getattr(usage, "input_tokens", 0) or 0),
-        "cached_input_tokens": int(getattr(details, "cached_tokens", 0) or 0),
-        "output_tokens": int(getattr(usage, "output_tokens", 0) or 0),
-        "reasoning_tokens": int(getattr(output_details, "reasoning_tokens", 0) or 0),
-    }
+        return {key: int(usage.get(key) or 0) for key in openai_models.usage_counts(None)}
+    return openai_models.usage_counts(usage)
+
+
+def _finished(response: Any, reason: str | None) -> Any:
+    if reason:
+        raise openai_models.IncompleteResponse(f"response incomplete ({reason})")
+    return response
 
 
 def _record(usage: dict[str, int], live: bool) -> None:
@@ -290,7 +284,7 @@ def _create(**request: Any) -> Any:
         if cached is not None:
             usage = _usage_counts(cached.get("usage"))
             _record(usage, live=False)
-            return SimpleNamespace(output_text=cached["output_text"], usage=usage)
+            return _finished(SimpleNamespace(output_text=cached["output_text"], usage=usage), cached.get("incomplete"))
         if replay_only():
             raise AICacheMiss(f"response not cached ({key[:12]})")
     cap = _request_cap.get()
@@ -304,9 +298,14 @@ def _create(**request: Any) -> Any:
     response = client.responses.create(**request)
     usage = _usage_counts(getattr(response, "usage", None))
     _record(usage, live=True)
+    incomplete = openai_models.incomplete_reason(response)
     if key:
-        _cache_write("response", key, {"output_text": response.output_text, "usage": usage})
-    return response
+        _cache_write("response", key, {
+            "output_text": response.output_text, "usage": usage, "incomplete": incomplete,
+            # Luna has no dated version: keep what the provider reported, and when.
+            "model": getattr(response, "model", None), "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        })
+    return _finished(response, incomplete)
 
 
 def _search_guidelines(queries: dict[str, str], per_query: int, source_ids: Any) -> dict[str, list[dict[str, Any]]]:
