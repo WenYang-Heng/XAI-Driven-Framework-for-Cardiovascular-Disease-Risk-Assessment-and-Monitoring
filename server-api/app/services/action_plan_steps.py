@@ -4,7 +4,8 @@ docs/action-plan-generator-architecture.md §4.5 (Commit 6).
 The goals are already frozen (action_plan_reuse). This sends the machine-written goals and the few limits a first
 step must respect in at most one AI request, checks every suggestion on its own, and keeps the saved step whenever a
 suggestion is missing, unsafe, unrelated, repeated or the AI is unavailable. Nothing else on a card can change.
-Never sent: ids, health values, the doctor's items or words, foods the doctor ruled out (checked here instead).
+Never sent: ids, the doctor's items or words, foods the doctor ruled out (checked here instead), or a goal or saved
+step that states a measurement or condition (an earlier AI answer may have quoted one): that action keeps its step.
 """
 
 import re
@@ -16,7 +17,7 @@ from typing import Any
 from app.services import action_plan_ai_service, action_plan_duplicates, action_plan_quality
 from app.services.action_plan_allocation import PACKING
 from app.services.action_plan_goals import WEEK_ORDER
-from app.services.action_plan_grounding import _WORDS, Allowlist, number_errors
+from app.services.action_plan_grounding import _WORDS, Allowlist, claims, number_errors
 from app.services.action_plan_limited_items import encourages_limited_item
 from app.services.action_plan_usefulness import activity_groups, ai_writable, check_goal_mismatch, check_vague
 
@@ -50,6 +51,20 @@ def skip_reason(item: dict[str, Any]) -> str | None:
     if _DUTY_PHRASES & set(item.get("specific_examples") or []):
         return "fixed_checklist"
     return None
+
+
+# Words that state the patient's condition, amounts or age rather than an action ("track your blood pressure" is fine).
+_HEALTH_DETAIL = re.compile(
+    r"\b(?:diabet\w+|prediabet\w+|hypertensi\w+|obes\w+|overweight|diagnos\w+|"
+    r"(?:high|higher|raised|elevated|borderline) (?:blood pressure|bp|cholesterol|blood sugar|glucose|bmi|risk|estimated risk)|"
+    r"(?:blood pressure|bp|cholesterol|blood sugar|glucose|bmi|risk) (?:is|was|of|reading of|level of|at)|"
+    r"you (?:smoke|drink|weigh|are|have)|aged?|years? old|year-old)\b", re.IGNORECASE)
+
+
+def has_sensitive_content(text: str) -> bool:
+    """The text states a health measurement or condition. Conservative: only recognised action amounts ("10-minute",
+    "2 readings") pass, so a clinical unit, a guideline threshold or a number without a known unit all count."""
+    return bool(_HEALTH_DETAIL.search(text)) or any(kind != "action" or not quantity.unit for quantity, kind in claims(text))
 
 
 def _tokens(text: str) -> set[str]:
@@ -133,6 +148,8 @@ def vary_first_steps(
         reason = skip_reason(item)
         if reason:
             skipped[reason] += 1
+        elif any(has_sensitive_content(str(item[field])) for field in ("target", "next_step")):
+            skipped["sensitive_content"] += 1
         elif len(eligible) >= len(action_plan_ai_service.SLOT_IDS):
             skipped["over_request_limit"] += 1
         else:
