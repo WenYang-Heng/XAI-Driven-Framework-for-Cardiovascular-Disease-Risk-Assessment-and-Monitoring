@@ -434,6 +434,17 @@ The owner asked about BMI, then "what can you explain about my action plan", and
 
 Tested with fake AI only: how natural and accurate the real replies are is not measured. The frozen evaluation (tag `user-study-v1.0`) does not describe this version.
 
+### Commit 11 — Context-aware suggestions
+
+The AI proposes, the app decides (`chatbot_suggestions.py`). Before this, the server worked suggestions out from words in the reply and the page never showed them after the first message.
+
+- The AI ends its reply with a hidden line of two or three next questions, in the same request. The line is never streamed or shown.
+- A proposal is dropped if it is about medicine, asks the chat to act ("book it for me"), is off topic, holds a number nobody gave, was already asked, or goes against the patient's exercise or food limits.
+- Fixed questions fill up to three, chosen from what was asked and the patient's situation (their changeable factors, plan or no plan, result or no result). They do all the work when the app wrote the reply or the AI is down.
+- None after an emergency, self-harm or urgent blood pressure reply. What-if cards keep their own chips.
+
+Tested with fake AI only: how good the real proposals are is not measured.
+
 ### Optional — Approved paid evaluation and reporting
 
 **Approval gate** — Stop until the owner explicitly approves the model, estimated cost and RM limit. Use synthetic information only. Count generation, embeddings, retries and failed requests against the budget.

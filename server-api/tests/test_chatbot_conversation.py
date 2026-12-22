@@ -33,7 +33,7 @@ def test_asking_to_see_a_record_stays_instant(message, chat, ai):  # noqa: F811
     assert chat.ask(message)["reply"] and ai == []
 
 
-@pytest.mark.parametrize("message", ["explain my plan", "Tell me about my plan", "why is my risk high?", "Which action should I start with?", "what does my risk score mean?", "How can I make this action easier?", "help me understand my result"])
+@pytest.mark.parametrize("message", ["explain my plan", "Tell me about my plan", "why is my risk high?", "Which action should I start with?", "what does my risk score mean?", "How can I make this action easier?", "help me understand my result", "why is the walk in my plan?", "Why does my plan have these actions?"])
 def test_asking_about_a_record_is_talked_through(message, chat, ai):  # noqa: F811
     chat.ask(message)
     assert len(ai) == 1 and "patient" in ai[0]["page_context"]

@@ -26,6 +26,7 @@ from app.services import (
     chatbot_rag_service,
     chatbot_readings,
     chatbot_self_harm,
+    chatbot_suggestions,
     chatbot_what_if,
     chatbot_what_if_meaning,
     chatbot_what_if_view,
@@ -97,6 +98,8 @@ class PreparedTurn:
     records: Records | None = None
     # What the app would answer from the records by itself; the AI talks it through and this is the backup.
     record_text: str | None = None
+    proposed: list[str] = field(default_factory=list)  # next questions the AI suggested, not checked yet
+    asked: list[str] = field(default_factory=list)  # what the patient has asked so far, this message included
     about: list[str] = field(default_factory=list)  # which records the question was about, for the links under the reply
     # Set when the reply may give the patient advice: checked before the reply is shown.
     limits: Limits | None = None
@@ -180,7 +183,7 @@ async def generate_chatbot_message(
     if not turn.in_scope:
         return _out_of_scope(turn)
 
-    return _finish(turn, await run_in_threadpool(_ai_text, turn) if turn.needs_ai else None)
+    return await run_in_threadpool(lambda: _finish(turn, _ai_text(turn) if turn.needs_ai else None))
 
 
 def _ai_arguments(turn: PreparedTurn) -> dict[str, Any]:
@@ -204,7 +207,8 @@ def _ai_text(turn: PreparedTurn) -> str | None:
             f"input_tokens={result.get('input_tokens')} "
             f"output_tokens={result.get('output_tokens')}"
         )
-        return _checked(turn, result["reply"])
+        text, turn.proposed = chatbot_suggestions.split(result["reply"])
+        return _checked(turn, text)
     except Exception as error:
         _log(f"fallback_used reason={_safe_reason(error)}")
         return None
@@ -261,7 +265,8 @@ def stream_chatbot_events(turn: PreparedTurn) -> Iterator[str]:
     reply: str | None = None
     try:
         _log(f"using model={chatbot_ai_service.chatbot_model()} stream=true")
-        for delta in chatbot_ai_service.stream_ai_reply(**_ai_arguments(turn)):
+        tail: list[str] = []
+        for delta in chatbot_suggestions.hold_back(chatbot_ai_service.stream_ai_reply(**_ai_arguments(turn)), tail):
             waiting += delta
             # Show text as it arrives, except a sentence that holds a figure: that one waits until it can be checked.
             *finished, sentence = SENTENCE_END.split(sentence + delta)
@@ -277,6 +282,7 @@ def stream_chatbot_events(turn: PreparedTurn) -> Iterator[str]:
             shown += waiting
             yield _sse("delta", {"text": waiting})
         reply = _checked(turn, shown)
+        turn.proposed = chatbot_suggestions.split("".join(tail))[1]
         _log(f"openai_stream_success latency_ms={int((time.perf_counter() - turn.started_at) * 1000)}")
     except Exception as error:
         _log(f"fallback_used reason={_safe_reason(error)} streamed_chars={len(shown)}")
@@ -295,7 +301,8 @@ SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
 def _streamed_whole(turn: PreparedTurn) -> str | None:
     """A what-if explanation over the streaming call, collected and checked before any of it is sent."""
     try:
-        return _checked(turn, "".join(chatbot_ai_service.stream_ai_reply(**_ai_arguments(turn))))
+        text, turn.proposed = chatbot_suggestions.split("".join(chatbot_ai_service.stream_ai_reply(**_ai_arguments(turn))))
+        return _checked(turn, text)
     except Exception as error:
         _log(f"fallback_used reason={_safe_reason(error)}")
         return None
@@ -323,6 +330,7 @@ async def prepare_turn(
         past_symptom=chatbot_emergency.assess(message) == "past",
     )
     recent = conversation_history[-MAX_HISTORY_MESSAGES:]
+    turn.asked = [*(item.content for item in recent if item.role == "user"), turn.message]
     _log(f"request received page={context.get('page', 'unknown')} history={len(recent)} message_length={len(turn.message)}")
 
     if actor is not None and actor.role != "GENERAL_USER":
@@ -483,6 +491,8 @@ async def _talk_it_through(turn: PreparedTurn, recent: list[ChatbotHistoryMessag
     if name is not None and found.intent != "follow_up" and not chatbot_conversation.talks(turn.message, name):
         return False
     topic = chatbot_conversation.topic_of(name)
+    if name is None and found.intent == "action_plan" and chatbot_conversation.asks_about_the_plan(turn.message):
+        topic, name = "plan", "plan"
     if name is None and found.intent not in {"reminder", "appointment", "app_help"} and (found.refers_back or found.intent == "unknown" or _PERSONAL.search(text)):
         # Nothing by name, but still on the subject: "that one is too hard for me".
         if subject is None or subject.kind in {"question", "lookup"}:
@@ -902,7 +912,7 @@ def _finish(turn: PreparedTurn, ai_text: str | None) -> dict[str, Any]:
         chip_messages = [item.message for item in turn.what_if_turn.chips]
         suggested_questions = _unique_questions([*chip_messages, *turn.suggested_questions])[:5]
     else:
-        suggested_questions = _next_suggested_questions(checked_reply, turn.suggested_questions, _compact_page_context(turn.page))
+        suggested_questions = _suggestions(turn)
     if checked_reply != reply.strip():
         _log("citations_corrected")
     if turn.what_if_turn is not None:
@@ -1029,32 +1039,29 @@ def _contextual_suggested_questions(page_context: dict[str, Any]) -> list[str]:
     return _unique_questions([*dynamic_questions, *questions])[:5]
 
 
-def _next_suggested_questions(reply: str, current_questions: list[str], page_context: dict[str, Any]) -> list[str]:
-    lowered = reply.lower()
-    dynamic_questions: list[str] = []
+def _suggestions(turn: PreparedTurn) -> list[str]:
+    """What to offer next: the AI's own proposals that pass the checks, then fixed ones for the question and the patient."""
+    if turn.limits is not None and turn.limits.urgent:
+        return []
+    known, about = _known_figures(turn), {chatbot_conversation.topic_of(name) or name for name in turn.about}
+    proposed = [question for question in turn.proposed if chatbot_suggestions.fits(question, known, turn.asked, turn.records is not None and bool(about), turn.records is not None)]
+    fixed = chatbot_suggestions.fixed(about, turn.message, turn.records)
+    chosen: list[str] = []
+    for question in [*proposed, *fixed, *turn.suggested_questions]:
+        if len(chosen) < chatbot_suggestions.MAX_SHOWN and _within_the_limits(turn, question) and not chatbot_suggestions.already_asked(question, [*turn.asked, *chosen]):
+            chosen.append(question)
+    _log(f"suggestions proposed={len(turn.proposed)} accepted={len(proposed)} shown={len(chosen)}")
+    return chosen
 
-    if "tips on what to do today" in lowered or "what to do today" in lowered:
-        dynamic_questions.append("What should I do today?")
-    if "keep up healthy habits" in lowered or "healthy habits" in lowered:
-        dynamic_questions.append("How can I keep up healthy habits?")
-    if "blood pressure" in lowered:
-        dynamic_questions.append("How do I track my blood pressure?")
-    elif "monitoring" in lowered or "monitor" in lowered:
-        dynamic_questions.append("What should I monitor regularly?")
-    if "physical activity" in lowered or "walking" in lowered:
-        dynamic_questions.append("How can I start walking more?")
-    if "cholesterol" in lowered:
-        dynamic_questions.append("What foods help with cholesterol?")
-    if "action plan" in lowered:
-        dynamic_questions.append("How do I create an action plan?")
-    if "reminder" in lowered:
-        dynamic_questions.append("How do reminders work?")
-    if "would you like" in lowered and not dynamic_questions:
-        dynamic_questions.append("What is one simple next step?")
 
-    merged = _unique_questions([*dynamic_questions, *_contextual_suggested_questions(page_context), *current_questions])
-
-    return merged[:5]
+def _within_the_limits(turn: PreparedTurn, question: str) -> bool:
+    """No question that invites what this patient should not do now."""
+    if turn.records is None:
+        return True
+    limits = turn.limits or turn.records.limits
+    if limits.exercise == "off" and EXERCISE_WORDS.search(question):
+        return False
+    return not (limits.exercise == "light" and _HARD_EXERCISE.search(question)) and not (limits.blocked_food is not None and limits.blocked_food.search(question))
 
 
 def _contains_any(values: list[str], terms: list[str]) -> bool:

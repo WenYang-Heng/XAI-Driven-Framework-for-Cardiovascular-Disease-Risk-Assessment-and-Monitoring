@@ -92,10 +92,13 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
   const currentPage = String(pageContext.page ?? "unknown");
   const pageLabel = PAGE_LABELS[currentPage] ?? PAGE_LABELS[String(pageContext.active_page ?? "")] ?? "Dashboard";
   const hasConversation = messages.some((message) => message.id !== welcomeMessage.id);
-  // Starter chips only appear before the first message (and again after "New chat"): questions built from
-  // this page's data first (risk %, top driver, doctor), then the general ones for the page.
+  const lastMessage = messages[messages.length - 1];
+  // Before the first message: questions built from this page's data (risk %, top driver, doctor), then the general ones.
+  // After a reply: the server's next questions for it. What-if cards bring their own chips.
   const guidedQuestions = hasConversation
-    ? []
+    ? lastMessage?.role === "assistant" && !lastMessage.urgent && lastMessage.tone !== "error" && !lastMessage.whatIfTurn
+      ? serverQuestions
+      : []
     : uniqueQuestions([...personalisedStarters(pageContext), ...guidedQuestionsForContext(pageContext)]).slice(0, VISIBLE_SUGGESTIONS);
   const lastReplyId = [...messages].reverse().find((message) => message.role === "assistant")?.id;
   const lastCardId = [...messages].reverse().find((message) => message.whatIf)?.id;
@@ -552,12 +555,13 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
             <div
               role="list"
               aria-label="Suggested questions"
-              // One scrollable row; the fade on the right hints that there is more. A vertical mouse wheel
+              // Starters: one scrollable row; the fade on the right hints that there is more. A vertical mouse wheel
               // scrolls it sideways, and the browser scrollbar is hidden (touch and trackpad still swipe).
               onWheel={(event) => {
                 if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) event.currentTarget.scrollLeft += event.deltaY;
               }}
-              className="-mx-1 mb-2 flex items-center gap-2 overflow-x-auto px-1 pb-2 [mask-image:linear-gradient(to_right,black_85%,transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              // After a reply: at most three, in full, on as many lines as they need.
+              className={hasConversation ? "mb-2 flex flex-wrap gap-2" : "-mx-1 mb-2 flex items-center gap-2 overflow-x-auto px-1 pb-2 [mask-image:linear-gradient(to_right,black_85%,transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"}
             >
               {guidedQuestions.map((question) => (
                 <button
@@ -568,9 +572,9 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                   aria-label={question}
                   onClick={() => sendMessage(question)}
                   // White with a cyan tint so chips read as actions, distinct from the grey assistant bubbles.
-                  className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-cyan-200 bg-white px-3 py-1.5 text-xs font-medium text-cyan-800 transition-colors hover:border-cyan-300 hover:bg-cyan-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200"
+                  className={`cursor-pointer rounded-2xl text-left ${hasConversation ? "" : "shrink-0 whitespace-nowrap"} border border-cyan-200 bg-white px-3 py-1.5 text-xs font-medium text-cyan-800 transition-colors hover:border-cyan-300 hover:bg-cyan-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200`}
                 >
-                  {chipLabel(question)}
+                  {hasConversation ? question : chipLabel(question)}
                 </button>
               ))}
             </div>

@@ -43,15 +43,21 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
     const context_ = async () => JSON.parse((await heard()).input[1].content).page_context; const links = () => drawer.getByRole("button", { name: /Book a session|Set a reminder|View Action Plan/ });
 
     await ask("How can I improve my BMI?");
-    let text = await ask("what can you explain about my action plan");
+    let before = 0; let text = await ask("what can you explain about my action plan");
     let sent = (await heard()).input; let facts = await context_();
     check("the plan is explained, not listed", /Stopping smoking helps/.test(text) && !/most important first/.test(text), text);
     check("the AI gets the BMI question before it", sent.some((item) => item.role === "user" && item.content === "How can I improve my BMI?"), sent.slice(2));
     check("the AI gets the saved actions, and that they are on the screen", facts.patient.saved_actions_most_important_first.length >= 3 && /do not list it again/.test(facts.already_on_their_screen), facts);
     check("no booking button because of the word doctor, none for the open page", (await links().count()) === 0, await links().allInnerTexts());
     await page.screenshot({ path: path.join(SHOTS, "conversation.png") });
+    const offered = drawer.getByRole("list", { name: "Suggested questions" }).getByRole("listitem"); let names = await offered.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")));
+    check("three next questions are offered for the plan", names.length === 3 && names[0] === "Which action should I start with?", names);
+    await qa("chat/suggests"); text = await ask("why is the walk in my plan?"); names = await offered.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")));
+    check("the AI's own next questions are offered, its line is hidden, the medicine one is dropped", names[0] === "What's an easier version?" && !names.some((name) => /tablets/.test(name)) && !/\[\[|\|/.test(text.split("What's an easier")[0]), [names, text]);
+    await page.screenshot({ path: path.join(SHOTS, "suggestions.png") });
+    before = (await heard()).replies; await offered.first().click(); await settled(); check("pressing one asks it, still about the plan", (await heard()).replies === before + 1 && !!(await context_()).patient?.saved_actions_most_important_first, (await heard()).input.at(-1)); await qa("chat/good");
     await ask("that one is too hard for me"); check("the next message is still about the plan", !!(await context_()).patient.saved_actions_most_important_first);
-    let before = (await heard()).replies; text = await ask("Show me my plan");
+    before = (await heard()).replies; text = await ask("Show me my plan");
     check("asking to see it lists it at once, with no request", /most important first/.test(text) && (await heard()).replies === before, text);
     await qa("chat/numbers"); text = await ask("explain my plan"); check("a wrong number brings back the saved plan", /most important first/.test(text) && !/60%/.test(text), text);
     await qa("chat/down"); text = await ask("explain my plan please"); check("with the AI down the saved plan is shown", /most important first/.test(text), text);
