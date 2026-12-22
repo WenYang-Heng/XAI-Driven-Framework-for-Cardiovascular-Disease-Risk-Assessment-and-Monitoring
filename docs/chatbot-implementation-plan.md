@@ -534,6 +534,15 @@ Findings in `docs/qa/live-check-2026-12-23.md`, except the citations (commit 15)
 - **An explanation does not mention limits.** They still guard it: a sentence that breaks one is refused.
 - **Next questions:** a proposal is also kept when it takes up a word of the reply ("What makes the buildup grow?"). "What is plaque?" is not offered when the reply has just explained it, nor a prepared question the patient asked in other words.
 
+### Commit 15 — Sources that say it
+
+- **A citation has to be borne out** (`chatbot_claims.py`): each cited sentence is compared with the excerpts of its source by what it states (a clot, damage to the lining, less salt) and its numbers. A source that says none of it goes. If something is still unsupported, one single excerpt that says it is cited as well; if there is none, the sentence stays without a citation. Fixed rules, no AI request.
+- Replayed on the nine real replies of the live check: every citation noted there as unsupported was replaced or taken out.
+- **Sources that explain:** 12 short excerpts from six US government pages for the public (NHLBI, NIDDK) in `app/knowledge/patient_education.json`, word for word, with link and date. They say how smoking, blood sugar, blood pressure and cholesterol harm the arteries, which the clinical guidelines take for granted. Used only for explanations; advice, targets and action plans stay with the guidelines. Chosen by subject, so without an embedding request.
+- The source chip opens such a page. The chip shows the section that supports the reply, not just the first one found. A long chip no longer pushes the reply off a phone screen.
+- Log line: `citations kept= trimmed= replaced= removed=`.
+- **Limits:** it checks that the subject is in the source, not that the meaning is the same (a wrong direction, "raises" for "lowers", would pass). While a reply streams, a citation can be visible for a moment before it is corrected. The excerpts are American and **not yet read by a clinician** (`clinician_review` in the file). NIDDK states its site is copyright free; NHLBI's own terms page was not found, its pages are US government works.
+
 ### Optional — Approved paid evaluation and reporting
 
 **Approval gate** — Stop until the owner explicitly approves the model, estimated cost and RM limit. Use synthetic information only. Count generation, embeddings, retries and failed requests against the budget.

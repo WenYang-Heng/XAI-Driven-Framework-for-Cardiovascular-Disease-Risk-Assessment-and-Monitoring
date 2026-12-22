@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowRight, BookOpen, Bot, MessageCircle, Plus, RotateCcw, Send, ShieldAlert, SlidersHorizontal, Square, SquarePen, X } from "lucide-react";
+import { ArrowDown, ArrowRight, BookOpen, Bot, ExternalLink, MessageCircle, Plus, RotateCcw, Send, ShieldAlert, SlidersHorizontal, Square, SquarePen, X } from "lucide-react";
 import { useChatbotContext } from "./ChatbotContext";
 import { ChatMarkdown } from "./ChatMarkdown";
 import {
@@ -796,7 +796,7 @@ function ChatBubble({
   }
 
   return (
-    <div className="grid max-w-[90%] gap-2 justify-self-start">
+    <div className="grid min-w-0 max-w-[90%] grid-cols-[minmax(0,1fr)] gap-2 justify-self-start">
       <div className="break-words rounded-2xl rounded-tl-sm border border-slate-200/80 bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-800 shadow-none">
         <ChatMarkdown text={message.content} />
         {message.streaming ? <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-cyan-500 align-middle" aria-hidden="true" /> : null}
@@ -826,19 +826,30 @@ function SourceChips({ sources }: { sources: ChatbotSource[] }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5 pl-1 text-xs text-slate-600">
       <span className="font-medium">Based on:</span>
-      {sources.map((source) => (
-        <span
-          key={source.name}
-          title={source.region ? `Issued by: ${source.region}` : undefined}
-          className="inline-flex max-w-full items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-slate-600"
-        >
-          <BookOpen className="h-3 w-3 shrink-0 text-cyan-600" />
-          <span className="truncate">
-            {source.name}
-            {source.section ? <span className="text-slate-400"> · {source.section}</span> : null}
+      {sources.map((source) => {
+        const label = (
+          <>
+            <BookOpen aria-hidden="true" className="h-3 w-3 shrink-0 text-cyan-600" />
+            <span className="truncate">
+              {source.name}
+              {source.section ? <span className="text-slate-400"> · {source.section}</span> : null}
+            </span>
+          </>
+        );
+        const title = source.region ? `Issued by: ${source.region}` : undefined;
+        const chip = "inline-flex max-w-full items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-slate-600";
+        return source.url?.startsWith("https://") ? (
+          <a key={source.name} href={source.url} target="_blank" rel="noopener noreferrer" title={title} className={`${chip} hover:border-cyan-300 hover:text-cyan-800`}>
+            {label}
+            <ExternalLink aria-hidden="true" className="h-3 w-3 shrink-0" />
+            <span className="sr-only"> (opens the page in a new tab)</span>
+          </a>
+        ) : (
+          <span key={source.name} title={title} className={chip}>
+            {label}
           </span>
-        </span>
-      ))}
+        );
+      })}
     </div>
   );
 }

@@ -234,7 +234,7 @@ _HEART = re.compile(r"\b(?:heart|cardi\w*|cvd|strokes?|angina|arrhythm\w*|blood 
 _THE_SAME_THING = re.compile(r"\b(?:it|this|that|these|those|they|them)\b")
 
 
-def _subjects(text: str) -> set[str]:
+def subjects(text: str) -> set[str]:
     return {name for name, pattern in _SUBJECTS.items() if re.search(pattern, normalise(text))}
 
 
@@ -244,7 +244,7 @@ _SAYS_LITTLE = set("people person someone anyone should without things started c
 
 def belongs(question: str, subject: str, reply: str = "") -> bool:
     """Whether a question goes on from the subject of the conversation, or to something close to it."""
-    now, asked = _subjects(subject), _subjects(question)
+    now, asked = subjects(subject), subjects(question)
     if asked:
         return not now or bool(asked & now.union(*(_RELATED[name] for name in now)))
     text = normalise(question)

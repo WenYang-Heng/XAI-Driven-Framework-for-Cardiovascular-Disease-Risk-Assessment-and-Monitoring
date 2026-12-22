@@ -20,6 +20,7 @@ from app.models import (
 from app.services import (
     chatbot_ai_service,
     chatbot_conversation,
+    chatbot_education,
     chatbot_emergency,
     chatbot_fallback_service,
     chatbot_lookups,
@@ -37,7 +38,7 @@ from app.services import (
     storage,
 )
 from app.services.auth import Actor
-from app.services.chatbot_citations import check_citations
+from app.services.chatbot_citations import check_citations, support_citations
 from app.services.chatbot_numbers import check_in_date, explanation_problem, first_unsupported_figure, may_be_a_figure, mentions_the_score
 from app.services.chatbot_router import WHICH_FIRST, WHY, Route, asks_about_mine, asks_to_simplify, is_bare_follow_up, is_small_talk, normalise, route, split_parts, split_questions
 from app.services.chatbot_records import Limits, Records, Unavailable, factors_of, is_current_score, moment_of
@@ -550,6 +551,9 @@ async def _prepare_question(turn: PreparedTurn, recent: list[ChatbotHistoryMessa
     if query_before and asks_to_simplify(question):
         query, query_before = query_before, None  # the same evidence again: "in simpler words" is no topic
     await _retrieve(turn, query, query_before, guidelines=about.search, keywords=chatbot_teaching.clinical_words(asked) if concept else "")
+    if turn.explains:
+        named = question if chatbot_suggestions.subjects(question) else asked
+        turn.retrieved_knowledge = [*chatbot_education.passages_for(named, chatbot_suggestions.subjects(named)), *turn.retrieved_knowledge]
     if found.intent == "follow_up" and subject is not None:
         turn.backup = _subject_backup(turn, subject)
 
@@ -1042,6 +1046,9 @@ def _finish(turn: PreparedTurn, ai_text: str | None) -> dict[str, Any]:
     reply = ai_text or ("" if turn.what_if_turn is not None else _fallback_reply(turn))
     if turn.what_if_turn is None and turn.prepared is None and turn.record_text is None and ai_text is None and not (turn.limits is not None and turn.limits.urgent):
         reply = _within_limits(reply, turn.limits)
+    if ai_text is not None:
+        reply, citations = support_citations(reply, turn.retrieved_knowledge)
+        _log(f"citations kept={citations['kept']} trimmed={citations['trimmed']} replaced={citations['replaced']} removed={citations['removed']}")
     checked_reply, sources = check_citations(reply, turn.retrieved_knowledge)
     if checked_reply != reply.strip():
         _log("citations_corrected")

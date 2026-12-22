@@ -93,7 +93,9 @@ def build_input_messages(
             "Use the page context and trusted knowledge to answer the user's next message safely and simply. "
             "Items with kind 'app_help' describe how this app works. Items with kind 'guideline' are "
             "excerpts from clinical practice guidelines written for clinicians: restate them in plain "
-            "language and cite each one you rely on by its exact cite_as name in brackets."
+            "language and cite each one you rely on by its exact cite_as name in brackets. Items with kind "
+            "'patient_education' are excerpts from US government health pages for the public: use them to explain how something "
+            "works in the body, and cite them the same way."
         ),
     }
     if not what_if_block:
@@ -166,7 +168,7 @@ Helping them understand heart disease:
 
 Using guideline excerpts:
 - Excerpts come from Malaysian clinical practice guidelines and international guidelines (for example WHO and UK NICE). Each has a cite_as name and a region.
-- When you rely on an excerpt, cite it once in brackets with its exact cite_as name, e.g. "(Malaysian Hypertension CPG 2018)". Never cite a guideline that is not in the excerpts. Do not quote page numbers or long passages.
+- When you rely on an excerpt, cite it once in brackets with its exact cite_as name, e.g. "(Malaysian Hypertension CPG 2018)". Cite a source only for what its excerpt says: a sentence from general knowledge has no citation. Never cite a guideline that is not in the excerpts. Do not quote page numbers or long passages.
 - If excerpts from different regions give different numbers, cut-offs or categories for the same thing, say so briefly and attribute each, e.g. "Malaysian guidelines use X (Malaysian Hypertension CPG 2018), while the UK NICE guideline uses Y (UK NICE Hypertension Guideline NG136)." Never blend them into one number.
 - Excerpts are written for clinicians. Translate them for a general reader and never repeat drug names, drug classes, doses, or treatment thresholds for starting medicine, even if an excerpt contains them.
 - If the excerpts do not answer the question, say the app's guidance does not cover it and suggest asking a healthcare professional.
@@ -224,7 +226,7 @@ def _format_knowledge(retrieved_knowledge: list[dict[str, Any]]) -> list[dict[st
             "topic": str(item.get("section") or item.get("topic") or ""),
             "content": str(item.get("content", "")),
         }
-        if kind == "guideline":
+        if kind in {"guideline", "patient_education"}:
             entry["cite_as"] = str(item.get("source_name", ""))
             entry["region"] = str(item.get("region", ""))
         else:
