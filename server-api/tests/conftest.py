@@ -13,7 +13,14 @@ import pytest
 os.environ["OPENAI_API_KEY"] = ""
 # Tests choose the plan generator themselves (plan_generator fixture); .env never picks it.
 os.environ["ACTION_PLAN_GENERATOR"] = "legacy"
+# The number check is off by default; ACTION_PLAN_V2_TESTS=true runs the whole suite with it on.
+os.environ["ACTION_PLAN_V2_ENABLED"] = os.environ.get("ACTION_PLAN_V2_TESTS", "false")
 os.environ.pop("ACTION_PLAN_AI_CACHE_DIR", None)
+# The app's default models and settings, whatever .env says (load_dotenv never replaces a value that is set).
+for _name in ("OPENAI_ACTION_PLAN_MODEL", "OPENAI_CHATBOT_MODEL"):
+    os.environ[_name] = "gpt-6-luna"
+for _name in ("OPENAI_ACTION_PLAN_REASONING_EFFORT", "OPENAI_CHATBOT_REASONING_EFFORT"):
+    os.environ[_name] = ""
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -113,6 +120,23 @@ def client(monkeypatch):
 
 
 PREFS = {"time_per_day": "15-20", "main_barriers": ["busy"], "readiness": "somewhat_ready", "diets": []}
+
+
+def template_goal(factor_key: str, pillar: str, inputs: dict | None = None, assessment: dict | None = None,
+                  preferences: dict | None = None) -> dict:
+    """The goal (target, sessions, days) of the rule template a stub AI item should match. Defaults to the default
+    patient; the number check only allows the template's amounts and frequency."""
+    from app.services.action_plan_constraints import build_constraints
+    from app.services.action_plan_factors import ordered_factors
+    from app.services.action_plan_fallback_service import fallback_item_for
+    from app.services.action_plan_pillars import resolve_pillar
+
+    inputs = inputs or DEFAULT_INPUT
+    assessment = assessment or make_assessment()
+    preferences = preferences or PREFS
+    constraints = build_constraints(assessment, inputs, [factor.key for factor in ordered_factors(assessment, inputs)], preferences)
+    template = fallback_item_for(factor_key, resolve_pillar(factor_key, pillar), assessment, inputs, preferences, constraints)
+    return {key: template[key] for key in ("target", "sessions_per_week", "suggested_days")}
 
 
 def generate(client, preferences: dict | None = None, regenerate: bool = True) -> dict:

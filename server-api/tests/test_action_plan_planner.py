@@ -257,10 +257,11 @@ def test_plan_with_only_locked_items_has_nothing_writable():
     assert not calls and all(not item.excerpts and not item.numbers_allowed and item.barrier is None for item in items)
 
 
-def test_safety_and_medicine_items_are_not_writable():
+def test_safety_items_are_not_writable_and_medicine_adds_no_item():
     items = plan(make_assessment("high", HIGH_SHAP), HIGH_INPUT, prefs={"takes_prescribed_medicine": True})
-    fixed = {item.factor_key: item.ai_writable for item in items if item.factor_key in ("medicine_adherence", "activity_safety")}
-    assert fixed == {"medicine_adherence": False, "activity_safety": False}
+    assert all(item.factor_key != "medicine_adherence" for item in items)
+    fixed = {item.factor_key: item.ai_writable for item in items if item.factor_key == "activity_safety"}
+    assert fixed == {"activity_safety": False}
     assert all(item.ai_writable for item in items if item.factor_key not in fixed)
 
 

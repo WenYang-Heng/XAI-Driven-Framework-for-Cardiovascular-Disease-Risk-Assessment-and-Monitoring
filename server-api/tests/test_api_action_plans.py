@@ -5,18 +5,19 @@ import pytest
 from app.models import ActionPlanItemPayload, ActionPlanPayload
 from app.services import action_plan_ai_service, storage
 from app.services.action_plan_pillars import PILLARS
-from tests.conftest import PREFS, USER, generate
+from tests.conftest import PREFS, USER, generate, template_goal
 
 # Every test runs for both plan generators (legacy and slots); see the plan_generator fixture.
 pytestmark = pytest.mark.usefixtures("plan_generator")
 
 
 def ai_item(factor_key: str, pillar: str, title: str, **extra) -> dict:
+    """A well-formed AI item. Its goal is the rule template's for the default patient and its text has no numbers,
+    so it passes the number check (ACTION_PLAN_V2_ENABLED) unless a test passes figures of its own."""
     base = dict(
         title=title, priority="high", factor=factor_key, difficulty="easy", reason="ok", timeframe="This week",
-        specific_examples=["Walk after dinner"], next_step="Walk 10 minutes", barrier_plan="b", measure="m",
-        factor_key=factor_key, pillar=pillar, target="10-minute walk", sessions_per_week=3,
-        suggested_days=["monday", "wednesday", "friday"],
+        specific_examples=["Walk after dinner"], next_step="Start this week", barrier_plan="b", measure="m",
+        factor_key=factor_key, pillar=pillar, **template_goal(factor_key, pillar),
     )
     return {**base, **extra}
 
@@ -53,8 +54,9 @@ def test_fallback_plan_is_ordered_by_shap_and_covers_pillars(client, patient):
 def test_start_small_gives_three_items_one_per_pillar(client, patient):
     plan = generate(client, {**PREFS, "readiness": "start_small", "main_barriers": ["cost", "forgetful"]})
     assert sorted(item["pillar"] for item in plan["items"]) == sorted(PILLARS)
-    assert "free BP machines" in plan["items"][0]["barrier_plan"]  # barrier tips cycle across items
-    assert "Remind me" in plan["items"][1]["barrier_plan"]
+    # Barrier tips cycle across items (which card gets which depends on the allocation, V2 or not).
+    tips = [item["barrier_plan"] for item in plan["items"]]
+    assert any("Watching costs?" in tip for tip in tips) and any("Remind me" in tip for tip in tips)
 
 
 def test_reload_keeps_pillars_drivers_and_sources(client, patient):
@@ -144,13 +146,16 @@ def test_swap_without_ai_is_a_clear_503(client, patient):
 
 @pytest.mark.legacy_only
 def test_swap_keeps_id_factor_and_pillar(client, patient, monkeypatch):
+    # Flag off: the AI's goal is tidied and kept. With the number check on, the saved goal is kept instead
+    # (test_v2_swap_keeps_the_saved_goal in test_action_plan_grounding.py).
+    monkeypatch.setenv("ACTION_PLAN_V2_ENABLED", "false")
     plan = generate(client)
     target = next(item for item in plan["items"] if item["pillar"] == "habits")
     seen = {}
 
     def fake_alternative(assessment, assessment_input, current, others, preferences, feedback=None, constraints=None):
         seen.update(pillar=current["pillar"], factor_key=current["factor_key"])
-        return ActionPlanItemPayload(**ai_item(current["factor_key"], current["pillar"], "A new idea",
+        return ActionPlanItemPayload(**ai_item(current["factor_key"], current["pillar"], "A new idea", sessions_per_week=3,
                                                suggested_days=["friday", "monday", "monday"])), set()
 
     monkeypatch.setattr(action_plan_ai_service, "generate_ai_alternative_item", fake_alternative)

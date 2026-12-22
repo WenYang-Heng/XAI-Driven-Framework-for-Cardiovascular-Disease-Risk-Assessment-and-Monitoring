@@ -11,22 +11,26 @@ Malaysian food-swap list (filtered by the user's diets).
 
 import re
 from collections.abc import Callable
+from contextvars import ContextVar
 from typing import Any
 
 from app.models import ActionPlanPayload
 from app.services.action_plan_constraints import rules
+from app.services import action_plan_allocation, action_plan_evidence
 from app.services.action_plan_factors import (
     DOCTOR_FOLLOW_UP_KEY,
     RiskFactor,
     bp_follow_up,
     bp_reading,
     ordered_factors,
+    shap_drivers,
     without_excluded,
 )
 from app.services.action_plan_goals import spread_days
+from app.services.action_plan_grounding import v2_enabled
 from app.services.action_plan_lifestyle import TOPICS, lifestyle_topics
 from app.services.action_plan_pillars import PILLARS, Pillar, allowed_pillars, compose_plan, resolve_pillar
-from app.services.food_swaps import swap_examples
+from app.services.food_swaps import swap_examples, swap_text
 
 HYPERTENSION_CPG = "Malaysian Hypertension CPG 2018"
 CVD_PREVENTION_CPG = "Malaysian CVD Prevention CPG 2017"
@@ -54,11 +58,12 @@ STRENGTH_FREQUENCY_SOURCE = _cite(80, "8.4.1.1 Non-pharmacological Interventions
 INACTIVITY_SOURCE = _cite(37, "5.2.3 Physical Inactivity", CVD_PREVENTION_CPG)
 SLEEP_SOURCE = _cite(45, "6.5 Sleep Disorders", CVD_PREVENTION_CPG)
 STRESS_SOURCE = _cite(47, "6.6 Psychosocial Factors/ Depression", CVD_PREVENTION_CPG)
-ADHERENCE_SOURCE = _cite(112, "10.1 Prevalence (adherence)", CVD_PREVENTION_CPG)
 SUGAR_SOURCE = _cite(62, "8.1.2.2 Sugar", CVD_PREVENTION_CPG)
 RISK_ASSESSMENT_SOURCE = _cite(28, "3.1 Primary Prevention", CVD_PREVENTION_CPG)
 REGULAR_REVIEW_SOURCE = _cite(30, "3.1 Primary Prevention", CVD_PREVENTION_CPG)
 
+# Template id of the medicine card older plans contain. Generated plans no longer add one (rules file, habits);
+# saved and doctor-locked medicine cards keep their every-day schedule (action_plan_service._session_cap).
 MEDICINE_TEMPLATE_ID = "medicine_adherence"
 
 DISCLAIMER = (
@@ -84,7 +89,6 @@ GOALS: dict[str, tuple[str, int, list[str]]] = {
     "missing_inputs:habits": ("Get one missing health value", 1, []),
     "activity_safety:habits": ("Ask your doctor about safe activity", 1, []),
     "bp_urgent:habits": ("See a doctor about your blood pressure", 1, []),
-    "medicine_adherence:habits": ("Take medicines as prescribed", 7, ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]),
     "general:exercise": ("10-minute walk after dinner", 3, MWF),
     "general:diet": ("1 extra serving of vegetables", 3, MWF),
     "general:habits": ("Home BP check", 1, ["saturday"]),
@@ -158,7 +162,7 @@ def _select_templates(
     return items
 
 
-ACTIVITY_QUESTION = "Ask your doctor which activities are safe for you"
+ACTIVITY_QUESTION = action_plan_allocation.ACTIVITY_QUESTION
 
 
 def finalise_items(
@@ -190,10 +194,6 @@ def finalise_items(
     keys = [factor.key for factor in factors] + [topic.key for topic in lifestyle_topics(assessment_input, preferences, constraints)]
     required = list(constraints.habits.required_factor_keys) if constraints else []
     included = list(constraints.doctor.topics_include) if constraints is not None and constraints.doctor else []
-    if "medicine_adherence" in required:
-        # Right after the follow-up items: a fixed, high-priority habit.
-        follow_ups = sum(1 for key in keys[:2] if key in ("high_risk", "bp_urgent"))
-        keys.insert(follow_ups, "medicine_adherence")
     exercise_off = constraints is not None and not constraints.exercise.allowed
     if "bp_urgent" in required:
         keys.insert(0, "bp_urgent")  # see a doctor soon comes first
@@ -233,6 +233,25 @@ def finalise_items(
             # The doctor's food limits block every template for this pillar: a neutral item that names no food.
             guarded = action_plan_quality.clinical_guard(last_resort_item(pillar, preferences, constraints), constraints)
         return guarded
+
+    if v2_enabled():
+        # Duties and locks first, then variety; drivers merged with a visible phrase (action_plan_allocation).
+        flagged = {factor.key for factor in factors}
+        pattern = action_plan_quality.blocked_food_pattern(constraints)
+        composed = action_plan_allocation.allocate(
+            items,
+            rank,
+            start_small=preferences.get("readiness") == "start_small",
+            top_up=top_up,
+            max_items=constraints.max_items if constraints else 6,
+            required=required,
+            included=included,
+            closed_pillars={"exercise"} if exercise_off else set(),
+            drivers=[key for key in shap_drivers(assessment) if key in flagged],
+            text_allowed=lambda text: not (pattern and pattern.search(text)),
+        )
+        cover_barriers(composed, constraints)
+        return composed
 
     # Every pillar covered; start small = one per pillar; otherwise up to the cap; ordered by priority.
     composed = compose_plan(
@@ -278,11 +297,11 @@ def fallback_item_for(
     """
     preferences = preferences or {}
     if factor_key == "activity_safety":
-        return _finish(_activity_safety_item(), "activity_safety:habits", "activity_safety", "habits", preferences, constraints)
+        return _finish(_activity_safety_item(), "activity_safety:habits", "activity_safety", "habits", preferences, constraints,
+                       assessment_input=assessment_input)
     if factor_key == "bp_urgent":
-        return _finish(_bp_urgent_item(assessment_input), "bp_urgent:habits", "bp_urgent", "habits", preferences, constraints)
-    if factor_key == MEDICINE_TEMPLATE_ID:
-        return _finish(_medicine_item(), "medicine_adherence:habits", MEDICINE_TEMPLATE_ID, "habits", preferences, constraints)
+        return _finish(_bp_urgent_item(assessment_input), "bp_urgent:habits", "bp_urgent", "habits", preferences, constraints,
+                       assessment_input=assessment_input)
     if factor_key in TOPICS and pillar in allowed_pillars(factor_key):
         template = template_for(TOPICS[factor_key], pillar, assessment_input, preferences, constraints)
         if template:
@@ -305,8 +324,9 @@ def template_for(
     builder = TEMPLATES.get((factor.key, pillar))
     if not builder:
         return None
-    item = builder(factor, assessment_input, preferences)
-    return _finish(item, f"{factor.key}:{pillar}", factor.key, pillar, preferences, constraints, _value_note(factor))
+    item = _with_food_limits(constraints, lambda: builder(factor, assessment_input, preferences))
+    return _finish(item, f"{factor.key}:{pillar}", factor.key, pillar, preferences, constraints, _value_note(factor),
+                   assessment_input=assessment_input)
 
 
 def _value_note(factor: RiskFactor) -> str | None:
@@ -318,6 +338,25 @@ def _value_note(factor: RiskFactor) -> str | None:
     return None
 
 
+# V2 short forms of template barrier tips (design §4.3): short enough that two short barrier tactics still fit the
+# word limit, so the template's own advice is kept. Same advice, fewer words; the long form stays for flag off.
+SHORT_BARRIER_PLANS = {
+    "No home monitor? Use the free BP machine at a pharmacy or clinic. Upper-arm devices are preferred; wrist and "
+    "finger devices are not recommended.": "No monitor? Use a free pharmacy or clinic machine; upper-arm cuffs are best.",
+    "Eating out? Ask for less kuah or sauce, or have it on the side.": "Eating out? Ask for less kuah, or sauce on the side.",
+    "If getting a slot is hard, ask about community clinics or a pharmacy health check first.":
+        "Hard to get a slot? Try a community clinic or pharmacy check.",
+    "Eating out? Ask for extra vegetables and less rice, and pick a dish that isn't deep-fried.":
+        "Eating out? Ask for more vegetables, less rice, nothing deep-fried.",
+    "If cravings are strong, ask a clinic or pharmacist about quit support rather than relying on willpower alone.":
+        "Strong cravings? Ask a clinic or pharmacist about quit support.",
+    "If it rains or is too hot, walk indoors (mall, corridor) or do chair exercises at home.":
+        "Rain or heat? Walk indoors or do chair exercises at home.",
+    "Shift work or a late night? Get back to your routine the next day rather than sleeping in.":
+        "Late night or shift work? Return to your routine the next day.",
+}
+
+
 def _finish(
     item: dict[str, Any],
     goal_key: str,
@@ -326,11 +365,12 @@ def _finish(
     preferences: dict[str, Any],
     constraints: Any = None,
     value_note: str | None = None,
+    assessment_input: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     # Templates whose goal size comes from the rules file carry their own goal fields.
     target, sessions, days = GOALS.get(goal_key) or (item.pop("target"), item.pop("sessions_per_week"), item.pop("suggested_days"))
-    # "Start small" keeps repeating habits to at most 3 sessions a week (medicines are always as prescribed).
-    if preferences.get("readiness") == "start_small" and sessions > 3 and item.get("template_id") != MEDICINE_TEMPLATE_ID:
+    # "Start small" keeps repeating habits to at most 3 sessions a week.
+    if preferences.get("readiness") == "start_small" and sessions > 3:
         sessions, days = 3, MWF
     finished = {
         **item,
@@ -345,6 +385,12 @@ def _finish(
         finished = _fit_exercise(finished, constraints.exercise, value_note)
     if constraints is not None and not getattr(constraints.exercise, "allowed", True) and pillar != "exercise":
         finished = _without_activity_examples(finished)
+    if v2_enabled():
+        finished["barrier_plan"] = SHORT_BARRIER_PLANS.get(finished.get("barrier_plan"), finished.get("barrier_plan"))
+        # Only citations whose claim is verified and approved for this card (config/action_plan_evidence.yaml).
+        finished["guideline_sources"] = action_plan_evidence.accepted_sources(
+            finished.get("guideline_sources") or [], f"{factor_key}:{pillar}", assessment_input or {}
+        )
     return finished
 
 
@@ -391,7 +437,13 @@ def _fit_exercise(item: dict[str, Any], exercise: Any, value_note: str | None = 
         }
 
     def clamp(text: str) -> str:
-        return _MINUTES.sub(lambda match: f"{min(int(match.group(1)), cap)}{match.group(2)}", text)
+        def fit(match: re.Match[str]) -> str:
+            # V2: "every 30 minutes" is a break interval, not a session length, so the time cap does not apply.
+            if v2_enabled() and re.search(r"\bevery\s*$", text[:match.start()], re.IGNORECASE):
+                return match.group(0)
+            return f"{min(int(match.group(1)), cap)}{match.group(2)}"
+
+        return _MINUTES.sub(fit, text)
 
     fitted = {**item}
     for field in ("target", "next_step"):
@@ -427,6 +479,9 @@ def cover_barriers(items: list[dict[str, Any]], constraints: Any) -> None:
     order = sorted((index for index, item in enumerate(items) if not item.get("locked")), key=lambda index: (len(items[index]["helps_with"]), index))
     if not order:
         return
+    if v2_enabled():
+        _cover_within_budget(items, order, uncovered, tactics, has_tactic)
+        return
     for position, tactic in enumerate(uncovered):
         item = items[order[position % len(order)]]
         if not has_tactic(item, tactic):
@@ -434,9 +489,83 @@ def cover_barriers(items: list[dict[str, Any]], constraints: Any) -> None:
         item["helps_with"] = [*item["helps_with"], tactic.barrier]
 
 
+# A template's own barrier sentence that must never be dropped to make room (safety or urgent-care wording).
+KEEP_BARRIER_PREFIXES = ("Stop if you feel", "If you feel unwell", "Can't get an appointment", "If you cannot get there")
+
+
+def _cover_within_budget(
+    items: list[dict[str, Any]], order: list[int], uncovered: list[Any], tactics: list[Any], has_tactic: Callable[..., bool]
+) -> None:
+    """V2: the patient's barriers come before a template's generic tip (design §4.3).
+
+    Each uncovered barrier gets its short tactic on the least-tagged card where it fits the word limit (else the
+    least-tagged card). A tip that would still be too long drops the template's own generic sentence, unless it is
+    safety wording, and keeps a short tactic for every barrier the card is tagged with.
+    """
+    limit = int(rules()["usefulness"]["word_limits"]["barrier_plan"])
+    base = {index: str(items[index].get("barrier_plan") or "") for index in order}
+    added: dict[int, list[str]] = {index: [] for index in order}
+
+    def words(*parts: str) -> int:
+        return len(" ".join(part for part in parts if part).split())
+
+    for tactic in uncovered:
+        text = tactic.short_tactic or tactic.tactic
+        ranked = sorted(order, key=lambda index: (len(items[index]["helps_with"]), order.index(index)))
+        fitting = [index for index in ranked if has_tactic(items[index], tactic) or words(base[index], *added[index], text) <= limit]
+        index = (fitting or ranked)[0]
+        if not has_tactic(items[index], tactic):
+            added[index].append(text)
+        items[index]["helps_with"] = [*items[index]["helps_with"], tactic.barrier]
+    by_barrier = {tactic.barrier: tactic for tactic in tactics}
+    for index in order:
+        item = items[index]
+        if not added[index]:
+            continue
+        if words(base[index], *added[index]) <= limit or base[index].startswith(KEEP_BARRIER_PREFIXES):
+            item["barrier_plan"] = " ".join(part for part in (base[index], *added[index]) if part)
+            continue
+        # Drop the generic tip; a barrier only its wording covered gets its short tactic instead.
+        kept = list(added[index])
+        for barrier in item["helps_with"]:
+            tactic = by_barrier.get(barrier)
+            short = tactic.short_tactic or tactic.tactic if tactic else ""
+            if tactic and short not in kept and not has_tactic({**item, "barrier_plan": " ".join(kept)}, tactic):
+                kept.append(short)
+        item["barrier_plan"] = " ".join(kept)
+
+
+# V2: the doctor's food limits while a template is built, so blocked swaps are left out before the 4-example limit
+# (flag off they are dropped afterwards by clinical_guard, which can leave fewer examples).
+_FOOD_LIMITS: ContextVar[re.Pattern[str] | None] = ContextVar("action_plan_food_limits", default=None)
+
+
 def _food_examples(factor_keys: list[str], preferences: dict[str, Any], fallback: list[str]) -> list[str]:
     """Malaysian food swaps for this factor and the user's diets, else the template's own examples."""
-    return swap_examples(factor_keys, preferences.get("diets") or [], limit=4) or fallback
+    if not v2_enabled():
+        return swap_examples(factor_keys, preferences.get("diets") or [], limit=4) or fallback
+    limits = _FOOD_LIMITS.get()
+    max_words = int(rules()["usefulness"]["word_limits"]["specific_examples"])
+
+    def exclude(swap: dict[str, Any]) -> bool:
+        # Both sides of the swap: the doctor's limits, the diet word lists (e.g. "mock meat" for vegetarians), length.
+        blocked = bool(limits and (limits.search(swap["try"]) or limits.search(swap["instead_of"])))
+        off_diet = len(_diet_safe([swap["try"], swap["instead_of"]], preferences)) < 2
+        return blocked or off_diet or len(swap_text(swap).split()) > max_words
+
+    return swap_examples(factor_keys, preferences.get("diets") or [], limit=4, exclude=exclude) or fallback
+
+
+def _with_food_limits(constraints: Any, build: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+    if not v2_enabled():
+        return build()
+    from app.services.action_plan_quality import blocked_food_pattern
+
+    token = _FOOD_LIMITS.set(blocked_food_pattern(constraints))
+    try:
+        return build()
+    finally:
+        _FOOD_LIMITS.reset(token)
 
 
 # ---------- Templates: (factor, pillar) -> item ----------
@@ -521,6 +650,7 @@ def _bp_monitoring_item(factor: RiskFactor, assessment_input: dict[str, Any], pr
             "Write the readings down",
         ],
         "next_step": (f"Book a BP check {timing} and log home readings to bring along." if timing
+                      else "Take 2 readings and write them down." if v2_enabled()
                       else "Take one reading this week and write it down."),
         "barrier_plan": (
             "No home monitor? Use the free BP machine at a pharmacy or clinic. Upper-arm devices are preferred; "
@@ -658,7 +788,9 @@ def _weight_diet_item(factor: RiskFactor, assessment_input: dict[str, Any], pref
         "factor": factor.label,
         "difficulty": "moderate",
         "reason": (
-            f"{factor.detail} The Malaysian hypertension guideline notes that losing weight lowers blood pressure, "
+            f"{factor.detail} The Malaysian hypertension guideline notes that losing weight lowers blood pressure."
+            if v2_enabled()  # no projected personal effect (design §7.1)
+            else f"{factor.detail} The Malaysian hypertension guideline notes that losing weight lowers blood pressure, "
             "roughly 1 mmHg systolic for every 1 kg lost."
         ),
         "timeframe": "Start this week",
@@ -683,7 +815,11 @@ def _alcohol_item(factor: RiskFactor, assessment_input: dict[str, Any], preferen
         "factor": factor.label,
         "difficulty": "moderate",
         "reason": (
-            "Alcohol raises blood pressure. The Malaysian hypertension guideline advises people who drink to have "
+            # V2: opens with the patient's own answer (design §4.3, "You reported ...").
+            f"You reported drinking alcohol, which raises blood pressure. The Malaysian hypertension guideline advises "
+            f"fewer than {limit} drinks a day. Don't drink for your heart's sake."
+            if v2_enabled()
+            else "Alcohol raises blood pressure. The Malaysian hypertension guideline advises people who drink to have "
             f"fewer than {limit} drinks a day, and drinking less lowers blood pressure. Don't drink for your heart's sake."
         ),
         "timeframe": "Next 7 days",
@@ -712,7 +848,9 @@ def _missing_values_item(factor: RiskFactor, assessment_input: dict[str, Any], p
             "Cholesterol or sugar from a screening report",
             "Your height and weight",
         ],
-        "next_step": "Get one missing value this week and run a new assessment with it.",
+        # V2 avoids "run": with exercise off the activity check reads it as running.
+        "next_step": ("Get one missing value this week and do a new assessment with it." if v2_enabled()
+                      else "Get one missing value this week and run a new assessment with it."),
         "barrier_plan": "If you can't get a value yet, leave it as unknown and update it after your next check-up.",
         "measure": "Missing values recorded",
         "guideline_sources": [RISK_ASSESSMENT_SOURCE],
@@ -864,32 +1002,6 @@ def _stress_item(factor: RiskFactor, assessment_input: dict[str, Any], preferenc
     }
 
 
-def _medicine_item() -> dict[str, Any]:
-    """Fixed wording (never written by the AI); allow-listed in action_plan_quality by its template id."""
-    return {
-        "title": "Take your medicines as prescribed",
-        "priority": "high",
-        "factor": "Medicines",
-        "difficulty": "easy",
-        "reason": (
-            "Medicines your doctor prescribed for blood pressure, cholesterol or diabetes work best when taken "
-            "as prescribed. Lifestyle changes work alongside them, not instead of them."
-        ),
-        "timeframe": "Every day",
-        "specific_examples": [
-            "Take them at the same time each day",
-            "Use a pill box or a phone reminder",
-            "Bring all your medicines to your next visit",
-            "Side effects or worries? Ask your doctor or pharmacist",
-        ],
-        "next_step": "Take your medicines as your doctor prescribed; don't stop them without asking your doctor.",
-        "barrier_plan": "Tend to forget? Link them to a daily routine like breakfast, or use Remind me.",
-        "measure": "Days taken as prescribed",
-        "guideline_sources": [ADHERENCE_SOURCE],
-        "template_id": MEDICINE_TEMPLATE_ID,
-    }
-
-
 TEMPLATES: dict[tuple[str, Pillar], Callable[[RiskFactor, dict[str, Any], dict[str, Any]], dict[str, Any]]] = {
     ("high_risk", "habits"): _follow_up_item,
     ("blood_pressure", "diet"): _salt_item,
@@ -956,8 +1068,58 @@ def _bp_urgent_item(assessment_input: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+URGENT_REVIEW_TEMPLATE_ID = "bp_same_encounter"
+
+
+def urgent_review_plan(assessment_input: dict[str, Any]) -> dict[str, Any]:
+    """V2, highest BP band (same_encounter_bp): one fixed card instead of a routine plan. No writer, no carried
+    items, no reminders or reassessment date. One-off goal with no days. Not swappable (template_id)."""
+    reading = bp_reading(assessment_input)
+    item = {
+        "title": "Get your blood pressure checked by a doctor now",
+        "priority": "high",
+        "factor": "Blood pressure",
+        "difficulty": "moderate",
+        "reason": (
+            (f"Your reported reading was {reading}. " if reading else "Your reported blood pressure reading is very high. ")
+            + "The Malaysian hypertension guideline says a reading at this level needs medical review without delay."
+        ),
+        "timeframe": "Now",
+        "specific_examples": [
+            "Go to a clinic or emergency department now",
+            "Ask for your blood pressure to be measured again during the visit",
+            "Bring this assessment and any medicines you take",
+        ],
+        "next_step": "Seek medical care now and ask for a repeat blood pressure check during the visit.",
+        "barrier_plan": "If you cannot get there on your own, ask someone to take you, or call emergency services if you feel unwell.",
+        "measure": "Seen by a doctor",
+        "status": "not_started",
+        "source": "template",
+        "template_id": URGENT_REVIEW_TEMPLATE_ID,
+        "factor_key": "bp_urgent",
+        "pillar": "habits",
+        "target": "Medical review today",
+        "sessions_per_week": 1,
+        "suggested_days": [],
+        "helps_with": [],
+        "also_covers": [],
+        "locked": False,
+        "guideline_sources": action_plan_evidence.accepted_sources([FOLLOW_UP_SOURCE], "bp_urgent:habits", assessment_input),
+    }
+    return {
+        "title": "Urgent Blood Pressure Review",
+        "summary": "Your reported blood pressure needs medical review now, before starting any other changes.",
+        "items": [item],
+        "disclaimer": DISCLAIMER,
+    }
+
+
 def _prevention_item(pillar: Pillar, preferences: dict[str, Any], constraints: Any = None) -> dict[str, Any]:
     """A simple, safe habit for a pillar with no flagged factor."""
+    return _with_food_limits(constraints, lambda: _prevention_template(pillar, preferences, constraints))
+
+
+def _prevention_template(pillar: Pillar, preferences: dict[str, Any], constraints: Any = None) -> dict[str, Any]:
     items: dict[Pillar, dict[str, Any]] = {
         "exercise": {
             "title": "Walk after dinner",
@@ -968,7 +1130,8 @@ def _prevention_item(pillar: Pillar, preferences: dict[str, Any], constraints: A
             "timeframe": "This week",
             "specific_examples": ["10-minute walk after dinner", "Take the stairs", "Stretch during TV time"],
             "next_step": "Take three 10-minute walks after dinner this week.",
-            "barrier_plan": "On busy days, walk for five minutes; it still counts.",
+            "barrier_plan": ("On busy days, plan your walk around a regular errand." if v2_enabled()
+                             else "On busy days, walk for five minutes; it still counts."),
             "measure": "Walks completed this week",
             "guideline_sources": [ACTIVITY_SOURCE],
         },

@@ -55,7 +55,8 @@ def test_cache_miss_calls_the_client_and_writes_a_file(fake_client, cache):
     files = list(cache.glob("response-*.json"))
     assert len(files) == 1
     stored = json.loads(files[0].read_text(encoding="utf-8"))
-    assert stored == {"output_text": '{"ok": true}', "usage": {"input_tokens": 100, "cached_input_tokens": 20, "output_tokens": 50, "reasoning_tokens": 0}}
+    found = stored
+    assert {key: found[key] for key in ("output_text", "usage")} == {"output_text": '{"ok": true}', "usage": {"input_tokens": 100, "cached_input_tokens": 20, "output_tokens": 50, "reasoning_tokens": 0, "cache_write_tokens": 0}}
     assert usage.live_calls == 1 and usage.cache_hits == 0
 
 
@@ -65,7 +66,7 @@ def test_cache_hit_skips_the_client(fake_client, cache):
         response = ai._create(**REQUEST)
     assert len(fake_client.calls) == 1
     assert response.output_text == '{"ok": true}'
-    assert response.usage == {"input_tokens": 100, "cached_input_tokens": 20, "output_tokens": 50, "reasoning_tokens": 0}
+    assert response.usage == {"input_tokens": 100, "cached_input_tokens": 20, "output_tokens": 50, "reasoning_tokens": 0, "cache_write_tokens": 0}
     assert usage.calls == 1 and usage.cache_hits == 1 and usage.live_calls == 0
     assert usage.input_tokens == 100 and usage.live_input_tokens == 0
 
@@ -183,6 +184,8 @@ def run_generate() -> dict:
 
 
 def test_plan_metadata_has_token_counts_and_no_text(patient, cache, monkeypatch, capsys):
+    # Regenerates with unchanged inputs to replay the AI call; with V2 that would reuse the saved goals instead.
+    monkeypatch.setenv("ACTION_PLAN_V2_ENABLED", "false")
     client = FakeClient(output_text=PLAN_JSON, usage=(1200, 0, 600))
     monkeypatch.setattr(ai, "_client", lambda: client)
     monkeypatch.setattr(ai, "openai_available", lambda: True)
@@ -233,6 +236,7 @@ def test_reasoning_tokens_are_counted_and_cached(cache, monkeypatch):
 
 @pytest.mark.parametrize("model, reasoning", [
     ("gpt-4.1-mini", False), ("gpt-4o-mini", False), ("gpt-5-mini", True), ("gpt-5", True), ("o4-mini", True),
+    ("gpt-6-luna", True), ("gpt-6.1-terra", True),
     ("gpt-5-chat-latest", False),
 ])
 def test_reasoning_models_are_recognised(model, reasoning):

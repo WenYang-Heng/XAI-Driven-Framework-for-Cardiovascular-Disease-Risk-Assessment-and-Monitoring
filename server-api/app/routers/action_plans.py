@@ -4,10 +4,13 @@ Older clients still send `user_id` (query or body); it is accepted only when it 
 otherwise), so a client can never read or change another person's plan by sending their id.
 """
 
+import sys
+
 from fastapi import APIRouter, HTTPException, Query
 
 from app.models import ActionPlanGenerateRequest, ActionPlanItemRequest
 from app.services import action_plan_service
+from app.services.action_plan_allocation import UNBUILDABLE_MESSAGE, PlanUnbuildable
 from app.services.action_plan_service import ActionPlanConflict, ActionPlanForbidden, ActionPlanNotFound
 from app.services.auth import Session
 
@@ -36,6 +39,10 @@ async def generate_action_plan(request: ActionPlanGenerateRequest, actor: Sessio
             regenerate=request.regenerate,
             preferences=request.preferences.model_dump() if request.preferences else None,
         )
+    except PlanUnbuildable as error:
+        # Nothing was saved and the previous plan stays; the reason goes to the log, never to the patient.
+        print(f"[action-plan] unbuildable: {error}", file=sys.stderr, flush=True)
+        raise HTTPException(status_code=409, detail=UNBUILDABLE_MESSAGE) from error
     except ValueError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except Exception as error:

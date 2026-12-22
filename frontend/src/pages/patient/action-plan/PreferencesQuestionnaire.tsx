@@ -413,7 +413,7 @@ function ScreeningQuestions({
   );
 }
 
-/** Optional; "yes" adds a fixed "take your medicines as prescribed" habit. Tapping the chosen answer clears it. */
+/** Optional; "yes" shows a fixed "Continue your prescribed medication" reminder above the actions. Tapping the chosen answer clears it. */
 function MedicineQuestion({ value, onChange }: { value: boolean | null; onChange: (value: boolean | null) => void }) {
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-slate-300 px-4 py-3">

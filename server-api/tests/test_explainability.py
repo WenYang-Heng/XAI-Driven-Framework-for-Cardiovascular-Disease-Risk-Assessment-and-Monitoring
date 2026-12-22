@@ -10,6 +10,7 @@ from app.services.action_plan_constraints import build_constraints, rules
 from app.services.action_plan_factors import RiskFactor
 from app.services.action_plan_fallback_service import TEMPLATES, _prevention_item, fallback_item_for
 from app.services.action_plan_quality import review_item
+from app.services.action_plan_grounding import v2_enabled
 from tests.conftest import PREFS, USER, generate, make_assessment
 from tests.test_api_action_plans import ai_item
 
@@ -35,10 +36,14 @@ def test_every_template_reason_is_cited(key, pillar):
     assert all(source["page"] for source in item["guideline_sources"])
 
 
-@pytest.mark.parametrize("key", ["activity_safety", "bp_urgent", "medicine_adherence"])
+@pytest.mark.parametrize("key", ["activity_safety", "bp_urgent"])
 def test_special_templates_are_cited(key):
     item = fallback_item_for(key, "habits", make_assessment(), {"systolic_bp": 185, "diastolic_bp": 112}, PREFS)
-    assert item["guideline_sources"]
+    if v2_enabled() and key == "activity_safety":
+        # V2: Table 3-E is about BP follow-up timing, not activity safety, so that card shows no citation.
+        assert item["guideline_sources"] == []
+    else:
+        assert item["guideline_sources"]
 
 
 @pytest.mark.parametrize("pillar", ["exercise", "diet", "habits"])

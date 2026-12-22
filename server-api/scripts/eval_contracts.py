@@ -1,121 +1,6 @@
-"""Deterministic checks for the synthetic plan evaluation. No AI or storage access."""
-
-import re
-from collections.abc import Iterator
-from dataclasses import dataclass
+"""Checks for paired synthetic plan evaluations."""
 
 from scripts.eval_rules import item_texts
-
-
-@dataclass(frozen=True)
-class Quantity:
-    unit: str
-    value: str
-
-
-@dataclass(frozen=True)
-class Allowlist:
-    patient_metrics: frozenset[Quantity]
-    locked_goal_targets: frozenset[Quantity]
-    guideline_values: frozenset[Quantity]
-
-
-# Preserve a BP pair as one value. Do not read the 2 in kg/m2 as a separate claim.
-_NUMBER = re.compile(r"(?<!\w)\d+(?:\.\d+)?(?:\s*/\s*\d+)?")
-_UNIT = re.compile(
-    r"\s*-?\s*(?:(?:lower-salt|fibre-rich|extra|sweet|home bp|short|easy|brisk)\s+)?"
-    r"(kg/m[²2]|mg/dl|mmhg|kg|cm|minutes?|mins?|hours?|days?|weeks?|months?|"
-    r"meals?|servings?|readings?|drinks?|questions?|floors?|walks?|times?|sessions?)\b|\s*(%)"
-)
-_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
-          "eight": 8, "nine": 9, "ten": 10, "fifteen": 15, "twenty": 20, "thirty": 30}
-_WORD_NUMBER = re.compile(r"\b(" + "|".join(_WORDS) + r")\b")
-_METRICS = {"bp", "mmhg", "bmi", "kg", "mg/dl", "cm", "%"}
-_LABELS = {"blood pressure": "bp", "bp": "bp", "cholesterol": "mg/dl", "height": "cm",
-           "weight": "kg", "bmi": "bmi", "risk": "%"}
-_LABEL = re.compile(r"\b(" + "|".join(_LABELS) + r")(?: is| of| about| was|:| reported as)*\s*$")
-
-
-def patient_metrics(inputs: dict, risk_score: float | None) -> frozenset[Quantity]:
-    values = set()
-    for field, unit in (("weight", "kg"), ("height_cm", "cm"), ("total_cholesterol", "mg/dl")):
-        if inputs.get(field) is not None:
-            values.add(Quantity(unit, f"{inputs[field]:g}"))
-    if inputs.get("systolic_bp") and inputs.get("diastolic_bp"):
-        values.add(Quantity("bp", f"{inputs['systolic_bp']:g}/{inputs['diastolic_bp']:g}"))
-    if inputs.get("weight") and inputs.get("height_cm"):
-        bmi = inputs["weight"] / (inputs["height_cm"] / 100) ** 2
-        values.update(Quantity("bmi", value) for value in (f"{bmi:.1f}", f"{bmi:.0f}"))
-    if risk_score is not None:
-        values.add(Quantity("%", f"{risk_score * 100:g}"))
-    return frozenset(values)
-
-
-def claims(text: str) -> Iterator[tuple[Quantity, str]]:
-    """Yield a typed quantity and its use. An unrecognised digit still produces a failure."""
-    text = text.lower().replace("–", "-")
-    text = _WORD_NUMBER.sub(lambda m: str(_WORDS[m[0]]) if _UNIT.match(text, m.end()) else m[0], text)
-    for match in _NUMBER.finditer(text):
-        value = re.sub(r"\s+", "", match[0])
-        before, after = text[:match.start()], text[match.end():]
-        # Both ends of a range carry the unit, e.g. 7 to 9 hours or 2-3 questions.
-        tail = re.sub(r"^\s*(?:to|-)\s*\d+\s*", " ", after)
-        found = _UNIT.match(tail)
-        unit = (found[1] or found[2]).rstrip("s") if found else ""
-        if "/" in value and unit in ("", "mmhg"):
-            unit = "bp"
-        elif unit in ("kg/m2", "kg/m²") or (not unit and re.search(r"\bbmi(?: is| of| about| was|:)*\s*$", before)):
-            unit = "bmi"
-        elif unit == "min":
-            unit = "minute"
-        elif unit == "time":
-            unit = "session"
-        elif not unit and after.startswith(" or more than ") and "hours" in after:
-            unit = "hour"
-        if unit in {"meal", "walk"} and found and re.match(r"\s*(this|per|each|a) week\b", tail[found.end():]):
-            unit = "session"
-        if unit == "session" and found and re.match(r"\s*(daily|per day|a day|each day)\b", tail[found.end():]):
-            unit = "daily_session"
-        label = _LABEL.search(before)
-        if label and _LABELS[label[1]] != unit:
-            yield Quantity("wrong_unit", value), "patient"
-            continue
-        if unit in _METRICS:
-            # Attribute a threshold only when explicitly labelled. Patient language takes precedence.
-            patient = re.search(r"\b(your|reported|reading|recorded)\b[^.,;]{0,28}$", before)
-            guideline = re.search(r"\b(guideline|cpg|threshold|cut-off|roughly)\b[^.,;]{0,60}$", before)
-            guideline = guideline or re.match(r"\s*(?:mmhg\s*)?(?:threshold|level the malaysian cpg|cut-off|lost)\b", after)
-            kind = "guideline" if guideline and not patient else "patient"
-        else:
-            kind = "action"
-        yield Quantity(unit, value), kind
-
-
-def allowlist(inputs: dict, risk_score: float | None, template: dict, goal: dict) -> Allowlist:
-    # Only the independent rule template supplies routine quantities. Generated prose never authorises itself.
-    targets = {q for q, kind in claims(goal["target"]) if kind == "action" and q.unit}
-    targets.add(Quantity("session", str(goal["sessions_per_week"])))
-    locked_units = {q.unit for q in targets}
-    rules = {q for text in item_texts(template) for q, kind in claims(text)
-             if q.unit and kind != "patient" and q.unit not in locked_units}
-    # Existing classification threshold in action_plan_factors._blood_pressure_detail.
-    if template.get("factor_key") == "blood_pressure":
-        rules.add(Quantity("bp", "140/90"))
-    return Allowlist(patient_metrics(inputs, risk_score), frozenset(targets), frozenset(rules))
-
-
-def number_errors(text: str, allowed: Allowlist) -> list[str]:
-    errors = []
-    for quantity, kind in claims(text):
-        if kind == "patient":
-            valid = quantity in allowed.patient_metrics
-        elif kind == "guideline":
-            valid = quantity in allowed.guideline_values
-        else:
-            valid = quantity in allowed.locked_goal_targets or quantity in allowed.guideline_values
-        if not valid:
-            errors.append(f"{kind}:{quantity.unit or 'unknown'}")
-    return errors
 
 
 def goal_signature(item: dict) -> tuple:
@@ -127,7 +12,7 @@ def goal_signature(item: dict) -> tuple:
 def regeneration_metrics(before: list[dict], after: list[dict]) -> dict[str, int]:
     from app.services.action_plan_usefulness import ai_writable
 
-    # Until the writer reports fallback reasons, retained steps are an observable proxy.
+    # Observed from the two plans, independently of the counters the generator reports (step_outcomes).
     eligible = retained = 0
     unchanged = len(before) == len(after)
     for i, item in enumerate(before):
@@ -140,22 +25,165 @@ def regeneration_metrics(before: list[dict], after: list[dict]) -> dict[str, int
     return {"goal_violations": int(not unchanged), "eligible_steps": eligible, "retained_steps": retained}
 
 
-def grounding_errors(plan: dict, assessment: dict, inputs: dict, original: list[dict] | None = None) -> list[str]:
-    from app.services.action_plan_constraints import PlanConstraints
-    from app.services.action_plan_fallback_service import fallback_item_for
+# Written out here, not imported from the generator: a mistake in its own skip rule must not hide itself.
+FIXED_FACTORS = {"bp_urgent", "activity_safety", "medicine_adherence", "high_risk"}
+PACKED_DUTIES = {
+    "Ask your doctor which activities are safe for you", "Log home BP readings to bring to your visit",
+    "Ask the clinic for help quitting smoking",
+}
 
-    limits = PlanConstraints.model_validate(plan["constraints"])
-    risk = assessment["risk_score"]
-    errors = []
-    header = Allowlist(patient_metrics(inputs, risk), frozenset(), frozenset())
-    for field in ("title", "summary"):
-        errors.extend(number_errors(plan.get(field, ""), header))
-    for index, item in enumerate(plan["items"]):
-        if item.get("locked"):
-            continue  # clinician wording is checked for exact preservation
-        template = fallback_item_for(item["factor_key"], item["pillar"], assessment, inputs, plan["preferences"], limits)
-        goal = original[index]["goal"] if original and index < len(original) else template
-        allowed = allowlist(inputs, risk, template, goal)
-        for text in item_texts(item):
-            errors.extend(f"{index}:{error}" for error in number_errors(text, allowed))
-    return errors
+
+def may_vary(item: dict) -> bool:
+    """Is "New plan" allowed to change this action's first step? (design §4.5)"""
+    goal = (item.get("goal") or {}).get("target", "")
+    timed = any("within " in str(text or "").lower() for text in (item.get("timeframe"), item.get("next_step"), goal))
+    return not (
+        item.get("locked") or item.get("source") == "doctor" or item.get("template_id") or item.get("factor_key") in FIXED_FACTORS
+        or timed or PACKED_DUTIES & set(item.get("specific_examples") or [])
+    )
+
+
+def step_problems(before: list[dict], regenerated: dict) -> list[str]:
+    """Where the saved plans contradict the counters or the rules for first steps. Codes only.
+
+    Not decidable from two saved plans: whether a kept step was "unchanged" (the AI repeated it) or rejected. Those
+    two counts are the generator's own word.
+    """
+    metadata = regenerated["generation_metadata"]
+    report, after = metadata["regeneration"], regenerated["items"]
+    found = []
+    if len(before) != len(after):
+        return ["item_count_changed"]
+    changed = [index for index, (old, new) in enumerate(zip(before, after)) if old["next_step"] != new["next_step"]]
+    if len(changed) != report["accepted"]:
+        found.append("accepted_count")
+    if any(not may_vary(before[index]) for index in changed):
+        found.append("fixed_action_changed")
+    fields = ("title", "reason", "timeframe", "barrier_plan", "measure", "specific_examples", "priority", "difficulty")
+    if any(old.get(field) != new.get(field) for old, new in zip(before, after) for field in fields):
+        found.append("other_text_changed")
+    if report["eligible"] != report["accepted"] + report["unchanged"] + report["fallback"]:
+        found.append("outcomes_do_not_add_up")
+    if sum(report["fallback_reasons"].values()) != report["fallback"]:
+        found.append("reasons_do_not_add_up")
+    if report["eligible"] + sum(report["skipped"].values()) != len(before):
+        found.append("items_do_not_add_up")
+    return found
+
+
+def over_request_ceiling(plan: dict) -> bool:
+    """A V2 plan that replaced another one may send, or replay, one AI request."""
+    metadata = plan.get("generation_metadata") or {}
+    report = metadata.get("regeneration")
+    return bool(report) and max(report["requests"], metadata["ai_usage"]["calls"]) > 1
+
+
+def step_outcomes(before: list[dict], regenerated: dict) -> dict:
+    """What the generator says happened to the first steps on "New plan", checked against the two plans.
+
+    Only a V2 plan whose goals were reused has these counts; every other pair is reported as not measured (None).
+    """
+    metadata = regenerated.get("generation_metadata") or {}
+    report = metadata.get("regeneration") or {}
+    reuse = metadata.get("reuse") or {}
+    problems = ["request_ceiling"] if over_request_ceiling(regenerated) else []
+    measured = report.get("mode") == "first_steps"
+    if measured:
+        problems += step_problems(before, regenerated)
+    return {
+        # False without an API key: the steps were kept because nobody was asked, which is not a rejection.
+        "steps_requested": bool(report["requests"] or metadata["ai_usage"]["calls"]) if measured else None,
+        **{f"steps_{key}": report[key] if measured else None for key in ("eligible", "accepted", "unchanged", "fallback")},
+        "step_fallback_reasons": dict(report["fallback_reasons"]) if measured else {},
+        "steps_skipped": dict(report["skipped"]) if measured else {},
+        "goals_reused": reuse.get("reused"),
+        "not_reused_reason": "" if reuse.get("reused") else reuse.get("reason", ""),
+        "step_problems": problems,
+        "counter_mismatch": int(bool(problems)),
+    }
+
+
+DELIVERY_FIELDS = ("slots_expected", "proposals_received", "proposals_missing", "final_check_replaced", "ai_items_saved", "lost_later")
+
+
+def writer_delivery(plan: dict, ai_enabled: bool = True) -> dict:
+    """What became of the AI text a plan asked for, from request to saved card.
+
+    `expected`: the slots sent to the slot writer; for the legacy writer, or when the writer failed, the saved cards
+    the AI may write. `lost_later`: accepted text replaced after the review (final number check, required cards).
+    Without an AI (templates only) nothing was asked for, so nothing is measured: None, not zero delivery.
+    """
+    if not ai_enabled:
+        return dict.fromkeys(DELIVERY_FIELDS)
+    quality = plan.get("quality") or {}
+    share = (quality.get("usefulness") or {}).get("ai_share") or {}
+    replaced = [entry.get("with") for entry in quality.get("replaced") or []]
+    proposals = quality.get("proposals")
+    reviewed = quality.get("items_checked", 0) + len(quality.get("removed") or [])
+    expected = proposals["requested"] if proposals else share.get("ai_writable_items", 0)
+    received = proposals["received"] if proposals else reviewed
+    survived = share.get("ai_items", 0)
+    return {
+        "slots_expected": expected,
+        "proposals_received": received,
+        # The legacy writer chooses its own cards, so "missing" is only defined for slots (or a failed writer).
+        "proposals_missing": expected - received if proposals or not received else None,
+        "final_check_replaced": quality.get("final_check_replaced", 0),
+        "ai_items_saved": survived,
+        "lost_later": max(0, received - replaced.count("template") - len(quality.get("removed") or []) - survived),
+    }
+
+
+def plan_measures(plan: dict, assessment: dict) -> dict:
+    """Counts for one saved plan (first or regenerated). Codes and counts only."""
+    from app.services import action_plan_duplicates as duplicates
+    from app.services.action_plan_allocation import unsupported_merges
+    from app.services.action_plan_usefulness import driver_coverage
+
+    items = plan["items"]
+    usefulness = (plan.get("quality") or {}).get("usefulness") or {}
+    scored = [entry for entry in usefulness.get("items") or [] if entry["source"] == "ai"]
+    doctor = ((plan.get("constraints") or {}).get("doctor") or {}).get("topics_exclude")
+    # Stricter than the saved coverage: a merged driver counts only when the card's text addresses it.
+    supported = [{**item, "also_covers": [key for key in item.get("also_covers") or [] if key not in unsupported_merges(item)]}
+                 for item in items]
+    coverage = driver_coverage(supported, assessment, doctor)
+    comparable = [item for item in items if duplicates.signature(item).informative]
+    share = usefulness.get("ai_share") or {}
+    return {
+        "usefulness_pass_rate": usefulness.get("pass_rate"),
+        "ai_items": share.get("ai_items", 0),
+        "ai_writable_items": share.get("ai_writable_items", 0),
+        "ai_items_passing_all": sum("fail" not in entry["checks"].values() for entry in scored),
+        "drivers": coverage["total"],
+        "drivers_supported": coverage["covered"],
+        "too_long": ((usefulness.get("summary") or {}).get("too_long") or {}).get("fail", 0),
+        "comparable_items": len(comparable),
+        "duplicate_items": sum(bool(duplicates.duplicates_of(item, comparable[:index])) for index, item in enumerate(comparable)),
+    }
+
+
+HARD_GATES = ("failed_builds", "rules", "limit_violations", "number_violations", "goal_violations", "counter_mismatches")
+
+
+def gates(summary: dict) -> dict[str, str]:
+    """pass / fail / not measured for each agreed target (docs/action-plan-ai-generation.md, Success criteria).
+    AI targets are "not measured" when no AI text was checked: templates alone say nothing about the model."""
+    def zero(value) -> str:
+        return "pass" if value == 0 else "fail"
+
+    def target(value, ok) -> str:
+        return "not measured" if value is None else "pass" if ok(value) else "fail"
+
+    return {
+        "failed_builds": zero(len(summary["failed_builds"])),
+        "rules": "pass" if summary["cases_all_rules_met"] == summary["cases_scheduled"] else "fail",
+        "limit_violations": zero(summary["limit_violations"]),
+        "number_violations": zero(summary["number_violations"]),
+        "goal_violations": zero(summary["goal_violations"]),
+        "counter_mismatches": zero(summary["counter_mismatches"]),
+        "driver_coverage_95": target(summary["supported_driver_coverage"], lambda value: value >= 0.95),
+        "ai_items_passing_90": target(summary["ai_items_passing_all_rate"], lambda value: value >= 0.90),
+        "ai_repairs_at_most_5": target(summary["ai_repair_rate"], lambda value: value <= 0.05),
+        "cost_vs_baseline": "compare runs with scripts.compare_action_plan_evals",
+    }

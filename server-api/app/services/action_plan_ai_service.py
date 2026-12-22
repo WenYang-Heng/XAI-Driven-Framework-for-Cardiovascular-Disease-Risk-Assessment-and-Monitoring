@@ -5,12 +5,13 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 from app.models import ActionPlanItemPayload, ActionPlanPayload
-from app.services import chatbot_rag_service
+from app.services import chatbot_rag_service, openai_models
 from app.services.action_plan_constraints import PROMPT_EXCLUDE
 from app.services.action_plan_pillars import PILLARS, allowed_pillars
 from app.services.action_plan_lifestyle import lifestyle_topics
@@ -19,21 +20,24 @@ from app.services.action_plan_usefulness import word_limits
 from app.services.food_swaps import select_food_swaps
 from app.services.guideline_sources import MALAYSIAN_SOURCE_IDS
 from app.services.action_plan_factors import RiskFactor, bp_follow_up, ordered_factors, shap_drivers, without_excluded
+from app.services.action_plan_grounding import v2_enabled
 
 
-DEFAULT_ACTION_PLAN_MODEL = "gpt-4.1-mini"
-# Low temperature for consistent, reproducible plans (override with OPENAI_ACTION_PLAN_TEMPERATURE).
+DEFAULT_ACTION_PLAN_MODEL = openai_models.DEFAULT_MODEL
+# Low temperature for consistent plans, for models that take one (override with OPENAI_ACTION_PLAN_TEMPERATURE).
+# Reasoning models get an effort instead (OPENAI_ACTION_PLAN_REASONING_EFFORT; rules in openai_models).
 DEFAULT_TEMPERATURE = 0.2
-# Reasoning models (gpt-5 family, o-series) reject a custom temperature; they get a reasoning effort instead
-# (override with OPENAI_ACTION_PLAN_REASONING_EFFORT). "minimal" keeps the hidden reasoning tokens, billed as
-# output, as few as possible.
-REASONING_MODEL_PREFIXES = ("gpt-5", "o1", "o3", "o4")
-DEFAULT_REASONING_EFFORT = "minimal"
 # Bump when the prompt or output schema changes; saved with every plan (with a hash of the prompt text).
 # PROMPT_VERSION is the legacy whole-plan prompt (kept as it is: the A4 baseline measures it); SLOTS_PROMPT_VERSION
 # is the slot writer's prompt (ACTION_PLAN_GENERATOR=slots).
 PROMPT_VERSION = "action-plan-2026-12-12"
 SLOTS_PROMPT_VERSION = "action-plan-slots-2026-12-13"
+# ACTION_PLAN_V2_ENABLED: the slots prompt with the Commit 4 rules (required checklist lines, slot-local refs, one
+# distinct action per slot, hard word limits). The legacy prompt is never versioned by the flag.
+SLOTS_PROMPT_VERSION_V2 = "action-plan-slots-v2-2026-12-22"
+# ACTION_PLAN_V2_ENABLED: the first-steps-only request on an eligible New plan (action_plan_steps).
+STEPS_PROMPT_VERSION = "action-plan-steps-v3-2026-12-22"
+STEPS_MAX_OUTPUT_TOKENS = 1000
 GENERATORS = ("legacy", "slots")
 # The legacy prompt's word limits, frozen so its requests stay byte-identical. The usefulness check and the slots
 # prompt read the current limits from the rules file (usefulness.word_limits).
@@ -66,26 +70,23 @@ def temperature() -> float:
 
 
 def is_reasoning_model(model: str | None = None) -> bool:
-    name = (model or action_plan_model()).strip().lower()
-    return name.startswith(REASONING_MODEL_PREFIXES) and not name.startswith("gpt-5-chat")
+    return openai_models.is_reasoning_model(model or action_plan_model())
 
 
-def reasoning_effort() -> str:
-    return os.getenv("OPENAI_ACTION_PLAN_REASONING_EFFORT", DEFAULT_REASONING_EFFORT).strip().lower()
+def reasoning_effort() -> str | None:
+    return openai_models.reasoning_effort(action_plan_model(), os.getenv("OPENAI_ACTION_PLAN_REASONING_EFFORT"))
 
 
 def _sampling() -> dict[str, Any]:
     """The sampling setting for a request: a temperature, or a reasoning effort for reasoning models. Other models
     get exactly the old {"temperature": ...}, so their requests (and cache keys) are unchanged."""
-    if is_reasoning_model():
-        return {"reasoning": {"effort": reasoning_effort()}}
-    return {"temperature": temperature()}
+    return openai_models.request_settings(action_plan_model(), os.getenv("OPENAI_ACTION_PLAN_REASONING_EFFORT"), temperature())
 
 
 def generation_settings(generator: str = "legacy") -> dict[str, Any]:
     """Saved in each plan's metadata so a plan can be traced to the prompt, model and settings that wrote it."""
     if generator == "slots":
-        version, prompt = SLOTS_PROMPT_VERSION, _system_prompt_slots()
+        version, prompt = (SLOTS_PROMPT_VERSION_V2 if v2_enabled() else SLOTS_PROMPT_VERSION), _system_prompt_slots()
     else:
         version, prompt = PROMPT_VERSION, _system_prompt()
     digest = hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:12]
@@ -101,14 +102,14 @@ def openai_available() -> bool:
     return bool(os.getenv("OPENAI_API_KEY"))
 
 
-def _client() -> Any:
+def _client(**options: Any) -> Any:
     if not openai_available():
         raise RuntimeError("OPENAI_API_KEY is not configured")
     try:
         from openai import OpenAI
     except ImportError as error:
         raise RuntimeError("openai package is not installed") from error
-    return OpenAI(api_key=os.getenv("OPENAI_API_KEY"), timeout=OPENAI_TIMEOUT_SECONDS)
+    return OpenAI(api_key=os.getenv("OPENAI_API_KEY"), timeout=OPENAI_TIMEOUT_SECONDS, **options)
 
 
 # ---------- One path for every AI call: disk cache (evaluation only) and token usage ----------
@@ -176,6 +177,8 @@ class AIUsage:
     cache_hits: int = 0
     input_tokens: int = 0
     cached_input_tokens: int = 0
+    # Input stored in OpenAI's prompt cache, billed at its own rate by GPT-5.6 and later (part of input_tokens).
+    cache_write_tokens: int = 0
     output_tokens: int = 0
     # Hidden reasoning tokens of reasoning models: already included in output_tokens (and billed as output).
     reasoning_tokens: int = 0
@@ -183,18 +186,21 @@ class AIUsage:
     live_calls: int = 0
     live_input_tokens: int = 0
     live_cached_input_tokens: int = 0
+    live_cache_write_tokens: int = 0
     live_output_tokens: int = 0
 
     def add(self, usage: dict[str, int], live: bool) -> None:
         self.calls += 1
         self.input_tokens += usage.get("input_tokens", 0)
         self.cached_input_tokens += usage.get("cached_input_tokens", 0)
+        self.cache_write_tokens += usage.get("cache_write_tokens", 0)
         self.output_tokens += usage.get("output_tokens", 0)
         self.reasoning_tokens += usage.get("reasoning_tokens", 0)
         if live:
             self.live_calls += 1
             self.live_input_tokens += usage.get("input_tokens", 0)
             self.live_cached_input_tokens += usage.get("cached_input_tokens", 0)
+            self.live_cache_write_tokens += usage.get("cache_write_tokens", 0)
             self.live_output_tokens += usage.get("output_tokens", 0)
         else:
             self.cache_hits += 1
@@ -218,21 +224,16 @@ def track_usage() -> Iterator[AIUsage]:
 
 
 def _usage_counts(usage: Any) -> dict[str, int]:
-    """input/cached/output/reasoning token counts from a Responses API usage object (or a cached dict).
-    reasoning_tokens is part of output_tokens, not extra."""
-    keys = ("input_tokens", "cached_input_tokens", "output_tokens", "reasoning_tokens")
-    if usage is None:
-        return dict.fromkeys(keys, 0)
+    """openai_models.usage_counts, also for the dict kept in the evaluation cache (older entries lack some counts)."""
     if isinstance(usage, dict):
-        return {key: int(usage.get(key) or 0) for key in keys}
-    details = getattr(usage, "input_tokens_details", None)
-    output_details = getattr(usage, "output_tokens_details", None)
-    return {
-        "input_tokens": int(getattr(usage, "input_tokens", 0) or 0),
-        "cached_input_tokens": int(getattr(details, "cached_tokens", 0) or 0),
-        "output_tokens": int(getattr(usage, "output_tokens", 0) or 0),
-        "reasoning_tokens": int(getattr(output_details, "reasoning_tokens", 0) or 0),
-    }
+        return {key: int(usage.get(key) or 0) for key in openai_models.usage_counts(None)}
+    return openai_models.usage_counts(usage)
+
+
+def _finished(response: Any, reason: str | None) -> Any:
+    if reason:
+        raise openai_models.IncompleteResponse(f"response incomplete ({reason})")
+    return response
 
 
 def _record(usage: dict[str, int], live: bool) -> None:
@@ -248,6 +249,32 @@ def _require_ai() -> None:
         _client()
 
 
+@dataclass
+class RequestCap:
+    """At most one AI request (a regeneration, design §4.5). `sent` counts attempts, so a failed one is counted."""
+
+    sent: int = 0
+
+
+_request_cap: ContextVar[RequestCap | None] = ContextVar("action_plan_request_cap", default=None)
+
+
+@contextmanager
+def single_request() -> Iterator[RequestCap]:
+    """Inside the block: one AI request at most, no SDK retries, and guideline search by keywords only (no
+    embedding call). Callers skip their rewrites; a second request raises instead of being sent."""
+    cap = RequestCap()
+    token = _request_cap.set(cap)
+    try:
+        yield cap
+    finally:
+        _request_cap.reset(token)
+
+
+def request_capped() -> bool:
+    return _request_cap.get() is not None
+
+
 def _create(**request: Any) -> Any:
     """Every action-plan AI call goes through here: cached when ACTION_PLAN_AI_CACHE_DIR is set (not in
     production), and its token usage is added to the current track_usage() block."""
@@ -257,21 +284,35 @@ def _create(**request: Any) -> Any:
         if cached is not None:
             usage = _usage_counts(cached.get("usage"))
             _record(usage, live=False)
-            return SimpleNamespace(output_text=cached["output_text"], usage=usage)
+            return _finished(SimpleNamespace(output_text=cached["output_text"], usage=usage), cached.get("incomplete"))
         if replay_only():
             raise AICacheMiss(f"response not cached ({key[:12]})")
-    response = _client().responses.create(**request)
+    cap = _request_cap.get()
+    if cap is None:
+        client = _client()
+    else:
+        if cap.sent:
+            raise RuntimeError("only one AI request is allowed for this plan")
+        client = _client(max_retries=0)
+        cap.sent += 1
+    response = client.responses.create(**request)
     usage = _usage_counts(getattr(response, "usage", None))
     _record(usage, live=True)
+    incomplete = openai_models.incomplete_reason(response)
     if key:
-        _cache_write("response", key, {"output_text": response.output_text, "usage": usage})
-    return response
+        _cache_write("response", key, {
+            "output_text": response.output_text, "usage": usage, "incomplete": incomplete,
+            # Luna has no dated version: keep what the provider reported, and when.
+            "model": getattr(response, "model", None), "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        })
+    return _finished(response, incomplete)
 
 
 def _search_guidelines(queries: dict[str, str], per_query: int, source_ids: Any) -> dict[str, list[dict[str, Any]]]:
     """Guideline retrieval, cached like AI responses: it embeds the queries with an OpenAI call, so a replay run
     must not repeat it (and must get the same excerpts, or every request would miss the cache)."""
-    payload = {"queries": queries, "per_query": per_query, "source_ids": sorted(source_ids or [])}
+    local_only = {"semantic": False} if request_capped() else {}
+    payload = {"queries": queries, "per_query": per_query, "source_ids": sorted(source_ids or []), **local_only}
     key = _cache_key("guideline_search", payload) if cache_dir() else None
     if key:
         cached = _cache_read("retrieval", key)
@@ -279,7 +320,7 @@ def _search_guidelines(queries: dict[str, str], per_query: int, source_ids: Any)
             return cached
         if replay_only():
             raise AICacheMiss(f"guideline search not cached ({key[:12]})")
-    hits = chatbot_rag_service.search_guidelines(queries, per_query=per_query, source_ids=source_ids)
+    hits = chatbot_rag_service.search_guidelines(queries, per_query=per_query, source_ids=source_ids, **local_only)
     if key:
         _cache_write("retrieval", key, hits)
     return hits
@@ -794,6 +835,21 @@ SLOTS_PROMPT_EXCLUDE: dict[str, Any] = {
 }
 
 
+_V2_SLOT_RULES = """
+Plan-wide rules (text that breaks them is rejected and replaced by the app's own wording):
+- The word limits above are hard limits, not suggestions. Aim for 12 words in next_step and 6 in measure.
+- Never split the goal into parts or give a smaller amount, in any field or example: for "2 home BP readings" do not
+  write "take one reading on Monday"; write "take your readings on Monday and Thursday", or no amount.
+- Always write a cholesterol value with its unit, mg/dL.
+- If a slot lists required_examples, put each of them in specific_examples exactly as written; they are checklist
+  items the app requires on that card. Add your own examples only after them, 4 in total at most.
+- If a slot has also_covers, name each of those factors (or what to do about it) in the reason or an example.
+- source_refs may only use refs from that slot's own guideline_excerpts. A ref from another slot is rejected.
+- Every slot must be a different action. Do not give two slots the same activity, timing and food in other words,
+  and in a rewrite do not restate replace_text in other words.
+"""
+
+
 def _system_prompt_slots() -> str:
     limits = word_limits()
     return f"""
@@ -825,7 +881,7 @@ Length rules (the app shows these on small cards; be brief and plain, no filler)
 - next_step: at most {limits['next_step']} words. barrier_plan: at most {limits['barrier_plan']} words.
 - measure: at most {limits['measure']} words. timeframe: at most {limits['timeframe']} words. target: at most {limits['target']} words.
 - specific_examples: 3 or 4 items, each at most {limits['specific_examples']} words.
-
+{_V2_SLOT_RULES if v2_enabled() else ""}
 Safety and limit rules (constraints holds the limits set by rules and the user's doctor; they are not negotiable):
 - This is a screening estimate, not a diagnosis. Do not diagnose disease or say the user "has" a condition.
 - Do not recommend, name, start, stop or change any medication or supplement, and do not write about medicines.
@@ -896,7 +952,16 @@ def _slot_context(item: Any, factors: dict[str, RiskFactor]) -> dict[str, Any]:
         "guideline_excerpts": [{key: excerpt[key] for key in ("ref", "source", "page", "section", "text")} for excerpt in item.excerpts],
         "numbers_allowed": sorted(item.numbers_allowed, key=lambda number: (float(number), number)),
         "tone_example": item.template.get("title") or "",
+        **({"required_examples": _required_examples(item)} if v2_enabled() else {}),
     }
+
+
+def _required_examples(item: Any) -> list[str]:
+    """The checklist lines the allocation put on this card (action_plan_allocation): they must stay on it."""
+    from app.services.action_plan_allocation import PHRASE_ORDER
+
+    examples = item.template.get("specific_examples") or []
+    return [phrase for phrase in PHRASE_ORDER if phrase in examples]
 
 
 def _slots_request_context(slots: list[Any], context: dict[str, Any]) -> dict[str, Any]:
@@ -962,6 +1027,9 @@ def parse_slot_texts(output_text: str, slots: list[Any]) -> dict[str, dict[str, 
             continue
         refs = {excerpt["ref"]: excerpt for excerpt in by_id[slot_id].excerpts}
         text["guideline_sources"] = _sources_for_refs([ref for ref in entry.get("source_refs") or [] if ref in refs], refs)
+        if v2_enabled():
+            # A ref from another slot (or an invented one) is a failed check, not silently dropped (design §5).
+            text["_foreign_refs"] = [str(ref) for ref in entry.get("source_refs") or [] if ref not in refs]
         texts[slot_id] = text
     return texts
 
@@ -1004,3 +1072,108 @@ def generate_ai_slot_rewrite(
         user_context["fix_these_problems"] = feedback
     response = _create(**_slot_request(user_context, _slot_rewrite_instructions()))
     return parse_slot_texts(response.output_text, [item]).get(item.slot_id)
+
+# ---------- First steps only (V2 New plan with unchanged goals, action_plan_steps) ----------
+
+
+def _system_prompt_steps() -> str:
+    limit = word_limits()["next_step"]
+    return f"""
+You vary the first step of heart-health actions for general (non-clinician) users in Malaysia. The goals are already
+decided and must not change. For each slot in `slots`, write one new next_step, using its slot_id.
+
+Rules:
+- next_step is one concrete thing to do this week that leads to the slot's goal, and is clearly different from
+  current_step: another cue, place, time of day or way to prepare.
+- Keep it short: one plain sentence of about 12 words with one idea. A step over {limit} words is rejected.
+- Keep the goal's activity, amount and frequency exactly. Do not add any other number, duration or amount. If you
+  name a weekday, use one of the goal's suggested_days. Never state a repeating schedule ("every day", "each
+  weekend", "on weekdays", "twice"): the app already shows the goal's schedule.
+- Cigarettes, alcohol and sweet, salty or fried food may only be cut down, skipped, delayed or swapped away from. Write
+  swaps as "swap [the usual item] for [the healthier one]".
+- Mention the goal's activity or food, so the step makes sense on its own. Every slot needs a different step.
+- Fit user_preferences (time, readiness, barriers). Food must fit the diets (halal: no pork, lard or alcohol;
+  vegetarian: no meat, poultry or fish). Prefer Malaysian foods and places. Avoid vague advice such as "eat healthy".
+- Follow limits in every slot, whatever its pillar: if activity_allowed is false, ask for no physical activity; if light_activity_only is true, only easy
+  walking or gentle stretching. Never give heart-rate numbers.
+- Do not diagnose. Do not mention any medicine, supplement, salt substitute, symptom, test result or doctor's order.
+Return only JSON matching the schema, with each slot_id once.
+""".strip()
+
+
+def first_steps_settings() -> dict[str, Any]:
+    digest = hashlib.sha256(_system_prompt_steps().encode("utf-8")).hexdigest()[:12]
+    return {"prompt_version": f"{STEPS_PROMPT_VERSION}+{digest}", "ai_model": action_plan_model()}
+
+
+def _steps_schema() -> dict[str, Any]:
+    entry = {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {"slot_id": {"type": "string", "enum": list(SLOT_IDS)}, "next_step": {"type": "string"}},
+        "required": ["slot_id", "next_step"],
+    }
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "properties": {"items": {"type": "array", "items": entry, "minItems": 1, "maxItems": len(SLOT_IDS)}},
+        "required": ["items"],
+    }
+
+
+def parse_first_steps(output_text: str, slot_ids: list[str]) -> tuple[dict[str, str], dict[str, str]]:
+    """({slot_id: step}, {slot_id: why there is none}). Unknown ids are ignored; every copy of a repeated id is
+    rejected; an entry may hold only slot_id and next_step."""
+    try:
+        entries = json.loads(output_text)["items"]
+    except (ValueError, TypeError, KeyError):
+        entries = None
+    if not isinstance(entries, list):
+        return {}, dict.fromkeys(slot_ids, "unreadable_response")
+    by_id: dict[str, list[dict[str, Any]]] = {}
+    for entry in entries:
+        if isinstance(entry, dict) and isinstance(entry.get("slot_id"), str):
+            by_id.setdefault(entry["slot_id"], []).append(entry)
+    steps: dict[str, str] = {}
+    failures: dict[str, str] = {}
+    for slot_id in slot_ids:
+        found = by_id.get(slot_id, [])
+        if len(found) != 1:
+            failures[slot_id] = "duplicate_id" if found else "missing"
+        elif set(found[0]) != {"slot_id", "next_step"} or not isinstance(found[0]["next_step"], str) or not found[0]["next_step"].strip():
+            failures[slot_id] = "invalid_entry"
+        else:
+            steps[slot_id] = found[0]["next_step"]
+    return steps, failures
+
+
+def generate_ai_first_steps(
+    slots: list[dict[str, Any]], preferences: dict[str, Any] | None, constraints: Any
+) -> tuple[dict[str, str], dict[str, str]]:
+    """New first steps for the given goals in one request (see parse_first_steps). Call inside single_request().
+    The message holds only what is built here: no ids, screening reasons or doctor's words. The caller leaves out any
+    slot whose goal or step states a health measurement or condition (action_plan_steps.has_sensitive_content)."""
+    _require_ai()
+    context = {
+        "user_preferences": _preferences_context(
+            {key: value for key, value in (preferences or {}).items() if key in PREFERENCE_TEXT}
+        ),
+        "limits": {
+            "activity_allowed": constraints.exercise.allowed,
+            "light_activity_only": constraints.exercise.restricted,
+            "max_minutes_per_session": constraints.exercise.max_minutes_per_session,
+        },
+        "slots": slots,
+    }
+    response = _create(
+        model=action_plan_model(),
+        **_sampling(),
+        max_output_tokens=STEPS_MAX_OUTPUT_TOKENS,
+        store=False,
+        input=[
+            {"role": "system", "content": _system_prompt_steps()},
+            {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
+        ],
+        text={"format": {"type": "json_schema", "name": "first_steps", "schema": _steps_schema(), "strict": True}},
+    )
+    return parse_first_steps(response.output_text, [slot["slot_id"] for slot in slots])

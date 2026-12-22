@@ -69,6 +69,8 @@ class BarrierTactic(BaseModel):
     barrier: str
     tactic: str
     keywords: list[str]
+    # V2 (ACTION_PLAN_V2_ENABLED): the shorter sentence used when the tactic is added to a card.
+    short_tactic: str = ""
     # Behaviour change techniques for this barrier, and the pillars they fit best (in order). Used by the planner
     # (action_plan_planner); left out of the legacy prompt (PROMPT_EXCLUDE).
     techniques: list[BarrierTechnique] = []
@@ -102,7 +104,7 @@ PROMPT_EXCLUDE: dict[str, Any] = {
     "why": True,
     "doctor": {"why", "max_minutes", "max_sessions"},
     # Planner inputs (B3): not part of the legacy prompt, so its requests stay exactly as they were.
-    "barriers": {"__all__": {"techniques", "best_pillars"}},
+    "barriers": {"__all__": {"techniques", "best_pillars", "short_tactic"}},
 }
 
 
@@ -167,8 +169,6 @@ def build_constraints(
 
     required_by_factor = config["habits"]["required"]
     required_keys = [key for key in flagged_keys if key in required_by_factor]
-    if preferences.get("takes_prescribed_medicine"):
-        required_keys.append("medicine_adherence")
     if restricted_reason == "very_high_blood_pressure":
         required_keys.insert(0, "bp_urgent")  # see a doctor soon; no exercise, so no activity question either
     elif restricted and restricted_reason != "doctor_instruction" and allowed:
@@ -191,6 +191,7 @@ def build_constraints(
             barrier=key,
             tactic=barrier_rules[key]["tactic"],
             keywords=list(barrier_rules[key]["keywords"]),
+            short_tactic=barrier_rules[key].get("short_tactic") or "",
             techniques=[BarrierTechnique(**technique) for technique in barrier_rules[key].get("techniques") or []],
             best_pillars=list(barrier_rules[key].get("best_pillars") or []),
         )

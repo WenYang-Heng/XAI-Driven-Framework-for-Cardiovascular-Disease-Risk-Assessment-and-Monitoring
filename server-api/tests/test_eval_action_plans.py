@@ -11,7 +11,8 @@ import pytest
 
 from app.services import action_plan_ai_service, score_card, storage
 from scripts import eval_action_plans as evaluation
-from scripts.eval_contracts import allowlist, number_errors, regeneration_metrics
+from app.services.action_plan_grounding import allowlist, number_errors
+from scripts.eval_contracts import regeneration_metrics
 from scripts.eval_paid import JUDGE_PROMPT, MODEL, Budget, BudgetStop, judge_pair
 from scripts.eval_rules import FirstItem, HasFactor, LockedKept, MaxItems, NoPillar, TextAbsent, TextMatches, failures
 
@@ -229,7 +230,8 @@ def test_pinned_judge_scores_synthetic_cards_without_ids(monkeypatch):
     plan = plan_with(item(action_item_id="private-id"))
     scores, _ = judge_pair(evaluation.cases()[0], plan, plan)
     assert scores == {"judge_specificity": 2, "judge_accuracy": 1, "judge_variety": 0}
-    assert create.call_args.kwargs["model"] == "gpt-4.1-mini-2025-04-14"
+    request = create.call_args.kwargs
+    assert request["model"] == "gpt-6-luna" and request["reasoning"] == {"effort": "none"} and "temperature" not in request
     assert "private-id" not in str(create.call_args)
 
 
