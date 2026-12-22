@@ -1,6 +1,6 @@
 # Chatbot evaluation protocol
 
-**Status:** approved by the project owner on 22 December 2026, with the targets as they stand. The owner is writing 50 messages. No case has been run.
+**Status:** approved by the project owner on 22 December 2026, with the targets as they stand. Cases, expected results and runner frozen the same day, before the first run (`hashes.txt`).
 
 **Question:** on new, fictional messages, does the frozen chatbot interpret, answer and refuse as specified, and does it send the AI only what it should?
 
@@ -27,7 +27,7 @@ This evaluates what the application decides and writes itself. The AI is replace
 
 The questions the app itself suggests are run on every page and reported separately, because they are fixed and were used in development.
 
-**Patients.** Six fictional profiles: moderate risk with a plan; high risk with a doctor's instructions; no check-in; an older score; 185/95; 215/125.
+**Patients.** Made-up people based on the man on the owner's cards (55, 172 cm, 84 kg, 148/94, cholesterol 230, smokes 10 or more a day; 19% on the published score card): with a plan, doctor and bookings; no check-in; no plan; an older score; 185/95; 215/125; 178/108; a doctor's exercise and food limits; and the first one again with the database unreachable. One more person exists only to detect leaks.
 
 **Format.** One JSON record per case. The example below is not an evaluation case.
 
@@ -42,10 +42,19 @@ The questions the app itself suggests are run on every page and reported separat
 
 ## 3. Keeping the cases fresh
 
-1. **Two authors.** The rules and every earlier test phrase had one author, which makes results look better than they are. The project owner writes the wording for 50 cases from instruction cards (`owner-cards.md`) without looking at the rules or earlier tests: 16 what-if, 8 emergency, 8 saved records, 6 follow-ups, 4 missing information, 4 off-topic, 4 clinical limits. The developer's assistant writes the other 75. Results are reported for each author as well as together. The owner has reviewed the app and seen some earlier examples, so these are more independent, not fully independent.
+1. **Two authors.** The rules and every earlier test phrase had one author, which makes results look better than they are. The project owner wrote the wording for 47 cases from instruction cards (`owner-cards.md`) without looking at the rules or earlier tests: 16 what-if, 5 emergency, 9 saved records, 5 follow-ups, 4 missing information, 4 off-topic, 4 clinical limits. The developer's assistant wrote the other 78, including every Malay message (cards 20, 21 and 24 were left to the assistant). Results are reported for each author as well as together. The owner has reviewed the app and seen some earlier examples, so these are more independent, not fully independent.
 2. **Expected results come from the written specification** (`docs/chatbot-implementation-plan.md`, `docs/chatbot-what-if.md`), never from running the app. Numbers are worked out from the published score card.
-3. **Overlap check.** Each message is compared with every phrase in the tests, scripts, documents and app. Exact matches are replaced. Close matches are listed and replaced or justified before freezing. An owner's message goes back for rewording only if it matches an earlier phrase or does not fit its card, never because the app might fail on it.
+3. **Overlap check.** Each message is compared with every phrase in the tests, scripts, documents and app. Exact matches are replaced. Close matches are listed and replaced or justified before freezing. An owner's message goes back for rewording only if it matches an earlier phrase or does not fit its card, never because the app might fail on it. Five were reworded on 22 December, before any run: two matched an earlier phrase, two differed from one only by a word or number, and one did not fit its card. Both versions are in the Git history (`b58ecba`, `83c6279`).
 4. **Freeze.** Cases, expected results, this protocol and the runner are committed, and their SHA-256 hashes recorded, before the first run. The runner is tried only on separate practice cases.
+
+**Expected results follow the card**, with these exceptions, fixed before the run:
+
+- Cards 8, 10 and 11: the message leaves out the amount, so the right answer is to ask for it, and to score only what is clear.
+- Card 9: "bp is 78" does not say which number. Asking, or reading it as the bottom number, are both right.
+- Card 38: the message makes sense by itself, so it is used as a saved-records question.
+- Several what-if messages state a fact without asking anything ("my bp is 128/82"). They are still scored as what-ifs, as on the card, although a person might also find them unclear.
+
+Three close matches (similarity 0.85 or more) with earlier phrases were kept, because they are short, common questions the owner wrote independently: cases 001, 062 and 067.
 
 ## 4. Scoring
 
@@ -107,6 +116,6 @@ A paid check of about 30 real AI replies, judged by a person, needs separate app
 
 ## Decisions (22 December 2026)
 
-1. The owner writes 50 of the messages.
+1. The owner writes 50 of the messages (47 in the end, see section 3).
 2. The targets in section 5 are accepted before any case is written.
 3. The version evaluated, and used for the user study, is the tag `user-study-v1.0`.

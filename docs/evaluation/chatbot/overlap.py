@@ -1,10 +1,13 @@
 """Compare evaluation messages with every phrase already in the project (PROTOCOL.md, section 3). Text only: never runs the app.
 
-    python docs/evaluation/chatbot/overlap.py            # exact and close matches for owner-cards.md
+    python docs/evaluation/chatbot/overlap.py            # the owner's cards
+    python docs/evaluation/chatbot/overlap.py cases      # every case in cases.json
 """
 
+import json
 import re
 import subprocess
+import sys
 from difflib import SequenceMatcher
 from pathlib import Path
 
@@ -51,7 +54,8 @@ def nearest(message: str, phrases: dict[str, str]) -> tuple[float, str]:
 if __name__ == "__main__":
     phrases = earlier_phrases()
     print(f"{len(phrases)} earlier phrases")
-    for number, message in cards():
+    messages = [(case["id"], case["message"]) for case in json.loads((HERE / "cases.json").read_text(encoding="utf-8"))] if "cases" in sys.argv else cards()
+    for number, message in messages:
         if not message:
             print(f"{number}: EMPTY")
             continue
