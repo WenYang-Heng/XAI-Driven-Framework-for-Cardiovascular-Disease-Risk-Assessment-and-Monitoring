@@ -5,7 +5,7 @@ Percentages are rough estimates of remaining work, not measurements.
 
 Last updated: 2026-12-22 · Branch: `dev-wy`
 
-## Overall progress: ~96%
+## Overall progress: ~90%
 
 | Stage | Status | Progress |
 |---|---|---|
@@ -225,7 +225,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - `send-test-email` still lets a signed-in patient send their own reminder to any address (demo feature, see stage 2).
 - Chatbot faults found 2026-12-22, being fixed in stage 8: wrong what-ifs (done in 3) and symptoms read as lifestyle questions (done in 2); AI risk numbers not checked live and demo or old scores (done in 4); still open: generic action-plan context (6), refused follow-ups and suggestions (5). Say "0 wrong numbers on 100 test phrasings", never in general.
 - BP goal is < 140/90 for everyone without diabetes. The CPG target from age 80 is < 150/90 (p.45); not applied, listed as a limitation.
-- The general chatbot system prompt gained what-if rules: re-run the chatbot eval in phase 5.
+- The chatbot system prompt changed again in stage 8 (what-ifs, assessment status, 999): no live answers checked yet. The paid answer check in `docs/chatbot-implementation-plan.md` covers it and needs approval and an RM limit.
 - `index.css` has an unlayered `button { font: inherit }` that overrides Tailwind text/weight classes on buttons app-wide; new chat components put typography on inner spans. Not changed globally (would restyle clinician views).
 - Chatbot fallback (used only when OpenAI is unavailable) answered "How can I lower my blood pressure?" with text about the check-in questions; no sources shown.
 - Action plan "Tailor your plan" dialog looked clipped on the left at step 5 (1440px wide); not yet confirmed by hand.
@@ -236,7 +236,13 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 
 ## Next actions
 
-**Viva period starts 2027-01-04 (owner, 2026-12-22).** Focus is report and viva. The action-plan generator is frozen: no advice-quality round (stage 5, items 8 and 9) before the viva; report it as future work. The local app runs slots + `ACTION_PLAN_V2_ENABLED` on `gpt-6-luna`.
+**Handover, 2026-12-22.** The viva period starts 2027-01-04. Focus is report and viva.
+
+- **State:** chatbot commits 1 to 4 of 8 are done and reviewed by tests only: the owner has not yet reviewed commit 4, and no real AI answer has been tried since the changes. Five local commits on `dev-wy` (`22ac51b` to `4edc920`, plus this handover) are not pushed.
+- **Before testing:** restart server-api. The one on port 8000 still runs code from before commit 1.
+- **Waiting for the owner:** the upload deadline, whether the user study was done, review of commit 4, whether to push, and a confirmed crisis-line number for the self-harm reply.
+- **Next step:** deadline within about a week: go to item 3 onwards. Later: chatbot commits 5 and 6 first.
+- **Frozen:** the action-plan generator. No advice-quality round (stage 5, items 8 and 9) before the viva; report it as future work. The local app runs slots + `ACTION_PLAN_V2_ENABLED` on `gpt-6-luna`.
 
 1. **Owner, first:** confirm the exact viva slot and the upload deadline (the briefing says demo recording and slides go to Latihan Ilmiah before the viva). Confirm whether the user study (SUS, health literacy) for objective S2-O3 was done; if not, run a small one or report the objective as partially fulfilled.
 2. **Chatbot improvement (stage 8):** safe stopping point reached. Owner decides, from the upload deadline, whether to go on to commit 5 (routing, follow-ups, suggested questions) and 6 (real plan, reminders and appointments in the chat). Until 6, do not demo the chat on the Action Plan page. Ask Dr Nor Ashikin to review the emergency wording and the Malay text. Undecided: self-harm messages still get the off-topic reply.
@@ -249,7 +255,9 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 **How to run things** (from `server-api/`)
 - Paid evaluation runs need the owner's approval each time, with a limit. Ledger: `scripts/output/checkpoint-spend.sqlite` (RM 1.11 of 2.50 used); answers are cached in `scripts/output/eval_cache` and replay for free (`--replay-only`). Both folders are local only: do not delete them.
 - Tests in both modes: `pytest tests` and `ACTION_PLAN_V2_TESTS=true pytest tests`. Tests do not read the model from `.env`.
-- Browser QA with a fake AI and no database: `docs/qa/qa_server.py` (port 8010) + server-ml (8001) + vite (5173), then `node docs/qa/plan_review_qa.cjs` (29 checks).
+- Faster: run the test files in 4 or 5 parts at the same time (about a minute for both modes); every part must pass.
+- Browser QA (fake AI, in memory, no email): needs server-ml (8001) and vite (5173). Start one fresh `docs/qa/qa_server.py` per script, each with its own `QA_PORT`, then run `QA_PORT=<port> node docs/qa/<script>.cjs`; they can run together. Scripts: `plan_review_qa` (29), `ft_qa` (36), `session_qa`, `emergency_qa`, `what_if_meaning_qa`, `numbers_qa` (needs a fresh server). Stop the servers afterwards.
+- `qa_server.py` switches: `/qa/chat/good|numbers|reversed|down` (fake chat answers) and `/qa/storage/up|down` (database outage).
 
 ## Session log
 - 2026-12-12: Recovered context, committed pending chatbot/UI work, merged `main` on `merge-main`, verified with tests and a smoke run. Created this plan. Browser check of all pages: no crashes; found the issues listed above; Supabase project domain no longer resolves.
@@ -314,3 +322,4 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-22 (later): Stage 8 commit 2: rule-based emergency detection (English and Malay, 999) ahead of sign-in, search, what-ifs and the AI. First run on the final unseen batch: 37/40 caught, 0/40 false alarms. 1478 passed in both flag modes, server-ml 36; browser checks 14/14, 17/17, 36/36, 29/29. No paid calls. Not pushed.
 - 2026-12-22 (later): Stage 8 commit 3: denied, other-person, medicine, unsupported, relative and unclear what-ifs no longer give a wrong number; the chat says why. First run on 50 new phrasings: 48 right, 0 wrong numbers. 1569 passed in both flag modes, server-ml 36; five browser checks pass. No paid calls. Not pushed.
 - 2026-12-22 (later): Stage 8 commit 4: the app writes every risk figure and checks AI text before showing it; "no change" is explained; demo score removed; past and unavailable results labelled; fixed the action plan opening for an old check-in after viewing it. 1629 passed in both flag modes, server-ml 36; six browser checks pass. No paid calls. Not pushed.
+- 2026-12-22 (end): Handover written. Not pushed.
