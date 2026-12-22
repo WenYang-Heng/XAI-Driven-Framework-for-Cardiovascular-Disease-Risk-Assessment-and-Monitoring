@@ -1,3 +1,4 @@
+import { sessionFetch } from "../../../../lib/supabase";
 import { API_BASE_URL } from "../../../domain-expert/constants";
 import { BMI_GOAL, bpTargetFor, weightForBmi } from "../../action-plan/targets";
 import type { AssessmentHistoryItem } from "../../assessment-history/AssessmentHistoryPage";
@@ -170,7 +171,7 @@ export class ScoringUnavailableError extends Error {}
 
 /** The saved assessment the card was scored on, as simulator input. */
 export async function loadBaseline(userId: string, assessmentId: string, signal?: AbortSignal): Promise<Intake> {
-  const response = await fetch(`${API_BASE_URL}/api/patient-assessments/history/${encodeURIComponent(userId)}`, { signal });
+  const response = await sessionFetch(`${API_BASE_URL}/api/patient-assessments/history/${encodeURIComponent(userId)}`, { signal });
   if (!response.ok) throw new Error("Your saved values couldn't be loaded.");
   const data = await response.json();
   const item = (Array.isArray(data.items) ? data.items : []).find((entry: AssessmentHistoryItem) => entry.assessment_id === assessmentId);

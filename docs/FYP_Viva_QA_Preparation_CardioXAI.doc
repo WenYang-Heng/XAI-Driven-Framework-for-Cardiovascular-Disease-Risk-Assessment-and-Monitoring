@@ -12,7 +12,7 @@
 <tr><td>Guideline search</td><td>38 questions: 84.2% to 100%</td><td>Correct passage retrieved, before and after. MRR 0.789 to 0.904</td></tr>
 <tr><td>What-if parser</td><td>88.9% first run, 98.0% after fixes</td><td>0 wrong numbers in both</td></tr>
 <tr><td>Action plans</td><td>11 reserved cases, 0 rule violations</td><td>Repair rate 9.8% against a 5% target: missed</td></tr>
-<tr><td>Automated tests</td><td>1,312 server-api, 36 server-ml</td><td>All passing on 22 December 2026</td></tr>
+<tr><td>Automated tests</td><td>1,349 server-api, 36 server-ml</td><td>All passing on 22 December 2026</td></tr>
 </table>
 <h2>What changed, and why</h2>
 <table>
@@ -108,8 +108,8 @@
 <div class="a">FYP1 surveyed 30 users, and 21 rated their CVD familiarity 1 out of 5. None chose a gauge, so the app uses a coloured risk band. <b>[Add FYP2 user testing here.]</b></div>
 <h2>9. Security, privacy and ethics</h2>
 <div class="q">Q: How is health data protected?</div>
-<div class="a">Users sign in through Supabase. Action plans, appointments, the clinician module and admin pages check the user's session on the server. Database keys stay on the server, and row-level security is enabled.</div>
-<p>Know this before you answer: the patient assessment and reminder endpoints do not check the session yet. Anyone who knows a user's ID could call them. Do not say that every endpoint is protected unless this has been fixed.</p>
+<div class="a">Users sign in through Supabase. The server checks the session on assessments, action plans, reminders, appointments, the clinician module and admin pages, and patients can open only their own records. Database keys stay on the server, and row-level security is enabled.</div>
+<p>If asked for an exception: the what-if calculator accepts requests without sign-in, because it only scores the numbers it is sent. It reads no saved record and stores nothing.</p>
 <div class="q">Q: Is any health data sent to OpenAI?</div>
 <div class="a">Yes, the values needed to write the answer or plan, such as a blood pressure reading. A real deployment would need consent, a data agreement and a review under Malaysian data protection law.</div>
 <div class="q">Q: Can it replace a doctor?</div>

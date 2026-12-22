@@ -829,11 +829,13 @@ async def delete_patient_assessment(assessment_id: str, user_id: str) -> bool:
         assessment for assessment in _assessments
         if not (assessment.get("assessment_id") == assessment_id and assessment.get("user_id") == user_id)
     ]
-    _assessment_inputs[:] = [
-        assessment_input for assessment_input in _assessment_inputs
-        if assessment_input.get("assessment_id") != assessment_id
-    ]
-    return len(_assessments) < before
+    deleted = len(_assessments) < before
+    if deleted:  # the answers go only with an assessment this user owned
+        _assessment_inputs[:] = [
+            assessment_input for assessment_input in _assessment_inputs
+            if assessment_input.get("assessment_id") != assessment_id
+        ]
+    return deleted
 
 
 def get_patient_assessment_with_input(assessment_id: str, user_id: str) -> tuple[dict[str, Any], dict[str, Any]] | None:

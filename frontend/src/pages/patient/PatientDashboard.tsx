@@ -15,6 +15,7 @@ import { API_BASE_URL } from "../domain-expert/constants";
 import { ActionPlanPage } from "./action-plan/ActionPlanPage";
 import { AppointmentsPage } from "./appointments/AppointmentsPage";
 import type { FollowUpRequest } from "./appointments/components/BookingWizard";
+import { sessionFetch } from "../../lib/supabase";
 import { getMyDoctor } from "../../lib/appointments/appointmentsService";
 import type { ChatAction } from "./chatbot/chatPersonalisation";
 import { AssessmentHistoryPage, type AssessmentHistoryItem, type PatientExplanation, type XaiTopFactor } from "./assessment-history/AssessmentHistoryPage";
@@ -414,7 +415,7 @@ function createAssessmentDraft(): AssessmentForm {
 }
 
 async function loadAssessmentHistory(userId: string): Promise<AssessmentHistoryItem[]> {
-  const response = await fetch(`${API_BASE_URL}/api/patient-assessments/history/${userId}`);
+  const response = await sessionFetch(`${API_BASE_URL}/api/patient-assessments/history/${userId}`);
   if (!response.ok) {
     throw new Error("Unable to load assessment history.");
   }
@@ -423,7 +424,7 @@ async function loadAssessmentHistory(userId: string): Promise<AssessmentHistoryI
 }
 
 async function deletePatientAssessment(assessmentId: string, userId: string): Promise<void> {
-  const response = await fetch(`${API_BASE_URL}/api/patient-assessments/${assessmentId}?user_id=${userId}`, {
+  const response = await sessionFetch(`${API_BASE_URL}/api/patient-assessments/${assessmentId}?user_id=${userId}`, {
     method: "DELETE",
   });
   if (!response.ok) {
@@ -755,7 +756,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
     setAssessmentError(null);
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/patient-assessments`, {
+      const response = await sessionFetch(`${API_BASE_URL}/api/patient-assessments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(formToPatientAssessmentPayload(assessment, userId)),

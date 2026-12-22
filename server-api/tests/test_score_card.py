@@ -3,9 +3,7 @@
 import json
 
 import pytest
-from fastapi.testclient import TestClient
 
-from app.main import app
 from app.models import PatientAssessmentRequest
 from app.services import ml_client, score_card, storage
 from app.services.action_plan_factors import flagged_factors, ordered_factors, shap_drivers
@@ -213,13 +211,13 @@ def test_prediction_is_tagged_with_the_score_card_method_and_card_version():
     assert prediction.risk_level == "moderate"
 
 
-def test_history_keeps_old_card_results_apart(monkeypatch):
+def test_history_keeps_old_card_results_apart(client, monkeypatch):
     new = {"prediction_method": "fasterrisk_score_card", "explanation": predict(request()).model_dump()["explanation"]}
     old = {"prediction_method": "fasterrisk_score_card", "explanation": {"score_card": {"outcome": "10-year chance of coronary heart disease"}}}
     backup = {"prediction_method": "framingham_ascvd_inspired_screening_v1", "explanation": {}}
     monkeypatch.setattr(storage, "patient_assessment_history", lambda user_id: [new, old, backup])
 
-    items = TestClient(app).get(f"/api/patient-assessments/history/{USER}").json()["items"]
+    items = client.get(f"/api/patient-assessments/history/{USER}").json()["items"]
 
     assert [item["score_card_version"] for item in items] == [score_card.CARD_VERSION, "chd10-6rule", None]
     # Stored methods are reported as they are: the version alone keeps the cards apart.
@@ -242,17 +240,17 @@ BODY = {
 }
 
 
-def test_assessment_is_scored_by_the_card(monkeypatch):
+def test_assessment_is_scored_by_the_card(client, monkeypatch):
     async def fake_card(req):
         return predict(req)
 
     monkeypatch.setattr(ml_client, "predict_score_card_patient_risk", fake_card)
-    body = TestClient(app).post("/api/patient-assessments", json=BODY).json()
+    body = client.post("/api/patient-assessments", json=BODY).json()
     assert body["prediction"]["prediction_method"] == "fasterrisk_score_card"
     assert "fallback_reason" not in body
 
 
-def test_assessment_is_not_saved_when_server_ml_is_down(monkeypatch):
+def test_assessment_is_not_saved_when_server_ml_is_down(client, monkeypatch):
     async def unavailable(req):
         raise ConnectionError("server-ml unreachable")
 
@@ -263,7 +261,7 @@ def test_assessment_is_not_saved_when_server_ml_is_down(monkeypatch):
 
     monkeypatch.setattr(ml_client, "predict_score_card_patient_risk", unavailable)
     monkeypatch.setattr(storage, "save_patient_assessment", save)
-    response = TestClient(app).post("/api/patient-assessments", json=BODY)
+    response = client.post("/api/patient-assessments", json=BODY)
     assert response.status_code == 503
     assert response.json()["detail"]["code"] == "SCORING_UNAVAILABLE"
     assert "unreachable" not in response.text  # internal errors are not shown

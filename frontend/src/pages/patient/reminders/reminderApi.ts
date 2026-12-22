@@ -1,3 +1,4 @@
+import { sessionFetch } from "../../../lib/supabase";
 import { API_BASE_URL } from "../../domain-expert/constants";
 
 export type ReminderStatus = "scheduled" | "completed";
@@ -67,7 +68,7 @@ function browserTimezone(): string | undefined {
 }
 
 export async function fetchReminders(userId: string) {
-  const response = await fetch(`${API_BASE_URL}/api/reminders/${encodeURIComponent(userId)}`);
+  const response = await sessionFetch(`${API_BASE_URL}/api/reminders/${encodeURIComponent(userId)}`);
   if (!response.ok) {
     throw new Error("Unable to load reminders.");
   }
@@ -76,7 +77,7 @@ export async function fetchReminders(userId: string) {
 }
 
 export async function createReminder(payload: ReminderInput) {
-  const response = await fetch(`${API_BASE_URL}/api/reminders`, {
+  const response = await sessionFetch(`${API_BASE_URL}/api/reminders`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ timezone: browserTimezone(), ...payload }),
@@ -89,7 +90,7 @@ export async function createReminder(payload: ReminderInput) {
 }
 
 export async function completeReminder(reminderId: string, userId: string) {
-  const response = await fetch(`${API_BASE_URL}/api/reminders/${encodeURIComponent(reminderId)}?user_id=${encodeURIComponent(userId)}`, {
+  const response = await sessionFetch(`${API_BASE_URL}/api/reminders/${encodeURIComponent(reminderId)}?user_id=${encodeURIComponent(userId)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ status: "completed" }),
@@ -102,7 +103,7 @@ export async function completeReminder(reminderId: string, userId: string) {
 }
 
 export async function updateReminder(reminderId: string, userId: string, payload: Partial<ReminderInput> & { status?: ReminderStatus }) {
-  const response = await fetch(`${API_BASE_URL}/api/reminders/${encodeURIComponent(reminderId)}?user_id=${encodeURIComponent(userId)}`, {
+  const response = await sessionFetch(`${API_BASE_URL}/api/reminders/${encodeURIComponent(reminderId)}?user_id=${encodeURIComponent(userId)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ timezone: browserTimezone(), ...payload }),
@@ -115,7 +116,7 @@ export async function updateReminder(reminderId: string, userId: string, payload
 }
 
 export async function deleteReminder(reminderId: string, userId: string) {
-  const response = await fetch(`${API_BASE_URL}/api/reminders/${encodeURIComponent(reminderId)}?user_id=${encodeURIComponent(userId)}`, {
+  const response = await sessionFetch(`${API_BASE_URL}/api/reminders/${encodeURIComponent(reminderId)}?user_id=${encodeURIComponent(userId)}`, {
     method: "DELETE",
   });
   if (!response.ok) {
@@ -124,7 +125,7 @@ export async function deleteReminder(reminderId: string, userId: string) {
 }
 
 export async function sendTestReminderEmail(reminderId: string, userId: string, toEmail?: string, recipientName?: string) {
-  const response = await fetch(
+  const response = await sessionFetch(
     `${API_BASE_URL}/api/reminders/${encodeURIComponent(reminderId)}/send-test-email?user_id=${encodeURIComponent(userId)}`,
     {
       method: "POST",
