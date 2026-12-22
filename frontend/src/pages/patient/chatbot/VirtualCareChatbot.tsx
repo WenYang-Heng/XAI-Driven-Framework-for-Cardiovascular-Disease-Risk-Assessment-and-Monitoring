@@ -115,8 +115,8 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         owner,
         messages
           .filter((message) => message.id !== welcomeMessage.id)
-          .map(({ id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, urgent, noActions }) => ({
-            id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, urgent, noActions,
+          .map(({ id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, urgent, actions }) => ({
+            id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, urgent, actions,
           })),
         serverQuestions,
         whatIfState,
@@ -230,7 +230,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         whatIf: response.what_if,
         whatIfTurn: response.what_if_turn,
         urgent: response.urgent,
-        noActions: !response.show_actions,
+        actions: response.actions,
         streaming: false,
         expectCard: false,
       }));
@@ -445,8 +445,8 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                   onRetry={retry}
                   retryDisabled={isLoading}
                   actions={
-                    onAction && message.id === lastReplyId && message.id !== welcomeMessage.id && !message.streaming && message.tone !== "error" && !message.urgent && !message.noActions
-                      ? replyActions(message.content, pageContext)
+                    onAction && message.id === lastReplyId && message.id !== welcomeMessage.id && !message.streaming && message.tone !== "error" && !message.urgent
+                      ? replyActions(message.actions ?? [], pageContext)
                       : []
                   }
                   onAction={(action) => {

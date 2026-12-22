@@ -107,6 +107,16 @@ def chat(request, signed_in, history, fake_ml, ai, monkeypatch, searches, plan, 
     return Chat(request.param)
 
 
+@pytest.fixture
+def ai_down(monkeypatch):
+    """The AI is unavailable, so the app answers from the records by itself."""
+    def down(**_kwargs):
+        raise TimeoutError("fake outage")
+
+    monkeypatch.setattr(chatbot_ai_service, "generate_ai_reply", down)
+    monkeypatch.setattr(chatbot_ai_service, "stream_ai_reply", down)
+
+
 def sent(call):
     """Everything in one AI request except the fixed system prompt."""
     return json.dumps(outgoing(call), ensure_ascii=False)
@@ -123,8 +133,7 @@ def test_the_evaluated_questions_stay_right():
 
 
 @pytest.mark.parametrize("message", [
-    "What is my latest risk?", "Has my risk improved?", "Why is my risk high?", "What is my BMI?", "What should I do today?", "Which action should I start with?",
-    "Show me my plan", "Give me examples for this action", "How can I make this easier?", "Have I completed my goals?", "What did my doctor recommend?",
+    "What is my latest risk?", "Has my risk improved?", "What is my BMI?", "What should I do today?", "Show me my plan", "Have I completed my goals?", "What did my doctor recommend?",
     "What reminders do I have?", "When is my next appointment?", "Who is my doctor?", "What missing values should I add?",
 ])
 def test_lookups_make_no_request(message, chat, ai, searches):  # noqa: F811
@@ -145,7 +154,7 @@ def test_latest_risk_names_the_value_group_and_date(chat):
     assert "13 Dec 2026" in reply and "19%" in reply and "moderate (10% to under 20%)" in reply and "about 19 in 100" in reply and "not a diagnosis" in reply
 
 
-def test_an_older_check_in_open_on_the_page_is_named_from_the_saved_record(chat, history):  # noqa: F811
+def test_an_older_check_in_open_on_the_page_is_named_from_the_saved_record(chat, history, ai_down):  # noqa: F811
     history.append(check_in("old", risk_score=0.07, risk_category="low", created_at="2026-11-01T10:00:00"))
     page = {"page": "assessment_result", "assessment_status": "past", "assessment_date": "2026-11-01T10:00:00Z", "risk_score": 88}
     reply = ask("What does my risk score mean?", page_context=page)["reply"]
@@ -175,10 +184,10 @@ def test_one_check_in_or_an_older_score_is_not_compared(chat, history):  # noqa:
     assert "older version" in chat.ask("Has my risk improved?")["reply"]
 
 
-def test_why_lists_the_saved_factors_and_a_follow_up_works(chat, ai):  # noqa: F811
+def test_why_lists_the_saved_factors_and_a_follow_up_works(chat, ai_down):  # noqa: F811
     chat.ask("What is my latest risk?")
     reply = chat.ask("why?")["reply"]
-    assert reply.index("Your age") < reply.index("Smoking 10 or more") and reply.count("(you can change this)") == 1 and ai == []
+    assert reply.index("Your age") < reply.index("Smoking 10 or more") and reply.count("(you can change this)") == 1
 
 
 @pytest.mark.parametrize("message,expected", [
@@ -193,7 +202,7 @@ def test_saved_readings_come_with_their_date(message, expected, chat):
 # ---------------------------------------------------------------- the plan
 
 
-def test_the_first_action_is_a_saved_one_with_safety_first(chat):
+def test_the_first_action_is_a_saved_one_with_safety_first(chat, ai_down):
     reply = chat.ask("Which action should I start with?")["reply"]
     assert "**Book a check-up**" in reply and "First step for Book a check-up." in reply
     assert "Example of Book a check-up" in chat.ask("can you give me an example?")["reply"]
@@ -206,7 +215,7 @@ def test_the_doctors_own_action_comes_before_the_others(chat, plan):
     assert "swap" not in chat.ask("How can I make this easier?")["reply"]  # a locked action can't be swapped
 
 
-def test_an_action_named_in_the_question_is_the_one_answered(chat):
+def test_an_action_named_in_the_question_is_the_one_answered(chat, ai_down):
     assert "Example of Swap fried food" in chat.ask("Give me examples for the fried food action")["reply"]
 
 

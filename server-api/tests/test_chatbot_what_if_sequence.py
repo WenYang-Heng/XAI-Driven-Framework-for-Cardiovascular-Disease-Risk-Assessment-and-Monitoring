@@ -103,10 +103,10 @@ def test_habits_asked_with_an_unchanged_score_still_get_advice(chat, ai):  # noq
     assert body["what_if"]["change_direction"] == 0 and body["what_if_turn"]["unscored"] == ["activity"] and len(ai) == 1
 
 
-def test_an_ordinary_question_after_a_what_if_stands_alone(chat, ai):  # noqa: F811
+def test_an_ordinary_question_after_a_what_if_gets_none_of_its_numbers(chat, ai):  # noqa: F811
     chat.ask("What if I quit smoking?")
     chat.ask("How does quitting smoking help my heart?")
-    assert ai[-1]["what_if_block"] is None and len(outgoing(ai[-1])) == 2
+    assert ai[-1]["what_if_block"] is None and "%" not in json.dumps(outgoing(ai[-1])[1:])
 
 
 # ---------------------------------------------------------------- which change moved the score (4b)

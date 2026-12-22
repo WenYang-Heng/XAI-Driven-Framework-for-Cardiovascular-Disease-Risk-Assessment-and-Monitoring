@@ -80,6 +80,8 @@ export type ChatbotReply = {
   urgent: boolean;
   /** False when links into the app would have nothing to do with the reply (greetings, unrelated questions). */
   show_actions: boolean;
+  /** Links that fit the question (book_appointment, new_reminder, open_action_plan). */
+  actions: string[];
 };
 
 type ChatbotRequest = {
@@ -160,6 +162,7 @@ function normaliseReply(payload: Partial<ChatbotReply>): ChatbotReply {
     what_if_turn: payload.what_if_turn && typeof payload.what_if_turn === "object" ? payload.what_if_turn : null,
     urgent: payload.urgent === true,
     show_actions: payload.show_actions !== false,
+    actions: Array.isArray(payload.actions) && payload.show_actions !== false ? payload.actions : [],
   };
 }
 

@@ -238,6 +238,7 @@ def test_a_database_outage_is_not_reported_as_no_assessment(signed_in, history, 
 
 def test_a_score_from_the_page_is_never_used(signed_in, history, monkeypatch):  # noqa: F811
     calls = reply_with(monkeypatch, "Fine.")
-    assert "19%" in ask("What does my risk score mean?", page_context=PAGE)["reply"]  # the saved result, not the page's 57.1
+    ask("What does my risk score mean?", page_context=PAGE)
+    assert "57.1" not in json.dumps(calls[-1]["page_context"]) and "19%" in calls[-1]["page_context"]["patient"]["estimated_risk"]  # the saved result, not the page's
     ask("Is that a lot, 57%?", page_context=PAGE)
-    assert "57.1" not in json.dumps(calls[-1]["page_context"]) and calls[-1]["page_context"]["patient"]["estimated_risk"] == "19%"
+    assert "57.1" not in json.dumps(calls[-1]["page_context"]) and calls[-1]["page_context"]["patient"]["estimated_risk"].startswith("19%")

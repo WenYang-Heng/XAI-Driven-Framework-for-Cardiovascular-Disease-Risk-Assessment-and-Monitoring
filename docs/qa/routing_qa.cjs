@@ -58,9 +58,9 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
     text = await ask("What if I quit smoking, and will I gain weight?"); after = await heard();
     check("two questions: one scenario, and the other question is passed on", /Smoking: non-smoker/i.test(text) && !/Body weight:/i.test(text) && /Also answer this: will I gain weight\?/.test(after.input.at(-1).content), [text, after.input.at(-1)]);
     await ask("How can I eat less salt?"); await ask("What is BMI?"); after = await heard();
-    check("a new topic is sent without the old one", after.input.length === 3, after.input.slice(2));
+    check("a new topic keeps the conversation, without the what-if's numbers", after.input.at(-1).content === "What is BMI?" && after.input.length > 3 && !/72\.2|percentage point|\d%/.test(JSON.stringify(after.input.slice(2))), after.input.slice(2));
     await ask("tell me more"); after = await heard();
-    check("a follow-up is sent with the question it is about", after.input.length === 5 && after.input[2].content === "What is BMI?", after.input.slice(2));
+    check("a follow-up is sent with the question it is about", after.input.at(-3).content === "What is BMI?", after.input.slice(2));
 
     // a change that is stated, not asked about
     before = await heard(); text = await ask("my bp is 128/82");

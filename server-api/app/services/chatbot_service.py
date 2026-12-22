@@ -19,6 +19,7 @@ from app.models import (
 )
 from app.services import (
     chatbot_ai_service,
+    chatbot_conversation,
     chatbot_emergency,
     chatbot_fallback_service,
     chatbot_lookups,
@@ -94,6 +95,9 @@ class PreparedTurn:
     # The answer to the part of the message the app looked up itself; the AI answers the rest.
     lead: str | None = None
     records: Records | None = None
+    # What the app would answer from the records by itself; the AI talks it through and this is the backup.
+    record_text: str | None = None
+    about: list[str] = field(default_factory=list)  # which records the question was about, for the links under the reply
     # Set when the reply may give the patient advice: checked before the reply is shown.
     limits: Limits | None = None
 
@@ -160,6 +164,7 @@ def _fixed_payload(text: str, urgent: bool) -> dict[str, Any]:
         "what_if_turn": None,
         "urgent": urgent,
         "show_actions": False,
+        "actions": [],
     }
 
 
@@ -214,13 +219,18 @@ def _checked(turn: PreparedTurn, text: str | None) -> str | None:
         if turn.what_if and mentions_the_score(text):
             problem = problem or "explains the score"
     else:
-        problem = "unsupported figure" if first_unsupported_figure(text, _known_figures(turn)) else None
+        problem = "unsupported figure" if _wrong_number(turn, text, _known_figures(turn)) else None
     if turn.limits is not None and (broken := broken_limit(text, turn.limits)):
         problem = problem or broken
     if problem:
         _log(f"reply_refused reason={problem}")
         return None
     return text
+
+
+def _wrong_number(turn: PreparedTurn, text: str, known: str) -> str | None:
+    """Talking about the patient's records, every number has to be one the AI was given; otherwise only risk figures are checked."""
+    return first_unsupported_figure(text, known) or (chatbot_conversation.number_not_given(text, known) if turn.record_text else None)
 
 
 def _known_figures(turn: PreparedTurn) -> str:
@@ -255,13 +265,13 @@ def stream_chatbot_events(turn: PreparedTurn) -> Iterator[str]:
             waiting += delta
             # Show text as it arrives, except a sentence that holds a figure: that one waits until it can be checked.
             *finished, sentence = SENTENCE_END.split(sentence + delta)
-            if any(first_unsupported_figure(part, known) for part in finished):
+            if any(_wrong_number(turn, part, known) for part in finished):
                 raise UnsupportedFigure
-            if not may_be_a_figure(sentence):
+            if not may_be_a_figure(sentence) and not (turn.record_text and re.search(r"\d", sentence)):
                 shown += waiting
                 yield _sse("delta", {"text": waiting})
                 waiting = ""
-        if first_unsupported_figure(sentence, known):
+        if _wrong_number(turn, sentence, known):
             raise UnsupportedFigure
         if waiting:
             shown += waiting
@@ -412,6 +422,10 @@ async def _prepare_question(turn: PreparedTurn, recent: list[ChatbotHistoryMessa
             await _prepare_what_if(turn, chatbot_what_if.parse(chatbot_what_if.as_question(stated.levers)[1]), [], actor)
             return
 
+    # The AI sees the conversation as well; answers from records and what-if numbers are taken out of it.
+    turn.history = chatbot_conversation.safe_history(recent, lambda text: safety_payload(text) is not None) if actor else recent
+    if turn.records is not None and await _talk_it_through(turn, recent, subject):
+        return
     looked_up, question = await _look_up(turn, question, subject if found.intent == "follow_up" else None)
     if looked_up and not question:
         turn.prepared = looked_up
@@ -440,8 +454,6 @@ async def _prepare_question(turn: PreparedTurn, recent: list[ChatbotHistoryMessa
     query_before = None
     about = found
     if found.refers_back and subject is not None and subject.kind == "question":
-        # Only the exchange it points back at: other topics in the chat are left out.
-        turn.history = recent[subject.index :]
         query_before = subject.message
         if found.intent == "follow_up":
             about = route(subject.message)
@@ -459,6 +471,46 @@ async def _prepare_question(turn: PreparedTurn, recent: list[ChatbotHistoryMessa
     await _retrieve(turn, turn.ai_message or turn.message, query_before, guidelines=about.search)
     if found.intent == "follow_up" and subject is not None:
         turn.backup = _subject_backup(turn, subject)
+
+
+async def _talk_it_through(turn: PreparedTurn, recent: list[ChatbotHistoryMessage], subject: "Subject | None") -> bool:
+    """A question about the plan or the result that asks for more than the saved record: the AI answers it from the saved facts.
+    False when the app answers it another way."""
+    found, text = turn.route, normalise(turn.message)
+    if found.intent in {"greeting", "thanks", "unclear", "out_of_scope"} or len(split_parts(turn.message)) > 1:
+        return False
+    name = _follow_up_lookup(text, subject) if found.intent == "follow_up" and subject is not None else chatbot_lookups.find(turn.message)
+    if name is not None and found.intent != "follow_up" and not chatbot_conversation.talks(turn.message, name):
+        return False
+    topic = chatbot_conversation.topic_of(name)
+    if name is None and found.intent not in {"reminder", "appointment", "app_help"} and (found.refers_back or found.intent == "unknown" or _PERSONAL.search(text)):
+        # Nothing by name, but still on the subject: "that one is too hard for me".
+        if subject is None or subject.kind in {"question", "lookup"}:
+            topic = chatbot_conversation.recent_topic(recent)
+    if topic is None:
+        return False
+    turn.limits = await _limits(turn)
+    saved = await run_in_threadpool(chatbot_conversation.facts, topic, name, turn.records, turn.message, turn.page)
+    if saved is None:
+        return False
+    asked = f"{subject.message if subject else ''} {turn.message}"
+    if turn.limits.exercise == "off" and EXERCISE_WORDS.search(turn.message):
+        turn.prepared = chatbot_lookups.safety_text(turn.limits)
+        return True
+    if name is not None or found.intent == "follow_up":
+        turn.record_text = await run_in_threadpool(chatbot_lookups.answer, name or ("plan" if topic == "plan" else "why_risk"), turn.records, turn.page, asked)
+    else:
+        turn.record_text = await run_in_threadpool(chatbot_lookups.answer, "action_easier" if topic == "plan" else "why_risk", turn.records, turn.page, asked)
+    turn.about = [topic]
+    turn.context["patient"] = saved
+    page = turn.context["page"]
+    if (topic, page) in {("plan", "action_plan"), ("risk", "assessment_result")}:
+        turn.context["already_on_their_screen"] = "all of this: do not list it again, talk about what it means for their question"
+    if rules := limit_rules(turn.limits):
+        turn.context["limits"] = rules
+    _log(f"conversation topic={topic} name={name or '-'} history={len(turn.history)}")
+    await _retrieve(turn, turn.message, subject.message if subject and found.refers_back and subject.kind == "question" else None, guidelines=found.intent == "education")
+    return True
 
 
 async def _look_up(turn: PreparedTurn, message: str, subject: "Subject | None") -> tuple[str | None, str]:
@@ -483,6 +535,7 @@ async def _look_up(turn: PreparedTurn, message: str, subject: "Subject | None") 
     for name, part in names:
         text = await run_in_threadpool(chatbot_lookups.answer, name, turn.records, turn.page, f"{subject.message if subject else ''} {part}")
         _log(f"lookup name={name} answered={int(text is not None)}")
+        turn.about.append(name)
         if text is None:
             rest.append(part)
         elif text not in answers:
@@ -628,6 +681,7 @@ def _find_subject(recent: list[ChatbotHistoryMessage], actor: Actor | None) -> S
 async def _prepare_scenario_question(turn: PreparedTurn, subject: Subject, actor: Actor | None, levers: dict[str, Any] | None) -> None:
     """A question about the last what-if ("why?", "which one first?", "how do I get there?"). It is resolved from the changes the
     app scored, never from the earlier messages: those can describe other scenarios."""
+    turn.history = []
     if subject.kind == "unanswered":
         turn.prepared = chatbot_fallback_service.UNCLEAR_REPLY
         return
@@ -797,7 +851,7 @@ async def _latest_baseline(user_id: str) -> Baseline:
 def _out_of_scope(turn: PreparedTurn) -> dict[str, Any]:
     latency_ms = int((time.perf_counter() - turn.started_at) * 1000)
     _log(f"scope_blocked latency_ms={latency_ms}")
-    return {"reply": OUT_OF_SCOPE_RESPONSE, "suggested_questions": GENERAL_QUESTIONS, "sources": [], "urgent": False, "show_actions": False}
+    return {"reply": OUT_OF_SCOPE_RESPONSE, "suggested_questions": GENERAL_QUESTIONS, "sources": [], "urgent": False, "show_actions": False, "actions": []}
 
 
 def _fallback_reply(turn: PreparedTurn) -> str:
@@ -807,8 +861,8 @@ def _fallback_reply(turn: PreparedTurn) -> str:
         return turn.prepared
     if turn.limits is not None and turn.limits.urgent:
         return chatbot_lookups.safety_text(turn.limits) or ""
-    if turn.backup:
-        return turn.backup
+    if turn.record_text or turn.backup:
+        return turn.record_text or turn.backup or ""
     if turn.route and turn.route.intent in {"app_help", "appointment"}:
         known = chatbot_fallback_service.knowledge_reply(turn.retrieved_knowledge)
         if known:
@@ -840,7 +894,7 @@ def _what_if_reply(turn: PreparedTurn, explanation: str) -> str:
 def _finish(turn: PreparedTurn, ai_text: str | None) -> dict[str, Any]:
     """The reply payload. `ai_text` is the checked AI text, or None to use the prepared one."""
     reply = ai_text or ("" if turn.what_if_turn is not None else _fallback_reply(turn))
-    if turn.what_if_turn is None and turn.prepared is None and ai_text is None and not (turn.limits is not None and turn.limits.urgent):
+    if turn.what_if_turn is None and turn.prepared is None and turn.record_text is None and ai_text is None and not (turn.limits is not None and turn.limits.urgent):
         reply = _within_limits(reply, turn.limits)
     checked_reply, sources = check_citations(reply, turn.retrieved_knowledge)
     if turn.what_if_turn is not None:
@@ -853,7 +907,7 @@ def _finish(turn: PreparedTurn, ai_text: str | None) -> dict[str, Any]:
         _log("citations_corrected")
     if turn.what_if_turn is not None:
         checked_reply = _what_if_reply(turn, checked_reply)
-    elif _needs_exercise_note(turn):
+    elif _needs_exercise_note(turn) and not (turn.record_text and ai_text is None and chatbot_lookups.safety_text(turn.limits) in checked_reply):
         checked_reply = f"{checked_reply}\n\n{chatbot_lookups.safety_text(turn.limits)}".strip()
     if turn.lead:
         checked_reply = f"{turn.lead}\n\n{checked_reply}".strip()
@@ -874,7 +928,39 @@ def _finish(turn: PreparedTurn, ai_text: str | None) -> dict[str, Any]:
         "what_if_turn": turn.what_if_turn.model_dump() if turn.what_if_turn else None,
         "urgent": False,
         "show_actions": not general,
+        "actions": [] if general else _actions(turn),
     }
+
+
+def _actions(turn: PreparedTurn) -> list[str]:
+    """Links into the app that fit the question. Never chosen from words in the reply: "a doctor has not reviewed it" is no reason
+    to offer a booking."""
+    intent = turn.route.intent if turn.route else None
+    about = {chatbot_conversation.topic_of(name) or name for name in turn.about}
+    needs_doctor = turn.limits is not None and turn.limits.reason == "very_high_blood_pressure"
+    found = []
+    if intent == "appointment" or about & {"appointment", "my_doctor", "doctor", "exercise"} or needs_doctor or ("risk" in about and _in_high_group(turn)):
+        if not _has_visit(turn):
+            found.append("book_appointment")
+    if about & {"plan", "today", "risk"} or (intent == "action_plan" and not about):
+        found.append("open_action_plan")
+    if "reminders" in about or (intent == "reminder" and not about):
+        found.append("new_reminder")
+    return found[:2]
+
+
+def _in_high_group(turn: PreparedTurn) -> bool:
+    try:
+        return bool(turn.records and turn.records.latest and turn.records.latest.get("risk_category") == "high")
+    except Unavailable:
+        return False
+
+
+def _has_visit(turn: PreparedTurn) -> bool:
+    try:
+        return bool(turn.records and turn.records.upcoming_appointments)
+    except Unavailable:
+        return False
 
 
 def _needs_exercise_note(turn: PreparedTurn) -> bool:
