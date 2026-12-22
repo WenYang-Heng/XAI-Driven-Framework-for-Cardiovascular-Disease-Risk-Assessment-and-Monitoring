@@ -432,11 +432,13 @@ function CreateReminderModal({
         await updateReminder(reminder.reminder_id, userId, payload);
       } else {
         const createdReminder = await createReminder(payload);
-        window.setTimeout(() => {
-          void sendTestReminderEmail(createdReminder.reminder_id, userId, demoReminderEmailTo, demoReminderRecipientName).catch((caught) => {
-            console.error("Unable to send demo reminder email.", caught);
-          });
-        }, demoReminderEmailDelayMs);
+        if (demoReminderEmailTo) { // demos only: real patients get the scheduled email they chose, nothing extra
+          window.setTimeout(() => {
+            void sendTestReminderEmail(createdReminder.reminder_id, userId, demoReminderEmailTo, demoReminderRecipientName).catch((caught) => {
+              console.error("Unable to send demo reminder email.", caught);
+            });
+          }, demoReminderEmailDelayMs);
+        }
       }
       await onCreated();
     } catch (caught) {

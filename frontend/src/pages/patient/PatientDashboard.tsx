@@ -20,6 +20,7 @@ import { sessionFetch } from "../../lib/supabase";
 import { getMyDoctor } from "../../lib/appointments/appointmentsService";
 import type { ChatAction } from "./chatbot/chatPersonalisation";
 import { AssessmentHistoryPage, type AssessmentHistoryItem, type PatientExplanation, type XaiTopFactor } from "./assessment-history/AssessmentHistoryPage";
+import { cholesterolCategoryFor } from "./assessment/assessmentModel";
 import type { AssessmentForm } from "./assessment/assessmentModel";
 import { RiskAssessment as PatientRiskAssessment } from "./assessment/RiskAssessment";
 import { ChatbotContextProvider, useChatbotContext, type ChatbotPageContext } from "./chatbot/ChatbotContext";
@@ -244,10 +245,10 @@ function formToPatientAssessmentPayload(form: AssessmentForm, userId: string) {
     systolic_bp: form.bpInputType === "exact" ? form.systolicBp : null,
     diastolic_bp: form.bpInputType === "exact" ? form.diastolicBp : null,
     bp_category: null,
-    cholesterol_input_type: "category",
+    cholesterol_input_type: form.cholesterolInputType === "unknown" ? "unknown" : "category",
     total_cholesterol: null,
-    cholesterol_category: form.cholesterolCategory,
-    glucose_category: form.glucoseCategory,
+    cholesterol_category: form.cholesterolInputType === "unknown" ? null : form.cholesterolCategory,
+    glucose_category: form.glucoseInputType === "unknown" ? "unknown" : form.glucoseCategory,
     diabetes_history: "unsure",
     smoking_status: form.smoking,
     cigarettes_per_day: form.smoking === "yes" ? form.cigarettesPerDay : null,
@@ -259,26 +260,27 @@ function formToPatientAssessmentPayload(form: AssessmentForm, userId: string) {
   };
 }
 
+/** A first check-in: numbers are empty and test results "Not sure", so no estimate is made from values nobody entered. */
 function createAssessmentDraft(): AssessmentForm {
   return {
-    age: 45,
+    age: Number.NaN,
     sex: "female",
-    heightCm: 165,
+    heightCm: Number.NaN,
     bpInputType: "exact",
-    systolicBp: 120,
-    diastolicBp: 80,
+    systolicBp: Number.NaN,
+    diastolicBp: Number.NaN,
     bpCategory: "normal",
-    diagnosedHypertension: "no",
-    cholesterolInputType: "category",
-    cholesterol: 180,
+    diagnosedHypertension: "unsure",
+    cholesterolInputType: "unknown",
+    cholesterol: Number.NaN,
     cholesterolCategory: "normal",
-    glucoseInputType: "category",
-    glucose: 95,
+    glucoseInputType: "unknown",
+    glucose: Number.NaN,
     glucoseCategory: "normal",
     smoking: "no",
     cigarettesPerDay: "under_10",
     activity: "yes",
-    weightKg: 70,
+    weightKg: Number.NaN,
     alcoholIntake: "no",
   };
 }
@@ -324,27 +326,30 @@ function historyItemToPrediction(item: AssessmentHistoryItem): PatientPrediction
 
 function historyItemToAssessmentForm(item: AssessmentHistoryItem): AssessmentForm {
   const draft = createAssessmentDraft();
+  // A value that was not saved is shown as not entered, never as the form's starting value.
+  const saved = (value: unknown) => (value === null || value === undefined ? Number.NaN : Number(value));
+  const total = saved(item.total_cholesterol);
   return {
     ...draft,
-    age: Number(item.age ?? draft.age),
+    age: saved(item.age),
     sex: normalizeSex(item.sex),
-    heightCm: Number(item.height_cm ?? draft.heightCm),
-    weightKg: Number(item.weight ?? draft.weightKg),
+    heightCm: saved(item.height_cm),
+    weightKg: saved(item.weight),
     bpInputType: normalizeInputType(item.bp_input_type, draft.bpInputType),
-    systolicBp: Number(item.systolic_bp ?? draft.systolicBp),
-    diastolicBp: Number(item.diastolic_bp ?? draft.diastolicBp),
+    systolicBp: saved(item.systolic_bp),
+    diastolicBp: saved(item.diastolic_bp),
     bpCategory: normalizeCategory(item.bp_category, draft.bpCategory),
     cholesterolInputType: normalizeInputType(item.cholesterol_input_type, draft.cholesterolInputType),
-    cholesterol: Number(item.total_cholesterol ?? draft.cholesterol),
-    cholesterolCategory: normalizeCategory(item.cholesterol_category, draft.cholesterolCategory),
-    glucoseInputType: normalizeInputType(item.glucose_input_type, item.glucose_category ? "category" : draft.glucoseInputType),
+    cholesterol: total,
+    cholesterolCategory: Number.isNaN(total) ? normalizeCategory(item.cholesterol_category, draft.cholesterolCategory) : cholesterolCategoryFor(total),
+    glucoseInputType: item.glucose_category && item.glucose_category !== "unknown" ? "category" : "unknown",
     glucose: Number(item.glucose ?? draft.glucose),
     glucoseCategory: normalizeCategory(item.glucose_category, draft.glucoseCategory),
     smoking: normalizeYesNo(item.smoking_status, draft.smoking),
     cigarettesPerDay: item.cigarettes_per_day === "10_or_more" ? "10_or_more" : "under_10",
     diagnosedHypertension:
       item.diagnosed_hypertension === "yes" || item.diagnosed_hypertension === "no" ? item.diagnosed_hypertension : "unsure",
-    activity: normalizeYesNo(item.activity_level, draft.activity),
+    activity: item.activity_level === "low" ? "no" : "yes",
     alcoholIntake: normalizeYesNo(item.alcohol_intake, draft.alcoholIntake),
   };
 }
@@ -578,7 +583,8 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
   ) => setAssessment((current) => ({ ...current, [key]: value }));
 
   const startNewAssessment = () => {
-    setAssessment(createAssessmentDraft());
+    // A retake starts from the last answers, so a diagnosis or habit is not reset without the patient noticing.
+    setAssessment(assessmentHistory[0] ? historyItemToAssessmentForm(assessmentHistory[0]) : createAssessmentDraft());
     setAssessmentStep(0);
     setAssessmentError(null);
     setViewingAssessmentId(null);

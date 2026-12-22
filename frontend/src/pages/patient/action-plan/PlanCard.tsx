@@ -218,7 +218,7 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
           <span className="font-semibold text-slate-900">Why this matters for you: </span>
           {plan.driver ? (
             <span className="font-medium text-cyan-800">
-              {plan.driver.label} was your {ordinalRank(plan.driver.rank)} risk driver.{" "}
+              {plan.driver.label} was {ordinalRank(plan.driver.rank)} of the risk factors you can work on.{" "}
             </span>
           ) : null}
           {plan.reason}

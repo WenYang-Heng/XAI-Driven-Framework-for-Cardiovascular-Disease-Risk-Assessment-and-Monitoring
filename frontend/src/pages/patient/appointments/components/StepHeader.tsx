@@ -16,7 +16,7 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
 export function StepHeader({ step, total = 3, title, onBack, backLabel, headingRef }: StepHeaderProps) {
   return (
-    <div className="flex items-center justify-between gap-4">
+    <div className="flex min-w-0 items-center justify-between gap-4">
       <div className="flex min-w-0 items-center gap-3">
         <button
           type="button"
@@ -29,7 +29,7 @@ export function StepHeader({ step, total = 3, title, onBack, backLabel, headingR
         <h2
           ref={headingRef}
           tabIndex={-1}
-          className="truncate text-2xl font-bold tracking-tight text-slate-950 focus:outline-none md:text-3xl"
+          className="text-2xl font-bold tracking-tight text-slate-950 focus:outline-none md:text-3xl"
         >
           {title}
         </h2>

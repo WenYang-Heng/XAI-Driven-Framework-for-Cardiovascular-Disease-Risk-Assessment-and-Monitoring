@@ -1,8 +1,9 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { Check, CheckCircle2, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { Button } from "../../../components/ui/Button";
 import { Card, CardHeader } from "../../../components/ui/Card";
-import type { AssessmentForm } from "./assessmentModel";
+import { assessmentProblems, firstProblemStep, NUMBER_LIMITS } from "./assessmentModel";
+import type { AssessmentForm, AssessmentProblems } from "./assessmentModel";
 
 type AssessmentStep = {
   id: string;
@@ -67,6 +68,17 @@ export function RiskAssessment({
 }: RiskAssessmentProps) {
   const currentStep = assessmentSteps[step];
   const isLastStep = step === assessmentSteps.length - 1;
+  const [showProblems, setShowProblems] = useState(false);
+  const problems = readOnly ? {} : assessmentProblems(form);
+  const shownProblems = showProblems ? problems : {};
+  const problemStep = firstProblemStep(problems);
+
+  /** Moving forward stops at the first step with a value the score can't use. */
+  const goTo = (target: number) => {
+    const blocked = problemStep !== null && target > problemStep;
+    setShowProblems(blocked);
+    setStep(blocked ? problemStep : target);
+  };
 
   return (
     <section className="grid gap-6">
@@ -93,7 +105,7 @@ export function RiskAssessment({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setStep(index)}
+                  onClick={() => goTo(index)}
                   aria-current={selected ? "step" : undefined}
                   className="group grid w-full grid-cols-[32px_1fr] gap-3 text-left"
                 >
@@ -137,8 +149,8 @@ export function RiskAssessment({
         <Card className="min-w-0 p-6">
           <CardHeader title={currentStep.title} subtitle={currentStep.description} />
           <div className="mt-6">
-            {step === 0 ? <BasicsStep form={form} updateField={updateField} readOnly={readOnly} /> : null}
-            {step === 1 ? <NumbersStep form={form} updateField={updateField} readOnly={readOnly} /> : null}
+            {step === 0 ? <BasicsStep form={form} updateField={updateField} readOnly={readOnly} problems={shownProblems} /> : null}
+            {step === 1 ? <NumbersStep form={form} updateField={updateField} readOnly={readOnly} problems={shownProblems} /> : null}
             {step === 2 ? <HabitsStep form={form} updateField={updateField} readOnly={readOnly} /> : null}
             {step === 3 ? (
               <div className="grid gap-4">
@@ -153,7 +165,7 @@ export function RiskAssessment({
               type="button"
               variant="secondary"
               disabled={step === 0}
-              onClick={() => setStep(Math.max(0, step - 1))}
+              onClick={() => goTo(Math.max(0, step - 1))}
             >
               <ChevronLeft className="h-4 w-4" />
               <span className="text-sm font-semibold">Back</span>
@@ -175,7 +187,7 @@ export function RiskAssessment({
                 </Button>
               )
             ) : (
-              <Button type="button" onClick={() => setStep(Math.min(assessmentSteps.length - 1, step + 1))}>
+              <Button type="button" onClick={() => goTo(Math.min(assessmentSteps.length - 1, step + 1))}>
                 <span className="text-sm font-semibold">Continue</span>
                 <ChevronRight className="h-4 w-4" />
               </Button>
@@ -191,10 +203,12 @@ function BasicsStep({
   form,
   updateField,
   readOnly = false,
+  problems,
 }: {
   form: AssessmentForm;
   updateField: RiskAssessmentProps["updateField"];
   readOnly?: boolean;
+  problems: AssessmentProblems;
 }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
@@ -209,24 +223,24 @@ function BasicsStep({
         readOnly={readOnly}
         onChange={(value) => updateField("sex", value as AssessmentForm["sex"])}
       />
-      <NumberField label="Age" value={form.age} min={18} max={95} unit="years" helper="Use your current age." readOnly={readOnly} onChange={(value) => updateField("age", value)} />
-      <NumberField label="Height" value={form.heightCm} min={120} max={220} unit="cm" helper="Used with weight to estimate BMI for the model." readOnly={readOnly} onChange={(value) => updateField("heightCm", value)} />
-      <NumberField label="Weight" value={form.weightKg} min={30} max={200} unit="kg" helper="Use your current weight if you know it." readOnly={readOnly} onChange={(value) => updateField("weightKg", value)} />
+      <NumberField label="Age" value={form.age} limits={NUMBER_LIMITS.age} problem={problems.age} unit="years" helper="Use your current age." readOnly={readOnly} onChange={(value) => updateField("age", value)} />
+      <NumberField label="Height" value={form.heightCm} limits={NUMBER_LIMITS.heightCm} problem={problems.heightCm} unit="cm" helper="Used with weight to estimate BMI for the model." readOnly={readOnly} onChange={(value) => updateField("heightCm", value)} />
+      <NumberField label="Weight" value={form.weightKg} limits={NUMBER_LIMITS.weightKg} problem={problems.weightKg} unit="kg" helper="Use your current weight if you know it." readOnly={readOnly} onChange={(value) => updateField("weightKg", value)} />
     </div>
   );
 }
 
-function NumbersStep({ form, updateField, readOnly = false }: { form: AssessmentForm; updateField: RiskAssessmentProps["updateField"]; readOnly?: boolean }) {
+function NumbersStep({ form, updateField, readOnly = false, problems }: { form: AssessmentForm; updateField: RiskAssessmentProps["updateField"]; readOnly?: boolean; problems: AssessmentProblems }) {
   return (
     <div className="grid gap-5">
       <fieldset>
         <legend className="text-sm font-semibold text-slate-700">What is your blood pressure?</legend>
         <div className="mt-3 grid gap-4 sm:grid-cols-2">
-          <NumberField label="Systolic blood pressure" value={form.systolicBp} min={80} max={220} unit="mmHg" helper="This is the upper number, for example 132 in 132/84." readOnly={readOnly} onChange={(value) => {
+          <NumberField label="Systolic blood pressure" value={form.systolicBp} limits={NUMBER_LIMITS.systolicBp} problem={problems.systolicBp} unit="mmHg" helper="This is the upper number, for example 132 in 132/84." readOnly={readOnly} onChange={(value) => {
             updateField("bpInputType", "exact");
             updateField("systolicBp", value);
           }} />
-          <NumberField label="Diastolic blood pressure" value={form.diastolicBp} min={40} max={140} unit="mmHg" helper="This is the lower number, for example 84 in 132/84." readOnly={readOnly} onChange={(value) => {
+          <NumberField label="Diastolic blood pressure" value={form.diastolicBp} limits={NUMBER_LIMITS.diastolicBp} problem={problems.diastolicBp} unit="mmHg" helper="This is the lower number, for example 84 in 132/84." readOnly={readOnly} onChange={(value) => {
             updateField("bpInputType", "exact");
             updateField("diastolicBp", value);
           }} />
@@ -246,14 +260,17 @@ function NumbersStep({ form, updateField, readOnly = false }: { form: Assessment
       <ChoiceGroup
         label="What is your cholesterol level?"
         helper="Total cholesterol. Use the category on your health report if you have one."
-        value={form.cholesterolCategory}
+        value={form.cholesterolInputType === "unknown" ? "unknown" : form.cholesterolCategory}
+        columns="two"
         options={[
           ["normal", "Normal", "< 200 mg/dL"],
           ["above_normal", "Above normal", "200–239 mg/dL"],
           ["well_above_normal", "Well above normal", "≥ 240 mg/dL"],
+          ["unknown", "Not sure", "Left out of the estimate"],
         ]}
         readOnly={readOnly}
         onChange={(value) => {
+          if (value === "unknown") return updateField("cholesterolInputType", "unknown");
           updateField("cholesterolInputType", "category");
           updateField("cholesterolCategory", value as AssessmentForm["cholesterolCategory"]);
         }}
@@ -261,14 +278,17 @@ function NumbersStep({ form, updateField, readOnly = false }: { form: Assessment
       <ChoiceGroup
         label="What is your blood glucose level?"
         helper="Fasting blood glucose. These ranges are general guides."
-        value={form.glucoseCategory}
+        value={form.glucoseInputType === "unknown" ? "unknown" : form.glucoseCategory}
+        columns="two"
         options={[
           ["normal", "Normal", "< 100 mg/dL"],
           ["above_normal", "Above normal", "100–125 mg/dL"],
           ["well_above_normal", "Well above normal", "≥ 126 mg/dL"],
+          ["unknown", "Not sure", "Left out of the estimate"],
         ]}
         readOnly={readOnly}
         onChange={(value) => {
+          if (value === "unknown") return updateField("glucoseInputType", "unknown");
           updateField("glucoseInputType", "category");
           updateField("glucoseCategory", value as AssessmentForm["glucoseCategory"]);
         }}
@@ -298,7 +318,7 @@ function HabitsStep({ form, updateField, readOnly = false }: { form: AssessmentF
 }
 
 /** Label above a plain input with the unit inside it on the right. */
-function NumberField({ label, value, min, max, unit, helper, readOnly = false, onChange }: { label: string; value: number; min: number; max: number; unit: string; helper: string; readOnly?: boolean; onChange: (value: number) => void }) {
+function NumberField({ label, value, limits, problem, unit, helper, readOnly = false, onChange }: { label: string; value: number; limits: { min: number; max: number }; problem?: string; unit: string; helper: string; readOnly?: boolean; onChange: (value: number) => void }) {
   const id = useId();
   return (
     <div className="min-w-0">
@@ -311,21 +331,22 @@ function NumberField({ label, value, min, max, unit, helper, readOnly = false, o
         <input
           id={id}
           aria-describedby={`${id}-help`}
-          className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-3.5 pr-14 tabular-nums text-slate-900 outline-none transition [appearance:textfield] focus:border-cyan-400 focus:ring-4 focus:ring-cyan-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+          aria-invalid={problem ? true : undefined}
+          className="h-11 w-full rounded-xl border border-slate-200 bg-white aria-invalid:border-red-400 pl-3.5 pr-14 tabular-nums text-slate-900 outline-none transition [appearance:textfield] focus:border-cyan-400 focus:ring-4 focus:ring-cyan-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
           type="number"
-          inputMode="numeric"
-          min={min}
-          max={max}
-          value={value}
+          inputMode="decimal"
+          min={limits.min}
+          max={limits.max}
+          value={Number.isNaN(value) ? "" : value}
           disabled={readOnly}
-          onChange={(event) => onChange(Number(event.target.value))}
+          onChange={(event) => onChange(event.target.value === "" ? Number.NaN : Number(event.target.value))}
         />
         <span aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-500">
           {unit}
         </span>
       </div>
-      <p id={`${id}-help`} className="mt-1.5 text-xs leading-5 text-slate-500">
-        {helper}
+      <p id={`${id}-help`} role={problem ? "alert" : undefined} className={`mt-1.5 text-xs leading-5 ${problem ? "font-semibold text-red-700" : "text-slate-500"}`}>
+        {problem ?? helper}
       </p>
     </div>
   );
@@ -367,6 +388,12 @@ function ChoiceGroup({ label, value, options, helper, columns = "three", readOnl
   );
 }
 
+const NOT_ENTERED = "Not entered";
+
+function entered(value: number, unit: string) {
+  return Number.isNaN(value) ? NOT_ENTERED : `${value} ${unit}`;
+}
+
 /** Answers grouped like the form steps, each with an Edit link back to its step (hidden when read-only). */
 function AssessmentReview({ form, onEdit }: { form: AssessmentForm; onEdit?: (step: number) => void }) {
   const sections: { title: string; step: number; rows: [string, string][] }[] = [
@@ -375,19 +402,19 @@ function AssessmentReview({ form, onEdit }: { form: AssessmentForm; onEdit?: (st
       step: 0,
       rows: [
         ["Sex", form.sex === "female" ? "Female" : "Male"],
-        ["Age", `${form.age} years`],
-        ["Height", `${form.heightCm} cm`],
-        ["Weight", `${form.weightKg} kg`],
+        ["Age", entered(form.age, "years")],
+        ["Height", entered(form.heightCm, "cm")],
+        ["Weight", entered(form.weightKg, "kg")],
       ],
     },
     {
       title: "Health numbers",
       step: 1,
       rows: [
-        ["Blood pressure", `${form.systolicBp}/${form.diastolicBp} mmHg`],
+        ["Blood pressure", Number.isNaN(form.systolicBp) ? NOT_ENTERED : `${form.systolicBp}/${Number.isNaN(form.diastolicBp) ? "?" : form.diastolicBp} mmHg`],
         ["Diagnosed high blood pressure", { yes: "Yes", no: "No", unsure: "Not sure" }[form.diagnosedHypertension]],
-        ["Total cholesterol", labelize(form.cholesterolCategory)],
-        ["Blood glucose", labelize(form.glucoseCategory)],
+        ["Total cholesterol", form.cholesterolInputType === "unknown" ? "Not sure" : labelize(form.cholesterolCategory)],
+        ["Blood glucose", form.glucoseInputType === "unknown" ? "Not sure" : labelize(form.glucoseCategory)],
       ],
     },
     {
