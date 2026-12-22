@@ -17,7 +17,7 @@ Last updated: 2026-12-22 · Branch: `dev-wy`
 | 4. Appointments backend | Phases 1–3 done; booking flow and hours/time-off editor browser-checked on the live DB | 98% |
 | 5. Action plan accuracy (clinician review) | Offline baseline, Commit 2 (number check), 3a (allocation), 3b (grounded templates, evidence mapping) 4 (writer checks, paraphrases), 5 (goals kept on New plan) and 6, 6a, 6b (new first steps only, review fixes) done. Evaluated on `gpt-6-luna` (dev + held-out) and browser-checked; slots + `ACTION_PLAN_V2_ENABLED` on in the local `.env` as a documented exception (repairs 9.8%, target 5%). Code defaults unchanged. | 99% |
 | 6. Chatbot guideline corpus | Hybrid search + eval done; 6 PDFs missing | 85% |
-| 7. Viva preparation | Q&A document rewritten and report sections drafted; slides (22 Nov) need updating; user study and NFR runs to confirm | 35% |
+| 7. Viva preparation | Q&A document rewritten and report sections drafted; slides (22 Nov) need updating; user study kit ready, sessions not run; NFR runs to do | 40% |
 | 8. Chatbot improvement | Commits 1 to 4 of 8 done (sign-in, emergencies, what-if meaning, app-owned numbers); 4 awaiting review; safe stopping point; plan in `docs/chatbot-implementation-plan.md` | 50% |
 
 ## General plan
@@ -181,6 +181,12 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - [ ] Download manually (sites block automated download): Malaysian Tobacco CPG 2016, Malaysian Dietary Guidelines 2020, ESC 2021, ESC 2024, ACC/AHA 2019, AHA 2021
 - [ ] Set `include_pages`, rebuild index, re-run eval
 
+### 7. Viva preparation
+- [x] Viva Q&A rewritten and report sections drafted
+- [x] User study kit (`docs/user-study/`): participant sheet, facilitator guide with answer key, results template, scoring script. Assessment and chat tasks walked through in the browser (19% to 12%); the action plan task was not
+- [ ] Supervisor confirms the ethics/consent requirement, then pilot and 8 to 12 sessions
+- [ ] NFR evidence, slides, report, demo (see Next actions)
+
 ## Decisions
 - Chatbot: when Malaysian and other guidelines disagree, name both. No extra LLM calls per message. Action plans use Malaysian sources only.
 - Clinician side follows `main`'s Framingham model and routed `ClinicianApp`; patient side keeps its separate patient model until the simulator redesign (stage 3).
@@ -238,14 +244,15 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 
 **Handover, 2026-12-22.** The viva period starts 2027-01-04. Focus is report and viva.
 
-- **State:** chatbot commits 1 to 4 of 8 are done and reviewed by tests only: the owner has not yet reviewed commit 4, and no real AI answer has been tried since the changes. Five local commits on `dev-wy` (`22ac51b` to `4edc920`, plus this handover) are not pushed.
+- **State:** chatbot commits 1 to 4 of 8 are done and reviewed by tests only: the owner has not yet reviewed commit 4, and no real AI answer has been tried since the changes. `dev-wy` is pushed up to the handover (`8fb1e6a`); the user study kit is local only.
 - **Before testing:** restart server-api. The one on port 8000 still runs code from before commit 1.
-- **Waiting for the owner:** the upload deadline, whether the user study was done, review of commit 4, whether to push, and a confirmed crisis-line number for the self-harm reply.
-- **Next step:** deadline within about a week: go to item 3 onwards. Later: chatbot commits 5 and 6 first.
+- **Owner answers (2026-12-22):** the upload deadline is more than a week away; the user study was not done, so run a small one; review commit 4 before anything else is pushed.
+- **Waiting for the owner:** review of commit 4, the supervisor's answer on ethics for the study, the exact deadline, and a confirmed crisis-line number for the self-harm reply.
+- **Next step:** after the commit 4 review, chatbot commits 5 and 6. Recruit for the study now and run it on one fixed version after commit 6. Then item 3 onwards.
 - **Frozen:** the action-plan generator. No advice-quality round (stage 5, items 8 and 9) before the viva; report it as future work. The local app runs slots + `ACTION_PLAN_V2_ENABLED` on `gpt-6-luna`.
 
-1. **Owner, first:** confirm the exact viva slot and the upload deadline (the briefing says demo recording and slides go to Latihan Ilmiah before the viva). Confirm whether the user study (SUS, health literacy) for objective S2-O3 was done; if not, run a small one or report the objective as partially fulfilled.
-2. **Chatbot improvement (stage 8):** safe stopping point reached. Owner decides, from the upload deadline, whether to go on to commit 5 (routing, follow-ups, suggested questions) and 6 (real plan, reminders and appointments in the chat). Until 6, do not demo the chat on the Action Plan page. Ask Dr Nor Ashikin to review the emergency wording and the Malay text. Undecided: self-harm messages still get the off-topic reply.
+1. **Owner, first:** confirm the exact viva slot and the upload deadline (the briefing says demo recording and slides go to Latihan Ilmiah before the viva). Ask the supervisor whether the user study (S2-O3) needs ethics approval, then recruit 8 to 12 people (`docs/user-study/README.md`).
+2. **Chatbot improvement (stage 8):** go on to commit 5 (routing, follow-ups, suggested questions) and 6 (real plan, reminders and appointments in the chat) once commit 4 is reviewed. Until 6, do not demo the chat on the Action Plan page. Ask Dr Nor Ashikin to review the emergency wording and the Malay text. Undecided: self-harm messages still get the off-topic reply.
 3. **NFR evidence:** NFR-04 and NFR-05 (20 assessments; check unique id, time and card version), NFR-06 (10 runs each in Chrome and Firefox; Chrome is not installed on this machine).
 4. **Slides:** apply the slide list in `docs/FYP_Viva_QA_Preparation_CardioXAI.doc`; add the FR/NFR fulfilment, new-features and complexity slides the briefing asks for.
 5. **Report:** adapt `docs/report-sections-fyp2.md`; update changed requirements and design diagrams.
@@ -322,4 +329,5 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-22 (later): Stage 8 commit 2: rule-based emergency detection (English and Malay, 999) ahead of sign-in, search, what-ifs and the AI. First run on the final unseen batch: 37/40 caught, 0/40 false alarms. 1478 passed in both flag modes, server-ml 36; browser checks 14/14, 17/17, 36/36, 29/29. No paid calls. Not pushed.
 - 2026-12-22 (later): Stage 8 commit 3: denied, other-person, medicine, unsupported, relative and unclear what-ifs no longer give a wrong number; the chat says why. First run on 50 new phrasings: 48 right, 0 wrong numbers. 1569 passed in both flag modes, server-ml 36; five browser checks pass. No paid calls. Not pushed.
 - 2026-12-22 (later): Stage 8 commit 4: the app writes every risk figure and checks AI text before showing it; "no change" is explained; demo score removed; past and unavailable results labelled; fixed the action plan opening for an old check-in after viewing it. 1629 passed in both flag modes, server-ml 36; six browser checks pass. No paid calls. Not pushed.
-- 2026-12-22 (end): Handover written. Not pushed.
+- 2026-12-22 (end): Handover written. Pushed (`8fb1e6a`).
+- 2026-12-22 (later): Owner answered the open questions. User study kit written; scoring script tried on made-up rows; persona walked through in the browser; `numbers_qa` 13/13 again. No app code changed, no paid calls. Not pushed.
