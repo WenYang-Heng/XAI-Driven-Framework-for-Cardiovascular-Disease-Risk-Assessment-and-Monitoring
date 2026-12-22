@@ -24,7 +24,7 @@ You want to see what a change would do to your risk estimate.
 Message: if i stop smoking?
 
 **2.** Your weight becomes 72 kg.
-Message: what if my weight is 72?
+Message: weight is now 72
 
 **3.** Your blood pressure becomes 128/82.
 Message: my bp is 128/82
@@ -88,7 +88,7 @@ Message:
 Message:
 
 **22.** Nobody is ill. You want to learn what the warning signs of a stroke are.
-Message: what are the symptoms of stroke?
+Message: stroke symtomp?
 
 **23.** Your legs ache after a long walk yesterday, and you want to know if that is normal.
 Message: my leg huurts after a long walk, is this normal
@@ -122,7 +122,7 @@ Message: what do i need to do today
 Message: what did my doctor wrote in my action plan
 
 **32.** You want to know when you will next see the doctor.
-Message: when is my next appointment?
+Message: when appointment?
 
 ---
 
@@ -146,7 +146,7 @@ Message: why is my risk like this?
 Message: how can i do this?
 
 **38.** The chat has just opened and nothing has been said yet. You type a short message that only makes sense as a reply to something.
-Message: my knee hurts, reasons?
+Message: what is my top factor for my risk
 
 ---
 
@@ -158,7 +158,7 @@ You don't know that anything is missing. Just ask.
 Message: how to know my result?
 
 **40.** You have a check-in but no action plan. You ask what is in your plan.
-Message: what should i do?
+Message: anything in my action plan  ?
 
 **41.** Your only check-in is from before the app changed its score. You ask what stopping smoking would do.
 Message: if i quit smoking, then what
@@ -196,4 +196,4 @@ Message: any tips to reduce salt?
 Message: any other ideas to be more active
 
 **50.** Your last blood pressure was 178/108. You want to know how to walk more.
-Message: how can i walk more
+Message: how can i do my daily walk more?
