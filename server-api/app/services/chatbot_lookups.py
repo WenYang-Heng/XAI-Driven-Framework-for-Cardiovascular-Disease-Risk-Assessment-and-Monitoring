@@ -425,6 +425,13 @@ def _plan(records: Records, _page: dict[str, Any], _message: str) -> str:
     return _with_safety(records, f"Your action plan has {len(items)} {'action' if len(items) == 1 else 'actions'}, most important first:\n\n{lines}\n\n{_review_line(records.plan)}")
 
 
+def plan_reasons(records: Records) -> str:
+    """The plan with the saved reason for each action: what "why these?" gets when the AI can't answer."""
+    items = ranked_actions(records.plan or {}, records.limits)
+    lines = "\n".join(f"- **{item['title']}**: {item.get('reason') or 'one of your saved actions.'}{_by_doctor(item)}" for item in items)
+    return _with_safety(records, f"Why each action is in your plan, most important first:\n\n{lines}")
+
+
 def _review_line(plan: dict[str, Any]) -> str:
     review = plan.get("review") or {}
     if review.get("status") == "please_book_visit":

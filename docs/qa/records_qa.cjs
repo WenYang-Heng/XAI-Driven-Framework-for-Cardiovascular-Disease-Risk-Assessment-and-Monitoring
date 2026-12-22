@@ -84,7 +84,7 @@ const post = async (route, body) => { const r = await fetch(`http://${HOST}${rou
     // deleting that check-in: a failure is shown, then everything goes back to the check-in before it
     await page.reload(); await page.getByLabel("Open Virtual Care Navigator").waitFor(); await page.waitForTimeout(1200);
     await nav(/^Risk Explorer/);
-    const remove = async () => { await page.getByRole("button", { name: /^Delete check-in from/ }).first().click(); await page.getByRole("button", { name: /^(Yes, delete|Delete|Confirm)$/ }).first().click(); await page.waitForTimeout(700); };
+    const remove = async () => { await page.getByRole("button", { name: /^Delete check-in from/ }).first().click(); const gone = page.waitForResponse((r) => r.request().method() === "DELETE"); await page.getByRole("button", { name: /^(Yes, delete|Delete|Confirm)$/ }).first().click(); if ((await gone).ok()) await page.waitForResponse((r) => /patient-assessments\/history/.test(r.url()) && r.request().method() === "GET"); await page.waitForTimeout(500); };
     const risks = async () => (await page.locator("main").innerText()).match(/(\d+)%\s*\n+(?:Low|Moderate|High) risk/)?.[1];
     await page.route("**/api/patient-assessments/*", (route) => (route.request().method() === "DELETE" ? route.fulfill({ status: 500, body: "{}" }) : route.fallback()));
     await remove();

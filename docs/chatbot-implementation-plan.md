@@ -446,6 +446,17 @@ The AI proposes, the app decides (`chatbot_suggestions.py`). Before this, the se
 
 Tested with fake AI only: how good the real proposals are is not measured.
 
+### Commit 12 — Personal and educational
+
+The owner found the first real AI replies generic, and felt the chat did not help a patient understand heart disease.
+
+- **Personal:** the AI now gets each factor with the patient's own value and the app's own "without it" estimate, which actions are linked to a factor that raises their estimate and which are general, and the time and barriers they gave. Not their health screening answers.
+- **Educational:** it is told to explain what a factor does inside the body, in plain words, and connect it to the patient. General medical knowledge is allowed for this without a citation; numbers, targets and treatment still come only from the context. Questions about the result now also search the guidelines (one embedding request).
+- **Suggestions guide:** understand it, then "is it raising my risk?", then a what-if or the action for it, skipping what was asked. They name the patient's own factors; a factor that is not theirs is never turned into a scenario. The AI's own proposals are told to follow the same order.
+- The first real replies left out the hidden line of suggestions, so the request asks for it again next to the question.
+
+Not measured: whether real replies are correct and better understood. General explanations are not checked by the app, so a clinician should read a sample. The user study can ask "what does cholesterol do to your heart?" before and after.
+
 ### Optional — Approved paid evaluation and reporting
 
 **Approval gate** — Stop until the owner explicitly approves the model, estimated cost and RM limit. Use synthetic information only. Count generation, embeddings, retries and failed requests against the budget.

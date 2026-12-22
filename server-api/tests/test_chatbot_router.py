@@ -107,7 +107,7 @@ def test_unrelated_requests_are_refused_without_any_request(message, chat, ai, s
     ("What if my BP is 200/125?", 0, 0),  # unsafe
     ("What if I quit smoking?", 1, 1), ("What if I walk more?", 1, 1),
     ("How do reminders work?", 1, 0), ("How do I book an appointment?", 1, 0), ("Is 19% a lot?", 1, 0),
-    ("What does my risk score mean?", 1, 0), ("What is my latest risk?", 0, 0), ("Show me my plan", 0, 0), ("What reminders do I have?", 0, 0), ("When is my next appointment?", 0, 0),
+    ("What does my risk score mean?", 1, 1), ("What is my latest risk?", 0, 0), ("Show me my plan", 0, 0), ("What reminders do I have?", 0, 0), ("When is my next appointment?", 0, 0),
     ("What is BMI?", 1, 1), ("How can I lower my blood pressure?", 1, 1), ("What does 140 over 90 mean?", 1, 1),
 ])
 def test_requests_are_only_made_when_needed(message, generations, embeddings, chat, ai, searches):  # noqa: F811

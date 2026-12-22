@@ -6,7 +6,7 @@ from app.services import chatbot_lookups, chatbot_suggestions, chatbot_what_if, 
 from app.services.chatbot_suggestions import fits, hold_back, split
 from tests.conftest import USER
 from tests.test_chatbot_conversation import says
-from tests.test_chatbot_records import AGE, SMOKING, ai_down, chat, check_in, plan, reminders, searches, visits  # noqa: F401 (fixtures)
+from tests.test_chatbot_records import AGE, SMOKING, factor, ai_down, chat, check_in, plan, reminders, searches, visits  # noqa: F401 (fixtures)
 from tests.test_chatbot_what_if_endpoint import ai, ask, events, fake_ml, history, signed_in  # noqa: F401 (fixtures)
 from tests.test_chatbot_what_if_sequence import client
 
@@ -66,8 +66,8 @@ def test_exercise_is_not_suggested_while_it_is_off(chat, monkeypatch):  # noqa: 
 
 
 @pytest.mark.parametrize("message,first", [
-    ("Show me my plan", "Which action should I start with?"), ("What is my latest risk?", "Why is my risk at this level?"), ("What reminders do I have?", "How do reminders work?"),
-    ("When is my next appointment?", "What should I ask my doctor at my next visit?"), ("How can I lower my cholesterol?", "What foods help with cholesterol?"),
+    ("Show me my plan", "Which action helps me quit smoking?"), ("What is my latest risk?", "How does smoking damage my heart?"), ("What reminders do I have?", "What should I do today?"),
+    ("When is my next appointment?", "What should I ask my doctor at my next visit?"), ("How can I lower my cholesterol?", "What does high cholesterol do to my arteries?"),
 ])
 def test_without_the_ai_they_fit_the_question(message, first, chat, ai_down):  # noqa: F811
     offered = chat.ask(message)["suggested_questions"]
@@ -84,9 +84,9 @@ def test_they_know_where_the_patient_stands(chat, history, plan, ai_down):  # no
 
 
 def test_every_fixed_question_can_be_answered():
-    fixed = {text for _, items in chatbot_suggestions._ON_TOPIC for text in items}
-    assert all(fits(text, "", [], False, True) for text in fixed)
-    assert all(chatbot_what_if.parse(text).levers for _, text in chatbot_suggestions._WHAT_IFS)
+    fixed = {text for row in chatbot_suggestions._PATH for text in row[1:] if text} | {text for _, items in chatbot_suggestions._HABITS for text in items} | set(chatbot_suggestions._BASICS)
+    assert [text for text in fixed if not fits(text, "", [], False, True)] == []
+    assert all(chatbot_what_if.parse(text).levers for text in (row[3] for row in chatbot_suggestions._PATH) if text)
     assert chatbot_lookups.find("Why is my risk at this level?") == "why_risk" and chatbot_lookups.find("Why does my plan have these actions?") is None
 
 
@@ -99,3 +99,24 @@ def test_the_hidden_line_is_read_safely():
     assert split("Hi.\n[[One? | cut off")[1] == ["One?"] and split("No line here.") == ("No line here.", [])
     tail: list[str] = []
     assert "".join(hold_back(["See [1] and ", "[", "2]. ", "[", "[A? | B?]]"], tail)) == "See [1] and [2]. " and split("".join(tail))[1] == ["A?", "B?"]
+
+
+def test_they_lead_from_understanding_to_the_patient_to_what_to_do(chat, history, ai_down):  # noqa: F811
+    history[0] = check_in(factors=[AGE, factor("cholesterol", "Total cholesterol 200 mg/dL or higher", 2)])
+    first = chat.ask("What is cholesterol?")["suggested_questions"]
+    assert first == ["What does high cholesterol do to my arteries?", "Is my cholesterol raising my risk?", "What if my cholesterol was normal?"]
+    second = chat.ask(first[0])["suggested_questions"]
+    assert second == ["Is my cholesterol raising my risk?", "What if my cholesterol was normal?", "Which action helps my cholesterol most?"]
+    third = chat.ask(second[0])
+    assert "Total cholesterol 200" in third["reply"] and third["suggested_questions"][0] == "What if my cholesterol was normal?"
+
+
+def test_a_factor_that_is_not_theirs_is_not_turned_into_a_scenario(chat, ai_down):  # noqa: F811
+    offered = chat.ask("Why is high cholesterol bad?")["suggested_questions"]  # this patient's estimate is raised by smoking
+    assert "Is my cholesterol raising my risk?" in offered and "What if my cholesterol was normal?" not in offered
+
+
+@pytest.mark.parametrize("message", ["Is my cholesterol raising my risk?", "Is smoking raising my risk?", "What raises my risk the most?", "Does my weight affect my risk?"])
+def test_asking_whether_a_factor_is_theirs_uses_their_result(message, chat, ai):  # noqa: F811
+    chat.ask(message)
+    assert "raising_it_biggest_first" in ai[-1]["page_context"]["patient"]

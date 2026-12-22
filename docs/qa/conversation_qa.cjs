@@ -51,7 +51,7 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
     check("no booking button because of the word doctor, none for the open page", (await links().count()) === 0, await links().allInnerTexts());
     await page.screenshot({ path: path.join(SHOTS, "conversation.png") });
     const offered = drawer.getByRole("list", { name: "Suggested questions" }).getByRole("listitem"); let names = await offered.evaluateAll((items) => items.map((item) => item.innerText));
-    check("three next questions are offered for the plan", names.length === 3 && names[0] === "Which action should I start with?", names);
+    check("three next questions are offered for the plan", names.length === 3 && /^Which action helps/.test(names[0]), names);
     await qa("chat/suggests"); text = await ask("why is the walk in my plan?"); names = await offered.evaluateAll((items) => items.map((item) => item.innerText));
     check("the AI's own next questions are offered, its line is hidden, the medicine one is dropped", names[0] === "What's an easier version?" && !names.some((name) => /tablets/.test(name)) && !/\[\[|\|/.test(text.split("What's an easier")[0]), [names, text]);
     await page.screenshot({ path: path.join(SHOTS, "suggestions.png") });
@@ -75,9 +75,9 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
     await page.setViewportSize({ width: 1280, height: 900 });
     await close(); const seen = {};
     for (const name of ["Risk Explorer", "Action Plan", "Reminders", "Appointments"]) { await nav(name); await page.waitForTimeout(500); await open(); seen[name] = (await offered.evaluateAll((items) => items.map((item) => item.innerText))).slice(0, 2); if (name === "Reminders") await page.screenshot({ path: path.join(SHOTS, "suggestions_reminders.png") }); await close(); }
-    check("each page offers its own questions, also in a chat that is under way", Object.values(seen).every((two) => two.length === 2) && new Set(Object.values(seen).flat()).size === 8, seen);
+    check("each page offers its own questions, also in a chat that is under way", Object.values(seen).every((two) => two.length === 2) && new Set(Object.values(seen).map((two) => two[0])).size === 4, seen);
     await nav("Reminders"); await qa("chat/good"); await ask("explain my plan again"); check("on another page it links to the plan", (await links().allInnerTexts()).join() === "View Action Plan", await links().allInnerTexts());
-    await ask("why is my risk high?"); facts = await context_(); check("the result is talked through with its factors", facts.patient.raising_it_biggest_first.length > 2 && /in 100 people/.test(facts.patient.in_people), facts);
+    await ask("why is my risk high?"); facts = await context_(); check("the result is talked through with its factors, their values and what each one adds", facts.patient.raising_it_biggest_first.length > 2 && facts.patient.raising_it_biggest_first.some((item) => /BMI \d/.test(item.their_value)) && facts.patient.raising_it_biggest_first.some((item) => /would be about \d+% instead of/.test(item.if_changed)) && /in 100 people/.test(facts.patient.in_people), facts);
     check("no page errors", errors.length === 0, errors);
   } finally { await browser.close(); }
   console.log(failed ? `${failed} failed` : "all passed"); process.exit(failed ? 1 : 0);
