@@ -67,7 +67,7 @@ def test_exercise_is_not_suggested_while_it_is_off(chat, monkeypatch):  # noqa: 
 
 @pytest.mark.parametrize("message,first", [
     ("Show me my plan", "Which action helps me quit smoking?"), ("What is my latest risk?", "How does smoking damage my heart?"), ("What reminders do I have?", "What should I do today?"),
-    ("When is my next appointment?", "What should I ask my doctor at my next visit?"), ("How can I lower my cholesterol?", "What does high cholesterol do to my arteries?"),
+    ("When is my next appointment?", "What should I ask my doctor at my next visit?"), ("How can I lower my cholesterol?", "What foods help with cholesterol?"),
 ])
 def test_without_the_ai_they_fit_the_question(message, first, chat, ai_down):  # noqa: F811
     offered = chat.ask(message)["suggested_questions"]
@@ -84,7 +84,7 @@ def test_they_know_where_the_patient_stands(chat, history, plan, ai_down):  # no
 
 
 def test_every_fixed_question_can_be_answered():
-    fixed = {text for row in chatbot_suggestions._PATH for text in row[1:] if text} | {text for _, items in chatbot_suggestions._HABITS for text in items} | set(chatbot_suggestions._BASICS)
+    fixed = {text for row in chatbot_suggestions._PATH for text in row[1:] if text} | {text for _, items in chatbot_suggestions._HABITS for text in items} | set(chatbot_suggestions._BASICS) | {text for more in chatbot_suggestions._MORE for text in more} | set(chatbot_suggestions._ARTERIES[1])
     assert [text for text in fixed if not fits(text, "", [], False, True)] == []
     assert all(chatbot_what_if.parse(text).levers for text in (row[3] for row in chatbot_suggestions._PATH) if text)
     assert chatbot_lookups.find("Why is my risk at this level?") == "why_risk" and chatbot_lookups.find("Why does my plan have these actions?") is None
@@ -104,10 +104,10 @@ def test_the_hidden_line_is_read_safely():
 def test_they_lead_from_understanding_to_the_patient_to_what_to_do(chat, history, ai_down):  # noqa: F811
     history[0] = check_in(factors=[AGE, factor("cholesterol", "Total cholesterol 200 mg/dL or higher", 2)])
     first = chat.ask("What is cholesterol?")["suggested_questions"]
-    assert first == ["What does high cholesterol do to my arteries?", "Is my cholesterol raising my risk?", "What if my cholesterol was normal?"]
+    assert first == ["What does high cholesterol do to my arteries?", "What is the difference between total cholesterol and LDL?", "Is my cholesterol raising my risk?"]
     second = chat.ask(first[0])["suggested_questions"]
-    assert second == ["Is my cholesterol raising my risk?", "What if my cholesterol was normal?", "Which action helps my cholesterol most?"]
-    third = chat.ask(second[0])
+    assert second == ["What is the difference between total cholesterol and LDL?", "Is my cholesterol raising my risk?", "What if my cholesterol was normal?"]
+    third = chat.ask(second[1])
     assert "Total cholesterol 200" in third["reply"] and third["suggested_questions"][0] == "What if my cholesterol was normal?"
 
 

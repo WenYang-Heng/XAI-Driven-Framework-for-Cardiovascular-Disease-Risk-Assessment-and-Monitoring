@@ -97,10 +97,17 @@ def build_input_messages(
         ),
     }
     if not what_if_block:
+        general = "how_to_explain" in page_context and "patient" not in page_context
         context["last_line"] = (
             "Required. After the reply, on a new last line, write two or three questions this user may ask next: [[Question? | Question? | Question?]] "
-            "Lead the user on: first to understand it, then how it applies to them, then what they can do. Skip a step already covered. "
-            "Name their own factor, value or action where you can, not \"my health\". Use everyday words: assume they know little about heart disease."
+            + (
+                "They are learning, so stay on the same subject: what is behind it, a part of it they have not heard about, or what people can do about it. "
+                "Not about the app, and nothing that assumes what their own values are. "
+                if general else
+                "Lead the user on: first to understand it, then how it applies to them, then what they can do. Skip a step already covered. "
+                "Name their own factor, value or action where you can, not \"my health\". "
+            )
+            + "Use everyday words: assume they know little about heart disease."
         )
     if what_if_block:
         # What the app worked out, in words: the reply's numbers are written by the app, never by the model.

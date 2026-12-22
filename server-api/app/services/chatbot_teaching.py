@@ -132,11 +132,11 @@ def guidance(message: str, concept: bool, follow_up: bool) -> str | None:
     elif follow_up:
         lines = ["They want to go further on the same subject. Pick up where the earlier answer stopped, with the next part they have not heard: the cause, what happens next, or what it leads to. Do not repeat what was said."]
     elif concept:
-        lines = ["Answer in the first sentence. Then take them through it step by step in plain sentences, in two or three short paragraphs: what it is, what happens inside the body, and what that can lead to. One picture from daily life may help. Name the medical word for it once, after explaining it."]
+        lines = ["Answer in the first sentence. Then take them through it step by step in plain sentences, in two or three short paragraphs: what it is, what happens inside the body, and what that can lead to. After you have explained something in plain words, give its medical name so they learn it (for example \"these deposits are called plaque\"). Compare it with something from daily life only if that makes it clearer."]
     else:
         return None
     if concept:
-        lines.append("This is a general question. Do not mention this person's check-in, values, estimate or plan, and do not send them to a page of the app. No tips unless they asked for them, and no closing advice to see a doctor.")
+        lines.append("This is a general question. Do not mention this person's check-in, values, estimate or plan, and do not bring up the app, what it measures or what it leaves out. No tips unless they asked for them, and no closing advice to see a doctor.")
     return " ".join(lines)
 
 

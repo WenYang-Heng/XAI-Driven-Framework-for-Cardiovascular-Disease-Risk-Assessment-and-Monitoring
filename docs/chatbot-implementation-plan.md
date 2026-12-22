@@ -502,6 +502,15 @@ The review of 14a found that "Your LDL is normal" was visible while it streamed,
 - **Limits too:** advice against the patient's exercise or food limits was also refused only after it had streamed. It now waits for the same check.
 - **Ranges:** "your LDL is ..." is refused unless what follows is on a short list of things that say nothing about the value ("not known", "measured with a blood test"). New adjectives need no new rule. Other openings ("you have high LDL") still go by a list of words, so this is not complete; the real answer is evidence for each claim (commit 15).
 
+### Commit 14b — Next questions that stay on the subject
+
+- **Wording:** a general answer gives the medical name after the plain explanation, compares only when that helps, and does not bring up the app or what it measures.
+- **Refused LDL statement:** the patient gets a prepared reply about total cholesterol, LDL and HDL. If the question was about their result or plan, the saved record is shown as before.
+- **Suggestions:** at most three, possibly fewer or none. A follow-up keeps the subject of the question before it, so "Is mine high?" leads on about cholesterol. "How can I ..." leads with what to do. After a question about a what-if they continue that scenario. The page's own questions only follow replies with no subject (greetings, thanks, how the app works). Low confidence is only asked about when it is low.
+- **The AI's proposals** are also dropped when they assume a value ("Why is my LDL high?") or leave the subject for the app.
+- **Record**, one log line per reply that is not an emergency, counts only: `suggestions proposed= parsed= accepted= rejected= reasons= not_shown= shown_ai= shown_fixed= shown=`. `proposed >= parsed = accepted + rejected`, `accepted = shown_ai + not_shown`, `shown = shown_ai + shown_fixed`. It is what the server offers: the chat shows a what-if card's own buttons instead, and another page's questions after moving there. Not written when `APP_ENV` is production.
+- Not measured: what the real AI proposes, and whether the wording changes reach its answers.
+
 ### Optional — Approved paid evaluation and reporting
 
 **Approval gate** — Stop until the owner explicitly approves the model, estimated cost and RM limit. Use synthetic information only. Count generation, embeddings, retries and failed requests against the budget.

@@ -100,6 +100,10 @@ class PreparedTurn:
     # What the app would answer from the records by itself; the AI talks it through and this is the backup.
     record_text: str | None = None
     proposed: list[str] = field(default_factory=list)  # next questions the AI suggested, not checked yet
+    written: int = 0  # how many it wrote, usable or not
+    topic: str = ""  # the earlier question a follow-up is about: "is mine high?" names no subject itself
+    after_scenario: list[str] | None = None  # next questions after one about a what-if
+    claimed_ldl: bool = False  # the reply was refused for saying how the patient's LDL is
     asked: list[str] = field(default_factory=list)  # what the patient has asked so far, this message included
     about: list[str] = field(default_factory=list)  # which records the question was about, for the links under the reply
     # Set when the reply may give the patient advice: checked before the reply is shown.
@@ -208,11 +212,18 @@ def _ai_text(turn: PreparedTurn) -> str | None:
             f"input_tokens={result.get('input_tokens')} "
             f"output_tokens={result.get('output_tokens')}"
         )
-        text, turn.proposed = chatbot_suggestions.split(result["reply"])
+        text = _take_proposals(turn, result["reply"])
         return _checked(turn, text)
     except Exception as error:
         _log(f"fallback_used reason={_safe_reason(error)}")
         return None
+
+
+def _take_proposals(turn: PreparedTurn, text: str) -> str:
+    """The reply without its hidden line; the questions in it are kept to be checked."""
+    reply, turn.proposed = chatbot_suggestions.split(text)
+    turn.written = chatbot_suggestions.written(text)
+    return reply
 
 
 def _checked(turn: PreparedTurn, text: str | None) -> str | None:
@@ -226,7 +237,7 @@ def _checked(turn: PreparedTurn, text: str | None) -> str | None:
     else:
         problem = "unsupported figure" if _wrong_number(turn, text, _known_figures(turn)) else None
     if chatbot_teaching.invents_ldl(text):
-        problem = problem or "states an LDL or HDL the app does not have"
+        problem, turn.claimed_ldl = problem or "states an LDL or HDL the app does not have", True
     if turn.limits is not None and (broken := broken_limit(text, turn.limits)):
         problem = problem or broken
     if problem:
@@ -273,10 +284,11 @@ def stream_chatbot_events(turn: PreparedTurn) -> Iterator[str]:
             shown += piece
             yield _sse("delta", {"text": piece})
         reply = _checked(turn, shown)
-        turn.proposed = chatbot_suggestions.split("".join(tail))[1]
+        _take_proposals(turn, "".join(tail))
         _log(f"openai_stream_success latency_ms={int((time.perf_counter() - turn.started_at) * 1000)}")
     except Exception as error:
         _log(f"fallback_used reason={_safe_reason(error)} streamed_chars={len(shown)}")
+        turn.claimed_ldl = isinstance(error, UnsupportedClaim)
         reply = None
 
     yield _sse("done", _finish(turn, reply))
@@ -334,7 +346,7 @@ SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n+")
 def _streamed_whole(turn: PreparedTurn) -> str | None:
     """A what-if explanation over the streaming call, collected and checked before any of it is sent."""
     try:
-        text, turn.proposed = chatbot_suggestions.split("".join(chatbot_ai_service.stream_ai_reply(**_ai_arguments(turn))))
+        text = _take_proposals(turn, "".join(chatbot_ai_service.stream_ai_reply(**_ai_arguments(turn))))
         return _checked(turn, text)
     except Exception as error:
         _log(f"fallback_used reason={_safe_reason(error)}")
@@ -453,11 +465,13 @@ async def _prepare_question(turn: PreparedTurn, recent: list[ChatbotHistoryMessa
     last_reply = next((item.content for item in reversed(recent) if item.role == "assistant"), "")
     question = turn.message
     if asks_about_mine(question) and subject is not None and (named := _their_own(subject.message)):
-        question = turn.ai_message = named  # "is mine high?" after an explanation of cholesterol
+        question = turn.ai_message = turn.topic = named  # "is mine high?" after an explanation of cholesterol
         subject = None
     turn.route = found = route(question, has_subject=subject is not None, asked=last_reply.rstrip().endswith("?"))
     if subject is not None and subject.kind == "scenario" and recent[-1].what_if_card and _WHY_IT_MOVED.search(normalise(question)):
         turn.route = found = Route("follow_up", search=True, refers_back=True)  # about the card in view, not earlier check-ins
+    if found.refers_back and subject is not None:
+        turn.topic = subject.message
     _log(f"route intent={found.intent} search={int(found.search)} refers_back={int(found.refers_back)}")
     if found.intent == "out_of_scope":
         turn.in_scope = turn.past_symptom
@@ -811,10 +825,13 @@ async def _prepare_scenario_question(turn: PreparedTurn, subject: Subject, actor
             turn.prepared = chatbot_fallback_service.WHICH_SCENARIO_REPLY
             return
 
+    turn.after_scenario = chatbot_suggestions.after_a_scenario(len(levers), worth_reaching=True)
     text = normalise(turn.message)
     why, first = bool(WHY.search(text)) or asks_to_simplify(text), bool(WHICH_FIRST.search(text))
     if why or first:
         card, status = await _resolve_what_if(ParsedWhatIf(levers=levers), actor)
+        worth_reaching = card is not None and card.change_direction < 0 and not any(warning.severity == "danger" for warning in card.warnings)
+        turn.after_scenario = chatbot_suggestions.after_a_scenario(len(levers), worth_reaching)
         if card is None:
             turn.prepared = chatbot_fallback_service.what_if_reply(status.model_dump(), None)
         elif why:
@@ -966,7 +983,7 @@ async def _latest_baseline(user_id: str) -> Baseline:
 def _out_of_scope(turn: PreparedTurn) -> dict[str, Any]:
     latency_ms = int((time.perf_counter() - turn.started_at) * 1000)
     _log(f"scope_blocked latency_ms={latency_ms}")
-    return {"reply": OUT_OF_SCOPE_RESPONSE, "suggested_questions": GENERAL_QUESTIONS, "sources": [], "urgent": False, "show_actions": False, "actions": []}
+    return {"reply": OUT_OF_SCOPE_RESPONSE, "suggested_questions": _suggestions(turn, unrecognised=True), "sources": [], "urgent": False, "show_actions": False, "actions": []}
 
 
 def _fallback_reply(turn: PreparedTurn) -> str:
@@ -976,6 +993,8 @@ def _fallback_reply(turn: PreparedTurn) -> str:
         return turn.prepared
     if turn.limits is not None and turn.limits.urgent:
         return chatbot_lookups.safety_text(turn.limits) or ""
+    if turn.claimed_ldl and not turn.record_text:
+        return chatbot_fallback_service.LDL_NOT_KNOWN_REPLY
     if turn.record_text or turn.backup:
         return turn.record_text or turn.backup or ""
     if turn.route and turn.route.intent in {"app_help", "appointment"}:
@@ -1012,12 +1031,6 @@ def _finish(turn: PreparedTurn, ai_text: str | None) -> dict[str, Any]:
     if turn.what_if_turn is None and turn.prepared is None and turn.record_text is None and ai_text is None and not (turn.limits is not None and turn.limits.urgent):
         reply = _within_limits(reply, turn.limits)
     checked_reply, sources = check_citations(reply, turn.retrieved_knowledge)
-    if turn.what_if_turn is not None:
-        # What-if turns suggest the chips (stack a change, clarify, or the score's own levers).
-        chip_messages = [item.message for item in turn.what_if_turn.chips]
-        suggested_questions = _unique_questions([*chip_messages, *turn.suggested_questions])[:5]
-    else:
-        suggested_questions = _suggestions(turn)
     if checked_reply != reply.strip():
         _log("citations_corrected")
     if turn.what_if_turn is not None:
@@ -1031,8 +1044,7 @@ def _finish(turn: PreparedTurn, ai_text: str | None) -> dict[str, Any]:
         turn.route.intent in {"greeting", "thanks", "unclear"}
         or (turn.route.intent == "unknown" and not chatbot_rag_service.has_relevant_guideline(turn.retrieved_knowledge))
     )
-    if general and turn.route.intent == "unknown":
-        suggested_questions = GENERAL_QUESTIONS
+    suggested_questions = _suggestions(turn, refused=turn.needs_ai and ai_text is None, unrecognised=general and turn.route.intent == "unknown")
     if turn.past_symptom:
         checked_reply = f"{checked_reply}\n\n{chatbot_emergency.past_note(turn.message)}".strip()
     return {
@@ -1144,19 +1156,44 @@ def _contextual_suggested_questions(page_context: dict[str, Any]) -> list[str]:
     return _unique_questions([*dynamic_questions, *questions])[:5]
 
 
-def _suggestions(turn: PreparedTurn) -> list[str]:
-    """What to offer next: the AI's own proposals that pass the checks, then fixed ones for the question and the patient."""
+# Replies with no subject of their own: the page's questions are the best offer. Anywhere else they would change the subject.
+_PAGE_QUESTIONS_AFTER = {"greeting", "thanks", "unclear", "app_help", "reminder", "appointment"}
+
+
+def _suggestions(turn: PreparedTurn, refused: bool = False, unrecognised: bool = False) -> list[str]:
+    """What to offer next: the AI's own proposals that pass the checks, then fixed ones for the question and the patient. How they
+    were chosen is recorded in counts. `refused`: the AI's reply was not used, so neither are its questions."""
     if turn.limits is not None and turn.limits.urgent:
+        _log(chatbot_suggestions.Choice().record())
         return []
-    known, about = _known_figures(turn), {chatbot_conversation.topic_of(name) or name for name in turn.about}
-    proposed = [question for question in turn.proposed if chatbot_suggestions.fits(question, known, turn.asked, turn.records is not None and bool(about), turn.records is not None)]
-    fixed = chatbot_suggestions.fixed(about, turn.message, turn.records)
-    chosen: list[str] = []
-    for question in [*proposed, *fixed, *turn.suggested_questions]:
-        if len(chosen) < chatbot_suggestions.MAX_SHOWN and _within_the_limits(turn, question) and not chatbot_suggestions.already_asked(question, [*turn.asked, *chosen]):
-            chosen.append(question)
-    _log(f"suggestions proposed={len(turn.proposed)} accepted={len(proposed)} shown={len(chosen)}")
-    return chosen
+    about = {chatbot_conversation.topic_of(name) or name for name in turn.about}
+    signed_in, intent = turn.records is not None, turn.route.intent if turn.route else None
+    on_subject = not about and intent in {"education", "follow_up"}
+    if turn.what_if_turn is not None:
+        fixed = [chip.message for chip in turn.what_if_turn.chips]  # stack a change, clarify, or the score's own levers
+    elif unrecognised:
+        fixed = GENERAL_QUESTIONS
+    elif turn.after_scenario is not None:
+        fixed = turn.after_scenario
+    elif turn.claimed_ldl and not turn.record_text:
+        fixed = chatbot_suggestions.fixed({"my_lipid_part"}, "What is LDL cholesterol?", turn.records)
+    else:
+        fixed = chatbot_suggestions.fixed(about, turn.message, turn.records, turn.topic)
+        if not fixed and intent in _PAGE_QUESTIONS_AFTER:
+            fixed = turn.suggested_questions
+
+    known, factors = _known_figures(turn), chatbot_suggestions.factors_raising_it(turn.records)
+
+    def why_not(question: str) -> str | None:
+        if refused:
+            return "reply_refused"
+        if turn.what_if_turn is not None or unrecognised:
+            return "not_used_here"  # the card brings its own; or the question was not one for this chat
+        return chatbot_suggestions.problem(question, known, turn.asked, signed_in and bool(about), signed_in, on_subject, factors)
+
+    choice = chatbot_suggestions.choose(turn.written, turn.proposed, why_not, fixed, lambda question: _within_the_limits(turn, question), turn.asked)
+    _log(choice.record())
+    return choice.shown
 
 
 def _within_the_limits(turn: PreparedTurn, question: str) -> bool:
