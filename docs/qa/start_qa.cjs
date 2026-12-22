@@ -61,10 +61,10 @@ const check = (name, ok, detail = "") => { if (!ok) failed += 1; console.log(`${
     await drawer.getByLabel("Close the what-if").click(); await box.fill("What is cholesterol?"); await drawer.getByLabel("Send message").click(); await settled();
     check("typing works from the start as well", chats.at(-1) === "What is cholesterol?" && (await start.count()) === 0);
 
-    // Sources: a citation that is not borne out is replaced, and a page for the public opens from its chip
+    // Sources: a citation that is not borne out is taken out, and a page for the public opens from its chip
     await fetch(`http://${HOST}/qa/chat/cites`); await box.fill("How does smoking damage my heart?"); await drawer.getByLabel("Send message").click(); await settled(); text = (await drawer.innerText()).split("How does smoking damage my heart?").pop();
     const chip = drawer.getByRole("link", { name: /US NHLBI Smoking and Your Heart/ });
-    check("the source shown is the one that says it", /plaque builds up \(US NHLBI Smoking and Your Heart\)/.test(text) && !/Hypertension CPG/.test(text), text);
+    check("a source stays only where it says so", /plaque builds up \(US NHLBI Smoking and Your Heart\)/.test(text) && /It also stiffens them\./.test(text), text);
     check("its chip links to the page, in a new tab", (await chip.getAttribute("href")) === "https://www.nhlbi.nih.gov/health/heart/smoking" && (await chip.getAttribute("target")) === "_blank" && /noopener/.test(await chip.getAttribute("rel")));
     const inside = async (item) => { const a = await item.boundingBox(), b = await drawer.boundingBox(); return a.x >= b.x && a.x + a.width <= b.x + b.width; };
     check("the reply and its chip stay inside the chat", (await inside(chip)) && (await inside(drawer.getByText("Chemicals in smoke damage"))), await chip.boundingBox());

@@ -21,7 +21,7 @@ def support_citations(reply: str, retrieved_knowledge: list[dict[str, Any]]) -> 
     """Keep a citation only where the excerpts of its source say what the sentence says (chatbot_claims)."""
     known = {source.id: source for source in CITABLE}
     hits = [item for item in retrieved_knowledge if item.get("kind") in EVIDENCE and str(item.get("source_id")) in known]
-    return chatbot_claims.support_citations(reply, hits, {str(hit["source_id"]): _aliases(known[str(hit["source_id"])]) for hit in hits}, known)
+    return chatbot_claims.support_citations(reply, hits, {str(hit["source_id"]): _aliases(known[str(hit["source_id"])]) for hit in hits})
 
 
 def check_citations(reply: str, retrieved_knowledge: list[dict[str, Any]]) -> tuple[str, list[dict[str, str]]]:
@@ -36,8 +36,8 @@ def check_citations(reply: str, retrieved_knowledge: list[dict[str, Any]]) -> tu
         cleaned = re.sub(_bounded(alias), UNGROUNDED_REPLACEMENT, cleaned, flags=re.IGNORECASE)
     cleaned = _tidy(cleaned)
     # Of several excerpts from one source, the one closest to the reply gives the section.
-    said = chatbot_claims.stated(cleaned)
-    guideline_hits.sort(key=lambda item: -len(said & chatbot_claims.stated(str(item.get("content") or ""))))
+    said = chatbot_claims.mechanisms(cleaned)
+    guideline_hits.sort(key=lambda item: -len(said & chatbot_claims.mechanisms(str(item.get("content") or ""))))
 
     sources: list[dict[str, str]] = []
     seen: set[str] = set()
