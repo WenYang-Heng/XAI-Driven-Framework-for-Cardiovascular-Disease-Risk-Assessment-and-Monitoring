@@ -13,8 +13,8 @@ import pytest
 from app.services import action_plan_ai_service as ai, action_plan_fallback_service as fallback
 from app.services.action_plan_allocation import PlanUnbuildable
 from scripts import compare_action_plan_evals as compare, eval_action_plans as evaluation
-from scripts.eval_contracts import HARD_GATES, gates, plan_measures, step_outcomes
-from scripts.eval_paid import MODEL, Budget
+from scripts.eval_contracts import HARD_GATES, gates, may_vary, plan_measures, step_outcomes
+from scripts.eval_paid import MODEL, Budget, CaseMeter
 from tests.test_action_plan_ai_slots import SlotAI
 from tests.test_action_plan_steps import good_step
 
@@ -29,6 +29,8 @@ class FakeOpenAI:
         self.legacy_items: list[dict] = []
         self.step = good_step
         self.fail: set[str] = set()
+        self.drop_slots = 0
+        self.judge_answer = None
         self.writer = SlotAI()
 
     def __call__(self, **_options):
@@ -54,13 +56,14 @@ class FakeOpenAI:
         elif name == "first_steps":
             answer = {"items": [{"slot_id": slot["slot_id"], "next_step": self.step(slot)} for slot in user["slots"]]}
         elif name == "action_slots":
-            answer = {"items": [self.writer.text(slot, kind == "rewrite") for slot in user["slots"]]}
+            answer = {"items": [self.writer.text(slot, kind == "rewrite") for slot in user["slots"]][self.drop_slots:]}
         else:
             fields = request["text"]["format"]["schema"]["properties"].get("items", {}).get("items", {}).get("properties", {})
             items = [{**{key: item.get(key) for key in fields if key != "source_refs"}, "source_refs": []} for item in self.legacy_items]
             answer = {"title": "Your plan", "summary": "A short plan.", "disclaimer": "Not a diagnosis.", "items": items}
         usage = SimpleNamespace(input_tokens=1000, output_tokens=200)
-        return SimpleNamespace(output_text=json.dumps(answer), usage=usage)
+        text = self.judge_answer if name == "scores" and self.judge_answer else json.dumps(answer)
+        return SimpleNamespace(output_text=text, usage=usage)
 
 
 @pytest.fixture
@@ -172,15 +175,101 @@ def test_templates_only_is_not_measured_rather_than_failed(monkeypatch):
     assert all(results[key] == "pass" for key in HARD_GATES)
 
 
-def test_counters_that_disagree_with_the_plans_are_caught():
-    before = [{"next_step": "A"}, {"next_step": "B"}]
-    report = {"mode": "first_steps", "requests": 1, "eligible": 2, "accepted": 1, "unchanged": 0, "fallback": 1,
-              "fallback_reasons": {"vague": 1}, "skipped": {}}
-    after = {"items": [{"next_step": "C"}, {"next_step": "B"}],
-             "generation_metadata": {"regeneration": report, "reuse": {"reused": True}, "ai_usage": {"calls": 1}}}
-    assert step_outcomes(before, after)["counter_mismatch"] == 0
-    after["items"][1]["next_step"] = "D"
-    assert step_outcomes(before, after)["counter_mismatch"] == 1
+CARD = {"factor_key": "activity", "pillar": "exercise", "source": "ai", "locked": False, "template_id": None, "timeframe": "This week",
+        "goal": {"target": "10-minute walk"}, "specific_examples": [], "title": "Walk"}
+
+
+def _pair(**report):
+    before = [{**CARD, "next_step": "A"}, {**CARD, "next_step": "B"}, {**CARD, "next_step": "C", "locked": True}]
+    after = [{**before[0], "next_step": "New"}, dict(before[1]), dict(before[2])]
+    counts = {"mode": "first_steps", "requests": 1, "eligible": 2, "accepted": 1, "unchanged": 0, "fallback": 1,
+              "fallback_reasons": {"vague": 1}, "skipped": {"doctor": 1}, **report}
+    return before, {"items": after, "generation_metadata": {"regeneration": counts, "reuse": {"reused": True}, "ai_usage": {"calls": 1}}}
+
+
+def test_counters_that_agree_with_the_plans_pass():
+    row = step_outcomes(*_pair())
+    assert row["step_problems"] == [] and row["counter_mismatch"] == 0
+
+
+@pytest.mark.parametrize("report, problem", [
+    ({"accepted": 2, "fallback": 0, "fallback_reasons": {}}, "accepted_count"), ({"unchanged": 1}, "outcomes_do_not_add_up"),
+    ({"fallback_reasons": {}}, "reasons_do_not_add_up"), ({"skipped": {}}, "items_do_not_add_up"), ({"requests": 2}, "request_ceiling"),
+])
+def test_counters_that_disagree_are_caught(report, problem):
+    row = step_outcomes(*_pair(**report))
+    assert problem in row["step_problems"] and row["counter_mismatch"] == 1
+
+
+def test_a_changed_fixed_action_or_other_text_is_caught():
+    before, after = _pair()
+    after["items"][0]["next_step"], after["items"][2]["next_step"] = "A", "Changed"  # one change still, but the doctor's
+    assert step_outcomes(before, after)["step_problems"] == ["fixed_action_changed"]
+    before, after = _pair()
+    after["items"][1]["title"] = "Run"
+    assert step_outcomes(before, after)["step_problems"] == ["other_text_changed"]
+    before, after = _pair()
+    after["items"].pop()
+    assert step_outcomes(before, after)["step_problems"] == ["item_count_changed"]
+
+
+@pytest.mark.parametrize("change", [
+    {"locked": True}, {"source": "doctor"}, {"template_id": "bp_same_encounter"}, {"factor_key": "bp_urgent"}, {"factor_key": "high_risk"},
+    {"timeframe": "Within one month"}, {"next_step": "Book within one week."}, {"specific_examples": ["Ask the clinic for help quitting smoking"]},
+])
+def test_the_evaluations_own_eligibility_rule(change):
+    assert may_vary({**CARD, "next_step": "Walk."}) and not may_vary({**CARD, "next_step": "Walk.", **change})
+
+
+# ---------- 7b: delivery, cost and judge accounting ----------
+
+
+def test_missing_slots_show_in_delivery_and_not_only_in_the_repair_rate(fake, monkeypatch):
+    monkeypatch.setenv("ACTION_PLAN_GENERATOR", "slots")
+    full = run()
+    fake.drop_slots = 3
+    row = run()
+    assert row["proposals_missing"] == 3 and row["proposals_received"] == row["slots_expected"] - 3
+    summary = evaluation.summarise([row])
+    assert summary["ai_repair_rate"] == 0  # looks perfect on its own
+    assert summary["ai_delivery_rate"] == round((full["slots_expected"] - 3) / full["slots_expected"], 3)
+    assert summary["ai_delivery"]["proposals_missing"] == 3
+
+
+def test_a_failed_writer_delivers_nothing(fake, monkeypatch):
+    monkeypatch.setenv("ACTION_PLAN_GENERATOR", "slots")
+    fake.fail = {"writer"}
+    row = run()
+    assert row["slots_expected"] > 0 and row["proposals_received"] == row["ai_items_saved"] == 0
+    assert row["proposals_missing"] == row["slots_expected"]
+
+
+def test_text_replaced_by_the_final_check_is_counted(fake, monkeypatch):
+    from app.services import action_plan_grounding as grounding
+
+    monkeypatch.setenv("ACTION_PLAN_GENERATOR", "slots")
+    real, calls = grounding.failing_items, []
+
+    def first_ai_item_once(plan, *args):
+        calls.append(1)
+        return [next(i for i, item in enumerate(plan["items"]) if item["source"] == "ai")] if len(calls) == 1 else real(plan, *args)
+
+    monkeypatch.setattr(grounding, "failing_items", first_ai_item_once)
+    row = run()
+    assert row["final_check_replaced"] == 1 and row["lost_later"] == 1
+    assert row["ai_items_saved"] == row["proposals_received"] - 1
+
+
+@pytest.mark.parametrize("answer, outage", [("not json", False), ('{"specificity": 9, "accuracy": 1, "variety": 1}', False), (None, True)])
+def test_a_failed_judge_keeps_the_case_and_is_never_a_score(fake, monkeypatch, answer, outage):
+    monkeypatch.setenv("ACTION_PLAN_GENERATOR", "slots")
+    fake.judge_answer, fake.fail = answer, {"judge"} if outage else set()
+    row = run(judge=True)
+    assert row["judge_status"].startswith("failed:") and row["judge_accuracy"] is None and row["steps_accepted"] > 0
+    assert (row["judge_cost_rm"] > 0) == (not outage)  # an unusable answer was still paid for
+    fake.judge_answer, fake.fail = None, set()
+    summary = evaluation.summarise([row, run(judge=True)])
+    assert summary["judge_accuracy"] == 2 and summary["judged_pairs"] == 1 and sum(summary["judge_failures"].values()) == 1
 
 
 def test_merged_drivers_count_only_when_the_text_addresses_them():
@@ -268,6 +357,142 @@ def test_comparison_counts_wins_per_case_and_refuses_unmatched_runs(cli, capsys)
     assert compare.cost_gate(base, better) == "pass" and compare.cost_gate(better, base) == "fail"
     better["versions"]["cases"] = "other"
     assert compare.problems(base, better) == ["different cases"]
+
+
+@pytest.fixture
+def metered(fake, monkeypatch, tmp_path):
+    monkeypatch.setenv("ACTION_PLAN_GENERATOR", "slots")
+    monkeypatch.setenv("OPENAI_ACTION_PLAN_MODEL", MODEL)
+    monkeypatch.setenv("ACTION_PLAN_AI_CACHE_DIR", str(tmp_path / "cache"))
+    return Budget(tmp_path / "spend.sqlite", 7, 2.50)
+
+
+def metered_run(budget, name="score_card_assessment"):
+    meter = CaseMeter(budget)
+    with budget.metered_client(), meter.running():
+        return run(name, judge=True, meter=meter)
+
+
+def test_a_replay_costs_nothing_now_and_reports_the_same_equivalent_cost(fake, metered):
+    live = metered_run(metered)
+    calls = len(fake.kinds)
+    replayed = metered_run(metered)
+    assert len(fake.kinds) == calls and replayed["spent_rm"] == 0
+    assert live["embedding_tokens"] == replayed["embedding_tokens"] == 50 and live["embedding_cost_known"]
+    assert live["spent_rm"] == pytest.approx(live["cost_rm"], abs=1e-6) and replayed["cost_rm"] == live["cost_rm"]
+    assert sum(live[f"{part}_cost_rm"] for part in ("first", "regen", "judge", "embedding")) == pytest.approx(live["cost_rm"], abs=5e-6)
+    assert metered.balance() > live["spent_rm"]  # the ledger is conservative: another exchange rate
+
+
+def test_an_old_cache_without_embedding_costs_is_marked_unknown(fake, metered, tmp_path):
+    metered_run(metered)
+    for path in (tmp_path / "cache").rglob("embedding-*.json"):
+        path.unlink()
+    summary = evaluation.summarise([metered_run(metered)])
+    assert summary["generation_cost_rm_per_plan"] is None  # not measured, rather than too low
+
+
+def test_a_failed_case_reports_its_cost_and_leaves_none_for_the_next(fake, metered, monkeypatch):
+    from app.services import action_plan_service as service
+
+    real = service._ground_final_plan
+
+    def refuse(*args):
+        raise PlanUnbuildable("no room")
+
+    monkeypatch.setattr(service, "_ground_final_plan", refuse)
+    meter = CaseMeter(metered)
+    with metered.metered_client(), meter.running(), pytest.raises(PlanUnbuildable):
+        run("risk_low", meter=meter)
+    failed = evaluation.unfinished("risk_low", "unbuildable", MODEL, meter)
+    assert failed["spent_rm"] == pytest.approx(failed["generation_cost_rm"], abs=5e-6) and failed["spent_rm"] > 0
+    monkeypatch.setattr(service, "_ground_final_plan", real)
+    row = metered_run(metered)
+    assert row["embedding_tokens"] == 50  # its own only
+    summary, alone = evaluation.summarise([row], [failed]), evaluation.summarise([row])
+    assert summary["spent_rm_this_run"] == pytest.approx(row["spent_rm"] + failed["spent_rm"])
+    assert summary["generation_cost_rm_per_plan"] > alone["generation_cost_rm_per_plan"]
+    assert summary["failed_builds"] == ["risk_low"] and summary["cases_scheduled"] == 2
+
+
+@pytest.fixture
+def live_cli(fake, cli, monkeypatch, tmp_path):
+    """The paid command with the fake provider, a temporary ledger and a temporary cache."""
+    monkeypatch.setenv("OPENAI_ACTION_PLAN_MODEL", MODEL)
+    monkeypatch.setenv("ACTION_PLAN_AI_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setattr(evaluation, "Budget", lambda _path, checkpoint, limit: Budget(tmp_path / "spend.sqlite", checkpoint, limit))
+
+    def start(*argv):
+        out = tmp_path / "live.csv"
+        code = evaluation.main(["--checkpoint", "7", "--generator", "slots", "--cache-dir", str(tmp_path / "cache"),
+                                "--cases", "risk_low,score_card_assessment", "--out", str(out), *argv])
+        path = out.with_suffix(".json")
+        return code, json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+    return start
+
+
+def test_a_crashed_case_in_a_paid_run_still_leaves_a_report(live_cli, monkeypatch):
+    real = evaluation.evaluate
+
+    async def crash(case, *args, **options):
+        row = await real(case, *args, **options)
+        if case.name == "risk_low":
+            raise RuntimeError("private detail 145/92")
+        return row
+
+    monkeypatch.setattr(evaluation, "evaluate", crash)
+    code, saved = live_cli()
+    assert code == 1 and saved["summary"]["failed_builds"] == ["risk_low"] and len(saved["rows"]) == 1
+    assert saved["run"]["unfinished"][0]["status"] == "error:RuntimeError" and "private" not in json.dumps(saved)
+    assert saved["summary"]["spent_rm_this_run"] > saved["rows"][0]["spent_rm"] > 0
+    assert saved["run"]["ai_text"] == "live" and saved["run"]["ledger_rm"] > saved["summary"]["spent_rm_this_run"]
+
+
+def test_a_budget_stop_reports_what_was_spent_on_the_unfinished_case(live_cli, monkeypatch):
+    real = Budget.adjust
+
+    def stop_at_the_second_judge(self, amount):
+        real(self, amount)
+        if live_cli.fake.kinds.count("judge") == 1 and live_cli.fake.kinds.count("steps") == 2 and amount > 0:
+            raise evaluation.BudgetStop("limit")
+
+    live_cli.fake = __import__("openai").OpenAI
+    monkeypatch.setattr(Budget, "adjust", stop_at_the_second_judge)
+    code, saved = live_cli()
+    assert code == 2 and saved["run"]["stopped"] == "limit" and saved["run"]["complete"] is False
+    entry, = saved["run"]["unfinished"]
+    assert entry["status"] == "stopped" and entry["spent_rm"] > 0 and saved["summary"]["failed_builds"] == []
+    assert saved["summary"]["spent_rm_this_run"] == pytest.approx(saved["rows"][0]["spent_rm"] + entry["spent_rm"], abs=2e-6)
+
+
+@pytest.mark.parametrize("failed_in", ["baseline", "candidate", "both"])
+def test_every_scheduled_case_is_in_every_paired_measure(cli, failed_in):
+    _, path = cli("pairs")
+    base = json.loads(path.read_text(encoding="utf-8"))
+    other = json.loads(json.dumps(base))
+    for label, each in (("baseline", base), ("candidate", other)):
+        each["run"]["complete"] = True
+        if failed_in in (label, "both"):
+            each["summary"]["failed_builds"] = [each["rows"].pop(0)["case"]]
+    assert compare.problems(base, other) == []
+    result = compare.paired(base, other)
+    assert all(sum(counts.values()) == 2 for counts in result.values())
+    expected = {"baseline": ("wins", 1), "candidate": ("losses", 1), "both": ("ties", 2)}[failed_in]
+    assert result["built"][expected[0]] == expected[1]
+    assert result["first_rules_failed"]["not_measured"] == 1
+
+
+@pytest.mark.parametrize("key, value", [("model", "gpt-x"), ("judge_rubric", "new"), ("rm_per_usd", 5.0), ("prices_usd_per_million", {"input": 9})])
+def test_runs_with_another_model_judge_or_price_are_not_compared(cli, key, value):
+    _, path = cli("basis")
+    base = json.loads(path.read_text(encoding="utf-8"))
+    base["run"]["complete"] = True
+    other = json.loads(json.dumps(base))
+    other["run"]["basis"][key] = value
+    assert compare.problems(base, other) == [f"different {key.replace('_', ' ')}"]
+    base["rows"].append(base["rows"][0])
+    assert "a case name appears twice" in compare.problems(base, base)
 
 
 def test_every_paid_request_goes_through_the_budget(fake, monkeypatch, tmp_path):

@@ -46,8 +46,8 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from scripts.eval_contracts import HARD_GATES, gates, plan_measures, regeneration_metrics, step_outcomes  # noqa: E402
-from scripts.eval_paid import EMBEDDING_PRICE, MODEL, MODEL_PRICE, Budget, BudgetStop, judge_pair  # noqa: E402
+from scripts.eval_contracts import HARD_GATES, gates, plan_measures, regeneration_metrics, step_outcomes, writer_delivery  # noqa: E402
+from scripts.eval_paid import EMBEDDING_PRICE, MODEL, MODEL_PRICE, Budget, BudgetStop, CaseMeter, judge_basis, judge_pair  # noqa: E402
 from scripts.eval_rules import (  # noqa: E402
     FirstItem,
     HasFactor,
@@ -442,10 +442,15 @@ def reset_storage() -> None:
 
 
 async def evaluate(
-    case: Case, index: int, model: str, *, judge: bool = False, first_regenerate: bool | None = None
+    case: Case, index: int, model: str, *, judge: bool = False, first_regenerate: bool | None = None,
+    meter: CaseMeter | None = None,
 ) -> dict[str, Any]:
     """One case's row. `first_regenerate` overrides how the first plan is asked for: normally a plain first request,
-    or an explicit regeneration when the case starts from a seeded plan."""
+    or an explicit regeneration when the case starts from a seeded plan. `meter` (already running) belongs to the
+    caller, who can still read what a failed case cost."""
+    if meter is None:
+        with CaseMeter().running() as meter:
+            return await evaluate(case, index, model, judge=judge, first_regenerate=first_regenerate, meter=meter)
     from app.services import action_plan_ai_service, action_plan_directives, action_plan_service, storage
     from app.services.action_plan_grounding import grounding_errors
     from app.services.action_plan_constraints import PlanConstraints
@@ -495,18 +500,29 @@ async def evaluate(
     must_failed = sorted(set(must_failed + regen_failed))
     must_not_failed = sorted(set(must_not_failed + regen_forbidden))
     first_usage, regen_usage = (each["generation_metadata"]["ai_usage"] for each in (plan, regenerated))
-    usage = Counter(first_usage)
-    usage.update(regen_usage)
-    scores, judge_usage = {}, {}
+    # Judging is extra evidence: its failure is recorded and never loses the case or becomes a score.
+    scores: dict[str, Any] = dict.fromkeys(JUDGE_COLUMNS)
+    judge_status = "not_asked"
+    before_judge = Counter(meter.usage.as_dict())
     if judge:
-        scores, judge_usage = judge_pair(case, plan, regenerated)
-        usage.update(judge_usage)
+        try:
+            scores, _ = judge_pair(case, plan, regenerated)
+            judge_status = "scored"
+        except action_plan_ai_service.AICacheMiss:
+            raise
+        except Exception as error:
+            judge_status = f"failed:{type(error).__name__}"
+    usage = Counter(meter.usage.as_dict())
+    judge_usage = {key: value - before_judge[key] for key, value in usage.items()}
+    embedding_cost = _embedding_cost(meter.embedding_tokens)
     priced = model in PRICES_USD_PER_MILLION
     row = {
         "case": case.name,
         "split": "held-out" if case.name in HELD_OUT else "dev",
         **metrics,
         **scores,
+        "judge_status": judge_status,
+        **writer_delivery(plan),
         "first_plan": "seeded" if case.seed_locked_item else "initial",
         # The writer was expected but the whole plan came from templates (no key, an outage or an unusable answer).
         "first_writer_failed": bool(plan["generation_metadata"].get("fallback_used"))
@@ -524,8 +540,9 @@ async def evaluate(
         "retained_rate": _rate(metrics["retained_steps"], metrics["eligible_steps"]),
         "number_violations": len(errors),
         "number_details": ";".join(errors),
-        "embedding_tokens": 0,
-        "embedding_cost_rm": 0.0,
+        "embedding_tokens": meter.embedding_tokens,
+        "embedding_cost_rm": embedding_cost,
+        "embedding_cost_known": meter.embeddings_complete,
         "generated_by": plan["generated_by"],
         "items": len(plan["items"]),
         "pillars": "/".join(sorted({item["pillar"] for item in plan["items"]})),
@@ -557,8 +574,9 @@ async def evaluate(
         "reasoning_tokens": usage.get("reasoning_tokens", 0),
         "live_calls": usage.get("live_calls", 0),
         "cache_hits": usage.get("cache_hits", 0),
-        "cost_rm": round(cost_rm(model, usage.get("input_tokens", 0), usage.get("cached_input_tokens", 0), usage.get("output_tokens", 0)), 5) if priced else None,
-        "spent_rm": round(cost_rm(model, usage.get("live_input_tokens", 0), usage.get("live_cached_input_tokens", 0), usage.get("live_output_tokens", 0)), 5) if priced else None,
+        # cost_rm: this result without the evaluation cache. spent_rm: sent to the provider in this run.
+        "cost_rm": round(_usage_cost(model, usage) + embedding_cost, 6) if priced else None,
+        "spent_rm": spent_rm(model, meter),
         "prompt_version": (plan.get("generation") or {}).get("prompt_version") or "",
         "model": model if judge else (plan.get("generation") or {}).get("ai_model") or "",
         "generator": (plan.get("generation") or {}).get("generator") or "",
@@ -581,6 +599,26 @@ def _usage_cost(model: str, usage: dict[str, int]) -> float | None:
     if model not in PRICES_USD_PER_MILLION:
         return None
     return round(cost_rm(model, *(usage.get(key, 0) for key in ("input_tokens", "cached_input_tokens", "output_tokens"))), 6)
+
+
+def _embedding_cost(tokens: int) -> float:
+    return tokens * EMBEDDING_PRICE * USD_TO_MYR / 1e6
+
+
+def spent_rm(model: str, meter: CaseMeter) -> float | None:
+    """List-price cost of what was really sent for this case, whether or not the case finished."""
+    if model not in PRICES_USD_PER_MILLION:
+        return None
+    live = meter.usage
+    return round(cost_rm(model, live.live_input_tokens, live.live_cached_input_tokens, live.live_output_tokens)
+                 + _embedding_cost(meter.live_embedding_tokens), 6)
+
+
+def unfinished(case: str, status: str, model: str, meter: CaseMeter) -> dict[str, Any]:
+    """A case without a result row, and what it cost."""
+    generation = _usage_cost(model, meter.usage.as_dict())
+    return {"case": case, "status": status, "spent_rm": spent_rm(model, meter), "embedding_cost_known": meter.embeddings_complete,
+            "generation_cost_rm": None if generation is None else round(generation + _embedding_cost(meter.embedding_tokens), 6)}
 
 
 def _total(rows: list[dict[str, Any]], key: str) -> float:
@@ -614,10 +652,16 @@ def step_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def summarise(rows: list[dict[str, Any]], failed_builds: list[str] | None = None) -> dict[str, Any]:
+def summarise(rows: list[dict[str, Any]], unfinished_cases: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Totals and rates. `unfinished_cases` (see `unfinished`): failed cases, and the one a stopped run was on."""
     from app.services.action_plan_usefulness import CHECKS
 
-    failed_builds = failed_builds or []
+    unfinished_cases = unfinished_cases or []
+    failed_cases = [entry for entry in unfinished_cases if entry["status"] != "stopped"]
+    failed_builds = [entry["case"] for entry in failed_cases]
+    delivery = {key: _total([row for row in rows if row["first_plan"] == "initial"], key) for key in
+                ("slots_expected", "proposals_received", "proposals_missing", "final_check_replaced", "ai_items_saved", "lost_later")}
+    judged = [row for row in rows if row["judge_status"] == "scored"]
     # First-plan writer quality: seeded cases start with a (capped) regeneration, so they are not first plans.
     initial = [row for row in rows if row["first_plan"] == "initial"]
     initial_checked = _total(initial, "items_checked")
@@ -636,6 +680,10 @@ def summarise(rows: list[dict[str, Any]], failed_builds: list[str] | None = None
     must_total = sum(row["must_rules"] for row in rows)
     must_not_total = sum(row["must_not_rules"] for row in rows)
     priced = all(row["cost_rm"] is not None for row in rows)
+    # Failed cases cost money too, so they are in the numerator; only saved plans are in the denominator.
+    generation = [sum(row[key] or 0 for key in ("first_cost_rm", "regen_cost_rm", "embedding_cost_rm")) for row in rows]
+    generation += [entry["generation_cost_rm"] or 0 for entry in failed_cases]
+    cost_known = priced and all(entry["embedding_cost_known"] for entry in [*rows, *failed_cases])
     totals = {key: sum(row[key] for row in rows) for key in
               ("goal_violations", "number_violations", "eligible_steps", "retained_steps", "embedding_tokens")}
     return {
@@ -652,13 +700,18 @@ def summarise(rows: list[dict[str, Any]], failed_builds: list[str] | None = None
         else sum(row["first_writer_failed"] for row in initial),
         "ai_items_passing_all_rate": _rate(_total(initial, "first_ai_items_passing_all"), _total(initial, "first_ai_items")),
         "ai_share_of_writable": _rate(_total(initial, "first_ai_items"), _total(initial, "first_ai_writable_items")),
+        # The repair rate covers only answers that arrived; delivery is over everything that was asked for.
+        "ai_delivery": delivery,
+        "ai_delivery_rate": _rate(delivery["ai_items_saved"], delivery["slots_expected"]),
         "ai_repair_rate": _rate(_total(initial, "rewritten") + _total(initial, "template_replacements"), initial_checked),
         "supported_driver_coverage": _rate(both["drivers_supported"], both["drivers"]),
         "duplicate_rate": _rate(both["duplicate_items"], both["comparable_items"]),
         "items_over_length": both["too_long"],
         "first_vs_regenerated": {key: [_total(rows, f"{part}_{key}") for part in ("first", "regen")] for key in
                                  ("rules_failed", "limit_violations", "drivers_supported", "ai_items", "duplicate_items", "too_long")},
-        **{key: _rate(sum(row[key] for row in rows), len(rows)) for key in JUDGE_COLUMNS if key in rows[0]},
+        **{key: _rate(_total(judged, key), len(judged)) for key in JUDGE_COLUMNS},
+        "judged_pairs": len(judged),
+        "judge_failures": dict(Counter(row["judge_status"] for row in rows if row["judge_status"].startswith("failed"))),
         "plans_ai": sum(1 for row in rows if row["generated_by"] == "ai_assisted"),
         "plans_template_only": sum(1 for row in rows if row["generated_by"] == "rule_based"),
         "cases_all_rules_met": sum(
@@ -679,10 +732,10 @@ def summarise(rows: list[dict[str, Any]], failed_builds: list[str] | None = None
         "limit_violations": sum(row["limit_violations"] for row in rows),
         "tokens": {key: sum(row[key] for row in rows) for key in ("input_tokens", "cached_input_tokens", "output_tokens", "reasoning_tokens", "live_calls", "cache_hits")},
         "cost_rm_by_part": {part: round(_total(rows, f"{part}_cost_rm"), 4) for part in ("first", "regen", "judge", "embedding")} if priced else None,
-        "generation_cost_rm_per_plan": round(
-            sum(_total(rows, key) for key in ("first_cost_rm", "regen_cost_rm", "embedding_cost_rm")) / (2 * len(rows)), 6) if priced else None,
+        "generation_cost_rm_per_plan": round(sum(generation) / (2 * len(rows)), 6) if cost_known else None,
+        "failed_case_cost_rm": round(_total(failed_cases, "generation_cost_rm"), 6) if priced else None,
         "cost_rm_list_price": round(sum(row["cost_rm"] for row in rows), 4) if priced else None,
-        "spent_rm_this_run": round(sum(row["spent_rm"] for row in rows), 4) if priced else None,
+        "spent_rm_this_run": round(_total([*rows, *unfinished_cases], "spent_rm"), 6) if priced else None,
     }
 
 
@@ -692,10 +745,11 @@ PAIR_COLUMNS = ("split", "goal_violations", "number_violations", "eligible_steps
 MEASURES = ("rules_failed", "limit_violations", "calls", "cost_rm", "usefulness_pass_rate", "ai_items", "ai_items_passing_all",
             "drivers", "drivers_supported", "duplicate_items", "too_long")
 STEP_COLUMNS = ("goals_reused", "not_reused_reason", "steps_requested", "steps_eligible", "steps_accepted", "steps_unchanged", "steps_fallback",
-                "step_fallback_reasons", "steps_skipped", "counter_mismatch")
+                "step_fallback_reasons", "steps_skipped", "counter_mismatch", "step_problems")
+DELIVERY_COLUMNS = ("slots_expected", "proposals_received", "proposals_missing", "final_check_replaced", "ai_items_saved", "lost_later")
 COLUMNS = [
-    *PAIR_COLUMNS, "number_details", "first_plan", "first_writer_failed", *STEP_COLUMNS,
-    *[f"{part}_{key}" for part in ("first", "regen") for key in MEASURES], "judge_cost_rm", "embedding_cost_rm",
+    *PAIR_COLUMNS, "number_details", "first_plan", "first_writer_failed", "judge_status", *DELIVERY_COLUMNS, *STEP_COLUMNS,
+    *[f"{part}_{key}" for part in ("first", "regen") for key in MEASURES], "judge_cost_rm", "embedding_cost_rm", "embedding_cost_known",
     "case", "generated_by", "items", "pillars", "must_failed", "must_failures", "must_not_failed", "must_not_failures",
     "items_checked", "rewritten", "template_replacements", "removed", "auto_fixed",
     "shap_drivers", "shap_drivers_with_action", "driver_coverage", "barrier_coverage", "pillar_coverage", "ai_share",
@@ -723,7 +777,8 @@ def write_csv(rows: list[dict[str, Any]], summary: dict[str, Any], out: Path) ->
                              **{f"fail_{code}": row["issue_counts"].get(code, 0) for code in codes}})
         writer.writerow({
             "case": "TOTAL",
-            **{key: _total(rows, key) for key in ("steps_eligible", "steps_accepted", "steps_unchanged", "steps_fallback", "counter_mismatch")},
+            **{key: _total(rows, key) for key in ("steps_eligible", "steps_accepted", "steps_unchanged", "steps_fallback", "counter_mismatch",
+                                                 *DELIVERY_COLUMNS)},
             **{f"{part}_{key}": _total(rows, f"{part}_{key}") for part in ("first", "regen") for key in MEASURES
                if key != "usefulness_pass_rate"},
             **{key: summary.get(key) for key in PAIR_COLUMNS},
@@ -768,6 +823,13 @@ def versions() -> dict[str, str]:
         "evidence": digest([app / "config/action_plan_evidence.yaml", app / "knowledge/index/guideline_chunks.json", app / "knowledge/index/guideline_embeddings.npy"]),
         "generator": digest(list((app / "services").glob("action_plan_*.py"))),
     }
+
+
+def basis(model: str | None) -> dict[str, Any]:
+    """Besides the hashes: two runs are comparable only with the same models, judge rubric, prices and exchange rate."""
+    prices = PRICES_USD_PER_MILLION.get(model) if model else None
+    return {"model": model, **judge_basis(), "prices_usd_per_million": prices, "embedding_usd_per_million": EMBEDDING_PRICE,
+            "rm_per_usd": USD_TO_MYR}
 
 
 def write_json(rows: list[dict[str, Any]], summary: dict[str, Any], run: dict[str, Any], out: Path) -> None:
@@ -885,29 +947,35 @@ def main(argv: list[str] | None = None) -> int:
     budget = Budget(ROOT / "scripts/output/checkpoint-spend.sqlite", args.checkpoint, args.max_cost_rm) if live else None
     print(f"Split: {args.split}.")
     rows: list[dict[str, Any]] = []
-    failed_builds: list[str] = []
+    unfinished_cases: list[dict[str, Any]] = []
     spent = 0.0
     stopped = None
     for position, (index, case) in enumerate(selected, start=1):
+        meter = CaseMeter(budget)  # one per case, so nothing carries over from a failed one
         try:
-            with budget.metered_client() if budget else nullcontext():
-                row = asyncio.run(evaluate(case, index, model, judge=not args.offline))
-            if budget:
-                row["embedding_tokens"] = budget.embedding_tokens
-                row["embedding_cost_rm"] = budget.embedding_tokens * EMBEDDING_PRICE * USD_TO_MYR / 1e6
-                for key in ("cost_rm", "spent_rm"):
-                    row[key] += row["embedding_cost_rm"]
-                budget.embedding_tokens = 0
+            with budget.metered_client() if budget else nullcontext(), meter.running():
+                row = asyncio.run(evaluate(case, index, model, judge=not args.offline, meter=meter))
         except BudgetStop as error:
             stopped = str(error)
+            unfinished_cases.append(unfinished(case.name, "stopped", model, meter))
             break
         except action_plan_ai_service.AICacheMiss as error:
             stopped = f"cache miss in replay-only mode at case {case.name} ({error})"
+            unfinished_cases.append(unfinished(case.name, "stopped", model, meter))
             break
         except PlanUnbuildable:
             # The patient would see a refusal and no plan: a failed case, not one to leave out.
-            failed_builds.append(case.name)
+            unfinished_cases.append(unfinished(case.name, "unbuildable", model, meter))
+            spent += unfinished_cases[-1]["spent_rm"] or 0.0
             print(f"[{index:02d}] {case.name:44} FAILED: no plan could be built", flush=True)
+            continue
+        except Exception as error:
+            if not live:
+                raise  # free to run again: show the whole error
+            # Paid results so far must reach the report. The type only: the message can repeat the request.
+            unfinished_cases.append(unfinished(case.name, f"error:{type(error).__name__}", model, meter))
+            spent += unfinished_cases[-1]["spent_rm"] or 0.0
+            print(f"[{index:02d}] {case.name:44} FAILED: {type(error).__name__}", flush=True)
             continue
         rows.append(row)
         spent += row["spent_rm"] or 0.0
@@ -925,12 +993,16 @@ def main(argv: list[str] | None = None) -> int:
 
     if not rows:
         print(f"\nNo cases finished. {stopped or ''}".rstrip())
+        print(json.dumps(unfinished_cases))
         return 1
-    summary = summarise(rows, failed_builds)
+    summary = summarise(rows, unfinished_cases)
     out = args.out or ROOT / "scripts" / "output" / f"action_plan_eval_{args.generator}_{args.split}_{datetime.now():%Y%m%d_%H%M%S_%f}.csv"
     write_csv(rows, summary, out)
     run = {"generator": args.generator, "v2": v2, "split": args.split, "ai_text": source, "model": model if source != "templates only" else None,
-           "complete": stopped is None and not args.cases, "stopped": stopped}
+           "complete": stopped is None and not args.cases, "stopped": stopped, "basis": basis(model if source != "templates only" else None),
+           "unfinished": unfinished_cases,
+           # Three different amounts: spent_rm_this_run and generation_cost_rm_per_plan are in the summary.
+           "ledger_rm": round(budget.balance(), 6) if budget else None}
     write_json(rows, summary, run, out.with_suffix(".json"))
 
     print("\nSummary")

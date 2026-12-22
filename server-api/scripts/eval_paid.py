@@ -1,5 +1,6 @@
 """Opt-in synthetic evaluation only. Both checkpoints use one model and the same scoring rubric."""
 
+import hashlib
 import json
 import sqlite3
 from contextlib import closing, contextmanager
@@ -49,6 +50,69 @@ def judge_pair(case, first, second):
     return {f"judge_{key}": value for key, value in scores.model_dump().items()}, usage.as_dict()
 
 
+def judge_basis() -> dict[str, str]:
+    """What makes two judged runs comparable: the judge's model and its rubric."""
+    return {"judge_model": MODEL, "judge_rubric": hashlib.sha256(JUDGE_PROMPT.encode()).hexdigest()[:12]}
+
+
+class CaseMeter:
+    """Every AI call and embedding made for one case, including a case that then fails or is stopped.
+
+    `usage` splits live tokens from cached ones. Embeddings: `live_embedding_tokens` were sent now;
+    `embedding_tokens` also counts the original cost of a cached guideline search, kept next to it in the cache.
+    `embeddings_complete` is False when a cached search has no recorded cost (made before this was kept).
+    """
+
+    def __init__(self, budget: "Budget | None" = None):
+        from app.services.action_plan_ai_service import AIUsage
+
+        self.usage = AIUsage()
+        self.budget = budget
+        self.start = self.mark = self._embedded()
+        self.replayed_embedding_tokens = 0
+        self.embeddings_complete = True
+
+    def _embedded(self) -> int:
+        return self.budget.embedding_tokens if self.budget else 0
+
+    @property
+    def live_embedding_tokens(self) -> int:
+        return self._embedded() - self.start
+
+    @property
+    def embedding_tokens(self) -> int:
+        return self.live_embedding_tokens + self.replayed_embedding_tokens
+
+    @contextmanager
+    def running(self):
+        from app.services import action_plan_ai_service as ai
+
+        record, read, write = ai._record, ai._cache_read, ai._cache_write
+
+        def counted_record(usage, live):
+            self.usage.add(usage, live)
+            record(usage, live)
+
+        def counted_write(kind, key, value):
+            write(kind, key, value)
+            if kind == "retrieval":
+                now = self._embedded()
+                write("embedding", key, {"tokens": now - self.mark if self.budget else None})
+                self.mark = now
+
+        def counted_read(kind, key):
+            value = read(kind, key)
+            if kind == "retrieval" and value is not None:
+                tokens = (read("embedding", key) or {}).get("tokens")
+                self.replayed_embedding_tokens += tokens or 0
+                self.embeddings_complete &= tokens is not None
+            return value
+
+        with patch.object(ai, "_record", counted_record), patch.object(ai, "_cache_read", counted_read), \
+                patch.object(ai, "_cache_write", counted_write):
+            yield self
+
+
 class BudgetStop(SystemExit):
     """Stop the run even if the generator normally catches provider failures and uses a template."""
 
@@ -73,6 +137,13 @@ class Budget:
             total, = db.execute("SELECT rm FROM spend WHERE checkpoint = ?", (self.checkpoint,)).fetchone()
             if total > self.limit:
                 raise BudgetStop(f"Checkpoint {self.checkpoint} would exceed RM {self.limit:.2f}")
+
+    def balance(self) -> float:
+        """RM reserved or charged so far against this checkpoint, over every run (conservative: RM 5/USD)."""
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("CREATE TABLE IF NOT EXISTS spend (checkpoint INTEGER PRIMARY KEY, rm REAL)")
+            found = db.execute("SELECT rm FROM spend WHERE checkpoint = ?", (self.checkpoint,)).fetchone()
+        return found[0] if found else 0.0
 
     def send(self, create, **request):
         embedding = request["model"] == "text-embedding-3-small"
