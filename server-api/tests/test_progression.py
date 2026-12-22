@@ -43,6 +43,7 @@ def test_plans_without_a_saved_tier_have_no_reassessment(client, patient):
 
 
 def test_prompt_version_model_and_temperature_are_saved(client, patient, monkeypatch):
+    monkeypatch.setenv("OPENAI_ACTION_PLAN_MODEL", "gpt-4.1-mini")  # a model that takes a temperature
     from app.models import ActionPlanPayload
     from tests.test_api_action_plans import ai_item
 
@@ -62,6 +63,7 @@ def test_fallback_plans_record_no_ai_model(client, patient):
 
 
 def test_ai_calls_use_a_low_temperature(monkeypatch):
+    monkeypatch.setenv("OPENAI_ACTION_PLAN_MODEL", "gpt-4.1-mini")  # a model that takes a temperature
     calls = []
 
     class FakeResponses:

@@ -16,6 +16,11 @@ os.environ["ACTION_PLAN_GENERATOR"] = "legacy"
 # The number check is off by default; ACTION_PLAN_V2_TESTS=true runs the whole suite with it on.
 os.environ["ACTION_PLAN_V2_ENABLED"] = os.environ.get("ACTION_PLAN_V2_TESTS", "false")
 os.environ.pop("ACTION_PLAN_AI_CACHE_DIR", None)
+# The app's default models and settings, whatever .env says (load_dotenv never replaces a value that is set).
+for _name in ("OPENAI_ACTION_PLAN_MODEL", "OPENAI_CHATBOT_MODEL"):
+    os.environ[_name] = "gpt-6-luna"
+for _name in ("OPENAI_ACTION_PLAN_REASONING_EFFORT", "OPENAI_CHATBOT_REASONING_EFFORT"):
+    os.environ[_name] = ""
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fastapi.testclient import TestClient  # noqa: E402
