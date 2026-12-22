@@ -1,6 +1,6 @@
 # CardioXAI chatbot implementation plan
 
-**Status** — Approved by the owner on 22 December 2026 with the corrections below. Commits 1 to 4 are done. Commits 4a to 6 are reviewed and approved. Commit 6a is awaiting review; 6b (reminder sorting) follows. Then the version is frozen for the user study, Commit 7 is deferred and Commit 8 is kept. Stop after each commit for review.
+**Status** — Approved by the owner on 22 December 2026 with the corrections below. Commits 1 to 4 are done. Commits 4a to 6a are reviewed and approved. Commit 6b is awaiting review. Then the version is frozen for the user study, Commit 7 is deferred and Commit 8 is kept. Stop after each commit for review.
 
 The chatbot should explain a patient's saved cardiovascular assessment, simulate supported changes accurately, recognise potential emergencies and connect patients to their existing care plan. The evaluation should show which answers are correct, where the system fails and what the results can support in the FYP report.
 
@@ -313,6 +313,10 @@ The live review of commit 6 found that a check-in could not be deleted. The firs
 - One statement now deletes the patient's own check-in. The schema removes its answers with it and keeps its action plan, unlinked.
 - A failed delete is shown on the Risk Explorer.
 - `tests/test_postgres_assessments.py` runs against a disposable Postgres built from the repository's migrations: 3 of its 6 tests failed before the fix, all pass after it.
+
+### Commit 6b — Reminders at the same time
+
+"What should I do today?" failed when two reminders were due at the same time, because the reminders themselves were compared to order them. They are now ordered by time only, as in the reminder list, and reminders that share a time keep their saved order.
 
 **Phase 2 review** — In the browser, try follow-ups and every suggested question, then ask for latest risk, request an explanation, simulate a change, select a saved action, check today's reminders and ask about the next appointment. Repeat a relevant question from another page. Use this as the main viva demonstration.
 
