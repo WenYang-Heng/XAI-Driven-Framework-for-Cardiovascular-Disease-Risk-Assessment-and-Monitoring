@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from app.services.clinical import NotFoundError
 from app.routers import (  # noqa: E402
     action_plans,
+    activity,
     admin,
     appointments,
     batch,
@@ -49,6 +50,7 @@ app.include_router(predictions.router)
 app.include_router(batch.router)
 app.include_router(history.router)
 app.include_router(admin.router)
+app.include_router(activity.router)
 app.include_router(profile.router)
 app.include_router(patient_assessments.router)
 app.include_router(patients.router)

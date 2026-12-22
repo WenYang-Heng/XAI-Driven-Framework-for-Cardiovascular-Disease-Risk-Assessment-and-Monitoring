@@ -3,7 +3,7 @@
 Single running plan for the FYP. Read this at the start of every session ("continue with PLAN.md") and update it at the end.
 Percentages are rough estimates of remaining work, not measurements.
 
-Last updated: 2026-12-22 · Branch: `dev-wy`
+Last updated: 2026-12-22 · Branch: `feature/admin-monitoring` (from `dev-wy`)
 
 ## Overall progress: ~90%
 
@@ -19,6 +19,7 @@ Last updated: 2026-12-22 · Branch: `dev-wy`
 | 6. Chatbot guideline corpus | Hybrid search + eval done; 6 PDFs missing | 85% |
 | 7. Viva preparation | Q&A document rewritten and report sections drafted; slides (22 Nov) need updating; user study and NFR runs to confirm | 35% |
 | 8. Chatbot improvement | Commits 1 to 4 of 8 done (sign-in, emergencies, what-if meaning, app-owned numbers); 4 awaiting review; safe stopping point; plan in `docs/chatbot-implementation-plan.md` | 50% |
+| 9. Admin monitoring (FR-04-01..06) | All six pages use real data; tested and browser-checked with made-up data; not merged or live | 95% |
 
 ## General plan
 
@@ -181,7 +182,13 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - [ ] Download manually (sites block automated download): Malaysian Tobacco CPG 2016, Malaysian Dietary Guidelines 2020, ESC 2021, ESC 2024, ACC/AHA 2019, AHA 2021
 - [ ] Set `include_pages`, rebuild index, re-run eval
 
+### 9. Admin monitoring (FR-04-01..06)
+- [x] Assessment activity, model performance, fairness, data drift, activity log (with sign-ins and failed runs) and report (print/PDF, CSV); all sample numbers removed
+- [x] Tests in all three layers, plus real Postgres; browser check with data, too little data, model service down, phone width and print layout
+- [ ] Merge, release, then check as a real admin on the live site
+
 ## Decisions
+- Admin monitoring: clinician and patient assessments are never added together (different models); fairness and performance come from the study data because live patients have no known outcomes; no drift verdict under 100 assessments.
 - Chatbot: when Malaysian and other guidelines disagree, name both. No extra LLM calls per message. Action plans use Malaysian sources only.
 - Clinician side follows `main`'s Framingham model and routed `ClinicianApp`; patient side keeps its separate patient model until the simulator redesign (stage 3).
 - Stage 3 (2026-12-13): patient pages use an 8-rule FasterRisk card (10-year CVD); the clinician 6-rule card is not changed (separate team module; 8 rules there is future work). Option A (dataset-only): only the card's 5 modifiable rules are interactive; lifestyle habits are guidance that changes no number. Tracks show the clinical target as the goal and the card's cutoff as a milestone. No fallback formula: patient scoring returns an error when server-ml is down.
@@ -206,7 +213,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 
 ## Known issues and blockers
 - Clinician safety rules (`server-api/app/services/clinical_safety.py`) come from a published review of the 2017 Malaysian CPG, marked `VERIFY`: check the criteria against the CPG itself (BP cut-off, diabetes, stroke as established CVD; CKD and LDL > 4.9 mmol/L are not inputs).
-- Clinician result page review (2026-12-22), still open: the four-model "Model check" counts the weak neural network (test AUC 0.64) equally; risk shown to two decimals; SHAP/LIME caution ignores ranking disagreement; no on-screen "not a diagnosis" line; ages outside 32–70 only noted in a bullet.
+- Clinician result page review (2026-12-22), still open: the four-model "Model check" counts the weak neural network (test AUC 0.64) equally; SHAP/LIME caution ignores ranking disagreement; ages outside 32–70 only noted in a bullet.
 - **AI model shutdown, handled (checked 2026-12-22 on OpenAI's deprecations page):** `gpt-4.1-mini` and `gpt-4.1-mini-2025-04-14` shut down 2027-01-14 (recommended replacement `gpt-6-luna`). Action plans, the chatbot and the evaluation judge moved to Luna in 7c-7e. `gpt-5-mini` was already shut down on 2026-12-11. `gpt-6-luna`: USD 0.10 / 0.01 / 0.50 per 1M (input / cached / output), efforts none to max (no `minimal`), no dated snapshot; code default and the local `server-api/.env` both use Luna (2026-12-22); any other deployment must change `.env` before 2027-01-14.
 - Flag-off bugs found in 3b (fixed only behind the flag): the sitting card's "every 30 minutes" is clamped to the session-minute cap (e.g. every 10 minutes for a 5-10 min time band); the activity-safety card cites Table 3-E; the missing-values step's "run" trips the no-exercise check; the weight reason promises ~1 mmHg per kg. The sleep target and the missing-values citation are unverified (not cited under V2). The test suite now takes ~25 s (the template grid).
 - Commit 6 limits: tested on fake AI answers only, so how often real suggestions pass is unknown (Commit 7). The goal, limited-item, schedule and privacy checks are word-based: they may reject good steps (long "swap X with Y for Z" sentences) or miss unusual wording. "New plan" can return the same steps when every suggestion fails or repeats. A New plan after changed answers finds guideline excerpts by keywords only and gets no AI repair, so more of its items may be templates.
@@ -232,7 +239,9 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - `index.css` has an unlayered `button { font: inherit }` that overrides Tailwind text/weight classes on buttons app-wide; new chat components put typography on inner spans. Not changed globally (would restyle clinician views).
 - Chatbot fallback (used only when OpenAI is unavailable) answered "How can I lower my blood pressure?" with text about the check-in questions; no sources shown.
 - Action plan "Tailor your plan" dialog looked clipped on the left at step 5 (1440px wide); not yet confirmed by hand.
-- Admin monitoring shows hard-coded demo numbers for ~10 s while the real data loads (labelled only "Loading"); should show a loading state instead of fake values.
+- **Current models miss NFR-02 (measured 2026-12-22, 746 test patients):** logistic regression AUC 0.744, sensitivity 36%, specificity 89%; all four models miss the AUC and sensitivity targets. The published Framingham score reaches 0.739 on the same people. The targets were set for the earlier UCI dataset: agree new ones with the supervisor. The tracker's NFR-02 row and Issue 2 still quote the old figures.
+- **Fairness:** at the 20% line, logistic regression finds 24% of events in women against 43% in men, and 13% under 50 against 56% from 60. Its risk estimates match what happened in every group. Ethnicity is not in the data, so Malaysian groups cannot be checked.
+- Data drift gives no verdict until 100 clinician assessments in the chosen period. Wrong-password attempts are only in Supabase's Auth logs.
 - In-app reminder notifications only work while the app is open in a tab (no service worker / web push). Changes made on another device appear only after the patient returns to the tab or reloads.
 - Login Enter-key fix committed (form submit runs the action; type check, lint, build pass) but not yet tried in a browser: check Enter on login, a wrong password, register and password reset.
 - Test clinician and patient have no data yet, so patient/assessment detail pages were not exercised.
@@ -330,3 +339,5 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-22 (end): Handover written. Not pushed.
 - 2026-12-22 (later): Merged PR #2 into `dev-wy` (`287314b`) after resolving two rounds of conflicts, and released it to Lightsail; GitHub tests passed, live health, sign-in protection, database connection and safety rules checked. Previous images are kept on the server as `before-20261222`. Clinician flow (new patient to sign-off) walked through locally with made-up patients: no errors, 20 assessments in under 0.5 s each.
 - 2026-12-22 (later): Clinician display fixes (branch `fix/clinician-display`): lab values show mmol/L with mg/dL in brackets, every result says on screen that it is not a diagnosis, and risks show as whole percentages (one decimal just below 10% and 20%, so rounding never changes the band). Frontend 28 passed; type check, lint and build clean; checked in the browser.
+- 2026-12-22 (later): PR #3 (display fixes) merged and released to Lightsail; live health, sign-in protection and the new wording checked. Previous images kept as `before-20261222b`.
+- 2026-12-22 (later): Admin monitoring rebuilt on real data (stage 9). server-api 1689 passed, 66 on Postgres, server-ml 70, frontend 39; type check, lint and build clean. Pull request opened into `dev-wy`; not released.

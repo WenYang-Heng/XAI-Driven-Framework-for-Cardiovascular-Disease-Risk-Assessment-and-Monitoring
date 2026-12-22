@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -240,6 +241,100 @@ class DatasetSummary(BaseModel):
     rows: int
     positive_rate: float
     missing_values: dict[str, int]
+
+
+# --- Admin monitoring ---
+
+
+class FairnessGroup(BaseModel):
+    group: str
+    sample_size: int
+    events: int
+    observed_rate: float
+    predicted_rate: float
+    calibration_status: Literal["in_line", "underestimates", "overestimates", "not_enough_data"]
+    sensitivity: float | None = Field(..., description="Share of people with an event who were flagged high risk")
+    false_positive_rate: float | None
+    sensitivity_gap: float | None = Field(..., description="Compared with the group where most events were found")
+    sensitivity_status: Literal["in_line", "misses_more", "not_enough_data"]
+
+
+class FairnessAttribute(BaseModel):
+    attribute: str
+    label: str
+    groups: list[FairnessGroup]
+
+
+class FairnessResponse(BaseModel):
+    model_name: ModelName
+    sample_size: int
+    folds: int
+    decision_threshold: float
+    min_group_events: int
+    sensitivity_gap_limit: float
+    attributes: list[FairnessAttribute]
+
+
+class DriftRecord(BaseModel):
+    """One assessment's inputs, with no patient identifiers."""
+
+    day: date
+    sex: float
+    age: float
+    current_smoker: float
+    cigs_per_day: float
+    bp_meds: float
+    prevalent_stroke: float
+    prevalent_hyp: float
+    diabetes: float
+    tot_chol: float
+    sys_bp: float
+    dia_bp: float
+    bmi: float
+    heart_rate: float
+    glucose: float
+
+
+class DriftRequest(BaseModel):
+    records: list[DriftRecord]
+
+
+class DriftBin(BaseModel):
+    label: str
+    training: float
+    current: float
+
+
+class DriftFeature(BaseModel):
+    feature: str
+    label: str
+    kind: Literal["numeric", "binary"]
+    training_mean: float
+    training_min: float
+    training_max: float
+    current_mean: float | None
+    outside_training: int
+    psi: float | None
+    status: Literal["stable", "moderate", "significant", "not_enough_data"]
+    distribution: list[DriftBin]
+
+
+class DriftWeek(BaseModel):
+    week: date
+    records: int
+    means: dict[str, float]
+
+
+class DriftResponse(BaseModel):
+    training_size: int
+    current_size: int
+    min_records: int
+    ready: bool
+    psi_moderate: float
+    psi_significant: float
+    records_outside_training: int
+    features: list[DriftFeature]
+    trend: list[DriftWeek]
 
 
 # --- Framingham FasterRisk score card (from feature/framingham-fasterrisk) ---
