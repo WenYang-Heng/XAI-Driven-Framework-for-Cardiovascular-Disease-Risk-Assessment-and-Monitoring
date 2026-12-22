@@ -8,6 +8,8 @@ Only a question that points back is sent with earlier messages.
 import re
 from dataclasses import dataclass
 
+from app.services.chatbot_text import normalise
+
 
 @dataclass(frozen=True)
 class Route:
@@ -39,7 +41,7 @@ _BARE_FOLLOW_UP = re.compile(
     rf"{_END}"
 )
 WHY = re.compile(r"^\W*(?:(?:but|and|so|ok(?:ay)?)\W+)*(?:why\b|how come\b)")
-WHICH_FIRST = re.compile(r"\bwhich (?:change|one)\b.*\b(?:start|first|begin|most|best)\b|\b(?:which|what) one first\b")
+WHICH_FIRST = re.compile(r"\bwhich (?:one|of (?:them|these|those|the two))\b.*\b(?:more|better|bigger|important|matters?|priority|tackle)\b|\bwhich (?:change|one)\b.*\b(?:start|first|begin|most|best)\b|\b(?:which|what) one first\b")
 _GET_THERE = re.compile(r"\b(?:get|getting) there\b|\bmake (?:this|it|that) (?:easier|happen)\b|\b(?:do|reach|achieve|manage) (?:this|that|it)\b|\bis (?:this|that|it|this scenario) (?:realistic|safe|normal|ok|okay|possible|enough|good|bad)(?: for me)?[\s.!?]*$")
 _POINTS_BACK = re.compile(r"\b(?:it|that|this|them|those|these|they)\b|^(?:and|but|then|also|so)\b|^(?:what|how) about\b")
 _NOT_POINTING = re.compile(
@@ -76,11 +78,11 @@ _OTHER_TOPIC = re.compile(
 
 _REMINDER = re.compile(r"\bremind(?:er|ers|ed|ing)?\b|\bnotif(?:y|ications?)\b|\balarms?\b|\balerts?\b|\bnudge\w*|\bkeep forgetting\b")
 _APPOINTMENT = re.compile(
-    r"\bappointments?\b|(?<!\ba )(?<!cook)\bbook(?:ing|ings|ed)?\b(?! about)|\breschedul\w*|\b(?:next|clinic|follow-?up) visit\b|\b(?:time ?)?slots?\b|\b(?:postpone|move|arrange|cancel|change|confirm|miss(?:ed)?) (?:my |the |a )?(?:\w+ )?(?:visit|session|consultation)\b"
+    r"\bappointments?\b|(?<!\ba )(?<!cook)\bbook(?:ing|ings|ed)?\b(?! about)|\breschedul\w*|\b(?:next|clinic|follow-?up) (?:visit|date|session)\b|\bdue (?:back )?(?:at|to) (?:the |my )?(?:clinic|doctor|hospital)\b|\b(?:when|how soon)\b.*\b(?:see|seeing|visit|meet)\b.*\b(?:doctor|dr|clinic)\b|\b(?:time ?)?slots?\b|\b(?:postpone|move|arrange|cancel|change|confirm|miss(?:ed)?) (?:my |the |a )?(?:\w+ )?(?:visit|session|consultation)\b"
     r"|\b(?:seeing|see|meeting|meet) (?:dr\b|doctor \w+)|\bwhen (?:am i|do i|is my) (?:see|seeing|meet|meeting|next)\b.*\b(?:doctor|dr|visit)\b"
     r"|\b(?:see|meet|visit) (?:the|a|my) doctor\b.*\b(?:next week|tomorrow|today|arrange|how do i|online)\b"
 )
-_ACTION_PLAN = re.compile(r"\baction (?:plans?|items?|steps?)\b|\b(?:my|this|the|new|care) plan\b(?! b\b)|\b(?:this|which|my|first|next) actions?\b|\bone of my actions\b|\btrack my progress\b|\bmy progress\b")
+_ACTION_PLAN = re.compile(r"\baction (?:plans?|items?|steps?)\b|\b(?:my|this|the|new|care) plan\b(?! b\b)|\b(?:this|which|my|first|next) actions?\b|\bthe (?:\w+ ){0,2}actions?\b|\bmy (?:tasks?|goals?)\b|\bone of my actions\b|\btrack my progress\b|\bmy progress\b")
 _APP = re.compile(
     r"\b(?:this|the|your) (?:app|website|chat\w*|platform|system)\b|\bcardioxai\b|\bcare navigator\b|\b(?:what|how) can you (?:do|help)\b|\bwho are you\b|\bare you (?:a|an|real|human)\b|\bmy data\b|\bprivacy\b"
     r"|\b(?:take|retake|redo|start|do) (?:the|a|an|another|my) (?:\w+ )?(?:assessment|check-?in)\b|\bassessment ask\b|\bvalues? unknown\b|\bunknown values?\b|\bmissing\b|\b(?:don't|do not|dont) (?:know|have) (?:my|the|a|an)\b"
@@ -100,8 +102,8 @@ _ASSESSMENT = re.compile(
 )
 
 
-def normalise(message: str) -> str:
-    return re.sub(r"\s+", " ", message.lower().replace("’", "'").replace("‘", "'")).strip()
+# Only words that point at something already said ("and the other one?").
+_FILLER = set("a and another at back but do first for from go going it its last like me more much my next no of off on one ones or other others please so still that the them then these they this those to too up yes".split())
 
 
 def is_small_talk(message: str) -> bool:
@@ -130,7 +132,7 @@ def route(message: str, has_subject: bool = False, asked: bool = False) -> Route
         return Route("thanks")
     if _WRITING_TASK.search(text) or (_OFF_TOPIC.search(text) and not _HEART_TOPIC.search(text)):
         return Route("out_of_scope")
-    if is_bare_follow_up(text):
+    if is_bare_follow_up(text) or not set(re.findall(r"[a-z']+", text)) - _FILLER:
         if has_subject:
             return Route("follow_up", search=True, refers_back=True)
         if WHICH_FIRST.search(text):

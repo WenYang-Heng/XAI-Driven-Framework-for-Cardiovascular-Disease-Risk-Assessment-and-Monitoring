@@ -62,6 +62,15 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
     await ask("tell me more"); after = await heard();
     check("a follow-up is sent with the question it is about", after.input.length === 5 && after.input[2].content === "What is BMI?", after.input.slice(2));
 
+    // a change that is stated, not asked about
+    before = await heard(); text = await ask("my bp is 128/82");
+    check("a stated change is asked about, with no request", /Is this what you mean\?/.test(text) && /get your blood pressure to 128\/82/.test(text) && (await heard()).replies === before.replies, text);
+    await page.screenshot({ path: path.join(SHOTS, "routing_offer.png") });
+    text = await press("Yes, show me");
+    check("the button scores it", /Blood pressure: 128\/82/i.test(text) && /With these changes/.test(text), text);
+    text = await ask("i stopped taking my bp tablets");
+    check("stopping a medicine gets the fixed advice", /contact your doctor or pharmacist soon/.test(text), text);
+
     // the starter questions each page shows
     for (const name of ["Risk Explorer", "Action Plan", "Reminders", "Appointments"]) {
       await close(); await nav(new RegExp(`^${name}`)); await page.waitForTimeout(500); await open();

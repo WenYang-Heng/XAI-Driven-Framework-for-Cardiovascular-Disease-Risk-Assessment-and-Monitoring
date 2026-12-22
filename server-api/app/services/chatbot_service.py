@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from app.models import (
+    ChatbotChip,
     ChatbotHistoryMessage,
     ChatbotWhatIf,
     ChatbotWhatIfTurn,
@@ -304,6 +305,26 @@ async def prepare_turn(
     return turn
 
 
+def _offer(parsed: ParsedWhatIf) -> ChatbotWhatIfTurn:
+    """The patient stated a change without asking about it: say how it was read and ask, instead of guessing or passing it by."""
+    reading = parsed.levers.get("blood_pressure", {})
+    if warning := chatbot_lookups.stated_reading_text(reading.get("systolic"), reading.get("diastolic")):
+        return ChatbotWhatIfTurn(status="clarify", notes=["high_reading"], explanations=[warning])
+    words, question = chatbot_what_if.as_question(parsed.levers)
+    left_out = chatbot_what_if_meaning.left_out_text([item.lever for item in parsed.clarify])
+    return ChatbotWhatIfTurn(
+        status="clarify",
+        notes=["offer"],
+        chips=[ChatbotChip(label="Yes, show me", message=question, from_chip=False), *chatbot_what_if_view.score_line_chips(None)],
+        explanations=[
+            f"Do you want to see what it would do to your estimate if you {words}?",
+            *([left_out] if left_out else []),
+            "If this has already happened, take a new check-in so your result uses it.",
+            *parsed.explanations,
+        ],
+    )
+
+
 def _read_what_if(message: str, levers: dict[str, Any] | None, from_chip: bool) -> tuple[ParsedWhatIf | None, list[str]]:
     """The what-if in the message, and any other question asked with it ("..., and will I gain weight?"), which must not be read
     as part of the scenario. A mention of medicine keeps the message whole: that is refused as one."""
@@ -313,7 +334,10 @@ def _read_what_if(message: str, levers: dict[str, Any] | None, from_chip: bool) 
             parsed = chatbot_what_if.parse(rest, previous_levers=levers)
             if parsed is not None:
                 return parsed, others
-    return chatbot_what_if.parse(message, previous_levers=levers, from_chip=from_chip), []
+    parsed = chatbot_what_if.parse(message, previous_levers=levers, from_chip=from_chip)
+    if parsed is None and not chatbot_what_if_meaning.changes_medicine(normalise(message)) and chatbot_lookups.find(message) is None:
+        parsed = chatbot_what_if.stated_change(message)
+    return parsed, []
 
 
 async def _prepare_what_if(turn: PreparedTurn, parsed: ParsedWhatIf, other_questions: list[str], actor: Actor) -> None:
@@ -323,7 +347,7 @@ async def _prepare_what_if(turn: PreparedTurn, parsed: ParsedWhatIf, other_quest
             turn.other_out_of_scope = True
         else:
             turn.other_questions.append(question)
-    card, what_if_turn = await _resolve_what_if(parsed, actor)
+    card, what_if_turn = (None, _offer(parsed)) if parsed.offered else await _resolve_what_if(parsed, actor)
     turn.what_if, turn.what_if_turn = card, what_if_turn
     if what_if_turn.status in {"card", "unscored"}:
         turn.limits = await _limits(turn)
@@ -355,6 +379,15 @@ async def _prepare_question(turn: PreparedTurn, recent: list[ChatbotHistoryMessa
     if found.intent == "out_of_scope":
         turn.in_scope = turn.past_symptom
         return
+
+    if chatbot_what_if_meaning.changes_medicine(normalise(question)):
+        turn.prepared = chatbot_what_if_meaning.CHANGES_MEDICINE_TEXT
+        return
+    if actor is not None and subject is not None and subject.kind == "unanswered" and _YES.search(normalise(question)):
+        stated = chatbot_what_if.stated_change(subject.message)
+        if stated is not None and stated.offered:
+            await _prepare_what_if(turn, chatbot_what_if.parse(chatbot_what_if.as_question(stated.levers)[1]), [], actor)
+            return
 
     looked_up, question = await _look_up(turn, question, subject if found.intent == "follow_up" else None)
     if looked_up and not question:
@@ -534,6 +567,9 @@ def _patient_context(records: Records, found: Route, asked: str) -> dict[str, An
     return {}
 
 
+_YES = re.compile(r"^(?:yes|yeah|yep|yup|ya|sure|ok(?:ay)?|please|go ahead|show me|yes,? (?:please|show me))[\s.!]*$")
+
+
 @dataclass
 class Subject:
     """The earlier question a follow-up is about."""
@@ -554,7 +590,7 @@ def _find_subject(recent: list[ChatbotHistoryMessage], actor: Actor | None) -> S
             return Subject("scenario", index, item.content)
         if reply is None or not reply.content or reply.content == OUT_OF_SCOPE_RESPONSE:
             return None
-        parsed = chatbot_what_if.parse(item.content) if actor else None
+        parsed = (chatbot_what_if.parse(item.content) or chatbot_what_if.stated_change(item.content)) if actor else None
         if parsed is not None and not (parsed.unscored and not parsed.levers and not parsed.clarify):
             return Subject("unanswered", index, item.content)
         if any(chatbot_lookups.find(part) for part in split_parts(item.content)):
@@ -581,7 +617,7 @@ async def _prepare_scenario_question(turn: PreparedTurn, subject: Subject, actor
             return
 
     text = normalise(turn.message)
-    why, first = bool(WHY.search(text)) and is_bare_follow_up(text), bool(WHICH_FIRST.search(text))
+    why, first = bool(WHY.search(text)), bool(WHICH_FIRST.search(text))
     if why or first:
         card, status = await _resolve_what_if(ParsedWhatIf(levers=levers), actor)
         if card is None:

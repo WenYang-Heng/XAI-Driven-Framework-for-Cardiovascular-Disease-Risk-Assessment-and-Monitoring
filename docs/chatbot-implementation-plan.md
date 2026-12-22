@@ -369,6 +369,27 @@ Report emergency false positives separately. Show raw counts and denominators, i
 
 **Deliverables** — Frozen fixtures and rubric, machine-readable first-run results, readable summary, failures and limitations, plus an estimate and proposed hard spending cap in RM for the paid evaluation. Keep the first run unchanged if fixes follow.
 
+**Result (22 December 2026)** — 75 of 125 on the first and only run. See `docs/evaluation/chatbot/README.md`.
+
+### Commit 9 — Everyday wording
+
+The evaluation showed that new wording was often not recognised, and found one scenario scored in part without saying so.
+
+- **A stated change is asked about.** "my bp is 128/82" now gets "Do you want to see what it would do to your estimate if you get your blood pressure to 128/82?" with a button. A stated reading of 180/110 or above gets the see-a-doctor advice instead, and from 210/120 the urgent advice.
+- **Nothing named is dropped in silence.** A factor of the score that is mentioned but could not be read is named in the reply.
+- **Records are the default.** A question about the patient's reminders, visits, plan or result shows the saved record, unless it asks how something works or wants a change.
+- **Stopping, skipping or changing a medicine** always gets fixed advice, also outside a what-if.
+- **Typos** are corrected in about 20 important words only (`chatbot_text.py`), checked against 7,700 real words.
+- Fixed: "gave up smoking" was not read as quitting; "first" was matched to an action's name; "still smoking" cancelled a weight change in the same clause.
+
+| Fictional phrasings, first run | Right |
+|---|---|
+| Set 1, written before the rules | 41/42 |
+| Set 2, written after them | 34/50 |
+| Set 3, after more general rules | 40/50 |
+
+Quote set 3 as development evidence. The rules were adjusted slightly after it. The same author wrote the rules and the phrasings. On the 125 evaluation messages the app now gives the designed answer to 115, with no critical failures, but they are no longer unseen, so this is regression evidence only. In 7 of the 10 others the app now asks which change is meant instead of scoring it.
+
 ### Optional — Approved paid evaluation and reporting
 
 **Approval gate** — Stop until the owner explicitly approves the model, estimated cost and RM limit. Use synthetic information only. Count generation, embeddings, retries and failed requests against the budget.
