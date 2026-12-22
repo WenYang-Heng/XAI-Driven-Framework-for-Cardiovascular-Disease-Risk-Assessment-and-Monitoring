@@ -103,6 +103,7 @@ class PreparedTurn:
     written: int = 0  # how many it wrote, usable or not
     topic: str = ""  # the earlier question a follow-up is about: "is mine high?" names no subject itself
     after_scenario: list[str] | None = None  # next questions after one about a what-if
+    explains: bool = False  # a general explanation: the limits still guard the reply, but it does not talk about them
     claimed_ldl: bool = False  # the reply was refused for saying how the patient's LDL is
     asked: list[str] = field(default_factory=list)  # what the patient has asked so far, this message included
     about: list[str] = field(default_factory=list)  # which records the question was about, for the links under the reply
@@ -127,8 +128,9 @@ class PreparedTurn:
 
     @property
     def streams(self) -> bool:
-        """What-if replies and advice under a limit are checked as a whole first, so they arrive in one piece."""
-        return self.needs_ai and self.what_if_turn is None and not limited(self.limits)
+        """What-if replies are checked as a whole first, so they arrive in one piece. Everything else is checked as it is written
+        (`_safe_pieces`), the patient's limits included."""
+        return self.needs_ai and self.what_if_turn is None
 
 
 @dataclass
@@ -530,6 +532,7 @@ async def _prepare_question(turn: PreparedTurn, recent: list[ChatbotHistoryMessa
             about = route(subject.message)
     asked = f"{query_before or ''} {question}".strip()
     concept = _teaches(found, question, subject)
+    turn.explains = concept and not _WHAT_HELPS.search(normalise(question))
     if how := chatbot_teaching.guidance(question, concept, found.intent == "follow_up"):
         turn.context["how_to_explain"] = how
     advice = _may_give_advice(about, asked)
@@ -541,7 +544,7 @@ async def _prepare_question(turn: PreparedTurn, recent: list[ChatbotHistoryMessa
     if turn.records is not None:
         if not concept:
             turn.context.update(await run_in_threadpool(_patient_context, turn.records, about, asked))
-        if about.intent != "unknown" and (rules := limit_rules(turn.limits)):
+        if about.intent != "unknown" and not turn.explains and (rules := limit_rules(turn.limits)):
             turn.context["limits"] = rules
     query = turn.ai_message or turn.message
     if query_before and asks_to_simplify(question):
@@ -677,6 +680,13 @@ _FOOD_CAUTION = re.compile(r"\b(?:not|avoid|instead of|less|limit|skip|cut (?:do
 _PERSONAL = re.compile(r"\b(?:i|i'm|i've|me|my|myself|we|our)\b|^how (?:to|can|do|should)\b|\btips?\b|\badvice\b|\bideas?\b|\bexamples?\b|\bsuggest\w*\b|\brecommend\w*\b")
 
 
+# Asks what to eat, do or avoid without saying "I": "what foods help with cholesterol?", "is walking good for the heart?".
+_WHAT_HELPS = re.compile(
+    rf"\bwhat (?:can|could|should) (?:people|anyone|someone|you|one|help)\b|\b(?:helps?|protect|prevent|good|bad|safe|best|better|goal)\b.*(?:{EXERCISE_WORDS.pattern})|(?:{EXERCISE_WORDS.pattern}).*\b(?:helps?|protect|prevent|good|bad|safe|best|better|goal)\b"
+    r"|\b(?:foods?|meals?|plates?|diets?|eat\w*|drink\w*|fruits?|vegetables?)\b|\bhelps? (?:protect|prevent|lower|with)\b"
+)
+
+
 def limited(limits: Limits | None) -> bool:
     return limits is not None and (limits.exercise != "open" or bool(limits.foods_to_avoid))
 
@@ -685,6 +695,8 @@ def _may_give_advice(found: Route, asked: str) -> bool:
     """Whether the reply may tell this patient what to do. "What is BMI?" does not."""
     if found.intent in {"reminder", "appointment", "app_help"}:
         return False
+    if found.search and _WHAT_HELPS.search(normalise(asked)):
+        return True
     return found.intent == "action_plan" or (found.intent == "assessment" and found.search) or bool(_PERSONAL.search(normalise(asked)))
 
 
@@ -1044,7 +1056,7 @@ def _finish(turn: PreparedTurn, ai_text: str | None) -> dict[str, Any]:
         turn.route.intent in {"greeting", "thanks", "unclear"}
         or (turn.route.intent == "unknown" and not chatbot_rag_service.has_relevant_guideline(turn.retrieved_knowledge))
     )
-    suggested_questions = _suggestions(turn, refused=turn.needs_ai and ai_text is None, unrecognised=general and turn.route.intent == "unknown")
+    suggested_questions = _suggestions(turn, refused=turn.needs_ai and ai_text is None, unrecognised=general and turn.route.intent == "unknown", reply=ai_text or "")
     if turn.past_symptom:
         checked_reply = f"{checked_reply}\n\n{chatbot_emergency.past_note(turn.message)}".strip()
     return {
@@ -1092,7 +1104,7 @@ def _has_visit(turn: PreparedTurn) -> bool:
 
 def _needs_exercise_note(turn: PreparedTurn) -> bool:
     """Advice given while exercise is off says so. The other limits only shape what is suggested."""
-    return turn.prepared is None and turn.limits is not None and not turn.limits.urgent and turn.limits.exercise == "off" and turn.limits.reason != "not_checked"
+    return not turn.explains and turn.prepared is None and turn.limits is not None and not turn.limits.urgent and turn.limits.exercise == "off" and turn.limits.reason != "not_checked"
 
 
 # Offered after a question the app can't help with.
@@ -1160,7 +1172,7 @@ def _contextual_suggested_questions(page_context: dict[str, Any]) -> list[str]:
 _PAGE_QUESTIONS_AFTER = {"greeting", "thanks", "unclear", "app_help", "reminder", "appointment"}
 
 
-def _suggestions(turn: PreparedTurn, refused: bool = False, unrecognised: bool = False) -> list[str]:
+def _suggestions(turn: PreparedTurn, refused: bool = False, unrecognised: bool = False, reply: str = "") -> list[str]:
     """What to offer next: the AI's own proposals that pass the checks, then fixed ones for the question and the patient. How they
     were chosen is recorded in counts. `refused`: the AI's reply was not used, so neither are its questions."""
     if turn.limits is not None and turn.limits.urgent:
@@ -1178,7 +1190,7 @@ def _suggestions(turn: PreparedTurn, refused: bool = False, unrecognised: bool =
     elif turn.claimed_ldl and not turn.record_text:
         fixed = chatbot_suggestions.fixed({"my_lipid_part"}, "What is LDL cholesterol?", turn.records)
     else:
-        fixed = chatbot_suggestions.fixed(about, turn.message, turn.records, turn.topic)
+        fixed = chatbot_suggestions.fixed(about, turn.message, turn.records, turn.topic, turn.asked)
         if not fixed and intent in _PAGE_QUESTIONS_AFTER:
             fixed = turn.suggested_questions
 
@@ -1190,7 +1202,7 @@ def _suggestions(turn: PreparedTurn, refused: bool = False, unrecognised: bool =
             return "reply_refused"
         if turn.what_if_turn is not None or unrecognised:
             return "not_used_here"  # the card brings its own; or the question was not one for this chat
-        return chatbot_suggestions.problem(question, known, turn.asked, signed_in and bool(about), signed_in, on_subject, factors, subject)
+        return chatbot_suggestions.problem(question, known, turn.asked, signed_in and bool(about), signed_in, on_subject, factors, subject, reply)
 
     choice = chatbot_suggestions.choose(turn.written, turn.proposed, why_not, fixed, lambda question: _within_the_limits(turn, question), turn.asked)
     _log(choice.record())

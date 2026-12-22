@@ -279,6 +279,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 | 14b | Next questions stay on the subject (three at most, counted), a prepared reply when an LDL statement is refused, and wording of general answers | Reviewed; two live questions went well (3.5 and 7.6 seconds, three AI questions each); two gaps found |
 | 14b.1 | Those two: a proposed question may not take an unknown value for granted, and has to belong to the subject | Approved |
 | 14c | Three ways into an empty chat: learn, my results, a what-if; opening them asks nothing | Approved |
+| 14d | Findings of the live check: replies stream for patients with limits, limits also guard "what foods help" questions and stay out of explanations, better choice of next questions | **Not reviewed yet; streaming speed not measured with the real AI** |
 
 - **Known issues:** medical explanations are not checked by the app or a clinician; the real AI had not returned its own suggestions before 12 (0 in the logged replies); replies take 5 to 8 seconds; unusual wording is missed (self-harm: 21 of 30 on the last fresh batch before fixes); six messages of memory; Malay only for emergency and self-harm replies; names and days in AI replies are instructed, not checked; plan "why" questions do not search the guidelines.
 - **Evaluation:** 75 of 125 on tag `user-study-v1.0`, final; it does not describe the current chat. Never edit `results.json`, `cases.json`, `PROTOCOL.md` or `run.py` in `docs/evaluation/chatbot/`. 115 of 125 is regression evidence only.
@@ -287,8 +288,8 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 **Next steps for the chatbot, in order**
 1. Partly done (one real cholesterol answer: sound, but it brought in personal values and its suggestions were off topic; see 14). Owner tries commit 12 live: "Why does my plan have these actions?", "Why is my risk at this level?", "What does high cholesterol do to my arteries?". Check the log for `suggestions proposed=`: still 0 means the AI ignores the hidden line.
 2. **Deferred until 14 is done (owner, 2026-12-22); no paid calls without approval.** About 10 calls, limit RM 0.50: collect about 10 real answers for a made-up patient on one page for a clinician, with the emergency, blood pressure and self-harm wording in both languages.
-3. Owner decides on a small **14d** for the live check's findings other than citations, then one commit at a time:
-   - **Live check done 2026-12-23** (`docs/qa/live-check-2026-12-23.md`): 9 AI requests, RM 0.016 of RM 0.10. Understood everything, nothing invented. To fix: citations that claim more than the passage says (15); most replies held back whole (3.5 to 8.4 s); an exercise note in a general answer; good proposals dropped ("buildup", "quitting"); one question offered again in other words.
+3. Owner reviews 14d (restart server-api first), then one commit at a time:
+   - **Live check done 2026-12-23** (`docs/qa/live-check-2026-12-23.md`): 9 AI requests, RM 0.016 of RM 0.10. Understood everything, nothing invented. Its citation finding is open (15); the others are fixed in 14d.
    - **15:** evidence linked to exact passages; sources on how smoking, blood sugar and a blocked artery do harm. **16:** clinician samples and independent evaluation. **17:** speed (real replies took 7 to 10 seconds): measure search, first text, writing and checking apart.
 4. Add OpenAI to `docs/user-study/participant-sheet.md` (chats, estimate and plan details are sent; not doctor notes, reminders or appointments). It is not mentioned today.
 5. Then freeze: tag `user-study-v1.1`, push, and use that version for every session. A fresh evaluation needs about 30 new questions by someone who did not build it.
@@ -422,3 +423,4 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-23: Commit 14b.1 (what the AI may propose). server-api 3646 passed in both flag modes; five chat browser scripts pass (`records_qa` made to wait for the plan). No paid calls by us. Not pushed.
 - 2026-12-23: Commit 14c (three ways into an empty chat). server-api 3650 passed in both flag modes, frontend 55; type check, lint and build clean; all chat and patient page browser scripts pass. No paid calls. Not pushed.
 - 2026-12-23: 14c approved. Live check of the chat with the real AI, approved by the owner (limit RM 0.10): RM 0.016 spent, findings in `docs/qa/live-check-2026-12-23.md`. No code changed.
+- 2026-12-23: Commit 14d (findings of the live check). server-api 3717 passed in both flag modes; nine chat browser scripts pass. No paid calls. Not pushed.
