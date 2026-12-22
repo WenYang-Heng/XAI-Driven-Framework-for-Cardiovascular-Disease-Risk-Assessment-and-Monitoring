@@ -40,7 +40,7 @@ class Allowlist:
 _NUMBER = re.compile(r"(?<!\w)\d+(?:\.\d+)?(?:\s*/\s*\d+)?")
 _WEEKLY = re.compile(r"\s*(?:(?:this|per|each|every|a) week|weekly|/\s*week)\b")
 _UNIT = re.compile(
-    r"\s*-?\s*(?:(?:lower-salt|fibre-rich|extra|sweet|home bp|short|easy|brisk)\s+)?"
+    r"\s*-?\s*(?:(?:lower-salt|fibre-rich|extra|sweet|home bp|home blood pressure|home|blood pressure|bp|short|easy|brisk)\s+)?"
     r"(kg/m[²2]|mg/dl|mmhg|kg|cm|minutes?|mins?|hours?|days?|weeks?|months?|"
     r"meals?|servings?|readings?|drinks?|questions?|floors?|walks?|times?|sessions?)\b|\s*(%)"
 )
@@ -133,8 +133,17 @@ def allowlist(inputs: dict, risk_score: float | None, template: dict, goal: dict
     return Allowlist(patient_metrics(inputs, risk_score), frozenset(targets), frozenset(rules))
 
 
+# "One reading alone does not confirm hypertension": the guideline's own caution about a single measurement, not an
+# amount to do. Only the negated statement is skipped; "one reading confirms ..." and "take one reading" are not.
+_SINGLE_READING_CAUTION = re.compile(
+    r"\b(?:one|a single|1) (?:(?:home|bp|blood pressure|high) )*reading(?: alone| on its own| by itself)?,? "
+    r"(?:does not|doesn['’]t|cannot|can['’]t|is not enough to|isn['’]t enough to) (?:by itself )?(?:confirm|diagnose|establish|prove)\b"
+    r"|\bwithout treating one reading(?: alone)? as (?:a diagnosis|a condition)\b", re.IGNORECASE)
+
+
 def number_errors(text: str, allowed: Allowlist) -> list[str]:
     errors = []
+    text = _SINGLE_READING_CAUTION.sub(" ", text)
     for quantity, kind in claims(text):
         if kind == "patient":
             valid = quantity in allowed.patient_metrics
