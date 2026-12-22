@@ -1,6 +1,6 @@
 # CardioXAI chatbot implementation plan
 
-**Status** — Approved by the owner on 22 December 2026 with the corrections below. Commit 1 is awaiting review. Stop after each commit for review.
+**Status** — Approved by the owner on 22 December 2026 with the corrections below. Commit 1 is done. Commit 2 is awaiting review. Stop after each commit for review.
 
 The chatbot should explain a patient's saved cardiovascular assessment, simulate supported changes accurately, recognise potential emergencies and connect patients to their existing care plan. The evaluation should show which answers are correct, where the system fails and what the results can support in the FYP report.
 
@@ -120,6 +120,17 @@ Run emergency detection before retrieval, what-if parsing, scoring or generation
 | “I fainted several years ago.” | Recognise historical framing and provide appropriate follow-up guidance |
 
 **Acceptance** — Both endpoints return the same emergency content with zero external AI requests even during outages. Test both missed emergencies and unnecessary escalation. Have the wording clinically reviewed before claiming clinical validation.
+
+**Result (22 December 2026)** — Implemented in `chatbot_emergency.py`, before the session check, so an expired session or a sign-in outage cannot hold back the guidance. Four batches of 80 fictional phrasings (40 emergencies, 40 ordinary messages) were written before the rules were run on them:
+
+| Batch | Emergencies caught, first run | False alarms, first run |
+|---|---|---|
+| 1 | 25/40 | 4/40 |
+| 2 | 23/40 | 3/40 |
+| 3, after rebuilding the rules around body part and warning sign | 32/40 | 2/40 |
+| 4, final | 37/40 | 0/40 |
+
+Batch 4 is the figure to quote. The misses were then fixed, so all 320 phrasings are now regression tests (`tests/emergency_phrases.json`), with one accepted false alarm. **Limits:** the same author wrote the rules and the phrasings, both are fictional, and unusual wording will still be missed. Missed messages fall through to the AI instruction and the banner, which both name 999. The rules and both reply texts, including the Malay, need clinical review.
 
 ### Commit 3 — What-if interpretation and clarification
 

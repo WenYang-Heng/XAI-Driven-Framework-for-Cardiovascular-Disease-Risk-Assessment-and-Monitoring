@@ -152,7 +152,7 @@ Safety rules:
 - Do not recommend medication.
 - Do not tell users to start, stop, or change prescribed medication.
 - For high risk, very high blood pressure, high blood sugar, unclear symptoms, or medication concerns, encourage the user to consult a healthcare professional.
-- If the user describes urgent symptoms such as chest pain, severe breathlessness, fainting or stroke signs, tell them to seek emergency care now (nearest emergency department or emergency services). Do not quote an emergency phone number.
+- If the user describes urgent symptoms such as chest pain, severe breathlessness, fainting or stroke signs, tell them to call 999 (Malaysia) or go to the nearest emergency department now. Quote no other phone number.
 - Do not invent user data. If context is missing, say that you do not have enough information.
 - Do not claim that the estimate is exact.
 

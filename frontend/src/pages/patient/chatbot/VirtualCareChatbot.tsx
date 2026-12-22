@@ -114,8 +114,8 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         owner,
         messages
           .filter((message) => message.id !== welcomeMessage.id)
-          .map(({ id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned }) => ({
-            id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned,
+          .map(({ id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, urgent }) => ({
+            id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, urgent,
           })),
         serverQuestions,
         whatIfState,
@@ -228,10 +228,12 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         sources: response.sources,
         whatIf: response.what_if,
         whatIfTurn: response.what_if_turn,
+        urgent: response.urgent,
         streaming: false,
         expectCard: false,
       }));
       setServerQuestions(response.suggested_questions);
+      if (response.urgent) setStarterChips([]);
       if (response.what_if) {
         setWhatIfState({ assessmentId: response.what_if.assessment_id, levers: response.what_if.levers });
       } else if (response.what_if_turn?.status === "no_assessment") {
@@ -411,7 +413,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
           <p className="mt-3 flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-900 ring-1 ring-amber-100">
             <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
-              General guidance only, not a diagnosis. For chest pain, fainting or stroke signs, seek emergency care now.
+              General guidance only, not a diagnosis. For chest pain, fainting or stroke signs, call 999 now.
             </span>
           </p>
         )}
@@ -441,7 +443,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                   onRetry={retry}
                   retryDisabled={isLoading}
                   actions={
-                    onAction && message.id === lastReplyId && message.id !== welcomeMessage.id && !message.streaming && message.tone !== "error"
+                    onAction && message.id === lastReplyId && message.id !== welcomeMessage.id && !message.streaming && message.tone !== "error" && !message.urgent
                       ? replyActions(message.content, pageContext)
                       : []
                   }
@@ -671,6 +673,20 @@ function ChatBubble({
             Try again
           </button>
         ) : null}
+      </div>
+    );
+  }
+
+  if (message.urgent) {
+    return (
+      <div
+        role="alert"
+        className="flex max-w-[95%] items-start gap-3 justify-self-start break-words rounded-2xl rounded-tl-sm border-2 border-red-600 bg-red-50 px-4 py-3 text-sm leading-6 text-red-950"
+      >
+        <ShieldAlert aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-red-700" />
+        <div className="min-w-0">
+          <ChatMarkdown text={message.content} />
+        </div>
       </div>
     );
   }

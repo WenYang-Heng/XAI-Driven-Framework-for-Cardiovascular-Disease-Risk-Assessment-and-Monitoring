@@ -4,7 +4,7 @@ const path = require("path"); const fs = require("fs");
 const { chromium } = require(path.join(process.env.USERPROFILE, "AppData/Local/npm-cache/_npx/420ff84f11983ee5/node_modules/playwright"));
 const { jsonHeaders } = require("./session.cjs");
 const SHOTS = path.join(__dirname, "shots"); fs.mkdirSync(SHOTS, { recursive: true });
-const API = "http://localhost:8010";
+const API = `http://localhost:${process.env.QA_PORT || 8010}`;
 const passwords = fs.readFileSync(path.join(process.env.USERPROFILE, "Documents/CardioXAI-test-accounts.txt"), "utf8").split(/\r?\n/);
 const password = (email) => passwords.find((line) => line.includes(email)).trim().split(/\s+/)[2];
 const PATIENT = "test.patient@cardioxai.test", DOCTOR = "test.clinician@cardioxai.test";
@@ -20,7 +20,7 @@ const ai = async (action) => (await fetch(`${API}/qa/ai/${action}`)).json();
 
 async function signIn(browser, email, width = 1440) {
   const context = await browser.newContext({ viewport: { width, height: 950 } });
-  await context.route("http://localhost:8000/**", (route) => route.continue({ url: route.request().url().replace("localhost:8000", "localhost:8010") }));
+  await context.route("http://localhost:8000/**", (route) => route.continue({ url: route.request().url().replace("localhost:8000", `localhost:${process.env.QA_PORT || 8010}`) }));
   const page = await context.newPage(); page.setDefaultTimeout(10000); (globalThis.pages ??= []).push(page);
   const log = []; page.expected = 0;
   page.on("pageerror", (e) => log.push("pageerror " + e.message));
