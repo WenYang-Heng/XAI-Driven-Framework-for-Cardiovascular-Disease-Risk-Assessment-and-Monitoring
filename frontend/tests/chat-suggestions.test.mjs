@@ -26,10 +26,15 @@ test('the two questions in view are different on every page', () => {
 });
 
 test('they use what the page knows', () => {
-  assert.deepEqual(pageQuestions(pages.result).slice(0, 2), ['What does my 36% risk score mean?', 'How can I manage smoking, my #2 risk driver?']);
+  assert.deepEqual(pageQuestions(pages.result).slice(0, 2), ['What does my 36% risk score mean?', 'How does smoking damage my heart?']);
   assert.equal(pageQuestions(pages.appointments)[0], 'What should I ask Dr Lim at my next visit?');
   assert.equal(pageQuestions({ page: 'reminders', reminders: [{}] })[0], 'What reminders are due soon?');
   assert.equal(pageQuestions({ ...pages.result, assessment_status: 'past' })[0], 'What does my risk score mean?');
+});
+
+test('the plan page asks about the factor that raises their own estimate', () => {
+  assert.equal(pageQuestions(pages.plan)[0], 'Which action helps me quit smoking?');
+  assert.equal(pageQuestions({ ...pages.plan, modifiable_factors: ['Body weight (BMI 25 or higher)'] })[0], 'Which action helps my weight most?');
 });
 
 test('no result: nothing refers to a score or a plan the patient does not have', () => {

@@ -7,7 +7,8 @@ import pytest
 
 from app.services import chatbot_ai_service, chatbot_conversation, storage
 from tests.conftest import USER
-from tests.test_chatbot_records import action, ai_down, chat, check_in, plan, reminders, searches, sent, visits  # noqa: F401 (fixtures)
+from app.models import ActionPlanPreferences
+from tests.test_chatbot_records import AGE, factor, action, ai_down, chat, check_in, plan, reminders, searches, sent, visits  # noqa: F401 (fixtures)
 from tests.test_chatbot_what_if_endpoint import ai, ask, fake_ml, history, signed_in  # noqa: F401 (fixtures)
 
 LIST = "most important first"
@@ -125,6 +126,7 @@ def test_signed_out_there_is_nothing_to_talk_through(history, ai):  # noqa: F811
 
 
 def test_list_numbers_are_not_figures():
+    assert chatbot_conversation.number_not_given("So 93 in 100 do not.", "about 7 in 100 people") is None
     assert chatbot_conversation.number_not_given("1. Walk\n2. Eat greens", "nothing") is None and chatbot_conversation.number_not_given("Walk 25 minutes", "20 minutes") == "25"
 
 
@@ -145,3 +147,43 @@ def test_a_high_result_offers_a_booking_unless_there_is_one(chat, history, visit
     assert chat.ask("What is my latest risk?")["actions"] == ["book_appointment", "open_action_plan"]
     visits.append({"patient_id": USER, "doctor_id": "doc-1", "starts_at": "2099-01-01T09:00:00+00:00"})
     assert chat.ask("What is my latest risk?")["actions"] == ["open_action_plan"]
+
+
+# ---------------------------------------------------------------- specific to this patient
+
+
+def test_the_ai_gets_their_values_and_what_each_factor_adds(chat, history, plan, ai):  # noqa: F811
+    weight = {**factor("weight", "Body weight (BMI 25 or higher)", 2), "risk_if_changed": 0.121, "change_hint": "If your BMI came down below 25"}
+    history[0] = check_in(factors=[AGE, weight])
+    plan["generation_metadata"] = {"preferences": {**ActionPlanPreferences().model_dump(), "time_per_day": "15-20", "main_barriers": ["busy"], "screening": {"chest_pain": True}}}
+    plan["items"].append(action("Regular bedtime", "sleep", "habits"))
+    chat.ask("Why does my plan have these actions?")
+    facts = ai[-1]["page_context"]["patient"]
+    mine = next(item for item in facts["raising_their_estimate_biggest_first"] if item["can_change"])
+    assert mine["their_value"] == "BMI 28.4" and mine["if_changed"] == "If your BMI came down below 25, the estimate would be about 12% instead of 19%"
+    by_title = {item["title"]: item for item in facts["saved_actions_most_important_first"]}
+    assert "raises their estimate" in by_title["Half plate of vegetables"]["linked_to"] and "general heart health" in by_title["Regular bedtime"]["linked_to"]
+    assert facts["what_they_told_the_app"]["what_gets_in_the_way"] == ["busy"] and "chest_pain" not in sent(ai[-1])
+
+
+def test_why_these_actions_gives_the_saved_reasons_when_the_ai_is_down(chat, ai_down):  # noqa: F811
+    reply = chat.ask("Why does my plan have these actions?")["reply"]
+    assert "Reason for Half plate of vegetables." in reply and LIST in reply
+
+
+def test_the_result_is_explained_with_guidelines_on_their_own_factors(chat, ai, searches):  # noqa: F811
+    chat.ask("why is my risk high?")
+    assert "Smoking 10 or more" in searches[-1]
+
+
+def test_the_ai_is_told_to_teach_and_to_be_specific():
+    prompt = chatbot_ai_service._system_prompt()
+    assert "what it does inside the body" in prompt and "leave it out" in prompt
+    assert "last_line" in chatbot_ai_service.build_input_messages("hi", {}, [])[1]["content"] and "last_line" not in chatbot_ai_service.build_input_messages("hi", {}, [], what_if_block="x")[1]["content"]
+
+
+def test_a_factor_that_does_not_raise_it_is_named_with_its_value(chat, history, ai):  # noqa: F811
+    quiet = {"key": "cholesterol", "label": "Cholesterol", "weight": 0, "applies": False, "changeable": False}
+    history[0] = check_in(factors=[AGE, quiet], total_cholesterol=170)
+    chat.ask("Is my cholesterol raising my risk?")
+    assert ai[-1]["page_context"]["patient"]["not_raising_it"] == ["Cholesterol: 170 mg/dL"]

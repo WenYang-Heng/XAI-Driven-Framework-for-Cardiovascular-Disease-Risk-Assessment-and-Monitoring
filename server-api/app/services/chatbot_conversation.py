@@ -40,7 +40,12 @@ def talks(message: str, name: str) -> bool:
 def asks_about_the_plan(message: str) -> bool:
     """"Why is the walk in my plan?": about the plan, though not in the words of a lookup."""
     text = normalise(message)
-    return bool(re.search(r"\b(?:my|this) (?:action )?(?:plan|actions?)\b", text) and _EXPLAINS.search(text))
+    return bool(re.search(r"\b(?:my|this) (?:action )?(?:plan|actions?)\b", text) and _EXPLAINS.search(text)) or bool(re.search(r"^which (?:of (?:my|these|the) )?actions? (?:help|is|are|would|matter)", text))
+
+
+def asks_about_the_result(message: str) -> bool:
+    """"Is my cholesterol raising my risk?": about their own result."""
+    return bool(re.search(r"^(?:is|are|does|do|how much (?:is|does)|what)\b.*\b(?:rais\w*|affect\w*|increas\w*|driv\w*|add\w*)\b.*\bmy (?:risk|estimate|score|result)\b", normalise(message)))
 
 
 def recent_topic(recent: list[ChatbotHistoryMessage]) -> str | None:
@@ -73,7 +78,8 @@ def _risk_facts(name: str | None, records: Records, latest: dict[str, Any], page
         "estimated_risk": f"{percent_label(percentage)} chance of a heart attack or stroke in the next 10 years",
         "in_people": f"about {whole(percentage)} in 100 people with similar answers",
         "group": chatbot_lookups.BANDS.get(str(latest.get("risk_category"))),
-        "raising_it_biggest_first": [{"factor": item["label"], "can_change": bool(item.get("changeable"))} for item in factors_of(latest)],
+        "raising_it_biggest_first": _their_factors(latest),
+        "not_raising_it": _other_factors(latest),
         "not_entered": list(latest.get("missing_inputs") or []),
         "note": "An estimate, not a diagnosis.",
     }
@@ -94,10 +100,13 @@ def _plan_facts(name: str | None, records: Records, message: str) -> dict[str, A
         return None  # the doctor's own action is shown word for word, never rewritten
     review = records.plan.get("review") or {}
     known: dict[str, Any] = {
-        "saved_actions_most_important_first": [_action_facts(item) for item in items],
+        "saved_actions_most_important_first": [_action_facts(item, records.latest or {}) for item in items],
         "doctor_review": "reviewed" if review.get("status") not in (None, "not_reviewed") else "requested, waiting" if review.get("requested_at") else "not reviewed yet",
-        "factors_they_can_change": [item["label"] for item in factors_of(records.latest or {}) if item.get("changeable")],
+        "raising_their_estimate_biggest_first": _their_factors(records.latest or {}),
+        "estimated_risk": percent_label(float((records.latest or {})["risk_score"]) * 100),
     }
+    if told := _their_answers(records.plan):
+        known["what_they_told_the_app"] = told
     if len(items) < len(ranked):
         known["actions_from_their_doctor"] = f"{len(ranked) - len(items)} more, shown on the Action Plan page only"
     if focus is not None:
@@ -105,8 +114,50 @@ def _plan_facts(name: str | None, records: Records, message: str) -> dict[str, A
     return known
 
 
-def _action_facts(item: dict[str, Any]) -> dict[str, Any]:
+# The saved measurement behind a factor.
+_MEASURED = {"weight": "bmi", "bmi": "bmi", "blood_pressure": "blood_pressure", "cholesterol": "cholesterol", "glucose": "glucose"}
+
+
+def _their_factors(latest: dict[str, Any]) -> list[dict[str, Any]]:
+    """What raises this patient's estimate, with their own value and what the score gives without it (already worked out)."""
+    found = []
+    for item in factors_of(latest):
+        known: dict[str, Any] = {"factor": item["label"], "can_change": bool(item.get("changeable"))}
+        if value := _value(str(item.get("key")), latest):
+            known["their_value"] = value
+        if item.get("changeable") and item.get("risk_if_changed") is not None and item.get("change_hint"):
+            known["if_changed"] = f"{item['change_hint']}, the estimate would be about {whole(float(item['risk_if_changed']) * 100)}% instead of {percent_label(float(latest['risk_score']) * 100)}"
+        found.append(known)
+    return found
+
+
+def _other_factors(latest: dict[str, Any]) -> list[str]:
+    """What the score looked at that does not raise it: "Cholesterol: normal (under 200 mg/dL)", or "not entered"."""
+    explanation = latest.get("explanation")
+    card = explanation.get("score_card") if isinstance(explanation, dict) else None
+    others = [item for item in (card or {}).get("factors") or [] if not item.get("applies") and item.get("label")]
+    return [f"{item['label']}: {_value(str(item.get('key')), latest) or ('not entered' if str(item.get('key')) in _MEASURED else 'no')}" for item in others]
+
+
+def _value(key: str, latest: dict[str, Any]) -> str | None:
+    name = _MEASURED.get(key)
+    value = chatbot_lookups.reading_text(name, latest) if name else None
+    return f"BMI {value}" if value and name == "bmi" else value
+
+
+def _their_answers(plan: dict[str, Any]) -> dict[str, Any]:
+    """Time, barriers and readiness from the plan's questions. Never the health questions."""
+    preferences = (plan.get("generation_metadata") or {}).get("preferences")
+    preferences = preferences if isinstance(preferences, dict) else {}
+    known = {"minutes_a_day": preferences.get("time_per_day"), "what_gets_in_the_way": preferences.get("main_barriers"), "readiness": preferences.get("readiness")}
+    return {key: value for key, value in known.items() if value}
+
+
+def _action_facts(item: dict[str, Any], latest: dict[str, Any]) -> dict[str, Any]:
+    key = str(item.get("factor_key"))
+    raising = next((factor["label"] for factor in factors_of(latest) if factor.get("key") == key), None)
     known = {
+        "linked_to": f"{raising}, which raises their estimate" if raising else "general heart health: not something that raises their estimate now", "their_value": _value(key, latest),
         "title": item["title"], "goal": chatbot_lookups.goal_text(item), "helps_with": item.get("factor"), "why": item.get("reason"), "first_step": item.get("next_step"),
         "easier": item.get("barrier_plan"), "examples": [str(example) for example in item.get("specific_examples") or []][:3],
     }
@@ -164,4 +215,5 @@ _ALWAYS_FINE = {"10", "100", "999"}  # "10-year", "in 100 people", the emergency
 def number_not_given(text: str, known: str) -> str | None:
     """The first number in the reply that is not in anything the AI was given. List numbering is ignored."""
     given = {f"{float(number):g}" for number in _NUMBER.findall(known)} | _ALWAYS_FINE
+    given |= {str(100 - int(number)) for number in re.findall(r"\babout (\d{1,2}) in 100\b", known)}  # "93 in 100 do not"
     return next((number for number in _NUMBER.findall(re.sub(r"(?m)^\s*\d+[.)]\s", "", text)) if f"{float(number):g}" not in given), None)

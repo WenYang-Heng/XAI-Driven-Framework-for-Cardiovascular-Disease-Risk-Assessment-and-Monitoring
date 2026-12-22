@@ -34,7 +34,7 @@ function questionsFor(context: ChatbotPageContext, noResult: boolean): string[] 
     case "action_plan":
       return noResult
         ? ["How do action plans work?", "How do I take the risk assessment?"]
-        : ["Which action should I start with?", "What should I do today?", "Why does my plan have these actions?"];
+        : [...ownFactors(context).slice(0, 1).map((own) => own.action), "Why does my plan have these actions?", ...ownFactors(context).slice(0, 1).flatMap((own) => own.tryOut ?? []), "Which action should I start with?", "What should I do today?"];
     case "reminders":
       return [
         ...(Array.isArray(context.reminders) && context.reminders.length ? ["What reminders are due soon?"] : []),
@@ -47,33 +47,41 @@ function questionsFor(context: ChatbotPageContext, noResult: boolean): string[] 
     case "assessment_form":
       return ["What if I don't know my blood pressure?", "Can I leave some values unknown?", "How should I choose my activity level?"];
     default:
-      return noResult ? NO_RESULT : ["How do I use this app?", "What can this chatbot help with?", "What is a CVD risk score?"];
+      return noResult ? NO_RESULT : ["What is cardiovascular disease?", "How do I use this app?", "What can this chatbot help with?", "What is a CVD risk score?"];
   }
 }
 
-const NO_RESULT = ["How do I take the risk assessment?", "What does the risk assessment ask?", "What is a CVD risk score?", "Can I leave some values unknown?"];
+const NO_RESULT = ["What is cardiovascular disease?", "How do I take the risk assessment?", "What does the risk assessment ask?", "What is a CVD risk score?", "Can I leave some values unknown?"];
 
 function resultQuestions(context: ChatbotPageContext) {
   // Only the newest check-in: "my 57% risk score" is not the patient's when an older one is open.
   const score = context.assessment_status !== "past" && typeof context.risk_score === "number" ? Math.round(context.risk_score) : null;
-  const driver = textList(context.modifiable_factors)[0];
-  const rank = driver ? textList(context.top_factors).indexOf(driver) + 1 : 0;
+  const own = ownFactors(context);
   return [
     score === null ? "What does my risk score mean?" : `What does my ${score}% risk score mean?`,
-    ...(driver ? [`How can I manage ${lowerFirst(driver)}${rank ? `, my #${rank} risk driver` : ""}?`] : []),
+    ...own.slice(0, 1).flatMap((factor) => [factor.learn, factor.tryOut ?? factor.manage]),
+    ...own.slice(1, 2).map((factor) => factor.tryOut ?? factor.manage),
     "What changes would help most?",
     ...(textList(context.missing_inputs).length ? ["What missing values should I add?"] : []),
     "What should I focus on first?",
   ];
 }
 
-function textList(value: unknown) {
-  return Array.isArray(value) ? value.map(String).filter(Boolean) : [];
+/** Questions about the factors that raise this patient's own estimate and can be changed, biggest first. */
+const FACTOR_QUESTIONS: { match: RegExp; manage: string; action: string; learn: string; tryOut?: string }[] = [
+  { match: /smok/i, manage: "How can I quit smoking?", action: "Which action helps me quit smoking?", learn: "How does smoking damage my heart?", tryOut: "What if I quit smoking?" },
+  { match: /bmi|weight/i, manage: "How can I lose weight?", action: "Which action helps my weight most?", learn: "How does extra weight affect my heart?", tryOut: "What if I lose 5 kg?" },
+  { match: /cholesterol/i, manage: "How can I lower my cholesterol?", action: "Which action helps my cholesterol most?", learn: "What does high cholesterol do to my arteries?", tryOut: "What if my cholesterol was normal?" },
+  { match: /blood pressure/i, manage: "How can I lower my blood pressure?", action: "Which action helps my blood pressure most?", learn: "Why is high blood pressure dangerous?" },
+  { match: /blood sugar|glucose/i, manage: "How can I lower my blood sugar?", action: "Which action helps my blood sugar most?", learn: "How does blood sugar affect my heart?" },
+];
+
+function ownFactors(context: ChatbotPageContext) {
+  return textList(context.modifiable_factors).flatMap((label) => FACTOR_QUESTIONS.filter((item) => item.match.test(label)).slice(0, 1));
 }
 
-/** "Diagnosed high blood pressure" → "diagnosed high blood pressure" (keeps acronyms such as BP). */
-function lowerFirst(text: string) {
-  return /^[A-Z]{2}/.test(text) ? text : text.charAt(0).toLowerCase() + text.slice(1);
+function textList(value: unknown) {
+  return Array.isArray(value) ? value.map(String).filter(Boolean) : [];
 }
 
 /** "What does my 16% risk score mean?" and "What does my risk score mean?" are the same question. */

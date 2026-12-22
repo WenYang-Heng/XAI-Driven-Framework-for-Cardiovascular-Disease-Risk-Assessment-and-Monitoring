@@ -99,37 +99,61 @@ def _words(text: str) -> set[str]:
 
 # ---------- fixed questions ----------
 
-_ON_TOPIC = (
-    (r"\b(?:bp|blood pressure|hypertens\w*|systolic|diastolic)\b", ["How do I track my blood pressure?", "How can I eat less salt?"]),
-    (r"\b(?:cholesterol|ldl|hdl)\b", ["What foods help with cholesterol?", "How can I eat less fried food?"]),
-    (r"\b(?:bmi|weight|overweight|obes\w*)\b", ["What is a healthy BMI?", "How can I lose weight slowly?"]),
-    (r"\b(?:smok\w*|cigarettes?|vap\w*)\b", ["How do I handle smoking cravings?", "How does quitting smoking help my heart?"]),
-    (r"\b(?:salt|sodium|diet|foods?|eat\w*|vegetables?|sugar\w*)\b", ["What is a healthy plate?", "What can I order when I eat out?"]),
-    (r"\b(?:exercis\w*|walk\w*|active|activity|gym)\b", ["What is a realistic walking goal?", "How can I increase activity safely?"]),
-    (r"\bsleep\w*|\bstress\w*", ["How does sleep affect my heart?", "How does stress affect my heart?"]),
+# The questions lead on: understand it, see how it applies to me, then what I can do. One row per factor:
+# (words for it, what it does in the body, is it raising my own estimate, trying a change, the action for it, a general tip)
+_PATH = (
+    (r"\b(?:smok\w*|cigarettes?|vap\w*|nicotine)\b", "How does smoking damage my heart?", "Is smoking raising my risk?", "What if I quit smoking?", "Which action helps me quit smoking?", "How do I handle smoking cravings?"),
+    (r"\b(?:bmi|weight|overweight|obes\w*)\b", "How does extra weight affect my heart?", "Is my weight raising my risk?", "What if I lose 5 kg?", "Which action helps my weight most?", "How can I lose weight slowly?"),
+    (r"\b(?:cholesterol|ldl|hdl)\b", "What does high cholesterol do to my arteries?", "Is my cholesterol raising my risk?", "What if my cholesterol was normal?", "Which action helps my cholesterol most?", "What foods help with cholesterol?"),
+    (r"\b(?:bp|blood pressure|hypertens\w*|systolic|diastolic|salt|sodium)\b", "Why is high blood pressure dangerous?", "Is my blood pressure raising my risk?", None, "Which action helps my blood pressure most?", "How can I eat less salt?"),
+    (r"\b(?:blood sugar|glucose|diabet\w*)\b", "How does blood sugar affect my heart?", "Is my blood sugar raising my risk?", None, "Which action helps my blood sugar most?", "How can I eat less sugar?"),
 )
-_WHAT_IFS = ((r"smok", "What if I quit smoking?"), (r"bmi|weight", "What if I lose 5 kg?"), (r"cholesterol", "What if my cholesterol was normal?"))
+_LEARN, _MINE, _TRY, _ACT, _TIP = 1, 2, 3, 4, 5
+# Heart disease itself, for someone who is new to it.
+_BASICS = ["What is cardiovascular disease?", "What causes a heart attack?", "What are the warning signs of a stroke?"]
+_HABITS = (
+    (r"\b(?:diet|foods?|eat\w*|vegetables?|meals?)\b", ["How does food affect my heart?", "What is a healthy plate?"]),
+    (r"\b(?:exercis\w*|walk\w*|active|activity|gym)\b", ["How does exercise help my heart?", "What is a realistic walking goal?"]),
+    (r"\bsleep\w*", ["How does sleep affect my heart?"]), (r"\bstress\w*", ["How does stress affect my heart?"]),
+)
 
 
 def fixed(about: set[str], question: str, records: Records | None) -> list[str]:
-    """Questions for what was asked and where the patient stands, best first."""
+    """The next steps for what was asked and where the patient stands, best first."""
     factors, has_plan, has_result = _situation(records)
-    try_out = [text for pattern, text in _WHAT_IFS if any(re.search(pattern, factor) for factor in factors)]
-    if records is not None and not has_result and about & {"risk", "plan", "today"}:
-        return ["How do I take the risk assessment?", "What does the risk assessment ask?", "Can I leave some values unknown?"]
-    if "plan" in about or "today" in about:
-        if not has_plan:
-            return ["How do I create an action plan?", "How do action plans work?", *try_out[:1]]
-        return ["Which action should I start with?", "What should I do today?", "Why does my plan have these actions?", "How can I track my progress?"]
-    if "risk" in about:
-        next_step = "Which action should I start with?" if has_plan else "How do I create an action plan?"
-        return ["Why is my risk at this level?", *try_out[:1], next_step, *try_out[1:2]]
-    if "reminders" in about:
-        return ["How do reminders work?", "Can I change or cancel a reminder?", "What should I do today?"]
-    if about & {"appointment", "my_doctor", "doctor", "exercise"}:
-        return ["What should I ask my doctor at my next visit?", "How do I book an appointment?", "What did my doctor recommend?"]
+    own = [row for factor in factors for row in _PATH if re.search(row[0], factor)]
     text = normalise(question)
-    return [item for pattern, items in _ON_TOPIC if re.search(pattern, text) for item in items]
+    if records is not None and not has_result and about & {"risk", "plan", "today"}:
+        return ["How do I take the risk assessment?", "What is cardiovascular disease?", "What does the risk assessment ask?", "Can I leave some values unknown?"]
+    if about & {"plan", "today"}:
+        if not has_plan:
+            return ["How do I create an action plan?", *_steps(own[:1], _LEARN, _TRY), "How do action plans work?"]
+        return [*_steps(own[:1], _ACT, _LEARN, _TRY), *_steps(own[1:2], _ACT), "Which action should I start with?", "Why does my plan have these actions?", "What should I do today?"]
+    if "risk" in about:
+        asked = [row for row in own if re.search(row[0], text)] or own
+        return [*_steps(asked[:1], _LEARN, _TRY), *([_ACT_FIRST] if has_plan else ["How do I create an action plan?"]), *_steps(own[1:2], _LEARN), "What causes a heart attack?"]
+    if "reminders" in about:
+        return ["What should I do today?", "How do reminders work?", "Can I change or cancel a reminder?"]
+    if about & {"appointment", "my_doctor", "doctor", "exercise"}:
+        return ["What should I ask my doctor at my next visit?", "Why is my risk at this level?", "How do I book an appointment?"]
+    if named := [row for row in _PATH if re.search(row[0], text)][:1]:
+        # Learning about one factor: on to whether it is theirs, then what to do about it.
+        mine = has_result and named[0] in own
+        return [*_steps(named, _LEARN), *(_steps(named, _MINE) if has_result else []), *(_steps(named, _TRY) if mine else []), *(_steps(named, _ACT) if mine and has_plan else []), *_steps(named, _TIP)]
+    for pattern, items in _HABITS:
+        if re.search(pattern, text):
+            return [*items, *(["Why is my risk at this level?"] if has_result else []), *_BASICS[:1]]
+    if re.search(r"\b(?:heart|strokes?|cvd|cardiovascular|arter(?:y|ies)|angina|risk factors?)\b", text):
+        mine = ["Why is my risk at this level?"] if has_result else []
+        return [_BASICS[0], *mine, *_steps(own[:1], _LEARN), *_BASICS[1:]]
+    return []
+
+
+_ACT_FIRST = "Which action should I start with?"
+
+
+def _steps(rows: list[tuple], *kinds: int) -> list[str]:
+    return [row[kind] for row in rows for kind in kinds if row[kind]]
 
 
 def _situation(records: Records | None) -> tuple[list[str], bool, bool]:

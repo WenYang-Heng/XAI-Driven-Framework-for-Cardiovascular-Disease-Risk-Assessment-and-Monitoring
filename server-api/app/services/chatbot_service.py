@@ -493,6 +493,8 @@ async def _talk_it_through(turn: PreparedTurn, recent: list[ChatbotHistoryMessag
     topic = chatbot_conversation.topic_of(name)
     if name is None and found.intent == "action_plan" and chatbot_conversation.asks_about_the_plan(turn.message):
         topic, name = "plan", "plan"
+    elif name is None and chatbot_conversation.asks_about_the_result(turn.message):
+        topic, name = "risk", "why_risk"
     if name is None and found.intent not in {"reminder", "appointment", "app_help"} and (found.refers_back or found.intent == "unknown" or _PERSONAL.search(text)):
         # Nothing by name, but still on the subject: "that one is too hard for me".
         if subject is None or subject.kind in {"question", "lookup"}:
@@ -511,6 +513,8 @@ async def _talk_it_through(turn: PreparedTurn, recent: list[ChatbotHistoryMessag
         turn.record_text = await run_in_threadpool(chatbot_lookups.answer, name or ("plan" if topic == "plan" else "why_risk"), turn.records, turn.page, asked)
     else:
         turn.record_text = await run_in_threadpool(chatbot_lookups.answer, "action_easier" if topic == "plan" else "why_risk", turn.records, turn.page, asked)
+    if name == "plan" and re.search(r"\bwhy\b", text):
+        turn.record_text = await run_in_threadpool(chatbot_lookups.plan_reasons, turn.records)
     turn.about = [topic]
     turn.context["patient"] = saved
     page = turn.context["page"]
@@ -519,7 +523,10 @@ async def _talk_it_through(turn: PreparedTurn, recent: list[ChatbotHistoryMessag
     if rules := limit_rules(turn.limits):
         turn.context["limits"] = rules
     _log(f"conversation topic={topic} name={name or '-'} history={len(turn.history)}")
-    await _retrieve(turn, turn.message, subject.message if subject and found.refers_back and subject.kind == "question" else None, guidelines=found.intent == "education")
+    # A question about the result is also one about heart disease: the guidelines are searched for the factors that raise it.
+    labels = "; ".join(item["factor"] for item in saved.get("raising_it_biggest_first", []) if item["can_change"])
+    query = f"{turn.message} {labels}".strip() if topic == "risk" else turn.message
+    await _retrieve(turn, query, subject.message if subject and found.refers_back and subject.kind == "question" else None, guidelines=topic == "risk" or found.intent == "education")
     return True
 
 
