@@ -2,6 +2,7 @@
 // Needs: docs/qa/qa_server.py on 8010 (in memory, fake AI), server-ml on 8001, vite on 5173. Sign-in uses the test accounts.
 const path = require("path"); const fs = require("fs");
 const { chromium } = require(path.join(process.env.USERPROFILE, "AppData/Local/npm-cache/_npx/420ff84f11983ee5/node_modules/playwright"));
+const { jsonHeaders } = require("./session.cjs");
 const SHOTS = path.join(__dirname, "shots"); fs.mkdirSync(SHOTS, { recursive: true });
 const API = "http://localhost:8010";
 const passwords = fs.readFileSync(path.join(process.env.USERPROFILE, "Documents/CardioXAI-test-accounts.txt"), "utf8").split(/\r?\n/);
@@ -34,7 +35,7 @@ async function signIn(browser, email, width = 1440) {
   return { page, log, context };
 }
 async function assess(changes = {}) {
-  const r = await fetch(`${API}/api/patient-assessments`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...BASE, ...changes }) });
+  const r = await fetch(`${API}/api/patient-assessments`, { method: "POST", headers: await jsonHeaders(PATIENT, password(PATIENT)), body: JSON.stringify({ ...BASE, ...changes }) });
   if (!r.ok) throw new Error(`assessment ${r.status} ${await r.text()}`);
 }
 async function openPlan(page) {

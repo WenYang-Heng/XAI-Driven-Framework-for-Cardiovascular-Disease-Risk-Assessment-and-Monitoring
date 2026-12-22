@@ -114,8 +114,8 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         owner,
         messages
           .filter((message) => message.id !== welcomeMessage.id)
-          .map(({ id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, signedOut }) => ({
-            id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, signedOut,
+          .map(({ id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned }) => ({
+            id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned,
           })),
         serverQuestions,
         whatIfState,
@@ -228,14 +228,13 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         sources: response.sources,
         whatIf: response.what_if,
         whatIfTurn: response.what_if_turn,
-        signedOut: response.signed_out,
         streaming: false,
         expectCard: false,
       }));
       setServerQuestions(response.suggested_questions);
       if (response.what_if) {
         setWhatIfState({ assessmentId: response.what_if.assessment_id, levers: response.what_if.levers });
-      } else if (response.what_if_turn?.status === "no_assessment" || response.signed_out) {
+      } else if (response.what_if_turn?.status === "no_assessment") {
         setWhatIfState(null);
       }
     } catch (caught) {
@@ -491,11 +490,6 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                     onAction?.("open_risk_explorer");
                   }}
                 />
-              ) : null}
-              {message.signedOut ? (
-                <p className="pl-1 text-xs leading-5 text-slate-500">
-                  Your session had expired, so this answer doesn't use your own score. Sign in again to try what-if changes.
-                </p>
               ) : null}
             </div>
           ))}

@@ -1,7 +1,14 @@
+"""A patient's own assessments. Identity comes from the bearer token (services/auth.py), as for action plans.
+
+Clients still send `user_id`; it is accepted only when it matches the signed-in user (403 otherwise). `/simulate` needs
+no sign-in: it scores the values it is sent, reads no saved record and stores nothing.
+"""
+
 from fastapi import APIRouter, HTTPException, Query
 
 from app.models import PatientAssessmentRequest, PatientSimulationRequest, PatientSimulationResponse
 from app.services import ml_client, score_card, simulation_safety, simulator, storage
+from app.services.auth import Session
 
 
 router = APIRouter(prefix="/api/patient-assessments", tags=["patient assessments"])
@@ -18,7 +25,8 @@ SCENARIO_REJECTED = {
 
 
 @router.post("")
-async def create_patient_assessment(request: PatientAssessmentRequest) -> dict:
+async def create_patient_assessment(request: PatientAssessmentRequest, actor: Session) -> dict:
+    actor.own_id(request.user_id)
     try:
         prediction = await ml_client.predict_score_card_patient_risk(request)
     except Exception as error:
@@ -37,7 +45,8 @@ async def create_patient_assessment(request: PatientAssessmentRequest) -> dict:
 
 
 @router.get("/history/{user_id}")
-def list_patient_assessment_history(user_id: str) -> dict:
+def list_patient_assessment_history(user_id: str, actor: Session) -> dict:
+    actor.own_id(user_id)
     return {
         "success": True,
         "items": [score_card.tag_card_version(item) for item in storage.patient_assessment_history(user_id)],
@@ -45,8 +54,8 @@ def list_patient_assessment_history(user_id: str) -> dict:
 
 
 @router.delete("/{assessment_id}")
-async def delete_patient_assessment(assessment_id: str, user_id: str = Query(...)) -> dict:
-    deleted = await storage.delete_patient_assessment(assessment_id, user_id)
+async def delete_patient_assessment(assessment_id: str, actor: Session, user_id: str | None = Query(None)) -> dict:
+    deleted = await storage.delete_patient_assessment(assessment_id, actor.own_id(user_id))
     if not deleted:
         raise HTTPException(status_code=404, detail="Assessment not found.")
     return {"success": True}

@@ -18,8 +18,6 @@ export type StoredChatMessage = {
   whatIfTurn?: ChatbotWhatIfTurn | null;
   /** Pinned what-if card, for Compare (at most 3 in a conversation). */
   pinned?: boolean;
-  /** Answered signed out because the session had expired. */
-  signedOut?: boolean;
 };
 
 /**

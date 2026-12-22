@@ -1,5 +1,5 @@
 import { API_BASE_URL } from "../../domain-expert/constants";
-import { sessionHeaders, supabase } from "../../../lib/supabase";
+import { sessionFetch } from "../../../lib/supabase";
 import type { RiskBand } from "../risk-display";
 import type { ChatbotPageContext } from "./ChatbotContext";
 
@@ -66,8 +66,6 @@ export type ChatbotReply = {
   sources: ChatbotSource[];
   what_if: ChatbotWhatIf | null;
   what_if_turn: ChatbotWhatIfTurn | null;
-  /** True when the session had expired and the reply was answered signed out (no what-if on the patient's score). */
-  signed_out: boolean;
 };
 
 type ChatbotRequest = {
@@ -96,30 +94,16 @@ function requestBody({ message, pageContext, conversationHistory, whatIfLevers, 
 }
 
 /**
- * POST with the session token. On 401 (expired or bad token) the session is refreshed once and the request
- * retried; if that still fails it is sent signed out, so the chat keeps working (without what-ifs on the
- * patient's own score) and the reply is flagged `signed_out`.
+ * POST with the session token, if there is one (signed out, the chat still answers general questions). An expired
+ * session is refreshed once; if that fails the patient is asked to sign in, and the question is not sent again.
  */
-async function postChat(path: string, body: string, signal: AbortSignal | undefined, accept?: string) {
-  const send = (auth: Record<string, string>) =>
-    fetch(`${API_BASE_URL}${path}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...(accept ? { Accept: accept } : {}), ...auth },
-      body,
-      signal,
-    });
-
-  const auth = await sessionHeaders();
-  let response = await send(auth);
-  if (response.status !== 401 || !auth.Authorization) return { response, signedOut: false };
-
-  const refreshed = await supabase?.auth.refreshSession().catch(() => null);
-  const token = refreshed?.data.session?.access_token;
-  if (token) {
-    response = await send({ Authorization: `Bearer ${token}` });
-    if (response.status !== 401) return { response, signedOut: false };
-  }
-  return { response: await send({}), signedOut: true };
+function postChat(path: string, body: string, signal: AbortSignal | undefined, accept?: string) {
+  return sessionFetch(`${API_BASE_URL}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...(accept ? { Accept: accept } : {}) },
+    body,
+    signal,
+  });
 }
 
 /** The server rejected the follow-up levers (stale or invalid): the caller drops the scenario and asks again. */
@@ -144,24 +128,23 @@ async function errorDetail(response: Response) {
   return "Unable to send chatbot message.";
 }
 
-function normaliseReply(payload: Partial<ChatbotReply>, signedOut = false): ChatbotReply {
+function normaliseReply(payload: Partial<ChatbotReply>): ChatbotReply {
   return {
     reply: String(payload.reply ?? ""),
     suggested_questions: Array.isArray(payload.suggested_questions) ? payload.suggested_questions : [],
     sources: Array.isArray(payload.sources) ? payload.sources : [],
     what_if: payload.what_if && typeof payload.what_if === "object" ? payload.what_if : null,
     what_if_turn: payload.what_if_turn && typeof payload.what_if_turn === "object" ? payload.what_if_turn : null,
-    signed_out: signedOut,
   };
 }
 
 export async function sendChatbotMessage(request: ChatbotRequest, signal?: AbortSignal): Promise<ChatbotReply> {
-  const { response, signedOut } = await postChat("/api/chatbot/message", requestBody(request), signal);
+  const response = await postChat("/api/chatbot/message", requestBody(request), signal);
 
   if (!response.ok) {
     await throwForStatus(response);
   }
-  return normaliseReply(await response.json(), signedOut);
+  return normaliseReply(await response.json());
 }
 
 /**
@@ -173,7 +156,7 @@ export async function streamChatbotMessage(
   request: ChatbotRequest & { onDelta: (text: string) => void },
   signal?: AbortSignal,
 ): Promise<ChatbotReply> {
-  const { response, signedOut } = await postChat("/api/chatbot/stream", requestBody(request), signal, "text/event-stream");
+  const response = await postChat("/api/chatbot/stream", requestBody(request), signal, "text/event-stream");
 
   if (response.status === 404 || response.status === 405 || !response.body) {
     return sendChatbotMessage(request, signal);
@@ -198,7 +181,7 @@ export async function streamChatbotMessage(
       if (event?.name === "delta" && typeof event.data.text === "string") {
         request.onDelta(event.data.text);
       } else if (event?.name === "done") {
-        return normaliseReply(event.data as Partial<ChatbotReply>, signedOut);
+        return normaliseReply(event.data as Partial<ChatbotReply>);
       } else if (event?.name === "error") {
         throw new Error(typeof event.data.detail === "string" ? event.data.detail : "Unable to generate chatbot reply.");
       }

@@ -19,6 +19,33 @@ export async function sessionHeaders(): Promise<Record<string, string>> {
   return session ? { Authorization: `Bearer ${session.access_token}` } : {};
 }
 
+/** The session could not be renewed: the patient has to sign in again. */
+export class SessionExpiredError extends Error {
+  constructor() {
+    super("Your session has expired. Please sign in again.");
+  }
+}
+
+/**
+ * fetch() with the session token. A 401 refreshes the session once and retries; if the session cannot be renewed it
+ * throws SessionExpiredError. A rejected request is never sent again without its token.
+ */
+export async function sessionFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  const send = (auth: Record<string, string>) =>
+    fetch(url, { ...init, headers: { ...(init.headers as Record<string, string> | undefined), ...auth } });
+
+  const response = await send(await sessionHeaders());
+  if (response.status !== 401) return response;
+
+  const refreshed = await supabase?.auth.refreshSession().catch(() => null);
+  const token = refreshed?.data.session?.access_token;
+  if (token) {
+    const retried = await send({ Authorization: `Bearer ${token}` });
+    if (retried.status !== 401) return retried;
+  }
+  throw new SessionExpiredError();
+}
+
 export function workspaceRole(role: unknown) {
   return role === "DOMAIN_EXPERT" ? "domain-expert" : role === "ADMIN" ? "admin" : "general-user";
 }

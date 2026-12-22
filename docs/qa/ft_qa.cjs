@@ -1,6 +1,7 @@
 // Fine-tune + 100-people grid QA. In-memory server-api on 8010 (browser 8000 is routed there), real server-ml.
 const path = require("path"); const fs = require("fs");
 const { chromium } = require(path.join(process.env.USERPROFILE, "AppData/Local/npm-cache/_npx/420ff84f11983ee5/node_modules/playwright"));
+const { jsonHeaders } = require("./session.cjs");
 const SHOTS = path.join(__dirname, "shots"); fs.mkdirSync(SHOTS, { recursive: true });
 const API = "http://localhost:8010";
 const USER_ID = "795826f1-d45f-4459-bc04-367b176fbd01";
@@ -12,7 +13,7 @@ const results = [];
 const check = (group, name, ok, detail = "") => results.push(`${ok ? "PASS" : "FAIL"} [${group}] ${name}${ok ? "" : "  -> " + String(detail).replace(/\n/g, " | ").slice(0, 300)}`);
 
 async function save(intake) {
-  const r = await fetch(`${API}/api/patient-assessments`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(intake) });
+  const r = await fetch(`${API}/api/patient-assessments`, { method: "POST", headers: await jsonHeaders("test.patient@cardioxai.test", pw), body: JSON.stringify(intake) });
   if (!r.ok) throw new Error(`assessment ${r.status} ${await r.text()}`);
 }
 async function simulateDirect(baseline, scenario) {
