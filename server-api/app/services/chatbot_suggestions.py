@@ -96,9 +96,9 @@ def _raises_it(text: str, factors: list[str]) -> bool:
     return any(re.search(row[0], factor) for row in _PATH if re.search(row[0], text) for factor in factors)
 
 
-def problem(question: str, known: str, asked: Iterable[str], in_conversation: bool, signed_in: bool, on_subject: bool = False, factors: Iterable[str] = (), subject: str = "") -> str | None:
+def problem(question: str, known: str, asked: Iterable[str], in_conversation: bool, signed_in: bool, on_subject: bool = False, factors: Iterable[str] = (), subject: str = "", reply: str = "") -> str | None:
     """Why a proposed question is not one to offer, or None. `on_subject`: the conversation is about heart health itself, namely about
-    `subject` (the question that named it), so it has to belong there. `factors`: what raises their estimate. The patient's limits
+    `subject` (the question that named it), so it has to belong there or take up a word of the `reply`. `factors`: what raises their estimate. The patient's limits
     are checked by the caller (chatbot_service)."""
     text = normalise(question)
     if not 8 <= len(question) <= _LONGEST or "\n" in question or text.count("?") != 1:
@@ -109,9 +109,11 @@ def problem(question: str, known: str, asked: Iterable[str], in_conversation: bo
         return "asks_the_chat_to_act"
     if already_asked(question, asked):
         return "asked_before"
+    if (term := _WHAT_IS.search(text)) and re.search(rf"\bcalled\W+{re.escape(term.group(1))}\b", reply, re.IGNORECASE):
+        return "just_explained"
     if chatbot_readings.mentions_high_reading(question) or _takes_a_value_for_granted(question, text, [factor.lower() for factor in factors]):
         return "assumes_a_value"
-    aside = on_subject and not belongs(question, subject)
+    aside = on_subject and not belongs(question, subject, reply)
     if re.match(r"(?:and |but )?what if\b", text) or chatbot_what_if.BEST.search(text):
         if aside:
             return "off_subject"
@@ -202,6 +204,8 @@ _MORE = (
     ["How are diabetes and heart disease linked?"],
 )
 _ARTERIES = (r"\b(?:plaques?|atheroscl\w*|arter(?:y|ies)|clots?|blood vessels?)\b", ["What is atherosclerosis?", "Can plaque cause a heart attack?", "How can I keep my arteries healthy?", "How does plaque form?", "What does high cholesterol do to my arteries?"])
+# "What does smoking actually do to my heart?", "what about smoking?": the _LEARN question in other words.
+_ASKS_HOW_IT_HARMS = re.compile(r"^(?:and |so |but |ok(?:ay)? )?(?:how (?:does|do)|why (?:is|are|does|do)|what (?:does|do|about|happens))\b")
 _ADVICE = re.compile(r"\bhow (?:can|do|could|should|to)\b|\b(?:lower|reduce|improve|manage|prevent|tips?|foods?|eat)\b")
 # Heart disease itself, for someone who is new to it.
 _BASICS = ["What is cardiovascular disease?", "What causes a heart attack?", "What are the warning signs of a stroke?"]
@@ -234,14 +238,20 @@ def _subjects(text: str) -> set[str]:
     return {name for name, pattern in _SUBJECTS.items() if re.search(pattern, normalise(text))}
 
 
-def belongs(question: str, subject: str) -> bool:
+_WHAT_IS = re.compile(r"^what (?:is|are) (?:an? |the )?([\w-]+)[\s?]*$")
+_SAYS_LITTLE = set("people person someone anyone should without things started change changes better health healthy really important doctor".split())
+
+
+def belongs(question: str, subject: str, reply: str = "") -> bool:
     """Whether a question goes on from the subject of the conversation, or to something close to it."""
     now, asked = _subjects(subject), _subjects(question)
     if asked:
         return not now or bool(asked & now.union(*(_RELATED[name] for name in now)))
     text = normalise(question)
-    # Names nothing: about heart disease in general, or pointing back at what was just explained.
-    return bool(_HEART.search(text) or _THE_SAME_THING.search(text)) and route(question).intent not in {"assessment", "action_plan"}
+    # Names nothing: about heart disease in general, pointing back at what was just explained, or taking up a word of it ("what
+    # makes the buildup grow?").
+    taken_up = {word for word in _words(question) & _words(reply) if len(word) >= 6} - _SAYS_LITTLE
+    return bool(_HEART.search(text) or _THE_SAME_THING.search(text) or taken_up) and route(question).intent not in {"assessment", "action_plan"}
 
 
 def names_a_subject(text: str) -> bool:
@@ -253,9 +263,9 @@ def after_a_scenario(changes: int, worth_reaching: bool) -> list[str]:
     return [*(["Which change should I start with?"] if changes > 1 else []), *(["How do I get there?"] if worth_reaching else []), "What's the best I could reach?", "How does the risk score work?"]
 
 
-def fixed(about: set[str], question: str, records: Records | None, topic: str = "") -> list[str]:
+def fixed(about: set[str], question: str, records: Records | None, topic: str = "", asked: Iterable[str] = ()) -> list[str]:
     """The next steps for what was asked and where the patient stands, best first. `topic`: the earlier question a follow-up is
-    about, for "is mine high?" and "tell me more", which name no subject."""
+    about, for "is mine high?" and "tell me more", which name no subject. `asked`: everything asked so far."""
     factors, has_plan, has_result = _situation(records)
     own = [row for factor in factors for row in _PATH if re.search(row[0], factor)]
     text = normalise(question if names_a_subject(question) or not topic else topic)
@@ -275,7 +285,8 @@ def fixed(about: set[str], question: str, records: Records | None, topic: str = 
     if named := [row for row in _PATH if re.search(row[0], text)][:1]:
         # Learning about one factor: on to whether it is theirs, then what to do about it.
         mine = has_result and named[0] in own
-        learn, more = _steps(named, _LEARN), _MORE[_PATH.index(named[0])]
+        told = any(_ASKS_HOW_IT_HARMS.search(normalise(item)) and re.search(named[0][0], normalise(item)) for item in asked)
+        learn, more = [] if told else _steps(named, _LEARN), _MORE[_PATH.index(named[0])]
         is_it, try_it = _steps(named, _MINE) if has_result else [], _steps(named, _TRY) if mine else []
         act, tip = _steps(named, _ACT) if mine and has_plan else [], _steps(named, _TIP)
         if about & {"my_reading", "my_lipid_part"}:

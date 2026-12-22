@@ -525,6 +525,15 @@ The review of 14a found that "Your LDL is normal" was visible while it streamed,
 - The greeting and the hint in the text box are shorter, so everything fits on a small phone (375 x 667).
 - Checks: `docs/qa/start_qa.cjs` (16, both widths); a server test sends every listed question and checks that topics are answered without saved values.
 
+### Commit 14d — What the live check showed
+
+Findings in `docs/qa/live-check-2026-12-23.md`, except the citations (commit 15).
+
+- **Replies appear as they are written**, also for a patient with an exercise or food limit: `_safe_pieces` checks the limits sentence by sentence, so holding the whole reply back is no longer needed. What-if replies still arrive in one piece.
+- **Limits now also guard questions that ask what helps without saying "I"** ("What foods help with cholesterol?", which the app itself offers, "Is walking good for the heart?"). Before, a food or exercise the patient must avoid could be suggested there.
+- **An explanation does not mention limits.** They still guard it: a sentence that breaks one is refused.
+- **Next questions:** a proposal is also kept when it takes up a word of the reply ("What makes the buildup grow?"). "What is plaque?" is not offered when the reply has just explained it, nor a prepared question the patient asked in other words.
+
 ### Optional — Approved paid evaluation and reporting
 
 **Approval gate** — Stop until the owner explicitly approves the model, estimated cost and RM limit. Use synthetic information only. Count generation, embeddings, retries and failed requests against the budget.
