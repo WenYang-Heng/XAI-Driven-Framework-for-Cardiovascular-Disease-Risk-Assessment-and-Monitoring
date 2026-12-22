@@ -44,7 +44,7 @@ export function ComparePanel({ pinned, onClose, onUnpin }: { pinned: PinnedResul
     <section
       role="dialog"
       aria-label="Compare pinned results"
-      className="absolute inset-x-3 bottom-3 z-10 grid max-h-[75%] gap-3 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-xl"
+      className="absolute inset-x-3 bottom-3 z-10 grid max-h-[75%] gap-3 overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-4 shadow-xl"
     >
       <header className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-bold text-slate-900">Compare results</h3>
