@@ -1,3 +1,4 @@
+/** A number that was not entered is NaN. */
 export type AssessmentForm = {
   age: number;
   sex: "female" | "male";
@@ -21,3 +22,44 @@ export type AssessmentForm = {
   weightKg: number;
   alcoholIntake: "yes" | "no";
 };
+
+type NumberKey = "age" | "heightCm" | "weightKg" | "systolicBp" | "diastolicBp";
+
+/** What the server accepts (PatientAssessmentRequest), and the form step each number is on. */
+export const NUMBER_LIMITS: Record<NumberKey, { step: number; name: string; min: number; max: number; unit: string }> = {
+  age: { step: 0, name: "age", min: 18, max: 120, unit: "years" },
+  heightCm: { step: 0, name: "height", min: 120, max: 220, unit: "cm" },
+  weightKg: { step: 0, name: "weight", min: 20, max: 350, unit: "kg" },
+  systolicBp: { step: 1, name: "upper number", min: 70, max: 260, unit: "mmHg" },
+  diastolicBp: { step: 1, name: "lower number", min: 40, max: 140, unit: "mmHg" },
+};
+
+export type AssessmentProblems = Partial<Record<NumberKey, string>>;
+
+/** Numbers the server would refuse, each with what to do about it. */
+export function assessmentProblems(form: AssessmentForm): AssessmentProblems {
+  const problems: AssessmentProblems = {};
+  for (const key of Object.keys(NUMBER_LIMITS) as NumberKey[]) {
+    const { name, min, max, unit } = NUMBER_LIMITS[key];
+    const value = form[key];
+    if (Number.isNaN(value)) problems[key] = `Enter your ${name}.`;
+    else if (value < min || value > max) problems[key] = `Enter a value from ${min} to ${max} ${unit}.`;
+    else if (key === "age" && !Number.isInteger(value)) problems[key] = "Enter your age in whole years.";
+  }
+  if (!problems.systolicBp && !problems.diastolicBp && form.diastolicBp >= form.systolicBp) {
+    problems.diastolicBp = "The lower number must be smaller than the upper number.";
+  }
+  return problems;
+}
+
+/** The first step with a problem, or null. */
+export function firstProblemStep(problems: AssessmentProblems): number | null {
+  const steps = (Object.keys(problems) as NumberKey[]).map((key) => NUMBER_LIMITS[key].step);
+  return steps.length ? Math.min(...steps) : null;
+}
+
+type Category = "normal" | "above_normal" | "well_above_normal";
+
+export function cholesterolCategoryFor(totalMgDl: number): Category {
+  return totalMgDl >= 240 ? "well_above_normal" : totalMgDl >= 200 ? "above_normal" : "normal";
+}
