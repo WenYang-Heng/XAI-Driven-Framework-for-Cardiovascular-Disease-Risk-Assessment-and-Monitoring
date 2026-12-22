@@ -18,7 +18,7 @@ Last updated: 2026-12-23 · Branch: `dev-wy`
 | 5. Action plan accuracy (clinician review) | Offline baseline, Commit 2 (number check), 3a (allocation), 3b (grounded templates, evidence mapping) 4 (writer checks, paraphrases), 5 (goals kept on New plan) and 6, 6a, 6b (new first steps only, review fixes) done. Evaluated on `gpt-6-luna` (dev + held-out) and browser-checked; slots + `ACTION_PLAN_V2_ENABLED` on in the local `.env` as a documented exception (repairs 9.8%, target 5%). Code defaults unchanged. | 99% |
 | 6. Chatbot guideline corpus | Hybrid search + eval done; 6 PDFs missing | 85% |
 | 7. Viva preparation | Q&A document rewritten and report sections drafted; slides (22 Nov) need updating; user study kit ready, sessions not run; NFR runs to do | 40% |
-| 8. Chatbot improvement | Commits 1 to 6 of 8 done (sign-in, emergencies, what-if meaning, app-owned numbers, routing, saved records); 1 to 6b reviewed; frozen as tag `user-study-v1.0` (`e3fe899`); commit 8 evaluation run once: 75/125, emergencies 12/12, wording targets missed (`docs/evaluation/chatbot/README.md`); commit 9 accepted; 9a to 12 (safety order, self-harm, conversation, suggestions, teaching) built, review in progress; plan in `docs/chatbot-implementation-plan.md` | 75% |
+| 8. Chatbot improvement | Features done (commits 1 to 15a); 15a awaits review; checked twice with the real AI. Left: freeze and tag, clinician reading, user study. Evaluation of the older `user-study-v1.0`: 75/125, emergencies 12/12, wording targets missed (`docs/evaluation/chatbot/README.md`) | 95% |
 | 9. Admin monitoring (FR-04-01..06) | All six pages use real data; tested and browser-checked with made-up data; merged into `dev-wy`; not live | 95% |
 
 ## General plan
@@ -243,7 +243,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - `send-test-email` still lets a signed-in patient send their own reminder to any address (demo feature, see stage 2).
 - Chatbot faults found 2026-12-22, being fixed in stage 8: wrong what-ifs (done in 3) and symptoms read as lifestyle questions (done in 2); AI risk numbers not checked live and demo or old scores (done in 4); refused follow-ups and suggestions (done in 5); generic action-plan context (done in 6). Say "0 wrong numbers on 100 test phrasings", never in general.
 - BP goal is < 140/90 for everyone without diabetes. The CPG target from age 80 is < 150/90 (p.45); not applied, listed as a limitation.
-- The chatbot system prompt changed again in stage 8 (what-ifs, assessment status, 999): no live answers checked yet. The paid answer check in `docs/chatbot-implementation-plan.md` covers it and needs approval and an RM limit.
+- The chatbot system prompt changed again up to commit 15: 18 live answers read on 2026-12-23, no wider check. The paid answer check in `docs/chatbot-implementation-plan.md` needs approval and an RM limit.
 - `index.css` has an unlayered `button { font: inherit }` that overrides Tailwind text/weight classes on buttons app-wide; new chat components put typography on inner spans. Not changed globally (would restyle clinician views).
 - Chatbot fallback (used only when OpenAI is unavailable) answered "How can I lower my blood pressure?" with text about the check-in questions; no sources shown.
 - Action plan "Tailor your plan" dialog looked clipped on the left at step 5 (1440px wide); not yet confirmed by hand.
@@ -256,45 +256,33 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 
 ## Next actions
 
-**Handover, 2026-12-22 (late night). The owner is improving the chatbot.** The viva period starts 2027-01-04; the clinician UAT is Thursday 2026-12-24.
+**Handover, 2026-12-23. The chatbot features are done; no new ones before the viva.** What is left is the owner's review of 15a, the freeze and the clinician's reading. The viva period starts 2027-01-04.
 
 **Goal of the chatbot (owner):** teach heart disease to people who know little about it, talk about the patient's own factors, and suggest questions that lead them on (understand it, does it apply to me, what can I do).
 
-**State of the chatbot**
-- Built and tested with fake AI only; details per commit in `docs/chatbot-implementation-plan.md`:
+**State of the chatbot** (details per commit in `docs/chatbot-implementation-plan.md`)
 
 | Commit | What | Owner's review |
 |---|---|---|
-| 9 (`3a87fe3`) | Everyday wording | Accepted |
-| 9a (`b21e467`), 9b (`37e6a22`) | Very high blood pressure first; self-harm reply (999, Talian HEAL 15555) | Not yet; wording needs a clinician |
-| 10 (`1803bc2`) | Plan and result talked through by the AI, with the conversation in view | Tried live: explains instead of listing, but still generic |
-| 11 (`dcc84b7`, `4c824c2`, `84a6c60`, `1d6768d`) | Next questions: checked AI proposals plus fixed ones, own ones per page, one sliding row with arrows | Tried live and adjusted to the owner's wishes |
-| 12 (`ff6fbe2`) | Patient's own values, plain explanations of what a factor does in the body, suggestions that lead on | **Not tried with the real AI yet** |
-| 13 | "Try a what-if" button in the message box on every page, with an editor that needs no typing; frontend only, no AI | Approved, with two fixes asked for |
-| 13a | Those fixes: "why?" and other follow-ups work right after "Show in chat"; no old result on screen while calculating | Approved |
-| 13b | One pin at a time while Fine-tune shows other values (asked for in the 13a review) | Approved |
-| 14a | Teaching: general questions get no personal values, total cholesterol never passes for LDL, "simpler" and "tell me more" stay on the subject | Approved; three live questions went well (AI replies 7 to 10 seconds) |
-| 14a.1 | A claim about the patient's own LDL, HDL or triglycerides is caught in more wordings and never shows while a reply streams | Reviewed; two more cases found |
-| 14a.2 | Those two: the check no longer depends on how the reply is cut up, and any "your LDL is ..." is refused unless it says nothing about the value; advice against saved limits is held back too | Approved |
-| 14b | Next questions stay on the subject (three at most, counted), a prepared reply when an LDL statement is refused, and wording of general answers | Reviewed; two live questions went well (3.5 and 7.6 seconds, three AI questions each); two gaps found |
-| 14b.1 | Those two: a proposed question may not take an unknown value for granted, and has to belong to the subject | Approved |
-| 14c | Three ways into an empty chat: learn, my results, a what-if; opening them asks nothing | Approved |
-| 14d | Findings of the live check: replies stream for patients with limits, limits also guard "what foods help" questions and stay out of explanations, better choice of next questions | Approved; streaming speed not measured with the real AI |
-| 15 | Citations kept only where the source says it; sources that explain how things harm the arteries; source chips open public pages | Approved |
-| 15a | Fault found in the second live check: a right citation was exchanged for a worse one; now only kept or taken out | **Not reviewed yet** |
+| 9 to 12 | Everyday wording; very high blood pressure and self-harm first; plan and result talked through; next questions; own values | Accepted or tried live; the 9a and 9b wording still needs a clinician |
+| 13, 13a, 13b | "Try a what-if" button and editor without typing or AI; follow-ups to it; one pin at a time | Approved |
+| 14a, 14a.1, 14a.2 | General questions get no personal values; total cholesterol never passes for LDL, also while a reply streams | Approved |
+| 14b, 14b.1 | Next questions stay on the subject, three at most, and assume nothing | Approved |
+| 14c | Three ways into an empty chat | Approved |
+| 14d | Replies stream for patients with limits; limits also guard "what foods help" questions | Approved |
+| 15 | Citations checked against their source; sources that explain (`patient_education.json`) | Approved |
+| 15a (`17bdf61`) | A citation is only kept or taken out, never exchanged | **Not reviewed yet; replayed on real answers, no new live run** |
 
-- **Known issues:** medical explanations are not checked by the app or a clinician; the real AI had not returned its own suggestions before 12 (0 in the logged replies); replies take 5 to 8 seconds; unusual wording is missed (self-harm: 21 of 30 on the last fresh batch before fixes); six messages of memory; Malay only for emergency and self-harm replies; names and days in AI replies are instructed, not checked; plan "why" questions do not search the guidelines.
+- **Tested with the real AI** on 2026-12-23, 12 questions twice (`docs/qa/live-check-2026-12-23.md`, `live-check-2-2026-12-23.md`; RM 0.033 together): nothing invented, no unsafe advice; first text after 1.9 s (median), complete after 4.8 s (mean). Single runs read by the developer's assistant: not an evaluation and not a clinical review.
+- **Known limits:** no clinician has read the explanations, the emergency, blood pressure and self-harm wording, or the American excerpts in `patient_education.json`; the citation check sees whether the subject is in the source, not whether the meaning is the same; the LDL check is a fixed rule and an unusual wording can pass; a wrong citation can show for a moment while a reply streams; the first one or two answers after a start take about 6 s; unusual wording of self-harm is missed (21 of 30 on the last fresh batch before fixes); six messages of memory; Malay only for emergency and self-harm replies.
 - **Evaluation:** 75 of 125 on tag `user-study-v1.0`, final; it does not describe the current chat. Never edit `results.json`, `cases.json`, `PROTOCOL.md` or `run.py` in `docs/evaluation/chatbot/`. 115 of 125 is regression evidence only.
-- **Proposed next design, not approved:** `docs/chatbot-education-and-simulator-architecture.md` (added by the owner, not committed). Main ideas: a what-if button that is always there with an editor that needs no typing, evidence linked to exact guideline passages, one decision per message about what it needs. Its commit names 10a to 12b clash with the commits above: use 13 onwards. Its first part (10b, the what-if button) is built as commit 13; the rest is not started.
+- **The owner's design** (`docs/chatbot-education-and-simulator-architecture.md`, not committed; leave it as it is): the button, teaching, suggestions and evidence check are built. Not built: its larger restructuring (11b) and a viewer for guideline passages. After the viva, if at all.
 
 **Next steps for the chatbot, in order**
-1. Partly done (one real cholesterol answer: sound, but it brought in personal values and its suggestions were off topic; see 14). Owner tries commit 12 live: "Why does my plan have these actions?", "Why is my risk at this level?", "What does high cholesterol do to my arteries?". Check the log for `suggestions proposed=`: still 0 means the AI ignores the hidden line.
-2. **Deferred until 14 is done (owner, 2026-12-22); no paid calls without approval.** About 10 calls, limit RM 0.50: collect about 10 real answers for a made-up patient on one page for a clinician, with the emergency, blood pressure and self-harm wording in both languages.
-3. Owner reviews 15a (restart server-api first). Then no new features: freeze this version, clinician samples (16), user study.
-   - **Live check done 2026-12-23** (`docs/qa/live-check-2026-12-23.md`): 9 AI requests, RM 0.016 of RM 0.10. Understood everything, nothing invented. Its citation finding is open (15); the others are fixed in 14d. **Second check** the same day (`docs/qa/live-check-2-2026-12-23.md`, RM 0.017 of RM 0.05): first text after 1.9 s (median; was 4.2 s), 1 of 9 answers with a citation not borne out (was 6 of 8), taken out by the app.
-   - **15:** evidence linked to exact passages; sources on how smoking, blood sugar and a blocked artery do harm. **16:** clinician samples and independent evaluation. **17:** speed (real replies took 7 to 10 seconds): measure search, first text, writing and checking apart.
-4. Add OpenAI to `docs/user-study/participant-sheet.md` (chats, estimate and plan details are sent; not doctor notes, reminders or appointments). It is not mentioned today.
-5. Then freeze: tag `user-study-v1.1`, push, and use that version for every session. A fresh evaluation needs about 30 new questions by someone who did not build it.
+1. Owner restarts server-api (8000), tries the chat and reviews 15a.
+2. Asked on 2026-12-23, **not answered yet:** tag this version `user-study-v1.1` and push it with `dev-wy`. Before the first study session, add OpenAI to `docs/user-study/participant-sheet.md` (chats, estimate and plan details are sent; not doctor notes, reminders or appointments).
+3. Clinician samples (was deferred until the features were done): about 10 real answers for a made-up patient on one page, with the emergency, blood pressure and self-harm wording in both languages and the 12 excerpts. Needs approval; the two checks cost RM 0.02 each.
+4. User study on that version only. A fresh evaluation needs about 30 new questions by someone who did not build it.
 
 **Also open**
 - **Reminder bug:** "New plan" leaves the old plan's action reminders active, and "I forget" creates reminders without asking. Proposed: ask first, and remove the old plan's own reminders.
@@ -303,13 +291,13 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - **Waiting for the owner:** the supervisor's answer on ethics; the exact upload deadline.
 - **To ask Yen Hua Shen:** migration `20261221155333_domain_expert_applications.sql` (clinician account approval) is not in the live database that the local `.env` uses. Not applied by us. A release of the merged `dev-wy` would also put the new chatbot live.
 - **Frozen:** the action-plan generator. No advice-quality round (stage 5, items 8 and 9) before the viva. The local app runs slots + `ACTION_PLAN_V2_ENABLED` on `gpt-6-luna`.
-- **Report:** add the evaluation and commits 9 to 12 to `docs/report-sections-fyp2.md` and the viva Q&A, which still give older test counts.
+- **Report:** add the evaluation, commits 9 to 15a and the two live checks to `docs/report-sections-fyp2.md` and the viva Q&A, which still give older test counts.
 
 **To run the current code:** restart server-api (8000) and server-ml (8001); reload is not reliable. The copies used on 2026-12-22 (8002, 8003, `http://127.0.0.1:5173`) stop with that session.
 
 0. **Clinician UAT with the cardiologist, planned Thursday 2026-12-24:** prepare the task checklist, short guide and survey (SUS for NFR-03 plus feedback), add made-up patients and a rehearsed clinician login on the live site (it has no patients yet). Confirm the live site shows the display fixes logged below.
 1. **Owner, first:** confirm the exact viva slot and the upload deadline (the briefing says demo recording and slides go to Latihan Ilmiah before the viva). Ask the supervisor whether the user study (S2-O3) needs ethics approval, then recruit 8 to 12 people (`docs/user-study/README.md`).
-2. **Chatbot improvement (stage 8):** see the handover above. The chat can be demonstrated on the Action Plan page from commit 6. Ask Dr Nor Ashikin to review the emergency wording and the Malay text. Include the two new sentences from commit 9a and the self-harm reply.
+2. **Chatbot (stage 8):** see the handover above. For a demo, ask one or two questions first: the first answers after a start are slow. Ask Dr Nor Ashikin to review the emergency wording and the Malay text. Include the two new sentences from commit 9a and the self-harm reply.
 3. **NFR evidence:** NFR-04 and NFR-05 (20 assessments; check unique id, time and card version), NFR-06 (10 runs each in Chrome and Firefox; Chrome is not installed on this machine).
    - **Viva answer to prepare: why NFR-02 changed.** Say first that the original target was not met. The question for the supervisor is already written in `docs/Method_Comparison_UCI_vs_FasterRisk.md`. Evidence: a different task (first event in 10 years, not patients with symptoms); the report's Chapter 2 gives AUC 0.71 to 0.84 for SCORE; the published Framingham score gets 0.739 on the same patients; 5-fold AUC 0.783; test AUC 95% interval 0.69 to 0.80 (67 events). Sensitivity / specificity: 82% / 48% at 5%, 66% / 72% at 10%, 36% / 89% at 20%, so no cut-off tried reaches 80% and 75%. Expect a question on missed events, mostly in women and people under 50.
 4. **Slides:** apply the slide list in `docs/FYP_Viva_QA_Preparation_CardioXAI.doc`; add the FR/NFR fulfilment, new-features and complexity slides the briefing asks for.
@@ -319,12 +307,13 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 
 **How to run things** (from `server-api/`)
 - Paid evaluation runs need the owner's approval each time, with a limit. Ledger: `scripts/output/checkpoint-spend.sqlite` (RM 1.11 of 2.50 used); answers are cached in `scripts/output/eval_cache` and replay for free (`--replay-only`). Both folders are local only: do not delete them.
+- Live check of the chat with the real AI: `docs/qa/live_server.py` and `live_check.cjs`. Costs money (about RM 0.02), so only with approval and its limit in `LIVE_LIMIT_RM`.
 - Tests in both modes: `pytest tests` and `ACTION_PLAN_V2_TESTS=true pytest tests`. Tests do not read the model from `.env`.
 - Faster: run the test files in 4 or 5 parts at the same time (about a minute for both modes); every part must pass.
-- Browser QA (fake AI, in memory, no email): needs server-ml (8001) and vite (5173). Start one fresh `docs/qa/qa_server.py` per script, each with its own `QA_PORT`, then run `QA_PORT=<port> node docs/qa/<script>.cjs`; they can run together. Scripts: `plan_review_qa` (29), `ft_qa` (36), `session_qa`, `emergency_qa`, `what_if_meaning_qa`, `numbers_qa`, `routing_qa`, `records_qa`, `conversation_qa`, `editor_qa` and `start_qa` (set `WIDTH`), `patient_pages_qa` (set `WIDTH`; all need a fresh server). Stop the servers afterwards.
+- Browser QA (fake AI, in memory, no email): needs server-ml (8001) and vite (5173). Start one fresh `docs/qa/qa_server.py` per script, each with its own `QA_PORT`, then run `QA_PORT=<port> node docs/qa/<script>.cjs`; they can run together. Scripts: `plan_review_qa` (29), `ft_qa` (39), `session_qa`, `emergency_qa`, `what_if_meaning_qa`, `numbers_qa`, `routing_qa`, `records_qa`, `conversation_qa`, `editor_qa` and `start_qa` (set `WIDTH`), `patient_pages_qa` (set `WIDTH`; all need a fresh server). Stop the servers afterwards.
 - Chatbot evaluation runner: needs a clean checkout of the tag (`git worktree add --detach <folder> user-study-v1.0`), the git-ignored `server-api/app/knowledge/index` copied into it, and that folder's server-ml on port 8201. `run.py --app <folder> --practice` checks the setup. The real run refuses to repeat while `results.json` exists.
 - Database tests that are normally skipped need a throwaway Postgres (`CARDIOXAI_TEST_DATABASE_URL`, database `cardioxai_ci`); GitHub runs most of them on every push. Never point them at the live database.
-- `qa_server.py` switches: `/qa/chat/good|numbers|reversed|down` (fake chat answers) and `/qa/storage/up|down` (database outage).
+- `qa_server.py` switches: `/qa/chat/good|suggests|cites|numbers|reversed|down` (fake chat answers) and `/qa/storage/up|down` (database outage).
 
 ## Session log
 - 2026-12-12: Recovered context, committed pending chatbot/UI work, merged `main` on `merge-main`, verified with tests and a smoke run. Created this plan. Browser check of all pages: no crashes; found the issues listed above; Supabase project domain no longer resolves.
@@ -428,3 +417,4 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-23: Commit 14d (findings of the live check). server-api 3717 passed in both flag modes; nine chat browser scripts pass. No paid calls. Not pushed.
 - 2026-12-23: Commit 15 (citations borne out by their source; explaining sources). server-api 3763 passed in both flag modes, frontend 55; all chat browser scripts pass. No paid calls. Not pushed.
 - 2026-12-23: 15 approved. Second live check (approved, limit RM 0.05): RM 0.017. It showed a fault in 15, fixed in 15a. server-api 3766 passed in both flag modes; five chat browser scripts pass. Not pushed.
+- 2026-12-23 (end): Handover written; live check tools kept in `docs/qa/`. 15a awaits review; tag and push asked, not answered. Nothing pushed.
