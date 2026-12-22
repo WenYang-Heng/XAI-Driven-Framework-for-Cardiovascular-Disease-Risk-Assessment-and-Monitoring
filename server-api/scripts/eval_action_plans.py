@@ -818,6 +818,8 @@ def write_csv(rows: list[dict[str, Any]], summary: dict[str, Any], out: Path) ->
 def versions() -> dict[str, str]:
     """Short hashes of what a run depends on: two runs are comparable only on the same cases, scoring, rules and
     evidence. `generator` covers the code and prompts under test."""
+    from app.services import chatbot_rag_service as rag
+
     app = ROOT / "app"
 
     def digest(paths: list[Path]) -> str:
@@ -833,7 +835,7 @@ def versions() -> dict[str, str]:
                            app / "services/action_plan_quality.py", app / "services/action_plan_grounding.py",
                            app / "services/action_plan_duplicates.py"]),
         "rules": digest([app / "config/action_plan_rules.yaml", app / "data/malaysian_food_swaps.json"]),
-        "evidence": digest([app / "config/action_plan_evidence.yaml", app / "knowledge/index/guideline_chunks.json", app / "knowledge/index/guideline_embeddings.npy"]),
+        "evidence": digest([app / "config/action_plan_evidence.yaml", rag.INDEX_DIR / "guideline_chunks.json", rag.INDEX_DIR / "guideline_embeddings.npy"]),
         "generator": digest(list((app / "services").glob("action_plan_*.py"))),
     }
 

@@ -1,0 +1,16 @@
+# Optional direct Supabase connection on a dual-stack Lightsail host.
+# Only the API joins this network. No database port is published.
+services:
+  api:
+    networks: [database]
+    volumes:
+      - type: bind
+        source: ./supabase-ca.crt
+        target: /etc/ssl/cardioxai-ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
+
+networks:
+  database:
+    enable_ipv6: true
