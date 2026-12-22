@@ -42,26 +42,33 @@ OWN_LIPID_PART = rf"^(?:is|are|was|were) my {_LIPID_PART}\b|\bwhat(?:'s| is| was
 _ABOUT_LIPID_PART = re.compile(rf"\b{_LIPID_PART}\b")
 
 # A claim has three parts: whose ("your", "you have"), which part (LDL, HDL, triglycerides), and how it is ("is high", "of 130").
-# Without the last it says nothing about the patient: "lower your LDL", "your LDL is not known".
+# Without the last it says nothing about the patient: "lower your LDL". The app has no such value, so after "your LDL is" anything
+# is refused that is not on the short list of _MAY_BE_SAID; _STATE is only for wordings without that opening.
 _PART = r"(?:non-)?(?:ldl|hdl|low-density lipoprotein|high-density lipoprotein|triglycerides?|(?:bad|good) cholesterol)(?:-c)?(?: cholesterol)?(?: (?:levels?|numbers?|readings?|results?|values?))?"
 _PARTS = rf"{_PART}(?:,? (?:and|or) (?:your )?(?:{_PART}|total cholesterol))?"
 _STATE = (
-    r"(?:high|higher|highest|low|lower|lowest|normal|abnormal|fine|good|great|bad|ok|okay|healthy|unhealthy|safe|raised|elevated|increased|reduced|borderline|optimal|ideal|perfect|excellent|poor|better|worse|improv\w+"
-    r"|above|below|under|over|within|in range|in the (?:red|green|clear)|on target|controlled|too much|too little|a (?:problem|concern|worry)|raising|causing|driving|contributing|damaging|building|clogging|\d[\d.]*|(?:too|as well)(?=[.!,]|$))(?![\w-])"
+    r"(?:high|higher|highest|low|lower|lowest|normal|abnormal|fine|(?:good|bad)(?! cholesterol)|great|ok|okay|healthy|unhealthy|safe|raised|elevated|increased|reduced|borderline|optimal|ideal|perfect|excellent|poor|better|worse|improv\w+"
+    r"|above|below|under|over|within|in range|in the (?:red|green|clear)|on target|controlled|too much|too little|(?:a|the) (?:\w+ )?(?:problem|concern|worry)|outside|(?:[\w-]+ ){0,3}(?:ranges?|targets?|limits?|goals?)|raising|causing|driving|contributing|damaging|building|clogging|\d[\d.]*|(?:too|as well)(?=[.!,]|$))(?![\w-])"
 )
 _IS = r"(?:'s|(?: (?:probably|likely|certainly|clearly|also|already|definitely))?(?: (?:must be|is|are|was|were|has been|have been|being|looks?|looked|seems?|seemed|appears?|appeared|remains?|stays?|falls?|sits?|came|comes|reads?)(?:n't)?))"
+_MAY_BE_SAID = (
+    r"(?:known|unknown|measured|calculated|recorded|saved|stored|shown|listed|included|available|tested|checked|asked|missing|made|carried|found|separate|different|important|part|one|two|what|on|worth|something|the|your)\b"
+)
+_WHOSE = r"\byour (?:(?!arter|blood\b|bod|heart|liver|vessel|your\b|is\b|are\b|was\b|were\b)[\w-]+,? ){0,4}"
+_ANYTHING_ELSE = rf"(?: exceeds?\b| (?:is|are|was|were|has|have|needs?|looks?|seems?|appears?|remains?)(?:n't)?(?!(?: (?:not|been|also|only|just|still|never|\w+ly))* {_MAY_BE_SAID}) [\w-])"
 _CLAIMS = tuple(re.compile(pattern) for pattern in (
-    rf"\byour (?:(?!arter|blood\b|bod|heart|liver|vessel|your\b|is\b|are\b|was\b|were\b)[\w-]+,? ){{0,4}}{_PARTS},?{_IS}(?: (?!because|when|if)[\w-]+){{0,4}}? {_STATE}",
+    rf"{_WHOSE}{_PARTS},?{_ANYTHING_ELSE}",
+    rf"{_WHOSE}{_PARTS},?{_IS}(?: (?!because|when|if)[\w-]+){{0,4}}? {_STATE}",
     rf"\byour (?:[\w-]+ ){{0,3}}{_PARTS}(?: (?:of|at) (?:about |around )?|: ?){_STATE}",
     rf"\byour (?:[\w-]+ )?{_STATE} (?:[\w-]+ ){{0,2}}?{_PART}",
     rf"\byou(?:'ve| (?:\w+ )?(?:have|had))(?: [\w-]+){{0,3}}? {_STATE} (?:[\w-]+ ){{0,3}}?{_PART}",
-    rf"\byour (?:results?|check-?in|test|assessment|numbers?) (?:shows?|showed|says?|said|means?|suggests?|indicates?)(?: [\w-]+){{0,3}}? {_STATE} (?:[\w-]+ ){{0,2}}?{_PART}",
+    rf"\byour (?:results?|check-?in|test|assessment|numbers?) (?:shows?|showed|says?|said|means?|suggests?|indicates?)(?: [\w-]+){{0,3}}? (?:{_STATE} (?:[\w-]+ ){{0,2}}?{_PART}|{_PART}(?: [\w-]+){{0,2}}? {_STATE})",
     rf"\b(?:no (?:problem|concern|issue|worry)|nothing wrong)s? (?:with|about) your {_PART}",
     rf"\b{_PARTS} (?:levels? )?in your (?:blood|case|body|results?|check-?in){_IS}(?: [\w-]+){{0,3}}? {_STATE}",
     rf"\b{_PARTS}{_IS}(?: [\w-]+){{0,3}}? {_STATE}(?: [\w-]+){{0,3}} (?:for you|in your (?:blood|case|body|results?|check-?in))\b",
 ))
 # "LDL is the bad kind. Yours is normal." and "Your LDL is not known, but it is probably normal."
-_YOURS = re.compile(rf"\byours{_IS}(?: [\w-]+){{0,4}}? {_STATE}")
+_YOURS = re.compile(rf"\byours(?:{_ANYTHING_ELSE}|{_IS}(?: [\w-]+){{0,4}}? {_STATE})")
 _IT = re.compile(rf"\b(?:it|they){_IS}(?: (?!because|when|if|not known)[\w-]+){{0,3}}? {_STATE}(?! (?:to|for|that|if|when|idea|way|question|thing)\b)")
 _YOUR_PART = re.compile(rf"\byour (?:[\w-]+ ){{0,2}}{_PART}\b")
 _DOING_SOMETHING = re.compile(r"\b(?!meaning|showing|suggesting|indicating)\w+ing $")  # "lowering your LDL is good for you"
@@ -81,8 +88,9 @@ def _plain(text: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[*_\"“”()`]", "", text.lower().replace("’", "'"))).strip()
 
 
-def may_become_a_claim(sentence: str, before: str = "") -> bool:
-    """An unfinished sentence that could still turn out to state the patient's LDL: not shown until it is whole and checked."""
+def may_become_a_claim(sentence: str, before: str) -> bool:
+    """An unfinished sentence that could still turn out to state the patient's LDL: not shown until it is whole and checked.
+    `before`: all of the reply before it, shown or not ("Your LDL matters too." makes "It" about their LDL)."""
     line = _plain(sentence)
     return bool(_MAY_BECOME_A_CLAIM.search(line)) or (bool(re.search(r"\b(?:it|they)\b", line)) and bool(_YOUR_PART.search(_plain(before))))
 
@@ -96,7 +104,7 @@ def invents_ldl(text: str) -> bool:
         claims = [match for pattern in _CLAIMS for match in pattern.finditer(line)]
         if _PART_WORD.search(before) and "total" not in before:
             claims += _YOURS.finditer(line)
-        claims += [match for match in _IT.finditer(line) if _YOUR_PART.search(line[: match.start()] or before)]
+        claims += [match for match in _IT.finditer(line) if _YOUR_PART.search(f"{before} {line[: match.start()]}")]
         for match in claims:
             opened = max((found.end() for found in _OPENS_A_CLAUSE.finditer(line, 0, match.start())), default=0)
             if not _NOT_CLAIMED.search(line[opened:match.start()]) and not _DOING_SOMETHING.search(line[: match.start()]):

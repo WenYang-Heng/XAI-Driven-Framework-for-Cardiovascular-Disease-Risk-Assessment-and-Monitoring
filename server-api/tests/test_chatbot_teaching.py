@@ -2,10 +2,11 @@
 cholesterol never passes for LDL, and "simpler" or "tell me more" stays on the subject. Fictional patient, fake AI."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
-from app.services import chatbot_ai_service, chatbot_rag_service, chatbot_teaching
+from app.services import chatbot_ai_service, chatbot_rag_service, chatbot_service, chatbot_teaching
 from app.services.chatbot_router import asks_to_simplify
 from tests.test_chatbot_what_if_endpoint import ai, events, fake_ml, history, history_item, signed_in  # noqa: F401 (fixtures)
 from tests.test_chatbot_what_if_sequence import Chat, client, outgoing, show_in_chat
@@ -82,13 +83,16 @@ CLAIMS = [
     "LDL is the kind that builds up. Yours is normal.", "You can't feel it, but your LDL is high.",
     "You already have a healthy LDL level.", "Your results show high LDL.", "Your LDL and total cholesterol are normal.", "With your LDL being high, plaque can form.", "There is no problem with your LDL.",
     "Your LDL is not known, but it is probably normal.", "Your LDL matters too. It is high.", "Your LDL cholesterol is not a concern.", "Your check-in shows a normal LDL.", "So your LDL must be high.", "Your cholesterol is normal, so your LDL is too.", "Your LDL probably isn't high.",
+    "Your LDL is outside the recommended range.", "Your LDL is not where it should be.", "Your HDL seems lacking.", "Your LDL has gone up.", "Your LDL exceeds the target.", "Your triglycerides are concerning.", "Your LDL is well within what doctors want.", "Your LDL matters. I think it is high.",
+    "Your LDL matters too. It is outside the recommended range.", "Your results show LDL outside the target range.", "Yours is worrying for LDL, and your LDL is alarming.",
 ]
 FINE = [
     "The app cannot tell whether your LDL is high.", "If your LDL is high, plaque can build up.", "When your LDL is high, it can enter the artery wall.", "Your LDL may be high even when the total is normal.", "Your LDL is not known.", "Your LDL isn't measured in the check-in.",
     "A normal total does not mean your LDL is normal.", "Ask the clinic what your LDL is and what it means.", "Eating less fried food can lower your LDL.", "A blood test can show your LDL and HDL.", "LDL is often called bad cholesterol.", "High LDL can damage your arteries.",
     "Too much LDL in your blood can build up in the walls.", "Your total cholesterol was 236 mg/dL.", "Your total cholesterol is above normal. It does not show your LDL.", "LDL is bad for your arteries.", "Inside your arteries, LDL is more likely to stick when there is a lot of it.",
     "If you have high LDL, a doctor can help.", "HDL carries cholesterol away. LDL is the opposite.", "It counts everything together, so it does not show whether your LDL is high.", "Your total cholesterol counts LDL and HDL together. Yours is normal.",
-    "Lowering your LDL is good for your heart.", "Your doctor may want to know your LDL. That is a good question for your next visit.", "To find out whether your LDL is high or low, you need a blood test.", "Ask the clinic about your LDL. It is good to know.", "If your doctor says your LDL is high, ask what to do.", "Your liver makes HDL, which is good for clearing cholesterol.",
+    "Lowering your LDL is good for your heart.", "Your LDL is measured with a blood test.", "Your LDL has not been measured.", "Your LDL is worth asking about at your next blood test.", "Your LDL is not included in the check-in.", "Your LDL is only one part of your total cholesterol.", "Your HDL is your good cholesterol.", "Your LDL's job is to carry cholesterol.",
+    "If your LDL is outside the recommended range, a doctor can help.", "Your doctor may want to know your LDL. That is a good question for your next visit.", "To find out whether your LDL is high or low, you need a blood test.", "Ask the clinic about your LDL. It is good to know.", "If your doctor says your LDL is high, ask what to do.", "Your liver makes HDL, which is good for clearing cholesterol.",
 ]
 
 
@@ -137,6 +141,56 @@ def test_a_claim_is_never_on_screen(claim, size, chat, says):
     # Not even its beginning, once it names LDL.
     last_words = claim.split(". ")[-1]
     assert not any(last_words.rstrip(".") in state for state in states) and states[-1] and BEGINNING.strip() not in states[-1]
+
+
+def pieces(text, cuts, limits=None):
+    """What `_safe_pieces` gives out for this reply cut at these places, and whether it was refused."""
+    edges = [0, *cuts, len(text)]
+    turn = SimpleNamespace(record_text=None, limits=limits)
+    given = []
+    try:
+        for piece in chatbot_service._safe_pieces(turn, [text[a:b] for a, b in zip(edges, edges[1:])], ""):
+            given.append(piece)
+    except (chatbot_service.UnsupportedClaim, chatbot_service.BreaksALimit):
+        return given, True
+    return given, False
+
+
+@pytest.mark.parametrize("claim", CLAIMS)
+def test_where_the_reply_is_cut_makes_no_difference(claim):
+    """Cut at every place there is, and into single letters: refused each time, with nothing of the claim given out."""
+    text = f"{BEGINNING}{claim} Eat well."
+    last = claim.split(". ")[-1].rstrip(".")
+    for cuts in [[], range(1, len(text)), *([cut] for cut in range(1, len(text)))]:
+        given, refused = pieces(text, cuts)
+        shown = "".join(given)
+        assert refused and last not in shown and not chatbot_teaching.invents_ldl(shown), (cuts, shown)
+
+
+@pytest.mark.parametrize("text", FINE)
+def test_a_fine_reply_is_given_out_whole_wherever_it_is_cut(text):
+    text = f"{BEGINNING}{text}"
+    for cuts in [[], range(1, len(text)), *([cut] for cut in range(1, len(text)))]:
+        given, refused = pieces(text, cuts)
+        assert "".join(given) == text and not refused
+
+
+@pytest.mark.parametrize("parts", [
+    ["Your LDL matters too. It is high."], ["Your LDL matters too.", " It is high"], ["Your LDL matters too. ", "It is high."], ["Your LDL matters too", ". It", " is high."],
+    ["Your LDL is outside the recommended range."], ["Your LDL is outside", " the recommended range."],
+])
+def test_the_reviewed_cases_on_both_endpoints(parts, chat, monkeypatch):
+    monkeypatch.setattr(chatbot_ai_service, "stream_ai_reply", lambda **_kwargs: iter(parts))
+    monkeypatch.setattr(chatbot_ai_service, "generate_ai_reply", lambda **_kwargs: {"reply": "".join(parts)})
+    states = on_screen("What is cholesterol?") if chat.path == "stream" else [chat.ask("What is cholesterol?")["reply"]]
+    assert states[-1] and not any("is high" in state or "is outside" in state for state in states)
+
+
+def test_advice_against_a_limit_is_not_given_out_either():
+    text = f"{BEGINNING}Go for a run every day. Eat well."
+    for cuts in [[], range(1, len(text)), *([cut] for cut in range(1, len(text)))]:
+        given, refused = pieces(text, cuts, SimpleNamespace(exercise="light", foods_to_avoid=[], blocked_food=None))
+        assert refused and "run" not in "".join(given)
 
 
 @pytest.mark.parametrize("text", FINE)
