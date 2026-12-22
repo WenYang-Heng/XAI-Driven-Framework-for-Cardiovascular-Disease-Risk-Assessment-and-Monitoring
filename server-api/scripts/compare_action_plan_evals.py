@@ -16,21 +16,29 @@ from typing import Any
 SAME_VERSIONS = ("cases", "scoring", "rules", "evidence")
 # (row field, True when higher is better)
 CASE_MEASURES = (
-    ("first_rules_failed", False), ("regen_rules_failed", False), ("first_usefulness_pass_rate", True),
+    ("built", True), ("ai_items_saved", True), ("first_rules_failed", False), ("regen_rules_failed", False), ("first_usefulness_pass_rate", True),
     ("regen_usefulness_pass_rate", True), ("first_drivers_supported", True), ("steps_accepted", True), ("steps_fallback", False),
     ("judge_specificity", True), ("judge_accuracy", True), ("judge_variety", True), ("first_cost_rm", False), ("regen_cost_rm", False),
 )
 SUMMARY_MEASURES = (
     "cases_all_rules_met", "cases_scheduled", "limit_violations", "number_violations", "goal_preservation_rate",
-    "supported_driver_coverage", "ai_items_passing_all_rate", "ai_share_of_writable", "ai_repair_rate", "first_plans_writer_failed",
+    "supported_driver_coverage", "ai_items_passing_all_rate", "ai_share_of_writable", "ai_delivery_rate", "ai_repair_rate", "first_plans_writer_failed",
     "duplicate_rate", "items_over_length", "accepted_step_rate", "unchanged_step_rate", "step_fallback_rate", "plans_with_a_new_step",
-    "cost_rm_per_accepted_step", "generation_cost_rm_per_plan", "judge_specificity", "judge_accuracy", "judge_variety",
+    "cost_rm_per_accepted_step", "generation_cost_rm_per_plan", "failed_case_cost_rm", "spent_rm_this_run",
+    "judged_pairs", "judge_specificity", "judge_accuracy", "judge_variety",
 )
+
+
+def scheduled(run: dict[str, Any]) -> list[str]:
+    """Every case of a run, finished or failed."""
+    return [*(row["case"] for row in run["rows"]), *run["summary"]["failed_builds"]]
 
 
 def problems(first: dict[str, Any], second: dict[str, Any]) -> list[str]:
     """Why the two runs can't be compared (empty when they can)."""
     found = [f"different {key}" for key in SAME_VERSIONS if first["versions"][key] != second["versions"][key]]
+    old, new = first["run"]["basis"], second["run"]["basis"]
+    found += [f"different {key.replace('_', ' ')}" for key in sorted({*old, *new}) if old.get(key) != new.get(key)]
     if first["run"]["split"] != second["run"]["split"]:
         found.append("different split")
     if first["run"]["ai_text"] != second["run"]["ai_text"] and "templates only" in (first["run"]["ai_text"], second["run"]["ai_text"]):
@@ -38,20 +46,25 @@ def problems(first: dict[str, Any], second: dict[str, Any]) -> list[str]:
     for run in (first, second):
         if not run["run"]["complete"]:
             found.append(f"incomplete run ({run['run']['generator']})")
-    names = [{*(row["case"] for row in run["rows"]), *run["summary"]["failed_builds"]} for run in (first, second)]
-    if names[0] != names[1]:
+    names = [scheduled(run) for run in (first, second)]
+    if any(len(set(each)) != len(each) for each in names):
+        found.append("a case name appears twice")
+    if set(names[0]) != set(names[1]):
         found.append("different case names")
     return found
 
 
 def paired(first: dict[str, Any], second: dict[str, Any]) -> dict[str, dict[str, int]]:
-    """Per measure: cases where the second run is better, worse or the same. Unmeasured pairs are counted apart."""
-    before = {row["case"]: row for row in first["rows"]}
+    """Per measure: cases where the second run is better, worse or the same, over every scheduled case. A failed case
+    loses on "built"; its other measures are not measured, like any other missing value."""
+    before, after = ({row["case"]: {**row, "built": 1} for row in run["rows"]} for run in (first, second))
+    names = sorted({*scheduled(first), *scheduled(second)})
     result = {}
     for key, higher in CASE_MEASURES:
         counts = {"wins": 0, "losses": 0, "ties": 0, "not_measured": 0}
-        for row in second["rows"]:
-            old, new = before.get(row["case"], {}).get(key), row.get(key)
+        for name in names:
+            missing = {"built": 0}
+            old, new = before.get(name, missing).get(key), after.get(name, missing).get(key)
             if old is None or new is None:
                 counts["not_measured"] += 1
             elif old == new:

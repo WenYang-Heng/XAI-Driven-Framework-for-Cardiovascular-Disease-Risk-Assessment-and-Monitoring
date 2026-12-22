@@ -25,31 +25,106 @@ def regeneration_metrics(before: list[dict], after: list[dict]) -> dict[str, int
     return {"goal_violations": int(not unchanged), "eligible_steps": eligible, "retained_steps": retained}
 
 
+# Written out here, not imported from the generator: a mistake in its own skip rule must not hide itself.
+FIXED_FACTORS = {"bp_urgent", "activity_safety", "medicine_adherence", "high_risk"}
+PACKED_DUTIES = {
+    "Ask your doctor which activities are safe for you", "Log home BP readings to bring to your visit",
+    "Ask the clinic for help quitting smoking",
+}
+
+
+def may_vary(item: dict) -> bool:
+    """Is "New plan" allowed to change this action's first step? (design §4.5)"""
+    goal = (item.get("goal") or {}).get("target", "")
+    timed = any("within " in str(text or "").lower() for text in (item.get("timeframe"), item.get("next_step"), goal))
+    return not (
+        item.get("locked") or item.get("source") == "doctor" or item.get("template_id") or item.get("factor_key") in FIXED_FACTORS
+        or timed or PACKED_DUTIES & set(item.get("specific_examples") or [])
+    )
+
+
+def step_problems(before: list[dict], regenerated: dict) -> list[str]:
+    """Where the saved plans contradict the counters or the rules for first steps. Codes only.
+
+    Not decidable from two saved plans: whether a kept step was "unchanged" (the AI repeated it) or rejected. Those
+    two counts are the generator's own word.
+    """
+    metadata = regenerated["generation_metadata"]
+    report, after = metadata["regeneration"], regenerated["items"]
+    found = []
+    if len(before) != len(after):
+        return ["item_count_changed"]
+    changed = [index for index, (old, new) in enumerate(zip(before, after)) if old["next_step"] != new["next_step"]]
+    if len(changed) != report["accepted"]:
+        found.append("accepted_count")
+    if any(not may_vary(before[index]) for index in changed):
+        found.append("fixed_action_changed")
+    fields = ("title", "reason", "timeframe", "barrier_plan", "measure", "specific_examples", "priority", "difficulty")
+    if any(old.get(field) != new.get(field) for old, new in zip(before, after) for field in fields):
+        found.append("other_text_changed")
+    if report["eligible"] != report["accepted"] + report["unchanged"] + report["fallback"]:
+        found.append("outcomes_do_not_add_up")
+    if sum(report["fallback_reasons"].values()) != report["fallback"]:
+        found.append("reasons_do_not_add_up")
+    if report["eligible"] + sum(report["skipped"].values()) != len(before):
+        found.append("items_do_not_add_up")
+    return found
+
+
+def over_request_ceiling(plan: dict) -> bool:
+    """A V2 plan that replaced another one may send, or replay, one AI request."""
+    metadata = plan.get("generation_metadata") or {}
+    report = metadata.get("regeneration")
+    return bool(report) and max(report["requests"], metadata["ai_usage"]["calls"]) > 1
+
+
 def step_outcomes(before: list[dict], regenerated: dict) -> dict:
     """What the generator says happened to the first steps on "New plan", checked against the two plans.
 
     Only a V2 plan whose goals were reused has these counts; every other pair is reported as not measured (None).
-    `counter_mismatch`: the plans show a different number of new steps than the generator reported.
     """
     metadata = regenerated.get("generation_metadata") or {}
     report = metadata.get("regeneration") or {}
     reuse = metadata.get("reuse") or {}
-    empty = {"steps_requested": None, "steps_eligible": None, "steps_accepted": None, "steps_unchanged": None, "steps_fallback": None,
-             "step_fallback_reasons": {}, "steps_skipped": {}, "counter_mismatch": 0,
-             "goals_reused": reuse.get("reused"), "not_reused_reason": "" if reuse.get("reused") else reuse.get("reason", "")}
-    if report.get("mode") != "first_steps":
-        return empty
-    after = regenerated["items"]
-    changed = sum(old["next_step"] != new["next_step"] for old, new in zip(before, after))
+    problems = ["request_ceiling"] if over_request_ceiling(regenerated) else []
+    measured = report.get("mode") == "first_steps"
+    if measured:
+        problems += step_problems(before, regenerated)
     return {
-        **empty,
         # False without an API key: the steps were kept because nobody was asked, which is not a rejection.
-        "steps_requested": bool(report["requests"] or metadata["ai_usage"]["calls"]),
-        "steps_eligible": report["eligible"], "steps_accepted": report["accepted"], "steps_unchanged": report["unchanged"],
-        "steps_fallback": report["fallback"], "step_fallback_reasons": dict(report["fallback_reasons"]),
-        "steps_skipped": dict(report["skipped"]),
-        "counter_mismatch": int(changed != report["accepted"]
-                                or report["eligible"] != report["accepted"] + report["unchanged"] + report["fallback"]),
+        "steps_requested": bool(report["requests"] or metadata["ai_usage"]["calls"]) if measured else None,
+        **{f"steps_{key}": report[key] if measured else None for key in ("eligible", "accepted", "unchanged", "fallback")},
+        "step_fallback_reasons": dict(report["fallback_reasons"]) if measured else {},
+        "steps_skipped": dict(report["skipped"]) if measured else {},
+        "goals_reused": reuse.get("reused"),
+        "not_reused_reason": "" if reuse.get("reused") else reuse.get("reason", ""),
+        "step_problems": problems,
+        "counter_mismatch": int(bool(problems)),
+    }
+
+
+def writer_delivery(plan: dict) -> dict:
+    """What became of the AI text a plan asked for, from request to saved card.
+
+    `expected`: the slots sent to the slot writer; for the legacy writer, or when the writer failed, the saved cards
+    the AI may write. `lost_later`: accepted text replaced after the review (final number check, required cards).
+    """
+    quality = plan.get("quality") or {}
+    share = (quality.get("usefulness") or {}).get("ai_share") or {}
+    replaced = [entry.get("with") for entry in quality.get("replaced") or []]
+    proposals = quality.get("proposals")
+    reviewed = quality.get("items_checked", 0) + len(quality.get("removed") or [])
+    expected = proposals["requested"] if proposals else share.get("ai_writable_items", 0)
+    received = proposals["received"] if proposals else reviewed
+    survived = share.get("ai_items", 0)
+    return {
+        "slots_expected": expected,
+        "proposals_received": received,
+        # The legacy writer chooses its own cards, so "missing" is only defined for slots (or a failed writer).
+        "proposals_missing": expected - received if proposals or not received else None,
+        "final_check_replaced": quality.get("final_check_replaced", 0),
+        "ai_items_saved": survived,
+        "lost_later": max(0, received - replaced.count("template") - len(quality.get("removed") or []) - survived),
     }
 
 

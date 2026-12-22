@@ -423,6 +423,9 @@ def _generate_slots(
         template_for=lambda item: action_plan_planner.merge_text(by_slot[item[slot_key]], None),
         fixed_peers=[item for item in merged if item["source"] != "ai"],
     )
+    if grounding.v2_enabled():
+        # A slot with no usable answer silently keeps its template before the review, so it must be counted here.
+        quality["proposals"] = {"requested": sum(item.ai_writable for item in planned), "received": len(texts)}
     reviewed_by_slot = {item[slot_key]: item for item in reviewed}
     items = [
         reviewed_by_slot.get(item[slot_key]) if item["source"] == "ai" else item
