@@ -12,7 +12,7 @@
 <tr><td>Guideline search</td><td>38 questions: 84.2% to 100%</td><td>Correct passage retrieved, before and after. MRR 0.789 to 0.904</td></tr>
 <tr><td>What-if parser</td><td>48 of 50 on the latest first run</td><td>0 wrong numbers in that set. The 2 misses were not understood, so no number was shown</td></tr>
 <tr><td>Action plans</td><td>11 reserved cases, 0 rule violations</td><td>Repair rate 9.8% against a 5% target: missed</td></tr>
-<tr><td>Automated tests</td><td>1,629 server-api, 36 server-ml</td><td>All passing on 22 December 2026</td></tr>
+<tr><td>Automated tests</td><td>2,003 server-api, 36 server-ml</td><td>All passing on 22 December 2026</td></tr>
 </table>
 <h2>What changed, and why</h2>
 <table>
@@ -69,7 +69,7 @@
 <div class="q">Q: Where did the simulator go?</div>
 <div class="a">It moved into the chat. Users type a question such as "What if I quit smoking?" and see the current and new estimate side by side. They can fine-tune the values and compare up to three scenarios.</div>
 <div class="q">Q: Does the AI calculate the number?</div>
-<div class="a">No. A rule-based parser reads the question, the score card calculates the result, and the app writes the sentence with the numbers. The AI is not even given them. It only explains, and its text is dropped if it contains a risk figure or contradicts the result.</div>
+<div class="a">No. A rule-based parser reads the question, the score card calculates the result, and the app writes the numbers and says which changes moved the score. The AI is not even given them. It only adds practical advice, and its text is dropped if it gives a risk figure or comments on the score.</div>
 <div class="q">Q: Someone who smokes five cigarettes a day quits, and the score does not change. Is that not misleading?</div>
 <div class="a">It would be without an explanation, so the app gives one. The card only counts 10 or more cigarettes a day, because that is the rule the model learned. The app says so, and says that quitting is still one of the best things for the heart. It is a limitation of a simple score card.</div>
 <div class="q">Q: Why does exercise not change the score?</div>
@@ -91,7 +91,7 @@
 <div class="a"><b>[Fill in only what actually happened: what Dr Nor Ashikin reviewed, and when. The evaluation itself used automated checks, not a clinical review.]</b></div>
 <h2>6. Chat assistant</h2>
 <div class="q">Q: How do you reduce hallucination?</div>
-<div class="a">The app searches 1,006 passages from nine guidelines and gives the best matches to the AI. A cited guideline is removed if it was not retrieved. Off-topic, diagnosis and medication questions are refused. This reduces the risk but does not remove it.</div>
+<div class="a">The app searches 1,006 passages from nine guidelines and gives the best matches to the AI. A cited guideline is removed if it was not retrieved. Diagnosis and medication questions are refused, and off-topic ones are refused or redirected. This reduces the risk but does not remove it.</div>
 <div class="q">Q: What if someone reports chest pain in the chat?</div>
 <div class="a">Fixed rules check every message first, in English and Malay, and reply with "call 999". No AI is involved, so it works even if the AI or sign-in is down. On 40 emergency messages it had not seen before, it caught 37, with no false alarms on 40 ordinary ones. I wrote those messages myself, so this is not clinical validation, and it can still miss unusual wording.</div>
 <div class="q">Q: Why combine keyword and embedding search?</div>
@@ -115,7 +115,7 @@
 <div class="a">Users sign in through Supabase. The server checks the session on assessments, action plans, reminders, appointments, the clinician module and admin pages, and patients can open only their own records. Database keys stay on the server, and row-level security is enabled.</div>
 <p>If asked for an exception: the what-if calculator accepts requests without sign-in, because it only scores the numbers it is sent. It reads no saved record and stores nothing.</p>
 <div class="q">Q: Is any health data sent to OpenAI?</div>
-<div class="a">Yes, the values needed to write the answer or plan, such as a blood pressure reading. A real deployment would need consent, a data agreement and a review under Malaysian data protection law.</div>
+<div class="a">Yes, but only what the question or plan needs, such as a blood pressure reading. Questions about the user's own results, reminders and appointments are answered by the app without the AI. A real deployment would need consent, a data agreement and a review under Malaysian data protection law.</div>
 <div class="q">Q: Can it replace a doctor?</div>
 <div class="a">No. It is an educational prototype. It gives estimates and general guidance, and directs people to a doctor when readings are very high.</div>
 <h2>10. Complexity and process</h2>

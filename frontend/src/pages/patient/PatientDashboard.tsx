@@ -292,12 +292,14 @@ async function loadAssessmentHistory(userId: string): Promise<AssessmentHistoryI
   return data.items ?? [];
 }
 
+const DELETE_FAILED = "This check-in couldn't be deleted. Please try again in a few minutes.";
+
 async function deletePatientAssessment(assessmentId: string, userId: string): Promise<void> {
   const response = await sessionFetch(`${API_BASE_URL}/api/patient-assessments/${assessmentId}?user_id=${userId}`, {
     method: "DELETE",
   });
   if (!response.ok) {
-    throw new Error("Unable to delete assessment.");
+    throw new Error(DELETE_FAILED);
   }
 }
 
@@ -382,6 +384,8 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
   const [assessmentHistory, setAssessmentHistory] = useState<AssessmentHistoryItem[]>([]);
   const [reminders, setReminders] = useState<ReminderRecord[]>([]);
   const [assessmentError, setAssessmentError] = useState<string | null>(null);
+  /** Shown on the Risk Explorer, where check-ins are deleted. */
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [isAssessmentLoading, setIsAssessmentLoading] = useState(false);
   /** The saved results could not be loaded, which is not the same as having none. */
   const [historyFailed, setHistoryFailed] = useState(false);
@@ -582,6 +586,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
   };
 
   const changePage = (tab: PatientTab) => {
+    setDeleteError(null);
     if (tab !== "assessment") {
       setViewingAssessmentId(null);
       // Leaving an older check-in: the other pages (and the action plan) work from the newest one again.
@@ -607,10 +612,11 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
 
   const deleteAssessmentRecord = async (item: AssessmentHistoryItem) => {
     if (!userId) {
-      setAssessmentError("Sign in before deleting an assessment.");
+      setDeleteError("Sign in before deleting a check-in.");
       return;
     }
 
+    setDeleteError(null);
     try {
       await deletePatientAssessment(item.assessment_id, userId);
       const items = await loadAssessmentHistory(userId);
@@ -630,7 +636,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
       }
       setHasAssessment(true);
     } catch (error) {
-      setAssessmentError(error instanceof Error ? error.message : "Unable to delete assessment.");
+      setDeleteError(error instanceof Error ? error.message : DELETE_FAILED);
     }
   };
 
@@ -728,6 +734,11 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
                   Try again
                 </Button>
               </Card>
+            ) : null}
+            {activePage === "risk" && deleteError ? (
+              <div role="alert">
+                <Notice tone="danger">{deleteError}</Notice>
+              </div>
             ) : null}
             {activePage === "risk" && !historyFailed ? (
               <AssessmentHistoryPage

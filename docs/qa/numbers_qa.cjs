@@ -57,9 +57,21 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
     check("AI text that reverses the result is replaced", !/be careful/.test(text) && /percentage points lower/.test(text), text);
     await qa("chat/good"); text = await ask("What if I quit smoking?");
     check("a good explanation is shown under the app's numbers", /With these changes.*With|With these changes/s.test(text) && /blood vessels/.test(text) && /Now \(check-in \d+ \w+ \d{4}\)/i.test(text), text);
+
+    // one what-if after another: the AI hears about the new scenario only, or every change when they are combined
+    const heard = async () => (await (await qa("last-chat")).json()).input.slice(1).map((item) => item.content);
+    const tried = (content) => (/- Changes to advise on: [^\n]*/.exec(JSON.parse(content).what_if) || [""])[0];
+    await ask("What if I lose 12 kg?"); let input = await heard();
+    check("a new what-if is sent without the last one", input.length === 2 && /Body weight/.test(tried(input[0])) && !/Smoking/.test(tried(input[0])), input);
+    text = await ask("What if I also quit smoking?"); input = await heard();
+    check("the app says that both changes move the score", /What moves your score/.test(text) && /Quitting smoking and the change in weight each lower your estimate/.test(text), text);
+    check("a combined what-if is sent with both changes", input.length === 2 && /Body weight/.test(tried(input[0])) && /Smoking/.test(tried(input[0])), input);
+    await ask("What if I lose 1 kg?"); text = await ask("What if I also quit smoking?");
+    check("the app credits smoking, not the 1 kg", text.split("Quitting smoking lowers your estimate.").length === 2 && text.split("For weight, this score only changes").length === 2 && await drawer.locator("li").filter({ hasText: "Quitting smoking lowers your estimate." }).count() === 1, text);
+    await page.screenshot({ path: path.join(SHOTS, "numbers_combined.png") });
     await qa("chat/down");
     text = await ask("What if I lose 2 kg?");
-    check("no change is explained once", text.split("This score only changes when BMI goes below 25").length === 2 && /No change on this score/i.test(text), text);
+    check("no change is explained once", text.split("For weight, this score only changes when your BMI goes below 25").length === 2 && /No change on this score/i.test(text), text);
     await page.screenshot({ path: path.join(SHOTS, "numbers_no_change.png") });
 
     // fine-tune still works on the new card
@@ -74,10 +86,11 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
     await page.getByRole("button", { name: "Back to records" }).click();
     await page.waitForTimeout(500);
     text = await ask("What does my risk score mean?");
-    check("an old check-in is called past", sent.at(-1).assessment_status === "past" && Math.abs(sent.at(-1).risk_score - oldRisk * 100) < 0.1 && /past check-in/.test(text), [sent.at(-1), text]);
+    check("an old check-in is called past", sent.at(-1).assessment_status === "past" && new RegExp(`past check-in you have open, from [^,]+, gave ${Math.floor(oldRisk * 100 + 0.5)}%`).test(text) && text.includes(`${Math.floor(newRisk * 100 + 0.5)}%`), [sent.at(-1), text]);
+    const pastDate = sent.at(-1).assessment_date;
     await drawer.getByLabel("Close chatbot").click(); await nav(/^Action Plan/); await page.waitForTimeout(400);
     await ask("How do I create an action plan?");
-    check("other pages go back to the newest check-in", sent.at(-1).assessment_status === "current" && Math.abs(sent.at(-1).risk_score - newRisk * 100) < 0.1, [sent.at(-1), newRisk]);
+    check("other pages go back to the newest check-in", sent.at(-1).assessment_status === "current" && sent.at(-1).assessment_date > pastDate, [sent.at(-1), pastDate]);
 
     // database outage
     await qa("storage/down"); await reload();

@@ -67,6 +67,16 @@ def guided_questions_for_context(page_context: dict[str, Any]) -> list[str]:
     return questions[:5]
 
 
+def no_result_reply(status: str) -> str:
+    """A question about the patient's own result when there is none, or it can't be loaded."""
+    if status == "unavailable":
+        return "I can't load your saved results right now, so I can't talk about your score. Please try again in a few minutes."
+    return (
+        "You don't have a risk score yet. To get one, take the risk assessment: it asks about your age, blood pressure, "
+        "cholesterol, smoking and weight, and you can choose 'Not sure' for values you don't know."
+    )
+
+
 def generate_fallback_reply(
     message: str,
     page_context: dict[str, Any],
@@ -90,13 +100,8 @@ def generate_fallback_reply(
 
     if any(term in lowered for term in ["risk", "score", "category", "result"]):
         status = page_context.get("assessment_status")
-        if status == "none":
-            return (
-                "You don't have a risk score yet. To get one, take the risk assessment: it asks about your age, blood pressure, "
-                "cholesterol, smoking and weight, and you can choose 'Not sure' for values you don't know."
-            )
-        if status == "unavailable":
-            return "I can't load your saved results right now, so I can't talk about your score. Please try again in a few minutes."
+        if status in {"none", "unavailable"}:
+            return no_result_reply(status)
         if status == "past" and risk_score is not None and risk_category:
             date = page_context.get("assessment_date")
             return (
@@ -141,9 +146,9 @@ def generate_fallback_reply(
             "or reviewing your action plan. You can create, complete, or delete reminders from the Reminders page."
         )
 
-    knowledge_reply = _knowledge_fallback_reply(retrieved_knowledge or [])
-    if knowledge_reply:
-        return knowledge_reply
+    known = knowledge_reply(retrieved_knowledge or [])
+    if known:
+        return known
 
     return (
         "I can help explain your risk result, assessment inputs, action plan, or how to use this page. "
@@ -154,6 +159,7 @@ def generate_fallback_reply(
 def what_if_reply(turn: dict[str, Any], card: dict[str, Any] | None) -> str:
     """The app's own part of every what-if reply: all the numbers (only from the card), the reasons and the cautions."""
     parts: list[str] = []
+    opening = ""
     status = turn.get("status")
     if card is not None:
         date = check_in_date(card.get("assessed_at"))
@@ -168,7 +174,12 @@ def what_if_reply(turn: dict[str, Any], card: dict[str, Any] | None) -> str:
                 f"With these changes, your estimated 10-year chance of a heart attack or stroke would be about "
                 f"{card['scenario_label']}, compared with {now} ({card['change_text'].lower()})."
             )
-        parts += card.get("unchanged") or []
+        effects = [*(card.get("moved") or []), *(card.get("unchanged") or [])]
+        if card.get("moved"):
+            listed = "\n".join(f"- {line}" for line in effects)
+            opening = f"{parts.pop()}\n\n**What moves your score**\n{listed}\n\n"
+        else:
+            parts += effects
         doctor = card.get("with_your_doctor") or []
         notes = card.get("notes") or []
         if card.get("best_achievable_only") and doctor:
@@ -204,7 +215,7 @@ def what_if_reply(turn: dict[str, Any], card: dict[str, Any] | None) -> str:
     parts += turn.get("explanations") or []
     if turn.get("salt_substitute"):
         parts.append("Salt substitutes are not recommended here; cutting down on salt and salty sauces is the safer way to lower blood pressure.")
-    return " ".join(parts) or "I can help you try changes to your risk factors. Pick one of the suggestions below."
+    return opening + " ".join(parts) or "I can help you try changes to your risk factors. Pick one of the suggestions below."
 
 
 NEXT_STEPS = {
@@ -216,12 +227,30 @@ NEXT_STEPS = {
 }
 
 
+GREETING_REPLY = (
+    "Hello! I can explain your risk result, try changes such as quitting smoking, and help with your action plan, reminders and "
+    "heart-healthy habits. What would you like to know?"
+)
+THANKS_REPLY = "You're welcome. Ask me any time about your result, your plan or your heart health."
+UNCLEAR_REPLY = "I'm not sure what you'd like more about. Could you ask it as a full question, or pick one of the suggestions below?"
+WHICH_SCENARIO_REPLY = "I no longer have that scenario. Please ask the what-if again, for example \"What if I quit smoking?\", and I can go through it with you."
+OTHER_QUESTION_LEFT = "I haven't answered your other question here. Please ask it on its own."
+OTHER_QUESTION_OUT_OF_SCOPE = "I can't help with the other part of your message, because it isn't about your heart health or this app."
+
+
+def next_steps(levers: list[str]) -> str:
+    """One prepared step per change, for "how do I get there?" when the AI is unavailable."""
+    steps = [NEXT_STEPS[lever] for lever in levers if lever in NEXT_STEPS]
+    return "\n".join(f"- {step}" for step in steps) if len(steps) > 1 else "".join(steps)
+
+
 def what_if_next_step(card: dict[str, Any]) -> str:
     """Shown under the numbers when the AI's explanation is missing or was refused. Nothing for an unsafe scenario."""
     if any(warning.get("severity") == "danger" for warning in card.get("warnings") or []):
         return ""
     changes = card.get("changes") or []
-    return NEXT_STEPS.get(changes[0]["lever"], "") if changes else "Pick one change to start with; small steps you can keep up work best."
+    first = next((change for change in changes if not change.get("worse")), changes[0] if changes else None)
+    return NEXT_STEPS.get(first["lever"], "") if first else "Pick one change to start with; small steps you can keep up work best."
 
 
 def out_of_scope_reply() -> str:
@@ -231,7 +260,7 @@ def out_of_scope_reply() -> str:
     )
 
 
-def _knowledge_fallback_reply(retrieved_knowledge: list[dict[str, Any]]) -> str | None:
+def knowledge_reply(retrieved_knowledge: list[dict[str, Any]]) -> str | None:
     # Guideline excerpts are clinician-facing text; only curated, patient-ready snippets are echoed verbatim.
     curated = [item for item in retrieved_knowledge if item.get("kind") != "guideline"]
     if not curated:

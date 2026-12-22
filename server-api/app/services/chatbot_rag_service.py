@@ -88,9 +88,11 @@ def retrieve_knowledge(
     page_context: dict[str, Any],
     limit: int = 3,
     previous_user_message: str | None = None,
+    guidelines: bool = True,
 ) -> list[dict[str, Any]]:
-    """Guideline excerpts (hybrid search) first, then app-help/curated snippets (keyword match). Never raises."""
-    guideline_hits = retrieve_guidelines(message, previous_user_message, page_context=page_context)
+    """Guideline excerpts (hybrid search) first, then app-help/curated snippets (keyword match). Never raises.
+    `guidelines=False`: app help only, with no embedding call."""
+    guideline_hits = retrieve_guidelines(message, previous_user_message, page_context=page_context) if guidelines else []
     return guideline_hits + _retrieve_curated(message, page_context, limit)
 
 
