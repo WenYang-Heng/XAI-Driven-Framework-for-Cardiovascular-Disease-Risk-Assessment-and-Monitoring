@@ -34,7 +34,7 @@ function questionsFor(context: ChatbotPageContext, noResult: boolean): string[] 
     case "action_plan":
       return noResult
         ? ["How do action plans work?", "How do I take the risk assessment?"]
-        : ["Which action should I start with?", "How can I make this easier?", "Can you explain this action plan?", "Give me examples for this action"];
+        : ["Which action should I start with?", "What should I do today?", "Why does my plan have these actions?"];
     case "reminders":
       return [
         ...(Array.isArray(context.reminders) && context.reminders.length ? ["What reminders are due soon?"] : []),
