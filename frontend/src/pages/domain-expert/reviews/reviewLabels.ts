@@ -1,4 +1,5 @@
 import type { ExerciseClearance, Pillar, QueuePriority, QueueStatus, ReasonCode, ReviewItem, Weekday } from "../reviewsApi";
+import { formatFeatureValue } from "../utils";
 
 /**
  * Labels for the plan review screens. Keys mirror server-api config/action_plan_rules.yaml (`clinical_diet_tags`,
@@ -123,7 +124,7 @@ export const INPUT_LABELS: { key: string; label: string; format?: (value: unknow
   { key: "systolic_bp", label: "Systolic BP", format: (value) => `${value} mmHg` },
   { key: "diastolic_bp", label: "Diastolic BP", format: (value) => `${value} mmHg` },
   { key: "bp_category", label: "BP (category)" },
-  { key: "total_cholesterol", label: "Total cholesterol", format: (value) => `${value} mg/dL` },
+  { key: "total_cholesterol", label: "Total cholesterol", format: (value) => formatFeatureValue("tot_chol", Number(value)) },
   { key: "cholesterol_category", label: "Cholesterol (category)" },
   { key: "glucose_category", label: "Blood sugar" },
   { key: "diabetes_history", label: "Diabetes" },

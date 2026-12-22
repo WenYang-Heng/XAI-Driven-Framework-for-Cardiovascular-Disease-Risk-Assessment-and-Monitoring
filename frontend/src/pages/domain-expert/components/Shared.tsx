@@ -2,7 +2,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { AlertCircle, AlertTriangle, ClipboardList, Loader2 } from 'lucide-react';
 import type { AssessmentDetail, ClinicalSafety, DataSource, ModelPerformance, RiskLevel } from '../types';
 import { riskBands, sourceLabels } from '../constants';
-import { ageLabel, percent, riskLabel, riskTone } from '../utils';
+import { ageLabel, percent, riskLabel, riskPercent, riskTone } from '../utils';
 import { riskDisplay } from '../safety';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
@@ -161,7 +161,7 @@ export function RiskGauge({ riskScore, riskLevel }: { riskScore: number; riskLev
         style={{ background: `conic-gradient(${toneColor} 0deg ${degrees}deg, #e2e8f0 ${degrees}deg 360deg)` }}
       />
       <div className="relative flex h-40 w-40 flex-col items-center justify-center rounded-full bg-white shadow-inner">
-        <span className="text-3xl font-bold text-slate-950">{percent(riskScore, 2)}</span>
+        <span className="text-3xl font-bold text-slate-950">{riskPercent(riskScore)}</span>
         <span className="mt-1 text-sm font-semibold text-slate-600">{riskLabel(riskLevel)} risk</span>
         <span className="text-xs text-slate-400">10-year CVD</span>
       </div>

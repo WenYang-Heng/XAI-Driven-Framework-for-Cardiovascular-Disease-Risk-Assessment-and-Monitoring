@@ -1,5 +1,5 @@
 import type { ClinicalSafety, RiskLevel } from './types';
-import { percent, riskLabel } from './utils';
+import { riskLabel, riskPercent } from './utils';
 
 /**
  * How to show a result once the guideline rules from server-api are applied. A rule wins over a lower model band,
@@ -17,6 +17,6 @@ export function riskDisplay(modelLevel: RiskLevel, score?: number | null, safety
   if (level !== modelLevel) {
     return { level, text: `${riskLabel(level)} · by guideline`, source: "guideline" };
   }
-  const detail = score !== null && score !== undefined ? ` · ${percent(score, 2)}` : "";
+  const detail = score !== null && score !== undefined ? ` · ${riskPercent(score)}` : "";
   return { level, text: `${riskLabel(level)}${detail}`, source: "model" };
 }
