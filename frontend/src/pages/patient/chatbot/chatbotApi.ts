@@ -15,6 +15,8 @@ export type ChatbotSource = {
   name: string;
   section: string;
   region: string;
+  /** Only for pages written for the public: the chip opens it. */
+  url?: string;
 };
 
 /** A tappable suggestion; `from_chip` chips are what-ifs sent with from_chip=true (they build on the last card). */

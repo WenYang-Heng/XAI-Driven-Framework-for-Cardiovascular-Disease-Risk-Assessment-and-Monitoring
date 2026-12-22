@@ -1,0 +1,162 @@
+{
+  "description": "Short excerpts from US government health pages for the public, word for word. They explain how things harm the heart and arteries, which the clinical guidelines take for granted. Used by the chat only, never by action plans. No numbers, targets or medicines: those come from the guidelines. NIDDK states that its site is copyright free; NHLBI pages are works of the US government.",
+  "checked_on": "2026-12-23",
+  "clinician_review": "not reviewed",
+  "sources": [
+    {
+      "id": "nhlbi_atherosclerosis",
+      "name": "US NHLBI Atherosclerosis",
+      "region": "United States (NHLBI)",
+      "url": "https://www.nhlbi.nih.gov/health/atherosclerosis",
+      "updated": "2024-10-28"
+    },
+    {
+      "id": "nhlbi_atherosclerosis_causes",
+      "name": "US NHLBI Atherosclerosis Causes",
+      "region": "United States (NHLBI)",
+      "url": "https://www.nhlbi.nih.gov/health/atherosclerosis/causes",
+      "updated": "2024-10-28"
+    },
+    {
+      "id": "nhlbi_heart_attack",
+      "name": "US NHLBI Heart Attack Causes",
+      "region": "United States (NHLBI)",
+      "url": "https://www.nhlbi.nih.gov/health/heart-attack/causes",
+      "updated": "2022-03-24"
+    },
+    {
+      "id": "nhlbi_smoking",
+      "name": "US NHLBI Smoking and Your Heart",
+      "region": "United States (NHLBI)",
+      "url": "https://www.nhlbi.nih.gov/health/heart/smoking",
+      "updated": "2022-03-24"
+    },
+    {
+      "id": "nhlbi_cholesterol",
+      "name": "US NHLBI Blood Cholesterol Causes",
+      "region": "United States (NHLBI)",
+      "url": "https://www.nhlbi.nih.gov/health/blood-cholesterol/causes",
+      "updated": "2024-04-19"
+    },
+    {
+      "id": "niddk_diabetes_heart",
+      "name": "US NIDDK Diabetes and Heart Disease",
+      "region": "United States (NIDDK)",
+      "url": "https://www.niddk.nih.gov/health-information/diabetes/overview/preventing-problems/heart-disease-stroke",
+      "updated": "2021-04"
+    }
+  ],
+  "passages": [
+    {
+      "id": "ath_narrowing",
+      "source_id": "nhlbi_atherosclerosis",
+      "section": "What is atherosclerosis?",
+      "subjects": [
+        "arteries",
+        "cholesterol"
+      ],
+      "text": "Atherosclerosis develops slowly as cholesterol, fat, blood cells, and other substances in your blood form plaque in the walls of arteries. As plaque builds up, your arteries narrow. This reduces the supply of oxygen-rich blood to tissues and organs in the body. If a plaque bursts, blood clots may form and block the artery or travel to other parts of the body."
+    },
+    {
+      "id": "ath_damage",
+      "source_id": "nhlbi_atherosclerosis_causes",
+      "section": "How plaque forms",
+      "subjects": [
+        "arteries",
+        "cholesterol"
+      ],
+      "text": "Plaque buildup in the arteries starts with damage to the arteries. Inflammatory cells travel to the damaged areas of the artery and release chemical signals. These signals cause cholesterol and cell waste to collect at the damaged spots. This buildup attracts white blood cells that eat the cholesterol and clump together, forming plaque. As the plaque grows, the artery narrows, reducing the flow of oxygen-rich blood to the limbs and organs."
+    },
+    {
+      "id": "ath_pressure",
+      "source_id": "nhlbi_atherosclerosis_causes",
+      "section": "High blood pressure",
+      "subjects": [
+        "blood pressure"
+      ],
+      "text": "Over time, high blood pressure can damage artery walls, allowing plaque to build up."
+    },
+    {
+      "id": "ath_sugar",
+      "source_id": "nhlbi_atherosclerosis_causes",
+      "section": "Diabetes",
+      "subjects": [
+        "blood sugar"
+      ],
+      "text": "High blood sugar can damage the inner layers of the arteries, causing plaque buildup."
+    },
+    {
+      "id": "heart_attack",
+      "source_id": "nhlbi_heart_attack",
+      "section": "What causes a heart attack?",
+      "subjects": [
+        "heart attack"
+      ],
+      "text": "The most common cause of a heart attack is coronary artery disease, which is the most common type of heart disease. Most of the time, coronary artery disease happens when a waxy substance called plaque builds up inside your arteries, causing the arteries to narrow. The buildup of this plaque is called atherosclerosis. This can happen over many years, and it can block blood flow to parts of your heart muscle. Eventually, an area of plaque can break open inside your artery. This causes a blood clot to form on the plaque’s surface."
+    },
+    {
+      "id": "smoking_harm",
+      "source_id": "nhlbi_smoking",
+      "section": "How smoking affects the heart",
+      "subjects": [
+        "smoking"
+      ],
+      "text": "The chemicals you inhale when you smoke cause damage to your heart and blood vessels that makes you more likely to develop atherosclerosis, or plaque buildup in the arteries. Any amount of smoking, even occasional smoking, can cause this damage to the heart and blood vessels. Secondhand smoke is the smoke breathed out when someone smokes or the smoke that comes from the burning end of a cigarette, cigar, pipe, or other tobacco product. It can damage the heart and blood vessels of people who don’t smoke in the same ways that smoking causes damage to people who do."
+    },
+    {
+      "id": "smoking_quit",
+      "source_id": "nhlbi_smoking",
+      "section": "Quitting smoking",
+      "subjects": [
+        "smoking"
+      ],
+      "text": "No matter how much or how long you've smoked, quitting will benefit you. Quitting smoking lowers your risk of getting, and dying from, heart disease. Over time, quitting lowers your risk for atherosclerosis and blood clots too."
+    },
+    {
+      "id": "chol_types",
+      "source_id": "niddk_diabetes_heart",
+      "section": "LDL and HDL",
+      "subjects": [
+        "cholesterol"
+      ],
+      "text": "Cholesterol is a type of fat, produced by your liver and found in your blood. You have two kinds of cholesterol in your blood: LDL and HDL. LDL, often called “bad” cholesterol, can build up and clog your blood vessels. High levels of LDL cholesterol raise your risk of developing heart disease. HDL is sometimes called “good cholesterol.” Higher levels of HDL is linked to lower risk for heart disease and stroke."
+    },
+    {
+      "id": "chol_raises",
+      "source_id": "nhlbi_cholesterol",
+      "section": "What raises cholesterol",
+      "subjects": [
+        "cholesterol",
+        "food"
+      ],
+      "text": "An unhealthy lifestyle is the most common cause of high “bad” LDL cholesterol or low “good” HDL cholesterol. Eating a lot of foods high in saturated fats raises “bad” LDL cholesterol levels. Saturated fats are found in fatty cuts of red meat and dairy products. Smoking lowers HDL cholesterol, particularly in women, and raises LDL cholesterol."
+    },
+    {
+      "id": "sugar_harm",
+      "source_id": "niddk_diabetes_heart",
+      "section": "Diabetes, heart disease and stroke",
+      "subjects": [
+        "blood sugar"
+      ],
+      "text": "High blood glucose from diabetes can damage your blood vessels and the nerves that control your heart and blood vessels. Over time, this damage can lead to heart disease. Quitting smoking is especially important for people with diabetes because both smoking and diabetes narrow blood vessels, so your heart has to work harder."
+    },
+    {
+      "id": "pressure_strain",
+      "source_id": "niddk_diabetes_heart",
+      "section": "High blood pressure",
+      "subjects": [
+        "blood pressure"
+      ],
+      "text": "If you have high blood pressure, your heart works harder to pump blood. High blood pressure can strain your heart, damage blood vessels, and increase your risk of heart attack, stroke, and eye or kidney problems."
+    },
+    {
+      "id": "weight",
+      "source_id": "niddk_diabetes_heart",
+      "section": "Body weight",
+      "subjects": [
+        "weight"
+      ],
+      "text": "Being overweight or having obesity can make it harder to manage your diabetes and raise your risk for many health problems, including heart disease and high blood pressure. Excess belly fat around your waist, even if you are not overweight, can raise your chances of developing heart disease."
+    }
+  ]
+}

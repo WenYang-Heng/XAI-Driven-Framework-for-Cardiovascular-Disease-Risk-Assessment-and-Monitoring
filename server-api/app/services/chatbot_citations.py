@@ -6,24 +6,38 @@ the answer was not grounded in. The guidelines that remain cited become the repl
 """
 
 import re
+from collections import Counter
 from typing import Any
 
+from app.services import chatbot_claims, chatbot_education
 from app.services.guideline_sources import ALL_GUIDELINE_SOURCES, GuidelineSource
 
 UNGROUNDED_REPLACEMENT = "clinical guidelines"
+EVIDENCE = {"guideline", chatbot_education.KIND}
+CITABLE: tuple[GuidelineSource, ...] = (*ALL_GUIDELINE_SOURCES, *chatbot_education.sources())
+
+
+def support_citations(reply: str, retrieved_knowledge: list[dict[str, Any]]) -> tuple[str, Counter]:
+    """Keep a citation only where the excerpts of its source say what the sentence says (chatbot_claims)."""
+    known = {source.id: source for source in CITABLE}
+    hits = [item for item in retrieved_knowledge if item.get("kind") in EVIDENCE and str(item.get("source_id")) in known]
+    return chatbot_claims.support_citations(reply, hits, {str(hit["source_id"]): _aliases(known[str(hit["source_id"])]) for hit in hits}, known)
 
 
 def check_citations(reply: str, retrieved_knowledge: list[dict[str, Any]]) -> tuple[str, list[dict[str, str]]]:
     """Return (reply without ungrounded guideline names, sources the reply cites in retrieval order)."""
-    guideline_hits = [item for item in retrieved_knowledge if item.get("kind") == "guideline"]
+    guideline_hits = [item for item in retrieved_knowledge if item.get("kind") in EVIDENCE]
     retrieved_ids = {str(item.get("source_id")) for item in guideline_hits}
 
-    ungrounded = [alias for source in ALL_GUIDELINE_SOURCES if source.id not in retrieved_ids for alias in _aliases(source)]
+    ungrounded = [alias for source in CITABLE if source.id not in retrieved_ids for alias in _aliases(source)]
     ungrounded.sort(key=len, reverse=True)
     cleaned = _clean_parentheticals(reply, ungrounded)
     for alias in ungrounded:
         cleaned = re.sub(_bounded(alias), UNGROUNDED_REPLACEMENT, cleaned, flags=re.IGNORECASE)
     cleaned = _tidy(cleaned)
+    # Of several excerpts from one source, the one closest to the reply gives the section.
+    said = chatbot_claims.stated(cleaned)
+    guideline_hits.sort(key=lambda item: -len(said & chatbot_claims.stated(str(item.get("content") or ""))))
 
     sources: list[dict[str, str]] = []
     seen: set[str] = set()
@@ -31,7 +45,7 @@ def check_citations(reply: str, retrieved_knowledge: list[dict[str, Any]]) -> tu
         source_id = str(item.get("source_id"))
         if source_id in seen:
             continue
-        source = next((s for s in ALL_GUIDELINE_SOURCES if s.id == source_id), None)
+        source = next((s for s in CITABLE if s.id == source_id), None)
         if source is None or not _mentions(cleaned, source):
             continue
         seen.add(source_id)
@@ -40,6 +54,8 @@ def check_citations(reply: str, retrieved_knowledge: list[dict[str, Any]]) -> tu
                 "name": source.short_name,
                 "section": str(item.get("section") or ""),
                 "region": source.region,
+                # A page for the public opens from the chip; the guidelines are PDFs for clinicians.
+                **({"url": str(item["url"])} if item.get("url") else {}),
             }
         )
     return cleaned, sources

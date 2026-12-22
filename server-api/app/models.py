@@ -706,6 +706,7 @@ class ChatbotSource(BaseModel):
     name: str
     section: str = ""
     region: str = ""
+    url: str = ""  # only for pages written for the public
 
 
 class ChatbotChip(BaseModel):

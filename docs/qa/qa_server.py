@@ -51,6 +51,7 @@ def slot_text(slot: dict, rewrite: bool) -> dict:
 
 CHAT = {  # what the fake chat model answers (GET /qa/chat/<name>); "down" raises, so the prepared text is used
     "good": "Stopping smoking helps your heart and blood vessels. A good first step is to set a quit date.",
+    "cites": "Chemicals in smoke damage the blood vessels, so plaque builds up (Malaysian Hypertension CPG 2018).",  # a source that does not say so
     "numbers": "Your risk would fall to 3%, which is 60% lower risk.",
     "suggests": "The walk is short on purpose, so it fits after a meal.\n[[What's an easier version? | Should I stop my tablets? | Can I swap it for something else?]]",
     "reversed": "These changes would raise your estimate, so be careful.",
