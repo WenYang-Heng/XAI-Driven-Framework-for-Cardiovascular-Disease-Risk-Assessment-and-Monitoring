@@ -346,6 +346,8 @@ The card is the whole model, so the explanation is exact. Test AUC 0.735 (logist
 | `scripts/train_framingham_score.py` | Retrains the card (`--sweep` compares 3-10 lines, `--k N` picks a size) |
 | `app/routers/framingham.py` | API endpoints |
 
+- `GET /monitoring/fairness/{model_name}`: results by sex and age group for the admin page, from 5-fold predictions on the training study
+- `POST /monitoring/drift`: compares recent clinician inputs with the training patients (PSI, values outside the training range)
 - `GET /framingham/score-card`: lines and points, a total-points-to-risk table, metrics
 - `POST /framingham/predict`: total points, risk, risk level (low < 10%, moderate 10-20%, high >= 20%) and a line-by-line breakdown. Each line that applies also has `risk_if_not_applied`, the exact estimate without that line (used for "what if" messages).
 - `POST /framingham/simulate`: scores up to 20 named input sets in one call (baseline, scenario, best achievable, single changes, pathway steps), each with the same fields as `/predict`. Used by the server-api Lifestyle Simulator.

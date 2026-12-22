@@ -88,6 +88,7 @@ async def confirm_batch_upload(upload_id: str, request: BatchConfirmRequest, act
         )
     except Exception as error:
         await storage.update_upload(upload_id, len(rows), 0, len(rows), "failed")
+        await storage.log_failed_prediction(user_id, error)
         raise HTTPException(status_code=502, detail=f"server-ml batch request failed: {error}") from error
 
     results = []
