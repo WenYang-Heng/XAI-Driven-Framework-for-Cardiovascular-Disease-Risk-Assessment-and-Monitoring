@@ -11,8 +11,8 @@ from app.services.chatbot_what_if import InvalidLevers
 
 router = APIRouter(prefix="/api/chatbot", tags=["chatbot"])
 
-# Only read here. The session is checked in the handlers, after the safety check (emergency symptoms, a very high
-# blood pressure): an expired session or a slow sign-in service must never hold back "call 999".
+# Only read here. The session is checked in the handlers, after the safety check (emergency symptoms, self-harm, a very
+# high blood pressure): an expired session or a slow sign-in service must never hold back "call 999".
 Credentials = Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))]
 
 INVALID_LEVERS = {"code": "INVALID_WHAT_IF", "message": "That what-if can't be tried. Please ask again."}

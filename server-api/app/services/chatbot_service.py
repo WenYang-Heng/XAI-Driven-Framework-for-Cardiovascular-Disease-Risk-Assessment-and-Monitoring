@@ -24,6 +24,7 @@ from app.services import (
     chatbot_lookups,
     chatbot_rag_service,
     chatbot_readings,
+    chatbot_self_harm,
     chatbot_what_if,
     chatbot_what_if_meaning,
     chatbot_what_if_view,
@@ -130,11 +131,18 @@ class Baseline:
 
 def safety_payload(message: str) -> dict[str, Any] | None:
     """The whole reply when safety comes before anything else in the message, the same for both endpoints, or None. In order:
-    possible emergency symptoms, then a very high blood pressure reported now. Needs no sign-in, record or AI."""
+    possible emergency symptoms, suicide or self-harm, then a very high blood pressure reported now. Needs no sign-in, record or AI."""
+    self_harm = chatbot_self_harm.found(message)
     if chatbot_emergency.assess(message) == "emergency":
         _log("emergency_escalated")
-        return _fixed_payload(chatbot_emergency.reply(message), urgent=True)
-    if reading := chatbot_readings.reply(message):
+        text = chatbot_emergency.reply(message)
+        return _fixed_payload(f"{text}\n\n{chatbot_self_harm.support_note(message)}" if self_harm else text, urgent=True)
+    reading = chatbot_readings.reply(message)
+    if self_harm:
+        _log("support_escalated")
+        text = chatbot_self_harm.reply(message)
+        return _fixed_payload(f"{text}\n\n{reading[0]}" if reading else text, urgent=True)
+    if reading:
         text, urgent = reading
         _log(f"high_reading urgent={int(urgent)}")
         if chatbot_emergency.assess(message) == "past":
@@ -395,8 +403,8 @@ async def _prepare_question(turn: PreparedTurn, recent: list[ChatbotHistoryMessa
     if chatbot_what_if_meaning.changes_medicine(normalise(question)):
         turn.prepared = chatbot_what_if_meaning.CHANGES_MEDICINE_TEXT
         return
-    if subject is not None and subject.kind == "high_reading" and (found.refers_back or _YES.search(normalise(question))):
-        turn.prepared = chatbot_readings.reply(subject.message)[0]  # "why?", "what now?": the same advice still comes first
+    if subject is not None and subject.kind == "safety" and (found.refers_back or _YES.search(normalise(question))):
+        turn.prepared = safety_payload(subject.message)["reply"]  # "why?", "what now?": the same advice still comes first
         return
     if actor is not None and subject is not None and subject.kind == "unanswered" and _YES.search(normalise(question)):
         stated = chatbot_what_if.stated_change(subject.message)
@@ -590,7 +598,7 @@ class Subject:
     """The earlier question a follow-up is about."""
 
     kind: str  # question | lookup (answered from the patient's records) | scenario (a what-if with a card) | unanswered (without one)
-    # | high_reading (a very high blood pressure the patient reported)
+    # | safety (answered by `safety_payload`: self-harm, or a very high blood pressure)
     index: int
     message: str
 
@@ -606,8 +614,8 @@ def _find_subject(recent: list[ChatbotHistoryMessage], actor: Actor | None) -> S
             return Subject("scenario", index, item.content)
         if reply is None or not reply.content or reply.content == OUT_OF_SCOPE_RESPONSE:
             return None
-        if chatbot_readings.current_high_reading(item.content):
-            return Subject("high_reading", index, item.content)
+        if chatbot_self_harm.found(item.content) or chatbot_readings.current_high_reading(item.content):
+            return Subject("safety", index, item.content)
         parsed = (chatbot_what_if.parse(item.content) or chatbot_what_if.stated_change(item.content)) if actor else None
         if parsed is not None and not (parsed.unscored and not parsed.levers and not parsed.clarify):
             return Subject("unanswered", index, item.content)

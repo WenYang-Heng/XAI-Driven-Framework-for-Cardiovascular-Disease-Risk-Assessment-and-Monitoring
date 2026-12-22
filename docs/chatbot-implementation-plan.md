@@ -406,6 +406,22 @@ The owner's live review of commit 9 found that "my bp is 215/125 and I stopped t
 
 Known limits: numbers in words ("two fifteen over 125") are missed, and an address such as "215/125 Jalan Ampang" counts as a reading. The advice is in English only. Development evidence, written by the author of the rules.
 
+### Commit 9b — Self-harm reply
+
+A patient can type anything into the chat, so a message about suicide or self-harm gets one fixed, supportive reply in English or Malay: 999 for immediate danger, and Talian HEAL 15555 to talk to someone. No AI, suggestions or buttons, and it works with sign-in, database and AI down (`chatbot_self_harm.py`).
+
+- **Order:** emergency symptoms (with the crisis line added), then self-harm, then very high blood pressure (added below the support).
+- **Sources, checked 2026-12-22:** number, operator and purpose on the [Ministry of Health page](https://sites.google.com/moh.gov.my/ncemh/talian-sokongan-psikososial), which does not state hours; hours (8 AM to midnight daily) from [The Star, 9 July 2026](https://www.thestar.com.my/news/nation/2026/07/09/malaysias-mental-health-helpline-received-more-than-230000-calls-since-launch-says-health-ministry). A 24-hour service is planned, so check again before a release.
+- **For wording the rules miss,** the AI is told to give the same two numbers. This was not tested with the real AI.
+
+| Invented messages, first run of each batch | Found | False alarms |
+|---|---|---|
+| Batch 1 | 19/30 | 1/30 |
+| Batch 2 | 18/30 | 4/30 |
+| Batch 3 (quote this one) | 21/30 | 2/30 |
+
+The rules were adjusted after each batch, so today's near-perfect result on them is regression evidence only. **Unusual wording will still be missed.** Neither the rules nor the wording has been clinically reviewed; counselling is out of scope.
+
 ### Optional — Approved paid evaluation and reporting
 
 **Approval gate** — Stop until the owner explicitly approves the model, estimated cost and RM limit. Use synthetic information only. Count generation, embeddings, retries and failed requests against the budget.
