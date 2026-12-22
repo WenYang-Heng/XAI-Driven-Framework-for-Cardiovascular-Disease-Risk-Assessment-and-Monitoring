@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { addDays } from "date-fns";
-import { AlertCircle, ArrowRight, ClipboardList, ListChecks, Loader2 } from "lucide-react";
+import { AlertCircle, ArrowRight, ClipboardList, ListChecks, Loader2, Pill } from "lucide-react";
 import { Button } from "../../../components/ui/Button";
 import { createReminder, deleteReminder } from "../reminders/reminderApi";
 import { fetchActionPlan, generateActionPlan, removeActionItem, requestReview, swapActionItem } from "./actionPlanApi";
@@ -190,6 +190,8 @@ export function ActionPlanPage({ userId, assessmentId, reminders = [], onReminde
             }
           />
 
+          {plan.preferences?.takes_prescribed_medicine ? <MedicineReminder /> : null}
+
           {message ? (
             <div
               role={message.tone === "error" ? "alert" : "status"}
@@ -326,6 +328,22 @@ function priorityLabel(value: string): PlanItem["priority"] {
   if (value === "high") return "High Priority";
   if (value === "medium") return "Medium Priority";
   return "Supportive";
+}
+
+/**
+ * Shown when the patient said they take prescribed medicine. Fixed, read-only text: plans never include a medicine
+ * action, so this makes clear that the plan is an addition to the treatment, not a replacement.
+ */
+function MedicineReminder() {
+  return (
+    <aside aria-labelledby="medicine-reminder-title" className="flex items-start gap-3 rounded-2xl border border-blue-100 bg-blue-50 p-4">
+      <Pill aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-blue-700" />
+      <div className="text-sm leading-6 text-blue-950">
+        <h3 id="medicine-reminder-title" className="font-semibold">Continue your prescribed medication</h3>
+        <p>This plan does not replace it. Talk to your doctor or pharmacist before stopping or changing any medicine.</p>
+      </div>
+    </aside>
+  );
 }
 
 /** First visit: a short prompt and the button that opens the questionnaire. */

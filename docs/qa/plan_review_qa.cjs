@@ -43,7 +43,7 @@ async function openPlan(page) {
   await page.locator("#action-plan-title, #empty-plan-title").first().waitFor();
 }
 // Answers the questionnaire and returns the generate response ({status, plan}).
-async function create(page, { ready = "Somewhat ready", diet = "No preference", yes = null } = {}) {
+async function create(page, { ready = "Somewhat ready", diet = "No preference", yes = null, medicine = false } = {}) {
   await page.waitForTimeout(600);  // the empty state shows for a moment before the saved plan loads
   await page.getByRole("button", { name: "Create plan" }).or(page.getByRole("button", { name: "New plan" })).first().click();
   const dialog = page.getByRole("dialog");
@@ -55,7 +55,7 @@ async function create(page, { ready = "Somewhat ready", diet = "No preference", 
   await pick(diet); await next();
   const groups = dialog.getByRole("radiogroup"); const count = await groups.count();
   for (let i = 0; i < count; i += 1) {
-    const answer = groups.nth(i).getByRole("radio", { name: i === yes ? "Yes" : "No" });
+    const answer = groups.nth(i).getByRole("radio", { name: i === yes || (medicine && i === count - 1) ? "Yes" : "No" });  // medicine is the last question
     if ((await answer.getAttribute("aria-checked")) !== "true") await answer.click();  // tapping a chosen medicine answer clears it
   }
   await next();
@@ -87,6 +87,9 @@ const cards = (page) => page.locator("article");
   await openPlan(p);
   check("the plan survives a reload", await p.getByText(one.plan.items[0].title).first().waitFor().then(() => true, () => false));
 
+  const reminder = p.getByRole("heading", { name: "Continue your prescribed medication" });
+  check("no medicine reminder when the patient answered No", (await reminder.count()) === 0);
+
   // ---- New plan, same answers
   await ai("up"); const two = await create(p); const calls = (await ai("calls")).calls;
   check("same answers: goals identical, new ids, only first steps vary", goals(two.plan) === goals(one.plan) && two.plan.action_plan_id !== one.plan.action_plan_id
@@ -98,6 +101,12 @@ const cards = (page) => page.locator("article");
   check("changed answers: planned again within the start-small limits", three.plan.generation_metadata.reuse.reason === "inputs_changed" && three.plan.items.length <= 3
     && three.plan.items.every((i) => i.goal.sessions_per_week <= 3), three.plan.generation_metadata.reuse);
   check("changed answers: no meat in a vegetarian plan", !/\b(chicken|ayam|fish|ikan|beef)\b/i.test(text(three.plan)), text(three.plan));
+
+  const taking = await create(p, { medicine: true });
+  check("medicine reminder shown for Yes, and no action mentions medicine", (await reminder.count()) === 1 && !/\b(medicine|medication|tablet|pill)s?\b/i.test(text(taking.plan)), text(taking.plan));
+  await p.waitForTimeout(600); await p.screenshot({ path: path.join(SHOTS, "plan-medicine.png") });
+  await openPlan(p);
+  check("medicine reminder is still there after a reload", await reminder.waitFor().then(() => true, () => false));
 
   // ---- swap and remove
   const back = await create(p);
