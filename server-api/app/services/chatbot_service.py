@@ -20,6 +20,7 @@ from app.services import (
     chatbot_ai_service,
     chatbot_emergency,
     chatbot_fallback_service,
+    chatbot_lookups,
     chatbot_rag_service,
     chatbot_what_if,
     chatbot_what_if_meaning,
@@ -32,7 +33,8 @@ from app.services import (
 from app.services.auth import Actor
 from app.services.chatbot_citations import check_citations
 from app.services.chatbot_numbers import check_in_date, explanation_problem, first_unsupported_figure, may_be_a_figure, mentions_the_score
-from app.services.chatbot_router import WHICH_FIRST, WHY, Route, is_bare_follow_up, is_small_talk, normalise, route, split_questions
+from app.services.chatbot_router import WHICH_FIRST, WHY, Route, is_bare_follow_up, is_small_talk, normalise, route, split_parts, split_questions
+from app.services.chatbot_records import Limits, Records, Unavailable, factors_of, is_current_score, moment_of
 from app.services.chatbot_what_if import ParsedWhatIf
 
 
@@ -62,7 +64,10 @@ PREPARED_REPLIES = {
 @dataclass
 class PreparedTurn:
     message: str
+    # Everything the AI is told about this patient and page: built here for the question, never copied from the request.
     context: dict[str, Any]
+    # What the page sent. Used for suggestions and to know which check-in is open; never sent to the AI.
+    page: dict[str, Any]
     history: list[ChatbotHistoryMessage]
     suggested_questions: list[str]
     retrieved_knowledge: list[dict[str, Any]]
@@ -83,13 +88,18 @@ class PreparedTurn:
     # Questions asked in the same message as a what-if, and whether they are about something else entirely.
     other_questions: list[str] = field(default_factory=list)
     other_out_of_scope: bool = False
+    # The answer to the part of the message the app looked up itself; the AI answers the rest.
+    lead: str | None = None
+    records: Records | None = None
+    # Set when the reply may give the patient advice: checked before the reply is shown.
+    limits: Limits | None = None
 
     @property
     def needs_ai(self) -> bool:
         """Questions, refusals, unsafe scenarios and an unchanged score (the app gives the reason and a next step) are answered
         at once. The AI advises on a safe scenario that moves the score and on habits the score does not use, and answers
         a second question asked with it and everything the app has no prepared reply for."""
-        if self.prepared is not None:
+        if self.prepared is not None or (self.limits is not None and self.limits.urgent):
             return False
         if self.what_if_turn is None:
             return True
@@ -97,12 +107,13 @@ class PreparedTurn:
             if any(warning.severity == "danger" for warning in self.what_if.warnings):
                 return False
             return self.what_if.change_direction != 0 or bool(self.what_if_turn.unscored or self.other_questions)
-        return self.what_if_turn.status == "unscored"
+        exercise_off = self.limits is not None and self.limits.exercise == "off"
+        return self.what_if_turn.status == "unscored" and not (exercise_off and "activity" in self.what_if_turn.unscored)
 
     @property
     def streams(self) -> bool:
-        """What-if replies are checked as a whole first, so they arrive in one piece."""
-        return self.needs_ai and self.what_if_turn is None
+        """What-if replies and advice under a limit are checked as a whole first, so they arrive in one piece."""
+        return self.needs_ai and self.what_if_turn is None and not limited(self.limits)
 
 
 @dataclass
@@ -125,6 +136,7 @@ def emergency_payload(message: str) -> dict[str, Any]:
         "what_if": None,
         "what_if_turn": None,
         "urgent": True,
+        "show_actions": False,
     }
 
 
@@ -148,7 +160,6 @@ def _ai_arguments(turn: PreparedTurn) -> dict[str, Any]:
         "message": turn.ai_message or turn.message,
         "page_context": turn.context,
         "conversation_history": turn.history,
-        "suggested_questions": turn.suggested_questions,
         "retrieved_knowledge": turn.retrieved_knowledge,
         "what_if_block": turn.what_if_block,
     }
@@ -181,6 +192,8 @@ def _checked(turn: PreparedTurn, text: str | None) -> str | None:
             problem = problem or "explains the score"
     else:
         problem = "unsupported figure" if first_unsupported_figure(text, _known_figures(turn)) else None
+    if turn.limits is not None and (broken := broken_limit(text, turn.limits)):
+        problem = problem or broken
     if problem:
         _log(f"reply_refused reason={problem}")
         return None
@@ -209,6 +222,8 @@ def stream_chatbot_events(turn: PreparedTurn) -> Iterator[str]:
         return
 
     known = _known_figures(turn)
+    if turn.lead:
+        yield _sse("delta", {"text": f"{turn.lead}\n\n"})
     shown = sentence = waiting = ""
     reply: str | None = None
     try:
@@ -265,7 +280,8 @@ async def prepare_turn(
     context = _compact_page_context(page_context or {"page": "unknown"})
     turn = PreparedTurn(
         message=message.strip(),
-        context=context,
+        context={"page": context["page"]},
+        page=page_context or {},
         history=[],
         suggested_questions=_contextual_suggested_questions(context),
         retrieved_knowledge=[],
@@ -276,7 +292,10 @@ async def prepare_turn(
     recent = conversation_history[-MAX_HISTORY_MESSAGES:]
     _log(f"request received page={context.get('page', 'unknown')} history={len(recent)} message_length={len(turn.message)}")
 
-    # What-ifs need the signed-in patient's own score; signed out, the chatbot answers as it always has.
+    if actor is not None and actor.role != "GENERAL_USER":
+        actor = None  # clinicians and administrators have no patient records of their own here
+    turn.records = Records(actor.id) if actor else None
+    # What-ifs need the signed-in patient's own score; signed out, the chatbot gives general answers only.
     parsed, other_questions = _read_what_if(turn.message, what_if_levers, from_chip) if actor else (None, [])
     if parsed is not None:
         await _prepare_what_if(turn, parsed, other_questions, actor)
@@ -299,8 +318,6 @@ def _read_what_if(message: str, levers: dict[str, Any] | None, from_chip: bool) 
 
 async def _prepare_what_if(turn: PreparedTurn, parsed: ParsedWhatIf, other_questions: list[str], actor: Actor) -> None:
     # The scenario the app worked out, with anything it merged from the last card, is the whole question: no earlier messages.
-    # The page's score is left out too: the what-if starts from the saved check-in, and the AI writes no figures.
-    turn.context = {key: value for key, value in turn.context.items() if key not in SCORE_KEYS}
     for question in other_questions:
         if route(question).intent == "out_of_scope":
             turn.other_out_of_scope = True
@@ -308,7 +325,13 @@ async def _prepare_what_if(turn: PreparedTurn, parsed: ParsedWhatIf, other_quest
             turn.other_questions.append(question)
     card, what_if_turn = await _resolve_what_if(parsed, actor)
     turn.what_if, turn.what_if_turn = card, what_if_turn
+    if what_if_turn.status in {"card", "unscored"}:
+        turn.limits = await _limits(turn)
+        if turn.limits.exercise == "off" and "activity" in what_if_turn.unscored:
+            turn.backup = chatbot_lookups.safety_text(turn.limits)
     turn.what_if_block = chatbot_what_if_view.prompt_block(what_if_turn, card, bool(turn.other_questions))
+    if rules := limit_rules(turn.limits):
+        turn.what_if_block += "\n- " + "\n- ".join(rules)
     if card is not None:
         turn.ai_message = chatbot_what_if_view.advice_request(what_if_turn, card, turn.other_questions)
     _log(
@@ -317,45 +340,205 @@ async def _prepare_what_if(turn: PreparedTurn, parsed: ParsedWhatIf, other_quest
         f"ms={int((time.perf_counter() - turn.started_at) * 1000)}"
     )
     if turn.needs_ai:  # a reply the app writes itself needs no guideline search
-        topics = _topics([*parsed.levers, *parsed.unscored])
-        await _retrieve(turn, f"{turn.message}\n{topics}" if topics else turn.message)
+        # Topics, not the patient's words: those can hold readings.
+        topics = [_topics([*parsed.levers, *parsed.unscored]), *turn.other_questions]
+        await _retrieve(turn, "\n".join(item for item in topics if item) or "lowering cardiovascular risk")
 
 
 async def _prepare_question(turn: PreparedTurn, recent: list[ChatbotHistoryMessage], actor: Actor | None, levers: dict[str, Any] | None) -> None:
     """Anything but a what-if: sort it, answer what the app can answer, and collect only what the AI needs for the rest."""
     subject = _find_subject(recent, actor)
     last_reply = next((item.content for item in reversed(recent) if item.role == "assistant"), "")
-    turn.route = found = route(turn.message, has_subject=subject is not None, asked=last_reply.rstrip().endswith("?"))
+    question = turn.message
+    turn.route = found = route(question, has_subject=subject is not None, asked=last_reply.rstrip().endswith("?"))
     _log(f"route intent={found.intent} search={int(found.search)} refers_back={int(found.refers_back)}")
     if found.intent == "out_of_scope":
         turn.in_scope = turn.past_symptom
         return
+
+    looked_up, question = await _look_up(turn, question, subject if found.intent == "follow_up" else None)
+    if looked_up and not question:
+        turn.prepared = looked_up
+        return
+    if looked_up:
+        turn.lead = looked_up
+        turn.ai_message = question
+        turn.route = found = route(question)
+        subject = None
+
     if found.intent in PREPARED_REPLIES and not turn.past_symptom:
         turn.prepared = PREPARED_REPLIES[found.intent]
         return
-    if found.intent == "assessment" and not found.search and turn.context.get("assessment_status") in {"none", "unavailable"}:
-        turn.prepared = chatbot_fallback_service.no_result_reply(turn.context["assessment_status"])
-        return
-
-    if found.refers_back and subject is not None and subject.kind != "question":
+    if found.refers_back and subject is not None and subject.kind in {"scenario", "unanswered"}:
         await _prepare_scenario_question(turn, subject, actor, levers)
         return
+    if found.intent == "follow_up" and subject is not None and subject.kind == "lookup":
+        # The answer before this one came from the patient's records, so it is never sent on.
+        if chatbot_lookups.find(subject.message) not in chatbot_lookups.MORE_AFTER:
+            turn.prepared = chatbot_fallback_service.UNCLEAR_REPLY
+            return
+        turn.route = found = Route("assessment", search=True)
+        turn.ai_message = "How can I lower my risk?"
+        subject = None
+
     query_before = None
-    if found.refers_back and subject is not None:
+    about = found
+    if found.refers_back and subject is not None and subject.kind == "question":
         # Only the exchange it points back at: other topics in the chat are left out.
         turn.history = recent[subject.index :]
         query_before = subject.message
-    search = found.search if found.intent != "follow_up" or subject is None else route(subject.message).search
-    await _retrieve(turn, turn.message, query_before, guidelines=search)
+        if found.intent == "follow_up":
+            about = route(subject.message)
+    asked = f"{query_before or ''} {question}".strip()
+    advice = _may_give_advice(about, asked)
+    if turn.records is not None and advice:
+        turn.limits = await _limits(turn)
+        if turn.limits.urgent or (turn.limits.exercise == "off" and EXERCISE_WORDS.search(asked)):
+            turn.prepared = chatbot_lookups.safety_text(turn.limits)
+            return
+    if turn.records is not None:
+        turn.context.update(await run_in_threadpool(_patient_context, turn.records, about, asked))
+        if about.intent != "unknown" and (rules := limit_rules(turn.limits)):
+            turn.context["limits"] = rules
+    await _retrieve(turn, turn.ai_message or turn.message, query_before, guidelines=about.search)
     if found.intent == "follow_up" and subject is not None:
         turn.backup = _subject_backup(turn, subject)
+
+
+async def _look_up(turn: PreparedTurn, message: str, subject: "Subject | None") -> tuple[str | None, str]:
+    """(answer from the patient's records, what is left of the message). Two questions in one message are taken one by one."""
+    if subject is not None:
+        name = _follow_up_lookup(normalise(message), subject)
+        names, rest = ([(name, message)] if name else []), []
+    else:
+        parts = split_parts(message)
+        names = [(found, part) for part in parts if (found := chatbot_lookups.find(part))]
+        rest = [part for part in parts if not chatbot_lookups.find(part)]
+        if len(parts) > 1 and rest and names and all(route(part).intent == "unknown" for part in rest):
+            names, rest = [(names[0][0], message)], []  # "..., please" and the like are not a second question
+    if not names:
+        return None, message
+    if turn.records is None:
+        # A question that also makes sense in general ("what should I focus on first?") still gets a general answer.
+        if len(names) == 1 and not rest and names[0][0] in {"first_action", "exercise", "action_easier", "action_examples"}:
+            return None, message
+        return chatbot_lookups.SIGN_IN, " ".join(rest)
+    answers = []
+    for name, part in names:
+        text = await run_in_threadpool(chatbot_lookups.answer, name, turn.records, turn.page, f"{subject.message if subject else ''} {part}")
+        _log(f"lookup name={name} answered={int(text is not None)}")
+        if text is None:
+            rest.append(part)
+        elif text not in answers:
+            answers.append(text)
+    return "\n\n".join(answers) or None, " ".join(rest)
+
+
+def _follow_up_lookup(text: str, subject: "Subject") -> str | None:
+    """"why?" or "for example?" after an answer from the patient's records."""
+    if subject.kind != "lookup":
+        return None
+    before = chatbot_lookups.find(subject.message) or ""
+    if "example" in text:
+        return chatbot_lookups.EXAMPLES_AFTER.get(before)
+    if WHY.search(text):
+        return chatbot_lookups.WHY_AFTER.get(before)
+    return chatbot_lookups.MORE_AFTER.get(before)
+
+
+# ---------- what the AI may be told, and may advise ----------
+
+EXERCISE_WORDS = re.compile(r"\b(?:exercis\w*|walk(?:s|ing)?|jog\w*|run(?:s|ning)?|swim\w*|cycl(?:e|ing)|gym|workouts?|work ?out|yoga|tai chi|aerobics?|stretch(?:es|ing)?|strength training|(?:physical )?activity|active|steps a day|sports?|badminton|stairs)\b", re.IGNORECASE)
+_HARD_EXERCISE = re.compile(r"\b(?:vigorous|high[- ]intensity|hiit|jog\w*|run(?:s|ning)?|sprint\w*|gym|heavy|weight ?lifting|strength training|brisk\w*|moderate[- ]intensity|competitive)\b", re.IGNORECASE)
+_EXERCISE_CAUTION = re.compile(r"\b(?:not|avoid|until|unless|stop|doctor|clinician|healthcare)\b|n't\b", re.IGNORECASE)
+_FOOD_CAUTION = re.compile(r"\b(?:not|avoid|instead of|less|limit|skip|cut (?:down|back)|without|fewer|doctor)\b|n't\b", re.IGNORECASE)
+_PERSONAL = re.compile(r"\b(?:i|i'm|i've|me|my|myself|we|our)\b|^how (?:to|can|do|should)\b|\btips?\b|\badvice\b|\bideas?\b|\bexamples?\b|\bsuggest\w*\b|\brecommend\w*\b")
+
+
+def limited(limits: Limits | None) -> bool:
+    return limits is not None and (limits.exercise != "open" or bool(limits.foods_to_avoid))
+
+
+def _may_give_advice(found: Route, asked: str) -> bool:
+    """Whether the reply may tell this patient what to do. "What is BMI?" does not."""
+    if found.intent in {"reminder", "appointment", "app_help"}:
+        return False
+    return found.intent == "action_plan" or (found.intent == "assessment" and found.search) or bool(_PERSONAL.search(normalise(asked)))
+
+
+async def _limits(turn: PreparedTurn) -> Limits:
+    return await run_in_threadpool(lambda: turn.records.limits)
+
+
+def limit_rules(limits: Limits | None) -> list[str]:
+    """The patient's limits as plain instructions for the AI, without the medical reason."""
+    if limits is None:
+        return []
+    rules = []
+    if limits.exercise == "off":
+        rules.append("Do not suggest any exercise or physical activity.")
+    elif limits.exercise == "light":
+        rules.append("Suggest light activity only, and say to ask a doctor before new exercise.")
+    if limits.foods_to_avoid:
+        rules.append(f"Never suggest these foods: {', '.join(limits.foods_to_avoid)}.")
+    return rules
+
+
+def broken_limit(text: str, limits: Limits) -> str | None:
+    """A sentence that advises something the patient's limits rule out. A warning about it ("avoid", "ask your doctor") is fine."""
+    for sentence in SENTENCE_END.split(text):
+        if not _EXERCISE_CAUTION.search(sentence):
+            if limits.exercise == "off" and EXERCISE_WORDS.search(sentence):
+                return "exercise is off"
+            if limits.exercise == "light" and _HARD_EXERCISE.search(sentence):
+                return "light activity only"
+        if limits.foods_to_avoid and not _FOOD_CAUTION.search(sentence) and limits.blocked_food is not None and limits.blocked_food.search(sentence):
+            return "food to avoid"
+    return None
+
+
+def _within_limits(text: str, limits: Limits | None) -> str:
+    """Prepared text without the sentences this patient's limits rule out, plus the fixed note on exercise."""
+    if not limited(limits):
+        return text
+    kept = [line for line in re.split(r"(?<=[.!?])\s+", text) if not broken_limit(line, limits)]
+    return " ".join(kept).strip() or "I can't suggest something that fits your saved limits right now. Please ask your doctor what is right for you."
+
+
+def _patient_context(records: Records, found: Route, asked: str) -> dict[str, Any]:
+    """The saved facts this kind of question needs, and nothing else. General and unrelated questions get none."""
+    try:
+        latest = records.latest
+        if latest is None or not is_current_score(latest):
+            return {"patient": {"check_in": "none with the current score"}} if found.intent in {"assessment", "action_plan"} else {}
+        date = check_in_date(moment_of(latest))
+        if found.intent == "assessment" and found.search:
+            factors = [item["label"] for item in factors_of(latest) if item.get("changeable")]
+            return {"patient": {"check_in": date, "risk_factors_they_can_change": factors[:4]}}
+        if found.intent == "assessment":
+            return {"patient": {
+                "check_in": date, "estimated_risk": chatbot_what_if_view.percent_label(float(latest["risk_score"]) * 100),
+                "group": latest.get("risk_category"), "confidence": latest.get("confidence_level"), "not_entered": list(latest.get("missing_inputs") or []),
+            }}
+        if found.intent == "action_plan" and records.plan is not None:
+            # The doctor's own words stay in the app.
+            items = [{"title": item["title"], "goal": chatbot_lookups.goal_text(item)} for item in chatbot_lookups.ranked_actions(records.plan, records.limits) if item.get("source") != "doctor"]
+            return {"patient": {"saved_actions": items}}
+        if found.intent == "action_plan":
+            return {"patient": {"saved_actions": "none for the latest check-in"}}
+        if found.intent == "education" and re.search(r"\bmy\b", normalise(asked)):
+            readings = {name: value for name in chatbot_lookups.asked_readings(asked) if (value := chatbot_lookups.reading_text(name, latest))}
+            return {"patient": {"check_in": date, **readings}} if readings else {}
+    except Unavailable as error:
+        return {"patient": {"unavailable": f"their saved {error.what} could not be loaded"}} if found.intent in {"assessment", "action_plan"} else {}
+    return {}
 
 
 @dataclass
 class Subject:
     """The earlier question a follow-up is about."""
 
-    kind: str  # question | scenario (a what-if with a card) | unanswered (a what-if without one)
+    kind: str  # question | lookup (answered from the patient's records) | scenario (a what-if with a card) | unanswered (without one)
     index: int
     message: str
 
@@ -366,14 +549,16 @@ def _find_subject(recent: list[ChatbotHistoryMessage], actor: Actor | None) -> S
         item = recent[index]
         if item.role != "user" or is_small_talk(item.content) or is_bare_follow_up(item.content):
             continue
-        reply = next((later.content for later in recent[index + 1 :] if later.role == "assistant"), "")
-        if reply.startswith(chatbot_fallback_service.CARD_OPENINGS):
+        reply = next((later for later in recent[index + 1 :] if later.role == "assistant"), None)
+        if reply is not None and reply.what_if_card:
             return Subject("scenario", index, item.content)
-        if not reply or reply == OUT_OF_SCOPE_RESPONSE:
+        if reply is None or not reply.content or reply.content == OUT_OF_SCOPE_RESPONSE:
             return None
         parsed = chatbot_what_if.parse(item.content) if actor else None
         if parsed is not None and not (parsed.unscored and not parsed.levers and not parsed.clarify):
             return Subject("unanswered", index, item.content)
+        if any(chatbot_lookups.find(part) for part in split_parts(item.content)):
+            return Subject("lookup", index, item.content)
         return Subject("question", index, item.content)
     return None
 
@@ -381,7 +566,6 @@ def _find_subject(recent: list[ChatbotHistoryMessage], actor: Actor | None) -> S
 async def _prepare_scenario_question(turn: PreparedTurn, subject: Subject, actor: Actor | None, levers: dict[str, Any] | None) -> None:
     """A question about the last what-if ("why?", "which one first?", "how do I get there?"). It is resolved from the changes the
     app scored, never from the earlier messages: those can describe other scenarios."""
-    turn.context = {key: value for key, value in turn.context.items() if key not in SCORE_KEYS}
     if subject.kind == "unanswered":
         turn.prepared = chatbot_fallback_service.UNCLEAR_REPLY
         return
@@ -407,6 +591,12 @@ async def _prepare_scenario_question(turn: PreparedTurn, subject: Subject, actor
         else:
             turn.prepared = f"{chatbot_what_if_view.which_first_text(card)}\n\n{chatbot_fallback_service.what_if_next_step(card.model_dump())}".strip()
         return
+    turn.limits = await _limits(turn)
+    if turn.limits.urgent:
+        turn.prepared = chatbot_lookups.safety_text(turn.limits)
+        return
+    if rules := limit_rules(turn.limits):
+        turn.context["limits"] = rules
     about = ", ".join(chatbot_what_if_view.GOALS[lever] for lever in levers)
     turn.ai_message = f"{turn.message}\n(This is about: {about}. Give practical steps; do not mention the estimate or the score.)"
     turn.backup = chatbot_fallback_service.next_steps(list(levers))
@@ -417,17 +607,23 @@ def _subject_backup(turn: PreparedTurn, subject: Subject) -> str | None:
     """For a follow-up when the AI is unavailable: the prepared answer to the question it is about ("why?" has no topic)."""
     if turn.message.strip(" .!").lower() in chatbot_fallback_service.FOLLOW_UP_CONFIRMATIONS:
         return None
-    return chatbot_fallback_service.generate_fallback_reply(subject.message, turn.context, turn.retrieved_knowledge)
+    return chatbot_fallback_service.generate_fallback_reply(subject.message, _search_context(turn), turn.retrieved_knowledge)
 
 
 def _topics(keys: Any) -> str:
     return "; ".join(WHAT_IF_TOPICS[key] for key in keys if key in WHAT_IF_TOPICS)
 
 
+def _search_context(turn: PreparedTurn) -> dict[str, Any]:
+    """Page and changeable factors, for "what should I focus on first?" (one search per factor) and the prepared replies."""
+    patient = turn.context.get("patient") or {}
+    return {"page": turn.context.get("page", "unknown"), "top_factors": patient.get("risk_factors_they_can_change") or []}
+
+
 async def _retrieve(turn: PreparedTurn, query: str, previous_user_message: str | None = None, guidelines: bool = True) -> None:
     """App help, plus a guideline search (at most one embedding request) when the question needs one."""
     turn.retrieved_knowledge = await run_in_threadpool(
-        chatbot_rag_service.retrieve_knowledge, query, turn.context, previous_user_message=previous_user_message, guidelines=guidelines
+        chatbot_rag_service.retrieve_knowledge, query, _search_context(turn), previous_user_message=previous_user_message, guidelines=guidelines
     )
     hit_labels = ",".join(
         f"{item.get('source_id')}:p{item.get('page')}" if item.get("kind") == "guideline" else str(item.get("topic"))
@@ -539,7 +735,7 @@ async def _latest_baseline(user_id: str) -> Baseline:
 def _out_of_scope(turn: PreparedTurn) -> dict[str, Any]:
     latency_ms = int((time.perf_counter() - turn.started_at) * 1000)
     _log(f"scope_blocked latency_ms={latency_ms}")
-    return {"reply": OUT_OF_SCOPE_RESPONSE, "suggested_questions": turn.suggested_questions, "sources": [], "urgent": False}
+    return {"reply": OUT_OF_SCOPE_RESPONSE, "suggested_questions": GENERAL_QUESTIONS, "sources": [], "urgent": False, "show_actions": False}
 
 
 def _fallback_reply(turn: PreparedTurn) -> str:
@@ -547,13 +743,15 @@ def _fallback_reply(turn: PreparedTurn) -> str:
         return ""  # _finish adds the fixed advice; the keyword replies would treat it as happening now
     if turn.prepared is not None:
         return turn.prepared
+    if turn.limits is not None and turn.limits.urgent:
+        return chatbot_lookups.safety_text(turn.limits) or ""
     if turn.backup:
         return turn.backup
     if turn.route and turn.route.intent in {"app_help", "appointment"}:
         known = chatbot_fallback_service.knowledge_reply(turn.retrieved_knowledge)
         if known:
             return known
-    return chatbot_fallback_service.generate_fallback_reply(turn.message, turn.context, turn.retrieved_knowledge)
+    return chatbot_fallback_service.generate_fallback_reply(turn.ai_message or turn.message, _search_context(turn), turn.retrieved_knowledge)
 
 
 def _what_if_reply(turn: PreparedTurn, explanation: str) -> str:
@@ -562,8 +760,14 @@ def _what_if_reply(turn: PreparedTurn, explanation: str) -> str:
     if card is None and explanation:
         return explanation  # guideline advice on habits the score does not use; there is no number to state
     parts = [chatbot_fallback_service.what_if_reply(turn.what_if_turn.model_dump(), card)]
-    if card is not None:
+    if turn.limits is not None and turn.limits.urgent:
+        parts = [parts[0] if card is not None else "", chatbot_lookups.safety_text(turn.limits)]
+    elif card is None and turn.backup:
+        parts = [turn.backup]
+    elif card is not None:
         parts.append(explanation or chatbot_fallback_service.what_if_next_step(card))
+        if turn.limits is not None and turn.limits.reason == "very_high_blood_pressure":
+            parts.append(chatbot_lookups.safety_text(turn.limits))
     if turn.other_questions and not explanation:
         parts.append(chatbot_fallback_service.OTHER_QUESTION_LEFT)
     if turn.other_out_of_scope:
@@ -574,17 +778,30 @@ def _what_if_reply(turn: PreparedTurn, explanation: str) -> str:
 def _finish(turn: PreparedTurn, ai_text: str | None) -> dict[str, Any]:
     """The reply payload. `ai_text` is the checked AI text, or None to use the prepared one."""
     reply = ai_text or ("" if turn.what_if_turn is not None else _fallback_reply(turn))
+    if turn.what_if_turn is None and turn.prepared is None and ai_text is None and not (turn.limits is not None and turn.limits.urgent):
+        reply = _within_limits(reply, turn.limits)
     checked_reply, sources = check_citations(reply, turn.retrieved_knowledge)
     if turn.what_if_turn is not None:
         # What-if turns suggest the chips (stack a change, clarify, or the score's own levers).
         chip_messages = [item.message for item in turn.what_if_turn.chips]
         suggested_questions = _unique_questions([*chip_messages, *turn.suggested_questions])[:5]
     else:
-        suggested_questions = _next_suggested_questions(checked_reply, turn.suggested_questions, turn.context)
+        suggested_questions = _next_suggested_questions(checked_reply, turn.suggested_questions, _compact_page_context(turn.page))
     if checked_reply != reply.strip():
         _log("citations_corrected")
     if turn.what_if_turn is not None:
         checked_reply = _what_if_reply(turn, checked_reply)
+    elif _needs_exercise_note(turn):
+        checked_reply = f"{checked_reply}\n\n{chatbot_lookups.safety_text(turn.limits)}".strip()
+    if turn.lead:
+        checked_reply = f"{turn.lead}\n\n{checked_reply}".strip()
+    # Small talk, or a question no rule or guideline recognised: links into the app would have nothing to do with it.
+    general = turn.route is not None and (
+        turn.route.intent in {"greeting", "thanks", "unclear"}
+        or (turn.route.intent == "unknown" and not chatbot_rag_service.has_relevant_guideline(turn.retrieved_knowledge))
+    )
+    if general and turn.route.intent == "unknown":
+        suggested_questions = GENERAL_QUESTIONS
     if turn.past_symptom:
         checked_reply = f"{checked_reply}\n\n{chatbot_emergency.past_note(turn.message)}".strip()
     return {
@@ -594,79 +811,42 @@ def _finish(turn: PreparedTurn, ai_text: str | None) -> dict[str, Any]:
         "what_if": turn.what_if.model_dump() if turn.what_if else None,
         "what_if_turn": turn.what_if_turn.model_dump() if turn.what_if_turn else None,
         "urgent": False,
+        "show_actions": not general,
     }
+
+
+def _needs_exercise_note(turn: PreparedTurn) -> bool:
+    """Advice given while exercise is off says so. The other limits only shape what is suggested."""
+    return turn.prepared is None and turn.limits is not None and not turn.limits.urgent and turn.limits.exercise == "off" and turn.limits.reason != "not_checked"
+
+
+# Offered after a question the app can't help with.
+GENERAL_QUESTIONS = ["What does my risk score mean?", "Which action should I start with?", "What changes would help most?"]
 
 
 def _sse(event: str, payload: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
 
-# What a page may say about the patient's result, and only when there is one: "none" (no check-in yet), "unavailable" and
-# "loading" carry no score, so a number that slipped into the request can't be presented as the patient's.
-SCORE_KEYS = {"risk_score", "risk_category", "latest_risk_score", "latest_risk_category", "confidence_level", "top_factors", "missing_inputs", "explanation"}
+# What a page may say about the patient's result, for the suggested questions only: "none" (no check-in yet), "unavailable" and
+# "loading" carry no score. Answers and AI requests use the saved records instead (chatbot_records).
+SCORE_KEYS = {"risk_category", "latest_risk_category", "confidence_level", "top_factors", "missing_inputs"}
 ASSESSMENT_STATES = {"current", "past", "none", "unavailable", "loading"}
 
 
 def _compact_page_context(page_context: dict[str, Any]) -> dict[str, Any]:
     status = page_context.get("assessment_status")
-    if status in {"none", "unavailable", "loading"}:
-        page_context = {key: value for key, value in page_context.items() if key not in SCORE_KEYS}
-    page = page_context.get("page", "unknown")
-    compact: dict[str, Any] = {"page": page}
+    compact: dict[str, Any] = {"page": str(page_context.get("page", "unknown"))[:40]}
     if status in ASSESSMENT_STATES:
         compact["assessment_status"] = status
-    if status in {"current", "past"} and (date := check_in_date(page_context.get("assessment_date"))):
-        compact["assessment_date"] = date
-
-    for key in [
-        "risk_score",
-        "risk_category",
-        "confidence_level",
-        "latest_risk_score",
-        "latest_risk_category",
-        "unknown_allowed",
-        "current_step",
-        "pending_action_items_count",
-        "assessment_id",
-    ]:
-        if key in page_context:
-            compact[key] = page_context[key]
-
-    for key in ["top_factors", "missing_inputs", "available_inputs"]:
+    if status in {"none", "unavailable", "loading"}:
+        return compact
+    for key in SCORE_KEYS:
         value = page_context.get(key)
-        if isinstance(value, list):
+        if isinstance(value, str):
+            compact[key] = value
+        elif isinstance(value, list):
             compact[key] = value[:5]
-
-    action_items = page_context.get("action_items")
-    if isinstance(action_items, list):
-        compact["action_items"] = [
-            {
-                "title": item.get("title"),
-                "factor": item.get("factor"),
-                "priority": item.get("priority"),
-            }
-            for item in action_items[:3]
-            if isinstance(item, dict)
-        ]
-
-    reminders = page_context.get("reminders")
-    if isinstance(reminders, list):
-        compact["reminders"] = [
-            {
-                "title": item.get("title"),
-                "status": item.get("status"),
-                "reminder_time": item.get("reminder_time"),
-            }
-            for item in reminders[:3]
-            if isinstance(item, dict)
-        ]
-
-    explanation = page_context.get("explanation")
-    if isinstance(explanation, list):
-        compact["explanation"] = explanation[:2]
-    elif isinstance(explanation, str):
-        compact["explanation"] = explanation[:240]
-
     return compact
 
 

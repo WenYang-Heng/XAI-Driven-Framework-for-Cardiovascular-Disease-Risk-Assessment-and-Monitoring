@@ -170,6 +170,12 @@ _ABOUT_THE_RESULT = re.compile(r"\b(?:risk|score|estimate|chances?|number|result
 _SAME_QUESTION = re.compile(r"^(?:also )?(?:will|would|does|do|is|are|can|could|should) (?:it|that|this|these|they|those)\b", re.IGNORECASE)
 
 
+def split_parts(message: str) -> list[str]:
+    """The separate questions in a message: "What is my risk, and when is my next appointment?" has two."""
+    parts = [part.strip() for part in _BREAK.split(message.strip()) if part and part.strip()]
+    return parts if len(parts) > 1 and all(_QUESTION.search(part) for part in parts) else [message]
+
+
 def split_questions(message: str) -> tuple[str, list[str]]:
     """("What if I quit smoking", ["will I gain weight?"]): the what-if, and the other questions asked with it. Questions about
     the result itself ("how much would my risk drop?") belong to the what-if."""

@@ -151,7 +151,7 @@ def test_plan_metadata_records_the_effort(api):
 
 
 def test_chatbot_reply_and_stream(api):
-    arguments = {"message": "How can I eat less salt?", "page_context": {}, "conversation_history": [], "suggested_questions": []}
+    arguments = {"message": "How can I eat less salt?", "page_context": {}, "conversation_history": []}
     assert chatbot.generate_ai_reply(**arguments)["reply"] == "Hello"
     api.text = "Less |kuah."
     assert list(chatbot.stream_ai_reply(**arguments)) == ["Less ", "kuah."]

@@ -12,7 +12,7 @@
 <tr><td>Guideline search</td><td>38 questions: 84.2% to 100%</td><td>Correct passage retrieved, before and after. MRR 0.789 to 0.904</td></tr>
 <tr><td>What-if parser</td><td>48 of 50 on the latest first run</td><td>0 wrong numbers in that set. The 2 misses were not understood, so no number was shown</td></tr>
 <tr><td>Action plans</td><td>11 reserved cases, 0 rule violations</td><td>Repair rate 9.8% against a 5% target: missed</td></tr>
-<tr><td>Automated tests</td><td>1,823 server-api, 36 server-ml</td><td>All passing on 22 December 2026</td></tr>
+<tr><td>Automated tests</td><td>2,001 server-api, 36 server-ml</td><td>All passing on 22 December 2026</td></tr>
 </table>
 <h2>What changed, and why</h2>
 <table>
@@ -115,7 +115,7 @@
 <div class="a">Users sign in through Supabase. The server checks the session on assessments, action plans, reminders, appointments, the clinician module and admin pages, and patients can open only their own records. Database keys stay on the server, and row-level security is enabled.</div>
 <p>If asked for an exception: the what-if calculator accepts requests without sign-in, because it only scores the numbers it is sent. It reads no saved record and stores nothing.</p>
 <div class="q">Q: Is any health data sent to OpenAI?</div>
-<div class="a">Yes, the values needed to write the answer or plan, such as a blood pressure reading. A real deployment would need consent, a data agreement and a review under Malaysian data protection law.</div>
+<div class="a">Yes, but only what the question or plan needs, such as a blood pressure reading. Questions about the user's own results, reminders and appointments are answered by the app without the AI. A real deployment would need consent, a data agreement and a review under Malaysian data protection law.</div>
 <div class="q">Q: Can it replace a doctor?</div>
 <div class="a">No. It is an educational prototype. It gives estimates and general guidance, and directs people to a doctor when readings are very high.</div>
 <h2>10. Complexity and process</h2>

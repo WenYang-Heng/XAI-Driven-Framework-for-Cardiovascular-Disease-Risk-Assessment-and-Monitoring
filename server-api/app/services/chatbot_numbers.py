@@ -112,14 +112,30 @@ def may_be_a_figure(sentence: str) -> bool:
     return bool(re.search(rf"\d(?:[\d.,]*)\s*$|\b{_WORD}\s*$|\d+ (?:out|in|out of)\s*$", sentence, re.IGNORECASE) or PERCENT.search(sentence) or FREQUENCY.search(sentence))
 
 
-def check_in_date(value: object) -> str | None:
-    """"13 Dec 2026" in the patient's timezone (Malaysia unless configured), or None if there is no usable date."""
+def patient_zone() -> ZoneInfo:
+    """Malaysia unless configured, as for reminders."""
+    try:
+        return ZoneInfo(os.getenv("REMINDER_DEFAULT_TIMEZONE") or "Asia/Kuala_Lumpur")
+    except (KeyError, OSError, ValueError):
+        return ZoneInfo("Asia/Kuala_Lumpur")
+
+
+def patient_now() -> datetime:
+    return datetime.now(patient_zone())
+
+
+def to_patient_time(value: object) -> datetime | None:
+    """A saved moment on the patient's clock, or None if it is not a usable time."""
     if not value:
         return None
     try:
         moment = value if isinstance(value, datetime) else datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        moment = moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
-        local = moment.astimezone(ZoneInfo(os.getenv("REMINDER_DEFAULT_TIMEZONE") or "Asia/Kuala_Lumpur"))
-    except (ValueError, KeyError, OSError):
+    except ValueError:
         return None
-    return f"{local.day} {local:%b %Y}"
+    return (moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)).astimezone(patient_zone())
+
+
+def check_in_date(value: object) -> str | None:
+    """"13 Dec 2026" on the patient's calendar, or None if there is no usable date."""
+    local = to_patient_time(value)
+    return f"{local.day} {local:%b %Y}" if local else None

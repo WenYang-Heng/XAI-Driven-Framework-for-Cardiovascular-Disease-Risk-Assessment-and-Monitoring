@@ -805,6 +805,8 @@ ChatRole = Literal["user", "assistant"]
 class ChatbotHistoryMessage(BaseModel):
     role: ChatRole
     content: str = Field(..., min_length=1, max_length=500)
+    # The reply showed a what-if card, so "why?" and "how do I get there?" are about that scenario.
+    what_if_card: bool = False
 
 
 class ChatbotMessageRequest(BaseModel):
@@ -901,6 +903,8 @@ class ChatbotMessageResponse(BaseModel):
     what_if_turn: ChatbotWhatIfTurn | None = None
     # A possible medical emergency: fixed 999 guidance, with no suggestions, sources or what-if card.
     urgent: bool = False
+    # False when links into the app (book, remind, open the plan) would have nothing to do with the reply.
+    show_actions: bool = True
 
 
 class ReminderRequest(BaseModel):

@@ -106,7 +106,8 @@ def test_unrelated_requests_are_refused_without_any_request(message, chat, ai, s
     ("What if I lose 1 kg?", 0, 0),  # unchanged score
     ("What if my BP is 200/125?", 0, 0),  # unsafe
     ("What if I quit smoking?", 1, 1), ("What if I walk more?", 1, 1),
-    ("How do reminders work?", 1, 0), ("How do I book an appointment?", 1, 0), ("What does my risk score mean?", 1, 0),
+    ("How do reminders work?", 1, 0), ("How do I book an appointment?", 1, 0), ("Is 19% a lot?", 1, 0),
+    ("What does my risk score mean?", 0, 0), ("What reminders do I have?", 0, 0), ("When is my next appointment?", 0, 0),
     ("What is BMI?", 1, 1), ("How can I lower my blood pressure?", 1, 1), ("What does 140 over 90 mean?", 1, 1),
 ])
 def test_requests_are_only_made_when_needed(message, generations, embeddings, chat, ai, searches):  # noqa: F811
@@ -114,11 +115,10 @@ def test_requests_are_only_made_when_needed(message, generations, embeddings, ch
     assert (len(ai), len(searches)) == (generations, embeddings)
 
 
-@pytest.mark.parametrize("status,words", [("none", "take the risk assessment"), ("unavailable", "can't load your saved results")])
-def test_a_question_about_a_missing_result_is_answered_by_the_app(status, words, ai, searches):  # noqa: F811
-    context = {"page": "assessment_result", "assessment_status": status}
-    assert words in ask("What does my risk score mean?", page_context=context)["reply"] and ai == [] and searches == []
-    ask("What is a CVD risk score?", page_context=context)  # a general question is still answered
+def test_a_question_about_a_missing_result_is_answered_by_the_app(signed_in, history, ai, searches):  # noqa: F811
+    history.clear()
+    assert "take the risk assessment" in ask("What does my risk score mean?")["reply"] and ai == [] and searches == []
+    ask("What is a CVD risk score?")  # a general question is still answered
     assert len(ai) == 1
 
 

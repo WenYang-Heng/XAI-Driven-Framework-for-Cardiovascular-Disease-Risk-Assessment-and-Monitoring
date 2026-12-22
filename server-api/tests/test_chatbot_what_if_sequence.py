@@ -27,7 +27,7 @@ class Chat:
         response = client.post(f"/api/chatbot/{self.path}", json=body)
         assert response.status_code == 200, response.text
         reply = response.json() if self.path == "message" else events(response.text)[-1][1]
-        self.messages += [{"role": "user", "content": message}, {"role": "assistant", "content": reply["reply"][:500]}]
+        self.messages += [{"role": "user", "content": message}, {"role": "assistant", "content": reply["reply"][:500], "what_if_card": bool(reply.get("what_if"))}]
         if reply.get("what_if"):
             self.levers = reply["what_if"]["levers"]
         return reply

@@ -86,10 +86,11 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
     await page.getByRole("button", { name: "Back to records" }).click();
     await page.waitForTimeout(500);
     text = await ask("What does my risk score mean?");
-    check("an old check-in is called past", sent.at(-1).assessment_status === "past" && Math.abs(sent.at(-1).risk_score - oldRisk * 100) < 0.1 && /past check-in/.test(text), [sent.at(-1), text]);
+    check("an old check-in is called past", sent.at(-1).assessment_status === "past" && new RegExp(`past check-in you have open, from [^,]+, gave ${Math.floor(oldRisk * 100 + 0.5)}%`).test(text) && text.includes(`${Math.floor(newRisk * 100 + 0.5)}%`), [sent.at(-1), text]);
+    const pastDate = sent.at(-1).assessment_date;
     await drawer.getByLabel("Close chatbot").click(); await nav(/^Action Plan/); await page.waitForTimeout(400);
     await ask("How do I create an action plan?");
-    check("other pages go back to the newest check-in", sent.at(-1).assessment_status === "current" && Math.abs(sent.at(-1).risk_score - newRisk * 100) < 0.1, [sent.at(-1), newRisk]);
+    check("other pages go back to the newest check-in", sent.at(-1).assessment_status === "current" && sent.at(-1).assessment_date > pastDate, [sent.at(-1), pastDate]);
 
     // database outage
     await qa("storage/down"); await reload();

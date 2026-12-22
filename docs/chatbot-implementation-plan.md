@@ -1,6 +1,6 @@
 # CardioXAI chatbot implementation plan
 
-**Status** — Approved by the owner on 22 December 2026 with the corrections below. Commits 1 to 4 are done. Commits 4a and 4b are reviewed and approved. Commit 5 is awaiting review. Stop after each commit for review.
+**Status** — Approved by the owner on 22 December 2026 with the corrections below. Commits 1 to 4 are done. Commits 4a, 4b and 5 are reviewed and approved. Commit 6 is awaiting review. Stop after each commit for review.
 
 The chatbot should explain a patient's saved cardiovascular assessment, simulate supported changes accurately, recognise potential emergencies and connect patients to their existing care plan. The evaluation should show which answers are correct, where the system fails and what the results can support in the FYP report.
 
@@ -287,6 +287,24 @@ Apply the minimum-context rule from Commit 5 to every outbound payload. Verify i
 - Verify outgoing requests with fake clients. Include a conversation that switches from blood pressure to appointments and a reminder question asked from Risk Explorer.
 
 **Acceptance** — Confirm the exact fields sent externally, including retrieval queries. Verify account isolation, consistent answers across pages and continued enforcement of clinical constraints.
+
+**Result (22 December 2026)**
+
+- `chatbot_records.py` reads the signed-in patient's own records through the services the pages use, only when a question needs them. Nothing about the patient is taken from the request any more. Clinician and admin accounts get no records here.
+- `chatbot_lookups.py` recognises questions about those records and answers them without the AI or a guideline search: latest risk, change between check-ins, what raises the estimate, saved readings, the plan, the first action, today, doctor's notes, reminders and appointments. The answer is the same on every page.
+- **Safety limits** come from the action plan's own rules (`build_constraints`): the latest reading, the safety answers and the doctor's instructions. From 180/110 there are no exercise tips. From 210/120 there are no lifestyle tips, only the urgent guidance. AI text that breaks a limit is replaced. If the limits cannot be read, exercise counts as off.
+- **What the AI receives** is built per question. General and unrelated questions get no patient information. Reminders, appointments, doctor's notes, doctor-written actions and suggested questions are never sent. Before this commit every request carried the page's score, factors and reminders, and the "action items" it carried were generic tips, not the saved plan.
+- A what-if card is now recognised from a flag on the message instead of the reply's opening words, and unrelated questions no longer show links into the app.
+- "Have I completed my goals?" says that progress is kept only in the browser. Storing it needs a database change, which is outside this plan.
+
+| Recognising questions about records, first run on fictional phrasings | Right |
+|---|---|
+| Set 1, written before the rules | 49/50 |
+| Set 2, written after them | 35/50: 13 not recognised, 1 given the wrong lookup, 1 matched when it should not |
+
+Quote set 2. A question that is not recognised goes to the normal route, where the AI is told to point to the right page and not to guess. All were then corrected and are regression tests (`tests/lookup_phrases.json`). The same author wrote the rules and the phrasings.
+
+**Limits** — The check on AI text is a word list, so unusual wording can pass it. Replies for patients with a limit (including everyone in the high group) arrive in one piece instead of streaming. A patient can still type private details into a question, and those are sent as written.
 
 **Phase 2 review** — In the browser, try follow-ups and every suggested question, then ask for latest risk, request an explanation, simulate a change, select a saved action, check today's reminders and ask about the next appointment. Repeat a relevant question from another page. Use this as the main viva demonstration.
 
