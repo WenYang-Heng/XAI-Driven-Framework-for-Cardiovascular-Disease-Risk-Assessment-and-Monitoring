@@ -13,6 +13,7 @@ from app.services.action_plan_factors import same_encounter_bp
 from app.services.chatbot_numbers import check_in_date, patient_now, to_patient_time
 from app.services.chatbot_records import Limits, Records, Unavailable, factors_of, is_current_score, moment_of
 from app.services.chatbot_router import normalise, route
+from app.services.chatbot_teaching import OWN_LIPID_PART
 from app.services.chatbot_what_if_view import describe_change, percent_label, whole
 from app.services.patient_targets import BMI_GOAL, bmi_for, bp_target_for
 
@@ -29,7 +30,8 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("why_risk", rf"\bbehind (?:my|this|the) (?:\w+ )?(?:risk|score|estimate|result)\b|^why\b.*\bmy (?:risk|score|estimate)\b|\b(?:affects?|raises?|matters?)\b.*\bmy (?:risk|score|estimate)\b.*\b(?:most|more)\b|\bwhy (?:is|am|was|do) (?:{_MY} )?(?:\w+ )?(?:risk|score|estimate|percentage|i)\b.*\b(?:high|moderate|low|level|category|group|this|so|raised|risk)\b"
                  rf"|\b(?:what|which) (?:is|are|was) (?:my (?:main |top |biggest |changeable )*risk factors?|(?:raising|pushing|increasing|driving|causing|affecting|making) my (?:risk|score|estimate)(?: up)?)\b|\bwhat (?:makes|made|raises|raised|causes|caused|contributes? to|contributed to) my (?:risk|score|estimate)\b|\bwhat's (?:raising|pushing|increasing|driving|making|affecting) my (?:risk|score|estimate)\b|\bmy (?:main|top|biggest) risk (?:factors?|drivers?)\b|\bwhich of my habits\b"),
     ("missing", r"\bmissing (?:values?|inputs?|answers?|information)\b.*\b(?:should i|do i|are|did i)\b|\bwhat (?:is|did i leave|values? (?:are|is)) (?:missing|out)\b|\b(?:should|do) i\b.*\bmissing (?:values?|inputs?)\b"),
-    ("my_reading", rf"\b(?:what|which|show|tell|pull|check|see|remind)\b.*\b{_READING}\b.*\b(?:i (?:gave|put|entered|keyed|key in|typed|reported|had)|did i|last (?:time|check-?in)|come out|came out|on record|saved)\b|\b(?:what|whats|what's|tell me|show me|remind me of)\b(?: (?:is|was|are|were|about))?(?: me)? my (?:last |latest |current |saved |recorded )?(?:total )?{_READING}(?: (?:reading|level|number|value|result))?s?(?: (?:now|today|last time|at my last check-?in|was|is))?[\s?.!]*$|\bremind me what my {_READING} (?:is|was)\b|\bwhat {_READING} did i (?:enter|put|give|report)\b|^my (?:last|latest|current|saved)? ?{_READING}(?: (?:reading|level))?(?: (?:from|at|in) (?:my |the )?(?:last|latest) .*)?[\s?.!]*$|^is my {_READING}(?: (?:reading|level))? (?:high|low|normal|ok|okay|good|bad)[\s?.!]*$"),
+    ("my_reading", rf"\b(?:what|which|show|tell|pull|check|see|remind)\b.*\b{_READING}\b.*\b(?:i (?:gave|put|entered|keyed|key in|typed|reported|had)|did i|last (?:time|check-?in)|come out|came out|on record|saved)\b|\b(?:what|whats|what's|tell me|show me|remind me of)\b(?: (?:is|was|are|were|about))?(?: me)? my (?:last |latest |current |saved |recorded )?(?:total )?{_READING}(?: (?:reading|level|number|value|result))?s?(?: (?:now|today|last time|at my last check-?in|was|is))?[\s?.!]*$|\bremind me what my {_READING} (?:is|was)\b|\bwhat {_READING} did i (?:enter|put|give|report)\b|^my (?:last|latest|current|saved)? ?{_READING}(?: (?:reading|level))?(?: (?:from|at|in) (?:my |the )?(?:last|latest) .*)?[\s?.!]*$|^is my {_READING}(?: (?:reading|level))? (?:too )?(?:high|low|normal|healthy|ok|okay|good|bad)[\s?.!]*$"),
+    ("my_lipid_part", OWN_LIPID_PART),
     ("progress", rf"\b(?:am i|i am|i'm) (?:progressing|doing with (?:my|the) {_PLAN}|on track)\b|\bhow (?:am i doing|(?:is|'s) my progress)\b|\bmy progress\b|\b(?:have|did) i (?:completed?|finish(?:ed)?|done|do|met|meet|reach(?:ed)?)\b.*\b(?:goals?|actions?|tasks?|plan)\b|\bhow many (?:goals?|actions?|tasks?)\b.*\b(?:done|completed?|finished)\b"),
     ("doctor", r"\b(?:what|did|has|have|does)\b.*\b(?:doctor|dr|clinician)\b(?: \w+){0,2} (?:recommend\w*|say|said|advise\w*|suggest\w*|tell|told|want me|approv\w*|review\w*|leave|left|add\w*|write|written|note\w*|change\w*|check(?:ed)?)\b|\b(?:notes?|instructions?|advice|recommendations?) (?:from|by) (?:my |the )?(?:doctor|dr)\b|\b(?:doctor|dr)'?s? (?:notes?|instructions?|advice|recommendations?|review)\b|\bplan (?:been )?(?:reviewed|approved)\b"),
     ("exercise", r"^(?:so |and |but )?(?:can|could|may|should|is it (?:safe|ok|okay|fine|alright)(?: for me)?(?: to)?|am i (?:allowed|able|ok|fit)(?: to)?)\b(?: i)?(?: \w+){0,3} (?:exercis\w*|work ?out|working out|jog\w*|run|running|go to the gym|be (?:more )?active|physical activity|play (?:sports?|badminton|football)|swim\w*|cycl\w*|lift weights)\b(?! (?:after|before|while|during))"),
@@ -300,6 +302,24 @@ def asked_readings(message: str) -> list[str]:
     return [name for name, pattern in READINGS if re.search(pattern, text)]
 
 
+LDL_NOT_KNOWN = "It counts all the cholesterol in your blood together, so it does not show whether your LDL (\"bad\") cholesterol is high."
+
+
+def _cholesterol_range(total: float) -> str:
+    """Where a total falls in the ranges of the check-in form."""
+    if total >= 240:
+        return "That is well above normal (240 mg/dL or more)."
+    return "That is above normal (200 to 239 mg/dL)." if total >= 200 else "That is in the normal range (under 200 mg/dL)."
+
+
+def _my_lipid_part(records: Records, _page: dict[str, Any], _message: str) -> str:
+    """"Is my LDL high?": the check-in has one number for all cholesterol, which must not pass for LDL."""
+    latest = records.latest
+    total = reading_text("cholesterol", latest) if latest else None
+    saved = f" It has your total cholesterol: {total} on {check_in_date(moment_of(latest))}. That is not the same thing, and it can't tell you your LDL or HDL." if latest and total else ""
+    return _with_safety(records, f"I don't have that number: the check-in does not ask for LDL, HDL or triglycerides.{saved} A blood test called a lipid profile measures each of them, and a clinic can go through it with you.")
+
+
 def _my_reading(records: Records, _page: dict[str, Any], message: str) -> str:
     latest = records.latest
     if latest is None:
@@ -309,6 +329,10 @@ def _my_reading(records: Records, _page: dict[str, Any], message: str) -> str:
         "bmi": f"The Malaysian guideline's healthy goal is below {BMI_GOAL:g}.",
         "blood_pressure": f"The usual target is {bp_target_for(latest.get('diabetes_history')).label} mmHg; your doctor may set a different one.",
     }
+    if latest.get("total_cholesterol"):
+        targets["cholesterol"] = f"{_cholesterol_range(float(latest['total_cholesterol']))} {LDL_NOT_KNOWN}"
+    elif reading_text("cholesterol", latest):
+        targets["cholesterol"] = LDL_NOT_KNOWN
     date = check_in_date(moment_of(latest))
     lines = []
     for name in asked_readings(message):
@@ -595,7 +619,7 @@ def _day(moment: datetime, now: datetime) -> str:
 
 
 _ANSWERS = {
-    "latest_risk": _latest_risk, "risk_change": _risk_change, "why_risk": _why_risk, "missing": _missing, "my_reading": _my_reading,
+    "latest_risk": _latest_risk, "risk_change": _risk_change, "why_risk": _why_risk, "missing": _missing, "my_reading": _my_reading, "my_lipid_part": _my_lipid_part,
     "first_action": _first_action, "action_why": _action_why, "action_examples": _action_examples, "action_easier": _action_easier, "plan": _plan,
     "today": _today, "progress": _progress, "doctor": _doctor, "exercise": _exercise,
     "reminders": _reminders, "appointment": _appointment, "my_doctor": _my_doctor,

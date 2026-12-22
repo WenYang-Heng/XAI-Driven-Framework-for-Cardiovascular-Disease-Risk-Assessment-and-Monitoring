@@ -186,4 +186,4 @@ def test_a_factor_that_does_not_raise_it_is_named_with_its_value(chat, history, 
     quiet = {"key": "cholesterol", "label": "Cholesterol", "weight": 0, "applies": False, "changeable": False}
     history[0] = check_in(factors=[AGE, quiet], total_cholesterol=170)
     chat.ask("Is my cholesterol raising my risk?")
-    assert ai[-1]["page_context"]["patient"]["not_raising_it"] == ["Cholesterol: 170 mg/dL"]
+    assert ai[-1]["page_context"]["patient"]["not_raising_it"] == ["Cholesterol: 170 mg/dL (total cholesterol; their LDL and HDL are not known)"]

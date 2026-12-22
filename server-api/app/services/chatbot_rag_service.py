@@ -89,10 +89,11 @@ def retrieve_knowledge(
     limit: int = 3,
     previous_user_message: str | None = None,
     guidelines: bool = True,
+    keywords: str = "",
 ) -> list[dict[str, Any]]:
     """Guideline excerpts (hybrid search) first, then app-help/curated snippets (keyword match). Never raises.
-    `guidelines=False`: app help only, with no embedding call."""
-    guideline_hits = retrieve_guidelines(message, previous_user_message, page_context=page_context) if guidelines else []
+    `guidelines=False`: app help only, with no embedding call. `keywords`: more words for the keyword half of the search."""
+    guideline_hits = retrieve_guidelines(message, previous_user_message, page_context=page_context, keywords=keywords) if guidelines else []
     return guideline_hits + _retrieve_curated(message, page_context, limit)
 
 
@@ -102,6 +103,7 @@ def retrieve_guidelines(
     page_context: dict[str, Any] | None = None,
     source_ids: Iterable[str] | None = None,
     limit: int = GUIDELINE_LIMIT,
+    keywords: str = "",
 ) -> list[dict[str, Any]]:
     index = _load_guideline_index()
     if index is None:
@@ -118,7 +120,8 @@ def retrieve_guidelines(
     rankings = []
     for row, query in enumerate(queries):
         dense = index.matrix @ query_matrix[row] if query_matrix is not None else None
-        rankings.append(_rank(index, dense, index.bm25.scores(query), allowed, query))
+        words = f"{query} {keywords}".strip()  # the embedding is of the question alone
+        rankings.append(_rank(index, dense, index.bm25.scores(words), allowed, words))
     return _finalise(index, _interleave(rankings), limit, semantic=query_matrix is not None)
 
 
