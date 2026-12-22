@@ -33,7 +33,6 @@ def generate_ai_reply(
     message: str,
     page_context: dict[str, Any],
     conversation_history: list[ChatbotHistoryMessage],
-    suggested_questions: list[str],
     retrieved_knowledge: list[dict[str, Any]] | None = None,
     what_if_block: str | None = None,
 ) -> dict[str, Any]:
@@ -41,7 +40,7 @@ def generate_ai_reply(
     started_at = time.perf_counter()
     response = client.responses.create(
         **_model_settings(),
-        input=build_input_messages(message, page_context, conversation_history, suggested_questions, retrieved_knowledge, what_if_block),
+        input=build_input_messages(message, page_context, conversation_history, retrieved_knowledge, what_if_block),
         max_output_tokens=MAX_OUTPUT_TOKENS,
     )
     latency_ms = int((time.perf_counter() - started_at) * 1000)
@@ -59,7 +58,6 @@ def stream_ai_reply(
     message: str,
     page_context: dict[str, Any],
     conversation_history: list[ChatbotHistoryMessage],
-    suggested_questions: list[str],
     retrieved_knowledge: list[dict[str, Any]] | None = None,
     what_if_block: str | None = None,
 ) -> Iterator[str]:
@@ -67,7 +65,7 @@ def stream_ai_reply(
     client = _client(STREAM_TIMEOUT_SECONDS)
     stream = client.responses.create(
         **_model_settings(),
-        input=build_input_messages(message, page_context, conversation_history, suggested_questions, retrieved_knowledge, what_if_block),
+        input=build_input_messages(message, page_context, conversation_history, retrieved_knowledge, what_if_block),
         max_output_tokens=MAX_OUTPUT_TOKENS,
         stream=True,
     )
@@ -85,14 +83,12 @@ def build_input_messages(
     message: str,
     page_context: dict[str, Any],
     conversation_history: list[ChatbotHistoryMessage],
-    suggested_questions: list[str],
     retrieved_knowledge: list[dict[str, Any]] | None = None,
     what_if_block: str | None = None,
 ) -> list[dict[str, str]]:
     context: dict[str, Any] = {
         "page_context": page_context,
         "trusted_knowledge": _format_knowledge(retrieved_knowledge or []),
-        "suggested_questions": suggested_questions,
         "instruction": (
             "Use the page context and trusted knowledge to answer the user's next message safely and simply. "
             "Items with kind 'app_help' describe how this app works. Items with kind 'guideline' are "
@@ -132,7 +128,7 @@ You are the Virtual Care Navigator for a cardiovascular disease risk assessment 
 
 Your role:
 - Help users understand the app, their assessment result, risk estimate, risk level, confidence level, action plan, action items, and reminders.
-- Use the provided page context.
+- Use only the facts in the context.
 - Use trusted knowledge when provided, but do not invent citations or facts outside it.
 
 Using guideline excerpts:
@@ -165,8 +161,11 @@ What-if questions:
 - Habits listed as "not measured by this score" get guideline advice with citations and no risk number.
 - Salt substitutes are not recommended in this app; never suggest them.
 
-The patient's result:
-- "assessment_status" says which result the page shows. "current": the latest check-in. "past": an older check-in opened from history; call it "your result from" its date, never the patient's current risk. "none": no check-in yet, so there is no score; suggest taking the risk assessment. "unavailable": the results could not be loaded; say so and suggest trying again.
+The patient's records:
+- "patient" in the context holds the only saved facts this question needs, with the date of the check-in they come from. Call them saved values, never current measurements.
+- If there is no "patient" block, you know nothing about this patient. Never guess a value, plan, reminder, appointment or doctor's advice: say where in the app to find it (Risk Explorer, Action Plan, Reminders or Appointments page).
+- "saved_actions" are the actions in their plan. Name only those; never invent a new plan.
+- Follow every line in "limits" exactly, and never explain why the limit is there.
 - Quote a risk number only if it is in the context. Never work one out.
 
 Response style:

@@ -103,7 +103,7 @@ def test_the_app_writes_the_numbers_and_the_ai_only_explains(signed_in, history,
     body = ask("What if I quit smoking?")
     summary, explanation = body["reply"].split("\n\n", 1)
     assert explanation == text and body["what_if"]["scenario_label"] in summary
-    sent = json.dumps(chatbot_ai_service.build_input_messages("q", calls[0]["page_context"], [], [], [], calls[0]["what_if_block"])[1])
+    sent = json.dumps(chatbot_ai_service.build_input_messages("q", calls[0]["page_context"], [], [], calls[0]["what_if_block"])[1])
     for figure in (body["what_if"]["baseline_label"], body["what_if"]["scenario_label"], body["what_if"]["best_label"], "percentage point"):
         assert figure not in sent
 
@@ -144,20 +144,22 @@ def test_a_broken_stream_ends_with_one_complete_reply(signed_in, history, fake_m
 PAGE = {"page": "assessment_result", "assessment_status": "current", "risk_score": 57.1, "risk_category": "High"}
 
 
-def test_a_general_answer_streams_when_its_figures_are_known(monkeypatch):
+def test_a_general_answer_streams_when_its_figures_are_known(signed_in, history, monkeypatch):  # noqa: F811
+    history[0] = history_item(risk_score=0.571, risk_category="high")
     text = "Your estimated risk is 57%. That is in the high group. A doctor can help you plan."
     reply_with(monkeypatch, text)
-    found = stream("What does my risk score mean?", page_context=PAGE)
+    found = stream("Is 57% a lot?")
     assert len(found) > 3 and "".join(data["text"] for name, data in found if name == "delta") == text
     assert found[-1][1]["reply"] == text
 
 
-def test_an_invented_risk_figure_is_never_streamed(monkeypatch):
+def test_an_invented_risk_figure_is_never_streamed(signed_in, history, monkeypatch):  # noqa: F811
+    history[0] = history_item(risk_score=0.571, risk_category="high")
     reply_with(monkeypatch, "Here is what it means. Your risk is about 35% right now. Do not worry.")
-    found = stream("What does my risk score mean?", page_context=PAGE)
+    found = stream("Is 57% a lot?")
     shown = "".join(data["text"] for name, data in found if name == "delta")
-    assert "35" not in shown and "35%" not in found[-1][1]["reply"] and "57.1%" in found[-1][1]["reply"]
-    assert client.post("/api/chatbot/message", json={"message": "What does my risk score mean?", "page_context": PAGE}).json()["reply"] == found[-1][1]["reply"]
+    assert "35" not in shown and "35%" not in found[-1][1]["reply"] and found[-1][1]["reply"]
+    assert ask("Is 57% a lot?")["reply"] == found[-1][1]["reply"]
 
 
 def test_one_message_never_retries_inside_the_client(monkeypatch):
@@ -234,18 +236,8 @@ def test_a_database_outage_is_not_reported_as_no_assessment(signed_in, history, 
     assert "load your saved results" in body["reply"] and "database" not in body["reply"] and ai == []
 
 
-@pytest.mark.parametrize("status,kept", [("current", True), ("past", True), ("none", False), ("unavailable", False)])
-def test_a_score_is_only_passed_on_with_a_real_assessment(status, kept):
-    context = chatbot_service._compact_page_context({**PAGE, "assessment_status": status, "assessment_date": "2026-12-01T00:00:00Z", "top_factors": ["Smoking"], "latest_risk_score": 57.1})
-    assert context["assessment_status"] == status
-    assert all((key in context) is kept for key in ("risk_score", "latest_risk_score", "risk_category", "top_factors"))
-
-
-@pytest.mark.parametrize("status,words", [
-    ("none", ["take the risk assessment"]), ("unavailable", ["can't load", "try again"]), ("past", ["1 Dec 2026", "past check-in"]), ("current", ["57.1%"]),
-])
-def test_the_prepared_score_answer_matches_the_state(status, words, monkeypatch):
-    monkeypatch.setattr(chatbot_rag_service, "retrieve_knowledge", lambda *a, **k: [])
-    body = client.post("/api/chatbot/message", json={"message": "What does my risk score mean?", "page_context": {**PAGE, "assessment_status": status, "assessment_date": "2026-12-01T00:00:00Z"}}).json()
-    assert all(word in body["reply"] for word in words), body["reply"]
-    assert ("57" in body["reply"]) is (status in ("current", "past"))
+def test_a_score_from_the_page_is_never_used(signed_in, history, monkeypatch):  # noqa: F811
+    calls = reply_with(monkeypatch, "Fine.")
+    assert "19%" in ask("What does my risk score mean?", page_context=PAGE)["reply"]  # the saved result, not the page's 57.1
+    ask("Is that a lot, 57%?", page_context=PAGE)
+    assert "57.1" not in json.dumps(calls[-1]["page_context"]) and calls[-1]["page_context"]["patient"]["estimated_risk"] == "19%"

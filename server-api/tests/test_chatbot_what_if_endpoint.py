@@ -29,6 +29,7 @@ INTAKE = {
 def history_item(**overrides) -> dict:
     return {
         "assessment_id": "assess-1", "user_id": USER, "created_at": "2026-12-13T10:00:00",
+        "risk_score": 0.194, "risk_category": "moderate", "confidence_level": "high", "missing_inputs": [],
         "prediction_method": score_card.PREDICTION_METHOD,
         "explanation": {"score_card": {"card_version": score_card.CARD_VERSION, "factors": []}},
         **INTAKE, **overrides,
@@ -135,7 +136,7 @@ def test_one_ai_call_and_the_prompt_carries_no_risk_figure(signed_in, history, f
     assert body["what_if"]["change_text"].lower() in body["reply"]
     assert "2-3 short sentences" in block
 
-    messages = chatbot_ai_service.build_input_messages("q", {}, [], [], [], block)
+    messages = chatbot_ai_service.build_input_messages("q", {}, [], [], block)
     assert json.loads(messages[1]["content"])["what_if"] == block
     system = messages[0]["content"]
     assert "Never write a risk number in any form" in system

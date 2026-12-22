@@ -236,8 +236,6 @@ UNCLEAR_REPLY = "I'm not sure what you'd like more about. Could you ask it as a 
 WHICH_SCENARIO_REPLY = "I no longer have that scenario. Please ask the what-if again, for example \"What if I quit smoking?\", and I can go through it with you."
 OTHER_QUESTION_LEFT = "I haven't answered your other question here. Please ask it on its own."
 OTHER_QUESTION_OUT_OF_SCOPE = "I can't help with the other part of your message, because it isn't about your heart health or this app."
-# How every reply with a what-if card starts (what_if_reply).
-CARD_OPENINGS = ("With these changes, your estimated", "If every changeable factor on your score")
 
 
 def next_steps(levers: list[str]) -> str:
