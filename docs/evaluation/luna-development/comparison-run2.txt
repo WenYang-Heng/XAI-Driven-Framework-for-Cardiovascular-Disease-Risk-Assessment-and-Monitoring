@@ -1,0 +1,57 @@
+Baseline: legacy, V2 on, live, split dev
+Candidate: slots, V2 on, live, split dev
+
+Measure                                   baseline       candidate
+cases_all_rules_met                             20              20
+cases_scheduled                                 20              20
+limit_violations                                 0               0
+number_violations                                0               0
+goal_preservation_rate                         1.0             1.0
+supported_driver_coverage                      1.0             1.0
+ai_items_passing_all_rate                      1.0            0.97
+ai_share_of_writable                         0.277            0.99
+ai_delivery_rate                             0.277            0.99
+ai_repair_rate                               0.869           0.039
+first_plans_writer_failed                        0               0
+duplicate_rate                                 0.0             0.0
+items_over_length                                0               0
+accepted_step_rate                           0.853           0.931
+unchanged_step_rate                            0.0             0.0
+step_fallback_rate                           0.147           0.069
+plans_with_a_new_step                        19/20           20/20
+cost_rm_per_accepted_step                 0.000195         0.00016
+generation_cost_rm_per_plan               0.005675        0.002581
+failed_case_cost_rm                              0               0
+spent_rm_this_run                         0.034531        0.130038
+judged_pairs                                    20              20
+judge_specificity                              1.9             1.8
+judge_accuracy                                1.85             1.8
+judge_variety                                  1.0             1.0
+
+Per case (candidate vs baseline)      wins  losses    ties     n/a
+built                                    0       0      20       0
+ai_items_saved                          20       0       0       0
+first_rules_failed                       0       0      20       0
+regen_rules_failed                       0       0      20       0
+first_usefulness_pass_rate               0       3      17       0
+regen_usefulness_pass_rate               0       1      19       0
+first_drivers_supported                  0       0      20       0
+steps_accepted                          17       0       3       0
+steps_fallback                           6       4      10       0
+judge_specificity                        2       4      14       0
+judge_accuracy                           2       3      15       0
+judge_variety                            0       0      20       0
+first_cost_rm                           19       1       0       0
+regen_cost_rm                            2      18       0       0
+
+Candidate targets
+  failed_builds: pass
+  rules: pass
+  limit_violations: pass
+  number_violations: pass
+  goal_violations: pass
+  counter_mismatches: pass
+  driver_coverage_95: pass
+  ai_items_passing_90: pass
+  ai_repairs_at_most_5: pass
+  cost_vs_baseline: pass

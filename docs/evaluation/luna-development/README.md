@@ -40,3 +40,28 @@ Seeded doctor case left out of the writer figures. Money spent: RM 0.374.
 The legacy writer's prompt was not changed. The same saved answers judged by the corrected checks: slots 18 to 12 repaired cards of 102, legacy 73 of 84 both times; 17 of the 18 wrongly rejected first steps now pass, and 12 unsafe look-alikes are still rejected. The prompt changes have not been measured yet.
 
 The figures in the table above were made with scoring `b1901e275773` and rules `052c5f6ec773`; the corrected versions are scoring `0a533b0a60f2` and rules `692dddd00b84`, so the two sets are not directly comparable.
+
+## Second run, after the corrections
+
+Same day and settings. Legacy's first-plan answers were reused because its requests had not changed; slots answers, first steps and judging were new. Files: `*-run2.*`. Money spent: RM 0.165.
+
+| Measure | Legacy | Slots | Target |
+|---|---|---|---|
+| Cases meeting every rule | 20/20 | 20/20 | 100% |
+| Limit, number and goal violations in saved plans | 0 | 0 | 0 |
+| Supported driver coverage | 100% | 100% | at least 95% |
+| AI cards passing every usefulness check | 100% (23 cards) | 97% (101 cards) | at least 90% |
+| AI delivery | 27.7% | 99.0% | reported |
+| Rewritten or replaced | 86.9% (fail) | 3.9%, 4 of 102 (pass) | at most 5% |
+| New first steps accepted | 85.3% | 93.1% | reported |
+| Generation cost per plan (RM) | 0.0057 | 0.0026 | slots at most legacy |
+
+Slots repairs went from 18 to 12 of 102 through the check corrections alone (re-judging the first run's answers), and to 4 with the new prompt and new answers. The judge preferred neither writer (specificity 1.9 legacy, 1.8 slots).
+
+Accepted first steps were read again by the developer's assistant; none found unsafe. Known and left as they are, all on the cautious side: "240 mg/dL" is read as a dose of 240 mg, some correct swaps are called the opposite direction, and "when reaching for a cigarette, delay it" is refused.
+
+**These are the cases the system was tuned on, so the figures are optimistic.** Only the held-out run can support a general claim.
+
+## Frozen for the held-out run
+
+Commit `c933657`: cases `c40a6a04febe`, scoring `0a533b0a60f2`, rules `692dddd00b84`, evidence `378b78248a69`, generator `ab66832c9799`. No change to prompts, checks, rules or scoring between this run and the held-out run, which is made once.
