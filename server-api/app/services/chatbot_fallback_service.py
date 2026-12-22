@@ -155,7 +155,8 @@ def what_if_reply(turn: dict[str, Any], card: dict[str, Any] | None) -> str:
             "heart and can help you reach your blood pressure and weight goals. Tap a suggestion below to see changes that do affect your score."
         )
     elif status == "clarify":
-        parts.append("I want to make sure I try the right change. Could you pick one of the options below?")
+        if not turn.get("explanations"):
+            parts.append("I want to make sure I try the right change. Could you pick one of the options below?")
     elif status == "no_assessment":
         parts.append("Please take the risk assessment first, so I can try changes on your own estimate.")
     elif status == "unavailable":
@@ -166,6 +167,7 @@ def what_if_reply(turn: dict[str, Any], card: dict[str, Any] | None) -> str:
             parts.append("You don't smoke, so there's nothing to change there. Keep it that way.")
         if "glucose_with_doctor" in notes:
             parts.append("With diagnosed diabetes, blood sugar is managed with your doctor rather than changed here.")
+    parts += turn.get("explanations") or []
     if turn.get("salt_substitute"):
         parts.append("Salt substitutes are not recommended here; cutting down on salt and salty sauces is the safer way to lower blood pressure.")
     return " ".join(parts) or "I can help you try changes to your risk factors. Pick one of the suggestions below."

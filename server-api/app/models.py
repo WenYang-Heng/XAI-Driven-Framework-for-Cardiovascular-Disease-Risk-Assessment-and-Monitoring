@@ -881,6 +881,8 @@ class ChatbotWhatIfTurn(BaseModel):
     unscored: list[str] = Field(default_factory=list)
     salt_substitute: bool = False
     notes: list[str] = Field(default_factory=list)
+    # Patient-facing sentences: what was left out of the estimate, and why (LDL, someone else, medicine, ...).
+    explanations: list[str] = Field(default_factory=list)
 
 
 class ChatbotMessageResponse(BaseModel):

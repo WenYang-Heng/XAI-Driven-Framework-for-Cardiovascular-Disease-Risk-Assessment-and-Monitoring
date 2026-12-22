@@ -57,6 +57,8 @@ Rule-based (regex and keyword lists), no AI. Output: changes for the 5 levers, p
 - Values outside what the API accepts, or a change that is not possible (start smoking, change age), produce a short clarification with chips instead of a number.
 - Vague wording ("lose some weight") gets clarification chips ("Lose 5 kg", "Reach BMI 25", "Reach BMI 23").
 - Follow-ups ("and if I also quit smoking?") build on the previous what-if: the client sends back the previous `what_if.levers` (lever values only) with the next message; the server re-validates them.
+- What is denied ("I don't quit"), about someone else ("my dad"), about medicine, or not used by the score (LDL, HDL, HbA1c, body fat, vaping) is taken out before numbers are read, and the reply says why (`chatbot_what_if_meaning.py`).
+- "By 10%" or "10 lower" changes the saved reading. Without a saved reading, or when the direction, the number meant or the total is unclear, the chat asks.
 - English only in this phase; a small Malay keyword list is an open question.
 
 ## Response contract

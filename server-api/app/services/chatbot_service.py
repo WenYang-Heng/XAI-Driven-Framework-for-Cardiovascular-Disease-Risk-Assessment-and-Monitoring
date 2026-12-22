@@ -21,6 +21,7 @@ from app.services import (
     chatbot_fallback_service,
     chatbot_rag_service,
     chatbot_what_if,
+    chatbot_what_if_meaning,
     chatbot_what_if_view,
     score_card,
     simulation_safety,
@@ -253,8 +254,12 @@ async def prepare_turn(
 
 async def _resolve_what_if(parsed: ParsedWhatIf, actor: Actor) -> tuple[ChatbotWhatIf | None, ChatbotWhatIfTurn]:
     """Score the what-if with the simulator (never any other formula) or say why there is no number."""
+    explanations = list(parsed.explanations)
+
     def turn(status: str, **fields: Any) -> ChatbotWhatIfTurn:
-        return ChatbotWhatIfTurn(status=status, unscored=list(parsed.unscored), salt_substitute=parsed.salt_substitute, **fields)
+        return ChatbotWhatIfTurn(
+            status=status, unscored=list(parsed.unscored), salt_substitute=parsed.salt_substitute, explanations=explanations, **fields
+        )
 
     baseline, assessment_id, older = await _latest_baseline(actor.id)
     clarify_chips = [
@@ -263,8 +268,11 @@ async def _resolve_what_if(parsed: ParsedWhatIf, actor: Actor) -> tuple[ChatbotW
     ]
 
     if not parsed.needs_score:
-        if parsed.clarify or parsed.impossible:
-            return None, turn("clarify", assessment_id=assessment_id, chips=clarify_chips)
+        if parsed.unchanged and not parsed.blocked:
+            return None, turn("no_change", assessment_id=assessment_id, chips=chatbot_what_if_view.score_line_chips(baseline))
+        if parsed.clarify or parsed.impossible or explanations:
+            chips = clarify_chips or chatbot_what_if_view.score_line_chips(baseline)
+            return None, turn("clarify", assessment_id=assessment_id, chips=chips[:5])
         # Only habits the score does not use: guidance, plus chips for changes that do affect the score.
         return None, turn("unscored", assessment_id=assessment_id, chips=chatbot_what_if_view.score_line_chips(baseline))
 
@@ -272,10 +280,13 @@ async def _resolve_what_if(parsed: ParsedWhatIf, actor: Actor) -> tuple[ChatbotW
         return None, turn("no_assessment", notes=["older_score"] if older else [])
 
     best_only = parsed.best_achievable
-    build = chatbot_what_if.to_scenario({} if best_only else parsed.levers, baseline)
-    clarify_chips += [chatbot_what_if_view.chip(item) for item in chatbot_what_if.clarification_chips(build.clarify, [], baseline)]
+    # "10% lower" becomes the value it stands for, so the card and any follow-up show and build on that value.
+    levers, unresolved = chatbot_what_if.resolve_relative({} if best_only else parsed.levers, baseline)
+    build = chatbot_what_if.to_scenario(levers, baseline)
+    unclear = [*unresolved, *build.clarify]
+    clarify_chips += [chatbot_what_if_view.chip(item) for item in chatbot_what_if.clarification_chips(unclear, [], baseline)]
     if build.scenario is None and not best_only:
-        if build.clarify or clarify_chips:
+        if unclear or clarify_chips:
             return None, turn("clarify", assessment_id=assessment_id, chips=clarify_chips, notes=build.notes)
         return None, turn("no_change", assessment_id=assessment_id, notes=build.notes, chips=chatbot_what_if_view.score_line_chips(baseline))
 
@@ -286,9 +297,12 @@ async def _resolve_what_if(parsed: ParsedWhatIf, actor: Actor) -> tuple[ChatbotW
     except (simulator.ScoringUnavailable, simulator.ScoringRejected):
         return None, turn("unavailable", assessment_id=assessment_id)
     warnings = simulation_safety.assess_scenario(baseline, scenario, result)
+    left_out = chatbot_what_if_meaning.left_out_text([item.lever for item in [*parsed.clarify, *unclear]])
+    if left_out:
+        explanations.append(left_out)
 
     card = chatbot_what_if_view.build_card(
-        result, warnings, {key: parsed.levers[key] for key in build.applied}, assessment_id, build.notes, best_only
+        result, warnings, {key: levers[key] for key in build.applied}, assessment_id, build.notes, best_only
     )
     chips = clarify_chips + chatbot_what_if_view.follow_up_chips(baseline, card)
     return card, turn("card", assessment_id=assessment_id, chips=chips[:5], notes=build.notes)
