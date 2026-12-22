@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.services import action_plan_ai_service as ai, action_plan_planner as planner, action_plan_service, storage
+from app.services.action_plan_grounding import v2_enabled
 from tests.conftest import PREFS, USER, make_assessment
 from tests.test_action_plan_planner import HIGH_INPUT, HIGH_SHAP, VERY_HIGH_BP_INPUT, doctor_item, setup
 
@@ -39,7 +40,8 @@ class SlotAI:
         return SimpleNamespace(output_text=json.dumps({"items": entries}), usage=usage)
 
     def text(self, slot: dict, rewrite: bool) -> dict:
-        values = slot["patient_values"]
+        # A labelled value (e.g. "bmi 32", "145/92"): a bare number like 31.8 has no unit, so the number check rejects it.
+        values = [value for value in slot["patient_values"] if not value.replace(".", "").isdigit()]
         unsafe = (slot["slot_id"] in self.unsafe and not rewrite) or (rewrite and self.unsafe_rewrites)
         return {
             "slot_id": slot["slot_id"],
@@ -71,7 +73,7 @@ def no_search(queries, per_query, source_ids):
 @pytest.fixture
 def slot_ai(monkeypatch):
     fake = SlotAI()
-    monkeypatch.setattr(ai, "_client", lambda: fake)
+    monkeypatch.setattr(ai, "_client", lambda **options: fake)
     monkeypatch.setattr(ai, "_search_guidelines", no_search)
     monkeypatch.setenv("ACTION_PLAN_GENERATOR", "slots")
     return fake
@@ -205,7 +207,7 @@ def test_generated_plan_keeps_the_planned_structure(slot_ai, patient):
     args = setup(make_assessment("high", HIGH_SHAP), HIGH_INPUT, prefs=prefs)
     planned = {item.slot_id: item for item in planner.plan_items(*args, None, no_search)}
     assert plan["generated_by"] == "ai_assisted" and plan["generation"]["generator"] == "slots"
-    assert plan["generation"]["prompt_version"].startswith(ai.SLOTS_PROMPT_VERSION)
+    assert plan["generation"]["prompt_version"].startswith(ai.SLOTS_PROMPT_VERSION_V2 if v2_enabled() else ai.SLOTS_PROMPT_VERSION + "+")
     sent = [slot["slot_id"] for slot in slot_ai.sent_slots()]
     ai_items = [item for item in plan["items"] if item["source"] == "ai"]
     assert len(ai_items) == len(sent)

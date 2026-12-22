@@ -1,4 +1,6 @@
-"""Phase 2: everyday topics, the fixed medicine habit, positive diet actions, alcohol and the corpus-wide figure check."""
+"""Phase 2: everyday topics, no generated medicine card, positive diet actions, alcohol and the corpus-wide figure check."""
+
+import re
 
 import pytest
 
@@ -7,6 +9,7 @@ from app.services.action_plan_constraints import build_constraints, rules
 from app.services.action_plan_fallback_service import fallback_item_for, generate_fallback_plan
 from app.services.action_plan_lifestyle import TOPICS, lifestyle_topics
 from app.services.action_plan_quality import review_item
+from app.services.action_plan_grounding import v2_enabled
 from tests.conftest import DEFAULT_INPUT, DEFAULT_TOP_FACTORS, PREFS, USER, generate, make_assessment
 
 CALM = {"systolic_bp": 125, "diastolic_bp": 80, "activity_level": "high"}
@@ -27,7 +30,10 @@ def test_every_topic_has_a_cited_template_that_passes_the_checks(key, pillar):
     constraints = constraints_for(CALM)
     item = fallback_item_for(key, pillar, make_assessment(), CALM, PREFS, constraints)
     assert item["factor_key"] == key and item["pillar"] == pillar
-    assert item["guideline_sources"] and all(source["page"] for source in item["guideline_sources"])
+    if v2_enabled() and key == "sleep":
+        assert item["guideline_sources"] == []  # V2: the sleep claim is still "verify" (action_plan_evidence.yaml)
+    else:
+        assert item["guideline_sources"] and all(source["page"] for source in item["guideline_sources"])
     issues = [issue for issue in review_item(item, set(), constraints) if issue.code != "unsupported_figure"]
     assert issues == []
 
@@ -70,42 +76,42 @@ def test_plans_with_room_include_positive_diet_actions(client, patient):
     assert all(item["factor_key"] in TOPICS or item["factor_key"] in ("smoking", "general") for item in plan["items"])
 
 
-# ---------- Medicine adherence ----------
+# ---------- Medicine: no generated card (owner decision 2026-12-21) ----------
+
+MEDICINE_WORDS = re.compile(r"\b(medicines?|medications?|pills?|tablets?|prescri\w*)\b", re.IGNORECASE)
 
 
-def test_medicine_habit_is_added_only_when_the_user_takes_prescribed_medicine(client, patient):
-    without = generate(client)
-    assert all(item["factor_key"] != "medicine_adherence" for item in without["items"])
-    plan = generate(client, {**PREFS, "takes_prescribed_medicine": True, "readiness": "start_small"})
-    medicine = [item for item in plan["items"] if item["factor_key"] == "medicine_adherence"]
-    assert len(medicine) == 1
-    item = medicine[0]
-    assert item["template_id"] == "medicine_adherence" and item["pillar"] == "habits"
-    assert item["next_step"] == "Take your medicines as your doctor prescribed; don't stop them without asking your doctor."
-    assert item["goal"]["sessions_per_week"] == 7  # never "start small" for medicines
+def _plan_text(plan: dict) -> str:
+    fields = ("title", "reason", "next_step", "barrier_plan", "measure", "factor")
+    return " ".join(
+        [plan.get("title") or "", plan.get("summary") or ""]
+        + [str(item.get(field) or "") for item in plan["items"] for field in fields]
+        + [example for item in plan["items"] for example in item.get("specific_examples") or []]
+        + [str((item.get("goal") or {}).get("target") or "") for item in plan["items"]]
+    )
+
+
+@pytest.mark.parametrize("readiness", ["start_small", "somewhat_ready", "very_ready"])
+def test_taking_medicine_adds_no_card_and_no_medicine_wording(client, patient, readiness):
+    patient(make_assessment(risk_category="high", top_factors=DEFAULT_TOP_FACTORS), DEFAULT_INPUT)
+    plan = generate(client, {**PREFS, "takes_prescribed_medicine": True, "readiness": readiness})
+    assert all(item["factor_key"] != "medicine_adherence" and item["template_id"] is None for item in plan["items"])
+    assert not MEDICINE_WORDS.search(_plan_text(plan))
+    # The answer is still saved: the Action Plan page shows it as a read-only reminder, not as a card.
     assert plan["preferences"]["takes_prescribed_medicine"] is True
 
 
-def test_medicine_habit_is_written_from_the_template_even_when_the_ai_is_available(client, patient, monkeypatch):
-    from app.models import ActionPlanPayload
-    from app.services import action_plan_ai_service
-    from tests.test_api_action_plans import ai_item
-
-    monkeypatch.setattr(action_plan_ai_service, "openai_available", lambda: True)
-    items = [ai_item("smoking", "habits", "Quit smoking"), ai_item("weight", "diet", "Smaller portions"),
-             ai_item("weight", "exercise", "Walk")]
-    monkeypatch.setattr(action_plan_ai_service, "generate_ai_action_plan",
-                        lambda a, i, p, c=None: (ActionPlanPayload(title="t", summary="s", disclaimer="d", items=items), {"145", "92"}))
-    plan = generate(client, {**PREFS, "takes_prescribed_medicine": True})
-    medicine = next(item for item in plan["items"] if item["factor_key"] == "medicine_adherence")
-    assert medicine["title"] == "Take your medicines as prescribed" and medicine["template_id"] == "medicine_adherence"
+def test_taking_medicine_changes_nothing_in_the_plan(client, patient):
+    without = generate(client, {**PREFS, "takes_prescribed_medicine": False})
+    with_medicine = generate(client, {**PREFS, "takes_prescribed_medicine": True})
+    assert [(item["factor_key"], item["pillar"], item["title"]) for item in with_medicine["items"]] == [
+        (item["factor_key"], item["pillar"], item["title"]) for item in without["items"]
+    ]
 
 
-def test_the_medicine_habit_cannot_be_swapped(client, patient):
-    plan = generate(client, {**PREFS, "takes_prescribed_medicine": True})
-    medicine = next(item for item in plan["items"] if item["factor_key"] == "medicine_adherence")
-    response = client.post(f"/api/action-plans/{plan['action_plan_id']}/items/{medicine['action_item_id']}/swap", json={"user_id": USER})
-    assert response.status_code == 409
+def test_taking_medicine_is_not_a_required_habit():
+    constraints = build_constraints(make_assessment(), DEFAULT_INPUT, [], {**PREFS, "takes_prescribed_medicine": True})
+    assert "medicine_adherence" not in constraints.habits.required_factor_keys
 
 
 def test_ai_schema_never_offers_the_medicine_factor():

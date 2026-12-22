@@ -5,9 +5,10 @@ from collections.abc import Iterator
 from typing import Any
 
 from app.models import ChatbotHistoryMessage
+from app.services import openai_models
 
 
-DEFAULT_CHATBOT_MODEL = "gpt-4.1-mini"
+DEFAULT_CHATBOT_MODEL = openai_models.DEFAULT_MODEL
 OPENAI_TIMEOUT_SECONDS = 8.0
 STREAM_TIMEOUT_SECONDS = 20.0
 MAX_OUTPUT_TOKENS = 380
@@ -15,6 +16,13 @@ MAX_OUTPUT_TOKENS = 380
 
 def chatbot_model() -> str:
     return os.getenv("OPENAI_CHATBOT_MODEL", DEFAULT_CHATBOT_MODEL)
+
+
+def _model_settings() -> dict[str, Any]:
+    """The model and its reasoning effort (OPENAI_CHATBOT_REASONING_EFFORT). Reasoning counts against
+    MAX_OUTPUT_TOKENS and the time limits, so a higher effort can leave no room for the reply."""
+    model = chatbot_model()
+    return {"model": model, **openai_models.request_settings(model, os.getenv("OPENAI_CHATBOT_REASONING_EFFORT"))}
 
 
 def openai_available() -> bool:
@@ -32,7 +40,7 @@ def generate_ai_reply(
     client = _client(OPENAI_TIMEOUT_SECONDS)
     started_at = time.perf_counter()
     response = client.responses.create(
-        model=chatbot_model(),
+        **_model_settings(),
         input=build_input_messages(message, page_context, conversation_history, suggested_questions, retrieved_knowledge, what_if_block),
         max_output_tokens=MAX_OUTPUT_TOKENS,
     )
@@ -58,7 +66,7 @@ def stream_ai_reply(
     """Yield the reply's text as the model writes it. Raises before the first piece if OpenAI is unavailable."""
     client = _client(STREAM_TIMEOUT_SECONDS)
     stream = client.responses.create(
-        model=chatbot_model(),
+        **_model_settings(),
         input=build_input_messages(message, page_context, conversation_history, suggested_questions, retrieved_knowledge, what_if_block),
         max_output_tokens=MAX_OUTPUT_TOKENS,
         stream=True,

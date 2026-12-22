@@ -68,3 +68,6 @@ server-api/scripts/output/
 
 # Supabase CLI local state
 supabase/.temp/
+
+# Browser QA screenshots
+docs/qa/shots/

@@ -5,6 +5,8 @@ Fictional values only; no database and no OpenAI calls (see conftest).
 
 import json
 
+import pytest
+
 from app.services import action_plan_ai_service, action_plan_usefulness as usefulness
 from app.services.action_plan_factors import flagged_factors, personal_terms
 from tests.conftest import DEFAULT_INPUT, generate, make_assessment, shap_factor
@@ -76,6 +78,34 @@ def test_personal_value_fails_for_a_generic_reason():
 
 def test_personal_value_is_not_applicable_without_terms():
     assert usefulness.check_personal_value(item(reason="Anything."), []) == ("not_applicable", None)
+
+
+MEASURED_INPUT = {"systolic_bp": 145, "diastolic_bp": 92, "weight": 92, "height_cm": 170, "total_cholesterol": 240}  # BMI 31.8
+
+
+@pytest.mark.parametrize("factor_key, reason, expected", [
+    ("weight", "Your estimated BMI is about 32.", "pass"), ("weight", "Your BMI was 31.8.", "pass"), ("weight", "Your BMI is 32.", "pass"),
+    ("weight", "Estimated BMI about 31.8 kg/m2 from reported height and weight.", "pass"), ("weight", "Your weight of 92 kg matters.", "pass"),
+    ("weight", "Your BMI is 35.", "fail"), ("weight", "Walk for 32 minutes.", "fail"), ("weight", "Your weight is 32 kg.", "fail"),
+    ("weight", "Your BMI is 92.", "fail"), ("weight", "A BMI of 32 is a general example.", "fail"),
+    ("weight", "A BMI of 32 is high. Your meals matter.", "fail"), ("weight", "Your weight is above a healthy weight.", "pass"),
+    ("blood_pressure", "Your reading was 145/92 mmHg.", "pass"), ("blood_pressure", "Your systolic reading is 145.", "pass"),
+    ("blood_pressure", "Your reading was 140/90.", "fail"), ("blood_pressure", "Walk 145 steps.", "fail"),
+    ("blood_pressure", "Your plan has 145 steps for blood pressure.", "fail"),
+    ("cholesterol", "Your cholesterol is 240 mg/dL.", "pass"), ("cholesterol", "Your total cholesterol was 240.", "pass"),
+    ("cholesterol", "Your cholesterol is 200 mg/dL.", "fail"), ("cholesterol", "Your cholesterol is 240 mmol/L.", "fail"),
+    ("cholesterol", "Eat 240 grams of oats.", "fail"),
+    ("high_risk", "Your estimated risk is about 24%.", "pass"), ("high_risk", "An estimated 24% of people smoke.", "fail"),
+])
+def test_only_the_patients_own_measurement_counts(factor_key, reason, expected):
+    terms = personal_terms(factor_key, {"risk_score": 0.24}, MEASURED_INPUT)
+    assert usefulness.check_personal_value(item(factor_key=factor_key, reason=reason), terms)[0] == expected
+
+
+def test_the_terms_sent_to_the_slot_writer_did_not_change():
+    assert personal_terms("weight", {}, MEASURED_INPUT) == [
+        "31.8", "bmi 32", "bmi of 32", "bmi about 32", "92 kg", "92kg", "overweight", "obese", "obesity", "above a healthy weight"]
+    assert personal_terms("cholesterol", {}, MEASURED_INPUT) == ["240", "high cholesterol", "raised cholesterol"]
 
 
 def test_a_number_inside_another_number_does_not_count():

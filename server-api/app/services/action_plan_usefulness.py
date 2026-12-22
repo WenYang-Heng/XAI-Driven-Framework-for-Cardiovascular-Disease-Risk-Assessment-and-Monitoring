@@ -114,11 +114,62 @@ def _texts(item: dict[str, Any]) -> dict[str, str]:
 # ---------- item checks ----------
 
 
+# How each measured factor may be written: the typed units of action_plan_grounding.claims, and the words that say
+# what a number without a unit measures ("your cholesterol was 240").
+_MEASURES: dict[str, tuple[frozenset[str], re.Pattern[str]]] = {
+    "bp": (frozenset({"bp", "systolic", "mmhg"}), re.compile(r"\b(blood pressure|bp|systolic|reading|top number)\b")),
+    "bmi": (frozenset({"bmi"}), re.compile(r"\bbmi\b")),
+    "kg": (frozenset({"kg"}), re.compile(r"(?!)")),  # a weight needs its unit
+    "mg/dl": (frozenset({"mg/dl"}), re.compile(r"\bcholesterol\b")),
+    "%": (frozenset({"%"}), re.compile(r"(?!)")),
+}
+_FACTOR_MEASURE = {"blood_pressure": "bp", "bp_urgent": "bp", "weight": "bmi", "cholesterol": "mg/dl", "high_risk": "%"}
+# "reported" and "estimated": the app's own wording for the patient's inputs ("Estimated BMI about 31.8 from reported height").
+_ABOUT_THE_PATIENT = re.compile(r"\b(your|you|you're|reported|recorded|estimated (?:bmi|risk))\b")
+_OTHER_UNIT = re.compile(r"\s*(?:mmol|kg|cm|g\b|grams?|%|minutes?|steps?|days?)")
+
+
+def _states_measurement(reason: str, factor_key: str, numeric_terms: list[str]) -> bool:
+    """A sentence about the patient gives one of their own measurements, as the same kind of quantity.
+
+    Read with the number check's typed parser, so wording ("BMI is about 32") doesn't matter, while the same digits
+    as another quantity ("walk 145 steps"), or in a general statement ("a BMI of 32 is ..."), earn nothing.
+    """
+    from app.services.action_plan_grounding import claims  # late import: grounding's checks sit above this module
+
+    accepted: dict[str, set[str]] = {}
+    for term in numeric_terms:
+        measure = "kg" if "kg" in term else _FACTOR_MEASURE.get(factor_key)
+        value = re.search(r"\d+(?:\.\d+)?(?:/\d+)?", term)
+        if measure and value:
+            accepted.setdefault(measure, set()).add(value[0])
+    for sentence in re.split(r"(?<=[.!?;])\s+", reason):
+        about_patient = bool(_ABOUT_THE_PATIENT.search(sentence))
+        for quantity, kind in claims(sentence):
+            if not about_patient and (quantity.unit != "bp" or kind == "guideline"):
+                continue  # an exact reading pair ("a reading of 145/92") is specific enough on its own
+            for measure, values in accepted.items():
+                units, words = _MEASURES[measure]
+                if quantity.value not in values:
+                    continue
+                bare = quantity.unit in ("", "wrong_unit") and words.search(sentence) and not re.search(
+                    re.escape(quantity.value) + _OTHER_UNIT.pattern, sentence)
+                if quantity.unit in units or bare:
+                    return True
+    return False
+
+
 def check_personal_value(item: dict[str, Any], terms: list[str]) -> tuple[Result, str | None]:
+    """`terms` (action_plan_factors.personal_terms) are also sent to the slot writer, so they stay as they are: terms
+    with a number are read as measurements here, the others (categories, habits) as phrases."""
     if not terms:
         return "not_applicable", None
     reason = _normalise(item.get("reason") or "")
-    if _phrases_pattern(terms).search(reason):
+    numeric = [term for term in terms if re.search(r"\d", term)]
+    phrases = [term for term in terms if term not in numeric]
+    if phrases and _phrases_pattern(phrases).search(reason):
+        return "pass", None
+    if numeric and _states_measurement(reason, str(item.get("factor_key") or ""), numeric):
         return "pass", None
     return "fail", "reason does not mention the patient's own value"
 

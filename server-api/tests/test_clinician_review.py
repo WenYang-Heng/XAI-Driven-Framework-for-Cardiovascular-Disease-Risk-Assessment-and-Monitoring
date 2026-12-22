@@ -8,7 +8,8 @@ from app.models import ActionPlanItemPayload
 from app.services import action_plan_ai_service, appointments, auth, storage
 from app.services.action_plan_constraints import build_constraints, rules
 from app.services.action_plan_directives import CareDirective, save_directive
-from tests.conftest import DEFAULT_INPUT, PREFS, USER, generate, make_assessment
+from app.services.action_plan_grounding import v2_enabled
+from tests.conftest import DEFAULT_INPUT, PREFS, USER, generate, make_assessment, template_goal
 
 # Every test runs for both plan generators (legacy and slots); see the plan_generator fixture.
 pytestmark = pytest.mark.usefixtures("plan_generator")
@@ -324,7 +325,7 @@ def test_patient_swap_after_review_marks_the_plan_changed(client, patient, assig
         title="Chew sugar-free gum when a craving starts", priority="high", factor="Smoking", difficulty="easy", reason="Cravings pass.",
         timeframe="This week", specific_examples=["After meals"], next_step="Keep gum in your bag this week.",
         barrier_plan="On busy days, keep it short.", measure="Cravings beaten", factor_key="smoking", pillar="habits",
-        target="Beat 1 craving", sessions_per_week=3, suggested_days=["monday", "wednesday", "friday"],
+        **template_goal("smoking", "habits"),  # the template's goal, so the number check (flag on) accepts it
     )
     monkeypatch.setattr(action_plan_ai_service, "generate_ai_alternative_item", lambda *args, **kwargs: (alternative, set()))
     swapped = client.post(f"/api/action-plans/{plan['action_plan_id']}/items/{target['action_item_id']}/swap")
@@ -362,8 +363,28 @@ def test_regenerating_keeps_doctor_items_even_when_starting_small(client, patien
     assert all(item["locked"] for item in doctor_items)
     assert {item["pillar"] for item in again["items"]} == {"exercise", "diet", "habits"}
     assert again["review"]["status"] == "not_reviewed" and again["review"]["modified_since_review"] is False
-    # Start small: one per pillar, but the doctor's items take their pillars' places rather than being dropped.
-    assert len(again["items"]) == 3
+    if v2_enabled():
+        # V2: the doctor's items are kept on top of the start-small cap and never push out a required habit.
+        machine = [item for item in again["items"] if not item["locked"]]
+        assert len(machine) <= 3 and {"blood_pressure", "smoking"} <= {item["factor_key"] for item in machine}
+    else:
+        # Start small: one per pillar, but the doctor's items take their pillars' places rather than being dropped.
+        assert len(again["items"]) == 3
+
+
+def test_a_doctor_added_medicine_card_is_kept_on_regeneration(client, patient, assigned, monkeypatch):
+    # Generated plans never create a medicine card; one the doctor adds by hand is locked and carried over.
+    plan = generate(client)
+    as_doctor(monkeypatch)
+    client.post(f"{BASE}/{plan['action_plan_id']}/items",
+                json={"title": "Take your evening tablet with dinner", "next_step": "Set a phone reminder for dinner time.",
+                      "pillar": "habits", "factor_key": "medicine_adherence"})
+    as_patient(monkeypatch)
+    again = generate(client, {**PREFS, "takes_prescribed_medicine": True})
+    medicine = [item for item in again["items"] if item["factor_key"] == "medicine_adherence"]
+    assert [(item["title"], item["source"], item["locked"]) for item in medicine] == [
+        ("Take your evening tablet with dinner", "doctor", True)
+    ]
 
 
 def test_acute_bp_still_drops_a_doctor_exercise_item(client, patient, assigned, monkeypatch):

@@ -170,7 +170,7 @@ export type ActionPlanPreferences = {
   diets: ActionPlanDiet[];
   /** Missing on plans saved before the safety questions. */
   screening?: Screening | null;
-  /** Optional: takes medicine a doctor prescribed for BP, cholesterol or diabetes (adds a fixed habit). */
+  /** Optional: takes medicine a doctor prescribed for BP, cholesterol or diabetes (shows a fixed reminder). */
   takes_prescribed_medicine?: boolean | null;
 };
 
