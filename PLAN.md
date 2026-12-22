@@ -3,7 +3,7 @@
 Single running plan for the FYP. Read this at the start of every session ("continue with PLAN.md") and update it at the end.
 Percentages are rough estimates of remaining work, not measurements.
 
-Last updated: 2026-12-22 · Branch: `dev-wy`
+Last updated: 2026-12-22 · Branch: `feature/admin-monitoring` (from `dev-wy`)
 
 ## Overall progress: ~90%
 
@@ -19,6 +19,7 @@ Last updated: 2026-12-22 · Branch: `dev-wy`
 | 6. Chatbot guideline corpus | Hybrid search + eval done; 6 PDFs missing | 85% |
 | 7. Viva preparation | Q&A document rewritten and report sections drafted; slides (22 Nov) need updating; user study kit ready, sessions not run; NFR runs to do | 40% |
 | 8. Chatbot improvement | Commits 1 to 6 of 8 done (sign-in, emergencies, what-if meaning, app-owned numbers, routing, saved records); 1 to 6b reviewed; frozen as tag `user-study-v1.0` (`e3fe899`); commit 8 protocol awaiting approval; safe stopping point; plan in `docs/chatbot-implementation-plan.md` | 75% |
+| 9. Admin monitoring (FR-04-01..06) | All six pages use real data; tested and browser-checked with made-up data; not merged or live | 95% |
 
 ## General plan
 
@@ -187,7 +188,14 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - [ ] Supervisor confirms the ethics/consent requirement, then pilot and 8 to 12 sessions
 - [ ] NFR evidence, slides, report, demo (see Next actions)
 
+### 9. Admin monitoring (FR-04-01..06)
+- [x] Assessment activity, model performance, fairness, data drift, activity log (with sign-ins and failed runs) and report (print/PDF, CSV); all sample numbers removed
+- [x] Tests in all three layers, plus real Postgres; browser check with data, too little data, model service down, phone width and print layout
+- [ ] Merge, release, then check as a real admin on the live site
+
 ## Decisions
+- Requirements (2026-12-22): FYP2 adds 15 functional requirements (56 in total) and one new module, Appointment Management (FR-09). The other additions go into the FYP1 modules. Source: `docs/FYP2_Progress_Tracker.xlsx`; Wen Yang to confirm FR-05..09.
+- Admin monitoring: clinician and patient assessments are never added together (different models); fairness and performance come from the study data because live patients have no known outcomes; no drift verdict under 100 assessments.
 - Chatbot: when Malaysian and other guidelines disagree, name both. No extra LLM calls per message. Action plans use Malaysian sources only.
 - Clinician side follows `main`'s Framingham model and routed `ClinicianApp`; patient side keeps its separate patient model until the simulator redesign (stage 3).
 - Stage 3 (2026-12-13): patient pages use an 8-rule FasterRisk card (10-year CVD); the clinician 6-rule card is not changed (separate team module; 8 rules there is future work). Option A (dataset-only): only the card's 5 modifiable rules are interactive; lifestyle habits are guidance that changes no number. Tracks show the clinical target as the goal and the card's cutoff as a milestone. No fallback formula: patient scoring returns an error when server-ml is down.
@@ -212,7 +220,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 
 ## Known issues and blockers
 - Clinician safety rules (`server-api/app/services/clinical_safety.py`) come from a published review of the 2017 Malaysian CPG, marked `VERIFY`: check the criteria against the CPG itself (BP cut-off, diabetes, stroke as established CVD; CKD and LDL > 4.9 mmol/L are not inputs).
-- Clinician result page review (2026-12-22), still open: the four-model "Model check" counts the weak neural network (test AUC 0.64) equally; risk shown to two decimals; SHAP/LIME caution ignores ranking disagreement; no on-screen "not a diagnosis" line; ages outside 32–70 only noted in a bullet.
+- Clinician result page review (2026-12-22), still open: the four-model "Model check" counts the weak neural network (test AUC 0.64) equally; SHAP/LIME caution ignores ranking disagreement; ages outside 32–70 only noted in a bullet.
 - **AI model shutdown, handled (checked 2026-12-22 on OpenAI's deprecations page):** `gpt-4.1-mini` and `gpt-4.1-mini-2025-04-14` shut down 2027-01-14 (recommended replacement `gpt-6-luna`). Action plans, the chatbot and the evaluation judge moved to Luna in 7c-7e. `gpt-5-mini` was already shut down on 2026-12-11. `gpt-6-luna`: USD 0.10 / 0.01 / 0.50 per 1M (input / cached / output), efforts none to max (no `minimal`), no dated snapshot; code default and the local `server-api/.env` both use Luna (2026-12-22); any other deployment must change `.env` before 2027-01-14.
 - Flag-off bugs found in 3b (fixed only behind the flag): the sitting card's "every 30 minutes" is clamped to the session-minute cap (e.g. every 10 minutes for a 5-10 min time band); the activity-safety card cites Table 3-E; the missing-values step's "run" trips the no-exercise check; the weight reason promises ~1 mmHg per kg. The sleep target and the missing-values citation are unverified (not cited under V2). The test suite now takes ~25 s (the template grid).
 - Commit 6 limits: tested on fake AI answers only, so how often real suggestions pass is unknown (Commit 7). The goal, limited-item, schedule and privacy checks are word-based: they may reject good steps (long "swap X with Y for Z" sentences) or miss unusual wording. "New plan" can return the same steps when every suggestion fails or repeats. A New plan after changed answers finds guideline excerpts by keywords only and gets no AI repair, so more of its items may be templates.
@@ -239,7 +247,9 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - `index.css` has an unlayered `button { font: inherit }` that overrides Tailwind text/weight classes on buttons app-wide; new chat components put typography on inner spans. Not changed globally (would restyle clinician views).
 - Chatbot fallback (used only when OpenAI is unavailable) answered "How can I lower my blood pressure?" with text about the check-in questions; no sources shown.
 - Action plan "Tailor your plan" dialog looked clipped on the left at step 5 (1440px wide); not yet confirmed by hand.
-- Admin monitoring shows hard-coded demo numbers for ~10 s while the real data loads (labelled only "Loading"); should show a loading state instead of fake values.
+- **NFR-02 revised 2026-12-22 (supervisor still to confirm):** default model AUC ≥ 0.70 and average predicted risk within 2 points of the observed rate, met at 0.744 and 9.6% against 9.0% on 746 test patients. The first targets (0.85 / 0.80 / 0.75, set for the UCI data) are not met: sensitivity is 36% at the 20% cut-off. The neural network misses both new targets.
+- **Fairness:** at the 20% line, logistic regression finds 24% of events in women against 43% in men, and 13% under 50 against 56% from 60. Its risk estimates match what happened in every group. Ethnicity is not in the data, so Malaysian groups cannot be checked.
+- Data drift gives no verdict until 100 clinician assessments in the chosen period. Wrong-password attempts are only in Supabase's Auth logs.
 - In-app reminder notifications only work while the app is open in a tab (no service worker / web push). Changes made on another device appear only after the patient returns to the tab or reloads.
 - Login Enter-key fix committed (form submit runs the action; type check, lint, build pass) but not yet tried in a browser: check Enter on login, a wrong password, register and password reset.
 - Test clinician and patient have no data yet, so patient/assessment detail pages were not exercised.
@@ -259,6 +269,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 1. **Owner, first:** confirm the exact viva slot and the upload deadline (the briefing says demo recording and slides go to Latihan Ilmiah before the viva). Ask the supervisor whether the user study (S2-O3) needs ethics approval, then recruit 8 to 12 people (`docs/user-study/README.md`).
 2. **Chatbot improvement (stage 8):** 6b is awaiting review, then freeze. Commit 8 before 7. The chat can be demonstrated on the Action Plan page from commit 6. Ask Dr Nor Ashikin to review the emergency wording and the Malay text. Undecided: self-harm messages still get the off-topic reply.
 3. **NFR evidence:** NFR-04 and NFR-05 (20 assessments; check unique id, time and card version), NFR-06 (10 runs each in Chrome and Firefox; Chrome is not installed on this machine).
+   - **Viva answer to prepare: why NFR-02 changed.** Say first that the original target was not met. The question for the supervisor is already written in `docs/Method_Comparison_UCI_vs_FasterRisk.md`. Evidence: a different task (first event in 10 years, not patients with symptoms); the report's Chapter 2 gives AUC 0.71 to 0.84 for SCORE; the published Framingham score gets 0.739 on the same patients; 5-fold AUC 0.783; test AUC 95% interval 0.69 to 0.80 (67 events). Sensitivity / specificity: 82% / 48% at 5%, 66% / 72% at 10%, 36% / 89% at 20%, so no cut-off tried reaches 80% and 75%. Expect a question on missed events, mostly in women and people under 50.
 4. **Slides:** apply the slide list in `docs/FYP_Viva_QA_Preparation_CardioXAI.doc`; add the FR/NFR fulfilment, new-features and complexity slides the briefing asks for.
 5. **Report:** adapt `docs/report-sections-fyp2.md`; update changed requirements and design diagrams. Check the clinician safety rules marked `VERIFY` against the CPG.
 6. **Demo:** re-enable the reminder email schedule (stage 2), rehearse, record. Any other machine needs the same `.env` lines (`gpt-6-luna` twice before 2027-01-14, `ACTION_PLAN_GENERATOR=slots`, `ACTION_PLAN_V2_ENABLED=true`).
@@ -347,3 +358,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-22 (later): Merged GitHub's `dev-wy` (clinician work, deployment) locally. Only comments and this file conflicted: both sides had made the same delete fix. server-api 2031 passed in both flag modes, server-ml 57, frontend and Edge Function tests, type check, lint and build pass; 71 database tests on a disposable Postgres; eight browser checks pass (163 checks, one updated for the new cholesterol display). Study tag unchanged. Not pushed.
 - 2026-12-22 (later): Merged PR #2 into `dev-wy` (`287314b`) after resolving two rounds of conflicts, and released it to Lightsail; GitHub tests passed, live health, sign-in protection, database connection and safety rules checked. Previous images are kept on the server as `before-20261222`. Clinician flow (new patient to sign-off) walked through locally with made-up patients: no errors, 20 assessments in under 0.5 s each.
 - 2026-12-22 (later): Clinician display fixes (branch `fix/clinician-display`): lab values show mmol/L with mg/dL in brackets, every result says on screen that it is not a diagnosis, and risks show as whole percentages (one decimal just below 10% and 20%, so rounding never changes the band). Frontend 28 passed; type check, lint and build clean; checked in the browser.
+- 2026-12-22 (later): PR #3 (display fixes) merged and released to Lightsail; live health, sign-in protection and the new wording checked. Previous images kept as `before-20261222b`.
+- 2026-12-22 (later): Admin monitoring rebuilt on real data (stage 9). server-api 1689 passed, 66 on Postgres, server-ml 70, frontend 39; type check, lint and build clean. Pull request opened into `dev-wy`; not released.
+- 2026-12-22 (later): Merged the newest `dev-wy` (chatbot commits 4a to 6b, user study kit) into `feature/admin-monitoring`; only this file conflicted. server-api 2063 passed in both flag modes, 87 on Postgres, server-ml 70, frontend 39.
+- 2026-12-22 (later): NFR-02 revised (AUC ≥ 0.70, average risk within 2 points) in server-ml, server-api, the admin page and the tracker. server-api 2064 passed, 83 on Postgres, server-ml 72, frontend 40; checked in the browser.

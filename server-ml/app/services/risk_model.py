@@ -26,6 +26,8 @@ from sklearn.preprocessing import StandardScaler
 from xgboost import XGBClassifier
 
 from app.schemas import (
+    CalibrationMetrics,
+    CutoffMetrics,
     ConfusionMatrix,
     CrossValidationMetrics,
     FeatureContribution,
@@ -210,6 +212,7 @@ def get_model_metrics(model_name: ModelName) -> ModelMetricsResponse:
 
     probabilities = model.predict_proba(X_test)[:, 1]
     predicted = (probabilities >= HIGH_RISK_THRESHOLD).astype(int)
+    flagged_moderate = (probabilities >= MODERATE_RISK_THRESHOLD).astype(int)
     tn, fp, fn, tp = confusion_matrix(y_test, predicted, labels=[0, 1]).ravel()
     specificity = tn / (tn + fp) if (tn + fp) else 0.0
 
@@ -224,6 +227,14 @@ def get_model_metrics(model_name: ModelName) -> ModelMetricsResponse:
         brier_score=round(float(brier_score_loss(y_test, probabilities)), 4),
         decision_threshold=HIGH_RISK_THRESHOLD,
         cross_validation=get_cross_validation_metrics(model_name),
+        calibration_metrics=CalibrationMetrics(
+            mean_predicted_risk=round(float(probabilities.mean()), 4), observed_rate=round(float(y_test.mean()), 4),
+        ),
+        moderate_cutoff=CutoffMetrics(
+            decision_threshold=MODERATE_RISK_THRESHOLD,
+            sensitivity_recall=round(float(recall_score(y_test, flagged_moderate)), 4),
+            specificity=round(float(recall_score(y_test, flagged_moderate, pos_label=0)), 4),
+        ),
         confusion_matrix=ConfusionMatrix(
             true_negative=int(tn),
             false_positive=int(fp),

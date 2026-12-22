@@ -26,7 +26,11 @@ async def create_prediction(request: PredictionRequest, actor: Clinician) -> dic
     }
 
     try:
-        prediction = await ml_client.predict(ml_payload)
+        try:
+            prediction = await ml_client.predict(ml_payload)
+        except (httpx.HTTPError, HTTPException) as error:
+            await storage.log_failed_prediction(actor.id, error)
+            raise
         prediction_payload = prediction.model_dump(mode="json")
         request_id, result_id, patient_case_id, patient_reference_id = await storage.save_prediction(request_payload, prediction_payload)
     except httpx.HTTPError as error:

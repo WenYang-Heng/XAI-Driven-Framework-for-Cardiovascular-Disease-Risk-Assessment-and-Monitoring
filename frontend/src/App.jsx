@@ -5,6 +5,7 @@ import { AuthPage } from "./pages/auth";
 import { ClinicianApp } from "./pages/domain-expert";
 import { PatientDashboard } from "./pages/patient";
 import { clearChatbotConversation } from "./pages/patient/chatbot/chatbotStorage";
+import { recordSignIn } from "./lib/activity";
 import { sessionHeaders, supabase, workspaceRole } from "./lib/supabase";
 import { API_BASE_URL } from "./pages/domain-expert/constants";
 
@@ -80,6 +81,7 @@ function App() {
 
   async function logout() {
     clearChatbotConversation();
+    await recordSignIn("logout"); // needs the session, so before it ends
     await supabase?.auth.signOut();
     setCurrentUser(null);
     setCurrentPage("login");
@@ -118,6 +120,7 @@ function App() {
       onAuthenticated={(role, user) => {
         setCurrentUser(user);
         setCurrentPage(pageForRole(role));
+        recordSignIn("login");
         const wanted = requestedPath.current;
         const returnToAdmin = role === "admin" && /^\/admin(?:[/?]|$)/.test(wanted);
         const returnToClinician = role === "domain-expert" && !["/", "/login"].includes(wanted);

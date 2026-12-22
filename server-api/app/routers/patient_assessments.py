@@ -34,6 +34,7 @@ async def create_patient_assessment(request: PatientAssessmentRequest, actor: Se
     try:
         prediction = await ml_client.predict_score_card_patient_risk(request)
     except Exception as error:
+        await storage.log_failed_prediction(actor.id, error, role="GENERAL_USER")
         raise HTTPException(status_code=503, detail=SCORING_UNAVAILABLE) from error
     assessment_id, assessment_input_id = await storage.save_patient_assessment(
         request.model_dump(),
