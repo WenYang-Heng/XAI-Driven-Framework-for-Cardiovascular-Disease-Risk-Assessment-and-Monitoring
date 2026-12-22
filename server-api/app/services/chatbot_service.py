@@ -2,7 +2,7 @@ import json
 import os
 import re
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -264,31 +264,14 @@ def stream_chatbot_events(turn: PreparedTurn) -> Iterator[str]:
     known = _known_figures(turn)
     if turn.lead:
         yield _sse("delta", {"text": f"{turn.lead}\n\n"})
-    shown = sentence = waiting = ""
+    shown = ""
     reply: str | None = None
     try:
         _log(f"using model={chatbot_ai_service.chatbot_model()} stream=true")
         tail: list[str] = []
-        for delta in chatbot_suggestions.hold_back(chatbot_ai_service.stream_ai_reply(**_ai_arguments(turn)), tail):
-            waiting += delta
-            # Show text as it arrives, except a sentence with a figure or one that may state their LDL: those wait until they
-            # can be checked. What is refused here was never on screen.
-            *finished, sentence = SENTENCE_END.split(sentence + delta)
-            if any(_wrong_number(turn, part, known) for part in finished):
-                raise UnsupportedFigure
-            if finished and chatbot_teaching.invents_ldl((shown + waiting)[: len(shown + waiting) - len(sentence)]):
-                raise UnsupportedClaim
-            if not may_be_a_figure(sentence) and not chatbot_teaching.may_become_a_claim(sentence, shown) and not (turn.record_text and re.search(r"\d", sentence)):
-                shown += waiting
-                yield _sse("delta", {"text": waiting})
-                waiting = ""
-        if _wrong_number(turn, sentence, known):
-            raise UnsupportedFigure
-        if chatbot_teaching.invents_ldl(shown + waiting):
-            raise UnsupportedClaim
-        if waiting:
-            shown += waiting
-            yield _sse("delta", {"text": waiting})
+        for piece in _safe_pieces(turn, chatbot_suggestions.hold_back(chatbot_ai_service.stream_ai_reply(**_ai_arguments(turn)), tail), known):
+            shown += piece
+            yield _sse("delta", {"text": piece})
         reply = _checked(turn, shown)
         turn.proposed = chatbot_suggestions.split("".join(tail))[1]
         _log(f"openai_stream_success latency_ms={int((time.perf_counter() - turn.started_at) * 1000)}")
@@ -297,6 +280,44 @@ def stream_chatbot_events(turn: PreparedTurn) -> Iterator[str]:
         reply = None
 
     yield _sse("done", _finish(turn, reply))
+
+
+def _safe_pieces(turn: PreparedTurn, deltas: Iterable[str], known: str) -> Iterator[str]:
+    """The reply as it may be shown while it is written. However the AI cuts it up, what has been given out so far has passed the
+    checks as it stands. Whole sentences go out once checked; the unfinished one goes along unless it could still become a figure
+    or a statement about the patient's LDL, or goes against their limits. Raises when a check fails; what failed was never given out."""
+
+    def check(text: str, sentences: list[str]) -> None:
+        if any(_wrong_number(turn, sentence, known) for sentence in sentences):
+            raise UnsupportedFigure
+        if chatbot_teaching.invents_ldl(text):
+            raise UnsupportedClaim
+        if turn.limits is not None and broken_limit(text, turn.limits):
+            raise BreaksALimit
+
+    text, given, whole = "", 0, 0  # `given`: how much was shown; `whole`: how much is in finished, checked sentences
+    for delta in deltas:
+        text += delta
+        *finished, unfinished = SENTENCE_END.split(text[whole:])
+        if finished:
+            whole = len(text) - len(unfinished)
+            check(text[:whole], finished)
+        waits = (
+            may_be_a_figure(unfinished) or (turn.record_text and re.search(r"\d", unfinished))
+            or chatbot_teaching.may_become_a_claim(unfinished, text[:whole]) or chatbot_teaching.invents_ldl(text)
+            or (turn.limits is not None and broken_limit(unfinished, turn.limits))
+        )
+        upto = whole if waits else len(text)
+        if upto > given:
+            yield text[given:upto]
+            given = upto
+    check(text, [text[whole:]])
+    if len(text) > given:
+        yield text[given:]
+
+
+class BreaksALimit(Exception):
+    """The AI advised something this patient's exercise or food limits rule out."""
 
 
 class UnsupportedFigure(Exception):

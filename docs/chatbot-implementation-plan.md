@@ -496,6 +496,12 @@ The review of 14a found that "Your LDL is normal" was visible while it streamed,
 - A refused reply is replaced as a whole by the prepared text, which is general: keeping the rest could leave "so there is nothing to worry about" behind. No second request.
 - Tested with 38 claims and 27 allowed sentences, in pieces of different sizes, on both endpoints. It is still a fixed rule: an unusual wording can get past it, so the instruction to the AI stays the first line of defence and the clinician sample should look for this.
 
+### Commit 14a.2 — The same check however the reply arrives
+
+- **Streaming:** "Your LDL matters too. It is high." was shown when both sentences came in one piece, because the check knew only the text already on screen. What has been given out is now always text that passed the check as it stands (`_safe_pieces`). Tested with every claim cut at every possible place.
+- **Limits too:** advice against the patient's exercise or food limits was also refused only after it had streamed. It now waits for the same check.
+- **Ranges:** "your LDL is ..." is refused unless what follows is on a short list of things that say nothing about the value ("not known", "measured with a blood test"). New adjectives need no new rule. Other openings ("you have high LDL") still go by a list of words, so this is not complete; the real answer is evidence for each claim (commit 15).
+
 ### Optional — Approved paid evaluation and reporting
 
 **Approval gate** — Stop until the owner explicitly approves the model, estimated cost and RM limit. Use synthetic information only. Count generation, embeddings, retries and failed requests against the budget.
