@@ -86,6 +86,8 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       /Quit/.test(panel) && /Keep/.test(panel) && /82 kg · BMI 28\.4/.test(panel) && /Top 130/.test(panel) && /Bottom 85 mmHg/.test(panel) && /Target below 140\/90/.test(panel) && !/with your doctor/.test(panel) && /240 mg\/dL/.test(panel) && /Above normal/.test(panel), panel);
     check("A", "BMI goal 23 and score milestone 25 shown", /Goal: BMI below 23/.test(panel) && /milestone: below 25/.test(panel), panel);
 
+    const headerPin = card.getByRole("button", { name: /^Pin(ned)?$/ });
+    await headerPin.click(); // the card's own result, before anything is adjusted
     const chatBefore = net.chat.length;
     // Rapid taps: 5 x cholesterol -10 -> 190 (crosses 200).
     const minus = card.getByRole("button", { name: "Lower cholesterol by 10 mg/dL" });
@@ -114,6 +116,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       await route.continue({ url: route.request().url() }).catch(() => {});
     });
     await minus.click(); await page.waitForTimeout(260); // 180 in flight (delayed)
+    check("A", "adjusted and calculating: the header's pin is gone, Pin scenario is off", (await headerPin.count()) === 0 && (await card.getByRole("button", { name: "Pin scenario" }).isDisabled()));
     await minus.click(); // 170
     await settle(card); await page.waitForTimeout(1600);
     const expected2 = await simulateDirect(BASE, { ...BASE, smoking_status: "no", cigarettes_per_day: undefined, total_cholesterol: 170 });
@@ -124,7 +127,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     // Pin the tuned scenario + the original card -> Compare (2).
     const tunedLabel = await hero(card);
     await card.getByRole("button", { name: "Pin scenario" }).click();
-    await card.getByRole("button", { name: /^Pin$/ }).click();
+    check("A", "adjusted: Pin scenario is the only pin", (await headerPin.count()) === 0);
     await drawer.getByRole("button", { name: /Compare \(2\)/ }).click();
     const cmp = await page.locator('section[aria-label="Compare pinned results"]').innerText();
     check("A", "fine-tuned scenario pinned into Compare (2), no chat call", /Scenario A/i.test(cmp) && /Scenario B/i.test(cmp) && cmp.includes(tunedLabel) && /Cholesterol level: 170 mg\/dL/.test(cmp) && net.chat.length === chatBefore, cmp.slice(0, 300));
@@ -151,6 +154,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     // Reset restores the original levers and numbers.
     await card.getByRole("button", { name: "Reset" }).last().click();
     await settle(card);
+    check("A", "Reset brings the header's pin back", (await headerPin.count()) === 1);
     check("A", "Reset restores the card's own estimate", (await hero(card)) === original && /240 mg\/dL/.test(await card.innerText()), await hero(card));
 
     // 503 on /simulate: calm inline retry, no numbers.

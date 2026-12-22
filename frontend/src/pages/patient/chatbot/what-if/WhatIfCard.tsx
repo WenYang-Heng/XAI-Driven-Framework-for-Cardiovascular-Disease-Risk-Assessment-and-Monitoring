@@ -129,19 +129,22 @@ export function WhatIfCard(props: WhatIfCardProps) {
             })
           )}
         </ul>
-        <button
-          type="button"
-          aria-pressed={pinned}
-          disabled={!pinned && !canPin}
-          title={!pinned && !canPin ? "You can pin up to 3 results" : pinned ? "Unpin" : "Pin to compare"}
-          onClick={props.onTogglePin}
-          className={`inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-full px-3 text-xs font-semibold transition disabled:opacity-40 ${
-            pinned ? "bg-cyan-600 text-white" : "text-slate-600 hover:bg-slate-100"
-          }`}
-        >
-          {pinned ? <PinOff aria-hidden="true" className="h-3.5 w-3.5" /> : <Pin aria-hidden="true" className="h-3.5 w-3.5" />}
-          <span className="text-xs font-semibold">{pinned ? "Pinned" : "Pin"}</span>
-        </button>
+        {/* This pins the card's own result. While other values are shown, only "Pin scenario" (in Fine-tune) is offered. */}
+        {tuneOn && tune.dirty ? null : (
+          <button
+            type="button"
+            aria-pressed={pinned}
+            disabled={!pinned && !canPin}
+            title={!pinned && !canPin ? "You can pin up to 3 results" : pinned ? "Unpin" : "Pin to compare"}
+            onClick={props.onTogglePin}
+            className={`inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-full px-3 text-xs font-semibold transition disabled:opacity-40 ${
+              pinned ? "bg-cyan-600 text-white" : "text-slate-600 hover:bg-slate-100"
+            }`}
+          >
+            {pinned ? <PinOff aria-hidden="true" className="h-3.5 w-3.5" /> : <Pin aria-hidden="true" className="h-3.5 w-3.5" />}
+            <span className="text-xs font-semibold">{pinned ? "Pinned" : "Pin"}</span>
+          </button>
+        )}
       </div>
 
       {/* The reply above the card already gives the notes for its own scenario; a fine-tuned one gets a general note. */}
