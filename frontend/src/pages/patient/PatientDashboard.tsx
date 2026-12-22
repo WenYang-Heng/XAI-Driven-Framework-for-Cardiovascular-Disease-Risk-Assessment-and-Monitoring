@@ -12,6 +12,7 @@ import type { LucideIcon } from "lucide-react";
 import { Button } from "../../components/ui/Button";
 import { Card, CardHeader } from "../../components/ui/Card";
 import { API_BASE_URL } from "../domain-expert/constants";
+import { ExpertApplicationNotice } from "./ExpertApplicationNotice";
 import { ActionPlanPage } from "./action-plan/ActionPlanPage";
 import { AppointmentsPage } from "./appointments/AppointmentsPage";
 import type { FollowUpRequest } from "./appointments/components/BookingWizard";
@@ -78,6 +79,7 @@ type CurrentUser = {
   id?: string;
   fullName?: string;
   email?: string;
+  expertRequested?: boolean;
 };
 
 const navItems: NavItem[] = [
@@ -702,6 +704,8 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
               activePage={activePage}
               onChange={changePage}
             />
+
+            {currentUser?.expertRequested && userId && <ExpertApplicationNotice key={userId} userId={userId} />}
 
             <div className="mt-5">
             {activePage === "assessment" ? (

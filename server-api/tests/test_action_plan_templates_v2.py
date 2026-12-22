@@ -94,6 +94,8 @@ def test_v2_patient_barriers_are_kept_and_safety_tips_are_never_dropped(composed
 
 @pytest.fixture(scope="module")
 def chunks():
+    if not INDEX.exists():
+        pytest.skip("needs the real guideline index, which is not in Git (scripts/build_guideline_index.py)")
     return {chunk["id"]: chunk for chunk in json.loads(INDEX.read_text(encoding="utf-8"))["chunks"]}
 
 

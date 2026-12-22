@@ -9,10 +9,12 @@ import json
 from dataclasses import replace
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
-from app.services import action_plan_ai_service as ai, action_plan_fallback_service as fallback
+from app.services import action_plan_ai_service as ai, action_plan_fallback_service as fallback, chatbot_rag_service as rag
 from app.services.action_plan_allocation import PlanUnbuildable
+from app.services.guideline_sources import GUIDELINE_SOURCES
 from scripts import compare_action_plan_evals as compare, eval_action_plans as evaluation
 from scripts.eval_contracts import HARD_GATES, gates, may_vary, plan_measures, step_outcomes
 from scripts.eval_paid import MODEL, Budget, CaseMeter
@@ -65,6 +67,28 @@ class FakeOpenAI:
         usage = SimpleNamespace(input_tokens=1000, output_tokens=200)
         text = self.judge_answer if name == "scores" and self.judge_answer else json.dumps(answer)
         return SimpleNamespace(output_text=text, usage=usage)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def guideline_index(tmp_path_factory):
+    """The real index is built from copyrighted PDFs and is not in Git. Without it (CI, a new checkout) use a made-up
+    one, so these tests still run the real loading and retrieval."""
+    if (rag.INDEX_DIR / "guideline_chunks.json").exists():
+        yield
+        return
+    folder = tmp_path_factory.mktemp("guideline_index")
+    topics = ("blood pressure", "salt and food", "physical activity", "smoking", "weight", "alcohol", "sleep", "cholesterol")
+    chunks = [
+        {"id": f"made-up-{i}", "source_id": source.id, "section": topic, "page": 1, "text": f"Made-up test passage about {topic}."}
+        for i, (source, topic) in enumerate((source, topic) for source in GUIDELINE_SOURCES for topic in topics)
+    ]
+    (folder / "guideline_chunks.json").write_text(json.dumps({"embedding_model": rag.embedding_model(), "chunks": chunks}), encoding="utf-8")
+    np.save(folder / "guideline_embeddings.npy", np.full((len(chunks), 4), 0.5, dtype=np.float32))
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(rag, "INDEX_DIR", folder)
+        rag._load_guideline_index.cache_clear()
+        yield
+    rag._load_guideline_index.cache_clear()
 
 
 @pytest.fixture

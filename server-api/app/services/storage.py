@@ -1,8 +1,10 @@
+import json
 import os
 import re
 from collections import Counter, defaultdict
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -10,14 +12,17 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import httpx
 from fastapi import HTTPException
 from psycopg2.extras import Json, RealDictCursor
+from pydantic import ValidationError
 
 from app.features import FEATURE_COLUMNS, FEATURE_LABELS, FEATURE_SET, TRAINING_MEANS
+from app.models import GlobalShapExplanationResponse
 from app.services.database import database_enabled, database_operation
 from app.services.email_service import EmailNotConfiguredError, send_reminder_email
 
 
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("SUPABASE_SECRET_KEY", "")
+LOCAL_SHAP_DIR = Path(__file__).resolve().parents[2] / "data" / "global-shap"
 
 _requests: list[dict[str, Any]] = []
 _results: list[dict[str, Any]] = []
@@ -286,10 +291,19 @@ async def get_global_shap_explanation(model_name: str) -> dict[str, Any] | None:
             """,
             {"model_name": model_name},
         )
-        return _normalise_global_shap_row(rows[0]) if rows else None
+        return _normalise_global_shap_row(rows[0], model_name) if rows else None
 
     if not _supabase_enabled():
-        return None
+        # Only the in-memory demo uses the aggregate charts exported by server-ml.
+        version = f"framingham-cvd10-{model_name}"
+        path = LOCAL_SHAP_DIR / f"{version}.json"
+        try:
+            row = json.loads(path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError):
+            return None
+        if not isinstance(row, dict) or row.get("model_id") != model_name:
+            return None
+        return _normalise_global_shap_row(row, model_name)
 
     headers = {
         "apikey": SUPABASE_SERVICE_ROLE_KEY,
@@ -317,36 +331,29 @@ async def get_global_shap_explanation(model_name: str) -> dict[str, Any] | None:
         response.raise_for_status()
         rows = response.json()
 
-    return _normalise_global_shap_row(rows[0]) if rows else None
+    return _normalise_global_shap_row(rows[0], model_name) if rows else None
 
 
-def _normalise_global_shap_row(row: dict[str, Any]) -> dict[str, Any]:
-    feature_importance = row.get("feature_importance") or []
-    if isinstance(feature_importance, list):
-        cleaned_features = []
-        for item in feature_importance:
-            if not isinstance(item, dict):
-                continue
-            feature = str(item.get("feature") or "")
-            mean_abs_shap = item.get("mean_abs_shap")
-            if not feature:
-                continue
-            try:
-                cleaned_features.append(
-                    {
-                        "rank": int(item.get("rank") or len(cleaned_features) + 1),
-                        "feature": feature,
-                        "display_name": item.get("display_name") or feature,
-                        "mean_abs_shap": float(mean_abs_shap),
-                    }
-                )
-            except (TypeError, ValueError):
-                continue
-        row["feature_importance"] = sorted(cleaned_features, key=lambda item: item["rank"])
-    else:
-        row["feature_importance"] = []
-
-    return row
+def _normalise_global_shap_row(row: dict[str, Any], model_name: str) -> dict[str, Any] | None:
+    """A partial or stale ranking must not appear as the current model's global chart."""
+    try:
+        chart = GlobalShapExplanationResponse.model_validate(row)
+    except ValidationError:
+        return None
+    model = chart.ml_models
+    if (
+        not model or model.model_name != model_name
+        or model.model_version != f"framingham-cvd10-{model_name}"
+        or chart.generation_status != "completed" or not chart.samples_explained
+        or sorted(entry.feature for entry in chart.feature_importance) != sorted(FEATURE_COLUMNS)
+    ):
+        return None
+    chart.feature_importance.sort(key=lambda entry: entry.rank)
+    for rank, entry in enumerate(chart.feature_importance, 1):
+        if entry.rank != rank:
+            return None
+        entry.display_name = entry.display_name or FEATURE_LABELS.get(entry.feature, entry.feature)
+    return chart.model_dump(mode="json")
 
 
 async def upsert_user_profile(payload: dict[str, Any]) -> dict[str, Any]:
@@ -618,7 +625,8 @@ def _normalise_contributions(contributions: list[dict[str, Any]], request_payloa
 
 
 def _top_features(contributions: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return sorted(contributions, key=lambda item: abs(item["contribution"]), reverse=True)[:5]
+    nonzero = (item for item in contributions if item["contribution"] != 0)
+    return sorted(nonzero, key=lambda item: abs(item["contribution"]), reverse=True)[:5]
 
 
 async def ensure_user_profile(user_id: str | None, default_role: str = "DOMAIN_EXPERT") -> None:
@@ -690,7 +698,8 @@ async def save_patient_assessment(request_payload: dict[str, Any], prediction: d
         "missing_inputs": prediction["missing_inputs"],
         "explanation": prediction["explanation"],
     }
-    _assessments.append(assessment_record)
+    if not database_enabled():
+        _assessments.append(assessment_record)
     inserted_assessment = await _insert(
         "assessments",
         {key: value for key, value in assessment_record.items() if key != "assessment_id"},
@@ -721,7 +730,8 @@ async def save_patient_assessment(request_payload: dict[str, Any], prediction: d
         "diagnosed_hypertension": request_payload.get("diagnosed_hypertension"),
         "created_at": _now(),
     }
-    _assessment_inputs.append(input_record)
+    if not database_enabled():
+        _assessment_inputs.append(input_record)
     inserted_input = await _insert(
         "assessments_input",
         {key: value for key, value in input_record.items() if key != "assessment_input_id"},
@@ -908,7 +918,8 @@ async def create_reminder(payload: dict[str, Any]) -> dict[str, Any]:
         "updated_at": _now(),
     }
 
-    _reminders.append(reminder)
+    if not database_enabled():
+        _reminders.append(reminder)
     inserted = await _insert("reminders", {key: value for key, value in reminder.items() if key != "reminder_id"})
     reminder_id = inserted.get("reminder_id", reminder["reminder_id"])
     await log_activity(payload.get("user_id"), "CREATE_REMINDER", "reminders", reminder_id)

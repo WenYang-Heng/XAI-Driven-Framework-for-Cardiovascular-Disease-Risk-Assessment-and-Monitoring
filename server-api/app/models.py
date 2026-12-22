@@ -178,7 +178,7 @@ class GlobalShapFeatureImportance(BaseModel):
     rank: int = Field(..., ge=1)
     feature: str = Field(..., min_length=1)
     display_name: str | None = None
-    mean_abs_shap: float = Field(..., ge=0)
+    mean_abs_shap: float = Field(..., ge=0, allow_inf_nan=False)
 
 
 class GlobalShapModelInfo(BaseModel):

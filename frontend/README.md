@@ -10,20 +10,14 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173.
+Open http://localhost:5173. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env.local` using the same project as the API. See [demo signup settings](../README.md#accounts-and-existing-records). Run `npm test` to check registration, sign-in, password recovery and the explanation displays with offline test data.
 
 ## ML API
 
-The domain expert dashboard reads model metrics from `server-ml` at:
+The domain expert dashboard requests model metrics through `server-api`. Configure its address in `.env.local` and set `SERVER_ML_BASE_URL` on the API server.
 
 ```text
-http://localhost:8001
-```
-
-To use a different ML API URL, create a `.env` file:
-
-```text
-VITE_ML_API_URL=http://localhost:8001
+VITE_API_BASE_URL=http://localhost:8000
 ```
 
 The UI supports these model choices:

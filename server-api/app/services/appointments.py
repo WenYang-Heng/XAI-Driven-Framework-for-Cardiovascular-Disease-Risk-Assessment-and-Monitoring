@@ -11,6 +11,7 @@ linked_item = "appointment:<id>".
 """
 
 import copy
+import os
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -278,11 +279,17 @@ def _first_accepting_doctor(patient_id: str) -> str | None:
 def _unset_up_clinician(patient_id: str) -> str | None:
     """A clinician account that has never been set up as a doctor (the role comes from Supabase app_metadata)."""
     if database_enabled():
+        # A restricted server can use a private directory of clinician IDs and creation
+        # times. It needs no access to passwords, emails or any other Auth columns.
+        directory = (
+            "select id, created_at from cardioxai_backend.clinician_directory"
+            if os.getenv("CARDIOXAI_CLINICIAN_DIRECTORY") == "limited"
+            else "select id, created_at from auth.users where raw_app_meta_data ->> 'role' = 'DOMAIN_EXPERT'"
+        )
         rows = _q(
-            """
-            select u.id as user_id from auth.users u
-            where u.raw_app_meta_data ->> 'role' = 'DOMAIN_EXPERT'
-              and u.id <> %(patient_id)s
+            f"""
+            select u.id as user_id from ({directory}) u
+            where u.id <> %(patient_id)s
               and not exists (select 1 from public.doctor_profiles dp where dp.user_id = u.id)
             order by u.created_at, u.id
             limit 1

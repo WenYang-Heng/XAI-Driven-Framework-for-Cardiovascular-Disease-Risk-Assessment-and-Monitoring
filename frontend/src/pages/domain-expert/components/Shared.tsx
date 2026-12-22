@@ -1,8 +1,9 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { AlertCircle, ClipboardList, Loader2 } from 'lucide-react';
-import type { AssessmentDetail, DataSource, ModelPerformance, RiskLevel } from '../types';
+import { AlertCircle, AlertTriangle, ClipboardList, Loader2 } from 'lucide-react';
+import type { AssessmentDetail, ClinicalSafety, DataSource, ModelPerformance, RiskLevel } from '../types';
 import { riskBands, sourceLabels } from '../constants';
-import { ageLabel, percent, riskLabel, riskTone } from '../utils';
+import { ageLabel, percent, riskLabel, riskPercent, riskTone } from '../utils';
+import { riskDisplay } from '../safety';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardHeader } from '../../../components/ui/Card';
@@ -160,7 +161,7 @@ export function RiskGauge({ riskScore, riskLevel }: { riskScore: number; riskLev
         style={{ background: `conic-gradient(${toneColor} 0deg ${degrees}deg, #e2e8f0 ${degrees}deg 360deg)` }}
       />
       <div className="relative flex h-40 w-40 flex-col items-center justify-center rounded-full bg-white shadow-inner">
-        <span className="text-4xl font-bold text-slate-950">{percent(riskScore)}</span>
+        <span className="text-3xl font-bold text-slate-950">{riskPercent(riskScore)}</span>
         <span className="mt-1 text-sm font-semibold text-slate-600">{riskLabel(riskLevel)} risk</span>
         <span className="text-xs text-slate-400">10-year CVD</span>
       </div>
@@ -185,19 +186,44 @@ export function RiskBandLegend() {
   );
 }
 
-export function RiskPill({ level, score, outcome }: {
+/** Guideline findings that take precedence over the model, shown above the result. */
+export function SafetyAlerts({ safety }: { safety?: ClinicalSafety | null }) {
+  if (!safety?.alerts.length) {
+    return null;
+  }
+  return (
+    <div role="alert" className="space-y-3">
+      {safety.alerts.map((alert) => (
+        <div
+          key={alert.code}
+          className={`flex gap-3 rounded-2xl border px-5 py-4 text-sm leading-6 ${
+            alert.severity === "urgent" ? "border-red-300 bg-red-50 text-red-900" : "border-amber-300 bg-amber-50 text-amber-900"
+          }`}
+        >
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+          <div>
+            <p className="font-bold">{alert.title}</p>
+            <p>{alert.message}</p>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function RiskPill({ level, score, safety, outcome }: {
   level?: RiskLevel | null;
   score?: number | null;
+  safety?: ClinicalSafety | null;
   outcome?: AssessmentDetail["outcome"];
 }) {
   if (!level) {
     return <Badge tone="slate">No assessment</Badge>;
   }
-  const detail = score !== null && score !== undefined ? percent(score) : null;
+  const shown = riskDisplay(level, score, safety);
   return (
-    <Badge tone={riskTone(level)} className="whitespace-nowrap">
-      {riskLabel(level)}
-      {detail ? ` · ${detail}` : ""}
+    <Badge tone={riskTone(shown.level)} className="whitespace-nowrap">
+      {shown.text}
       {outcome === "cleveland_disease" ? " · Cleveland" : outcome === "unknown" ? " · Outcome unverified" : ""}
     </Badge>
   );
