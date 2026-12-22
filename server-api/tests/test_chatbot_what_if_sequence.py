@@ -22,8 +22,10 @@ class Chat:
     def __init__(self, path):
         self.path, self.messages, self.levers = path, [], None
 
-    def ask(self, message, from_chip=False):
+    def ask(self, message, from_chip=False, page_context=None):
         body = {"message": message, "conversation_history": self.messages[-6:], "what_if_levers": self.levers, "from_chip": from_chip}
+        if page_context:
+            body["page_context"] = page_context
         response = client.post(f"/api/chatbot/{self.path}", json=body)
         assert response.status_code == 200, response.text
         reply = response.json() if self.path == "message" else events(response.text)[-1][1]

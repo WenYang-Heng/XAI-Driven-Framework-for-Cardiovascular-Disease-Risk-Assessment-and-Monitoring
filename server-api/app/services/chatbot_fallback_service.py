@@ -24,8 +24,8 @@ def guided_questions_for_context(page_context: dict[str, Any]) -> list[str]:
             "What does my risk score mean?",
             "Why is my risk category this level?",
             "What should I focus on first?",
-            "Why is my confidence level low or medium?",
-            "What does it mean if some inputs are missing?",
+            *(["Why is my confidence level low or medium?"] if str(page_context.get("confidence_level")).lower() in {"low", "medium"} else []),
+            *(["What does it mean if some inputs are missing?"] if page_context.get("missing_inputs") else []),
         ]
     elif page == "action_plan":
         questions = [
@@ -64,6 +64,13 @@ def guided_questions_for_context(page_context: dict[str, Any]) -> list[str]:
         ]
 
     return questions[:5]
+
+
+# In place of a reply that said how the patient's own LDL is.
+LDL_NOT_KNOWN_REPLY = (
+    "Your check-in asks for total cholesterol only, so I can't say how your LDL (\"bad\") or HDL (\"good\") cholesterol is. A blood test at a clinic can measure them. "
+    "I can explain what they are and how they affect your arteries, or go through the cholesterol result you have saved."
+)
 
 
 def no_result_reply(status: str) -> str:
