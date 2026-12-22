@@ -31,7 +31,7 @@ from app.services import (
 )
 from app.services.auth import Actor
 from app.services.chatbot_citations import check_citations
-from app.services.chatbot_numbers import check_in_date, explanation_problem, first_unsupported_figure, may_be_a_figure
+from app.services.chatbot_numbers import check_in_date, explanation_problem, first_unsupported_figure, may_be_a_figure, mentions_the_score
 from app.services.chatbot_what_if import ParsedWhatIf
 
 
@@ -118,8 +118,7 @@ class PreparedTurn:
         if self.what_if is not None:
             if any(warning.severity == "danger" for warning in self.what_if.warnings):
                 return False
-            explained = self.what_if.change_direction == 0 and bool(self.what_if.unchanged)
-            return not explained or bool(self.what_if_turn.unscored)
+            return self.what_if.change_direction != 0 or bool(self.what_if_turn.unscored)
         return self.what_if_turn.status == "unscored"
 
     @property
@@ -168,7 +167,7 @@ async def generate_chatbot_message(
 
 def _ai_arguments(turn: PreparedTurn) -> dict[str, Any]:
     return {
-        "message": turn.message,
+        "message": chatbot_what_if_view.advice_request(turn.what_if_turn, turn.what_if) if turn.what_if else turn.message,
         "page_context": turn.context,
         "conversation_history": turn.history,
         "suggested_questions": turn.suggested_questions,
@@ -200,6 +199,8 @@ def _checked(turn: PreparedTurn, text: str | None) -> str | None:
         return None
     if turn.what_if_turn is not None:
         problem = explanation_problem(text, turn.what_if.change_direction if turn.what_if else None)
+        if turn.what_if and mentions_the_score(text):
+            problem = problem or "explains the score"
     else:
         problem = "unsupported figure" if first_unsupported_figure(text, _known_figures(turn)) else None
     if problem:

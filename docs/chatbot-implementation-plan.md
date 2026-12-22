@@ -1,6 +1,6 @@
 # CardioXAI chatbot implementation plan
 
-**Status** — Approved by the owner on 22 December 2026 with the corrections below. Commits 1 to 4 are done. Commit 4a, from the review of commit 4, is awaiting review and is the safe stopping point. Stop after each commit for review.
+**Status** — Approved by the owner on 22 December 2026 with the corrections below. Commits 1 to 4 are done. Commit 4a is reviewed. Commit 4b, from that review, is awaiting review and is the safe stopping point. Stop after each commit for review.
 
 The chatbot should explain a patient's saved cardiovascular assessment, simulate supported changes accurately, recognise potential emergencies and connect patients to their existing care plan. The evaluation should show which answers are correct, where the system fails and what the results can support in the FYP report.
 
@@ -201,9 +201,17 @@ Reviewing commit 4 with the real AI found that "What if I lose 1 kg?", asked aft
 - What-if requests carry no earlier messages, to the AI or to the guideline search. The scenario the application resolved is the whole description, including any change it merged from the last card.
 - An unchanged score is answered by the application alone, with the reason and a next step. The AI is called only if the question also names a habit the score does not use.
 - The reasons name the measurement they are about, for example "For weight, this score only changes when your BMI goes below 25".
-- `tests/test_chatbot_what_if_sequence.py` checks the scenario and the exact messages sent, on both endpoints. No live AI answer has been checked since the change.
+- `tests/test_chatbot_what_if_sequence.py` checks the scenario and the exact messages sent, on both endpoints.
 
-**Left for later** — Showing the time when two check-ins share a date (optional). For Commit 5: the suggested question "How do I get there?" can be refused as off-topic, and ordinary follow-ups still receive the last six messages, which may describe several scenarios.
+### Commit 4b — The app explains what moved the score
+
+The live review of 4a confirmed that scenarios are separate, but after "What if I also quit smoking?" the AI wrote that quitting "does not change the result further", when it was the only change that lowered it.
+
+- With two or more changes, the app lists which lower the estimate, which raise it, which leave it unchanged and why, and says when they cancel out. This uses the points each change already has in the simulator result, so there is no extra scoring call.
+- The AI is asked only for practical advice on the changes. It no longer receives the direction, the ranking, the reasons or the patient's wording. The cost is that a second question inside a what-if message is not answered.
+- An AI reply that mentions the estimate or the score is replaced with the prepared next step. How often this happens with the real AI is not known yet.
+
+**Left for later** — Unchanged scenarios can still make an embedding request, because the search runs before scoring (Commit 5). Showing the time when two check-ins share a date (optional). For Commit 5: the suggested question "How do I get there?" can be refused as off-topic, and ordinary follow-ups still receive the last six messages, which may describe several scenarios.
 
 **Phase 1 review** — Demonstrate emergency precedence, clarification, compatible simulations, no-change explanations and immediate stream completion with the AI unavailable.
 

@@ -1,5 +1,6 @@
-"""One what-if after another (stage 8, commit 4a). A new question starts from the saved check-in, so the AI must hear about
-that scenario only; a combined one ("also", or a "+" chip) carries every change the app merged. Fictional patient."""
+"""One what-if after another, and several changes at once (stage 8, commits 4a and 4b). A new question starts from the saved check-in, so the AI must hear about
+that scenario only; a combined one ("also", or a "+" chip) carries every change the app merged. The app says which change moved the
+score; the AI only gives advice. Fictional patient."""
 
 import json
 
@@ -26,7 +27,7 @@ class Chat:
         response = client.post(f"/api/chatbot/{self.path}", json=body)
         assert response.status_code == 200, response.text
         reply = response.json() if self.path == "message" else events(response.text)[-1][1]
-        self.messages += [{"role": "user", "content": message}, {"role": "assistant", "content": reply["reply"]}]
+        self.messages += [{"role": "user", "content": message}, {"role": "assistant", "content": reply["reply"][:500]}]
         if reply.get("what_if"):
             self.levers = reply["what_if"]["levers"]
         return reply
@@ -44,7 +45,7 @@ def outgoing(call):
 
 
 def changes_line(call):
-    return next(line for line in call["what_if_block"].splitlines() if line.startswith("- Changes tried"))
+    return next(line for line in call["what_if_block"].splitlines() if line.startswith("- Changes to advise on"))
 
 
 @pytest.mark.parametrize("first,second,levers,word,earlier", [
@@ -57,7 +58,7 @@ def test_an_independent_what_if_forgets_the_last_one(first, second, levers, word
     assert chat.ask(second)["what_if"]["levers"] == levers
     assert word in changes_line(ai[-1]) and earlier not in changes_line(ai[-1])
     sent = outgoing(ai[-1])
-    assert [item["content"] for item in sent[1:]] == [second]
+    assert len(sent) == 2 and word.lower() in sent[1]["content"] and earlier.lower() not in sent[1]["content"]
     assert first not in json.dumps(sent) and previous not in json.dumps(sent)
 
 
@@ -106,3 +107,67 @@ def test_an_ordinary_follow_up_still_has_the_conversation(chat, ai):  # noqa: F8
     chat.ask("What if I quit smoking?")
     chat.ask("How does quitting smoking help my heart?")
     assert ai[-1]["what_if_block"] is None and len(outgoing(ai[-1])) == 4
+
+
+# ---------------------------------------------------------------- which change moved the score (4b)
+
+WEIGHT_CUT_OFF = "For weight, this score only changes when your BMI goes below 25"
+QUIT_LOWERS = "Quitting smoking lowers your estimate."
+
+
+def test_the_reviewed_follow_up_credits_smoking(chat, ai):  # noqa: F811
+    chat.ask("What if I lose 1 kg?")
+    body = chat.ask("What if I also quit smoking?")
+    assert f"- {QUIT_LOWERS}\n- {WEIGHT_CUT_OFF}" in body["reply"]
+    assert body["what_if"]["moved"] == [QUIT_LOWERS] and len(body["what_if"]["unchanged"]) == 1
+    # The AI is asked for advice only: not which way the estimate moves, nor the patient's "also".
+    sent = outgoing(ai[-1])
+    assert "also" not in sent[-1]["content"] and not any(word in ai[-1]["what_if_block"] for word in ("DOWN", "UP", WEIGHT_CUT_OFF))
+    assert "One next step for: Smoking" in ai[-1]["what_if_block"]
+
+
+def test_both_changes_are_credited_when_both_cross_a_cut_off(chat):
+    card = chat.ask("What if I quit smoking and lose 12 kg?")["what_if"]
+    assert card["moved"] == ["Quitting smoking and the change in weight each lower your estimate."] and card["unchanged"] == []
+
+
+def test_two_changes_that_do_nothing_are_both_explained(chat, history, ai):  # noqa: F811
+    history[0] = history_item(cigarettes_per_day="under_10")
+    body = chat.ask("What if I quit smoking and lose 1 kg?")
+    assert body["what_if"]["moved"] == [] and len(body["what_if"]["unchanged"]) == 2 and ai == []
+    assert "10 or more cigarettes" in body["reply"] and WEIGHT_CUT_OFF in body["reply"]
+
+
+@pytest.mark.parametrize("saved,message,direction,moved", [
+    ({"diastolic_bp": 104, "systolic_bp": 160}, "What if my BP is 130/85 and I gain 10 kg?", -1,
+     ["The change in your bottom blood pressure number lowers your estimate.", "The change in weight raises your estimate."]),
+    ({}, "What if I quit smoking and gain 10 kg?", 0,
+     [QUIT_LOWERS, "The change in weight raises your estimate.", "Together they cancel out on this score."]),
+])
+def test_opposing_changes_are_each_explained(saved, message, direction, moved, chat, history, ai):  # noqa: F811
+    history[0] = history_item(weight=70, **saved)
+    body = chat.ask(message)
+    assert body["what_if"]["change_direction"] == direction and body["what_if"]["moved"] == moved
+    assert all(line in body["reply"] for line in moved) and len(ai) == (1 if direction else 0)
+
+
+def test_a_single_change_has_no_list(chat):
+    body = chat.ask("What if I quit smoking?")
+    assert body["what_if"]["moved"] == [] and "\n- " not in body["reply"]
+
+
+@pytest.mark.parametrize("text,shown", [
+    ("Quitting smoking is already included in this estimate, so it does not change the result further.", False),  # seen live
+    ("Your score stays the same because of your weight.", False),
+    ("Smoking damages your blood vessels. Pick a quit date this week.", True),
+])
+def test_the_ai_may_not_explain_the_score(text, shown, chat, monkeypatch):
+    monkeypatch.setattr(chatbot_ai_service, "generate_ai_reply", lambda **k: {"reply": text})
+    monkeypatch.setattr(chatbot_ai_service, "stream_ai_reply", lambda **k: iter([text]))
+    reply = chat.ask("What if I quit smoking and lose 1 kg?")["reply"]
+    assert (text in reply) is shown and ("such as mQuit" in reply) is not shown
+
+
+def test_no_extra_scoring_calls(chat, fake_ml):  # noqa: F811
+    chat.ask("What if I quit smoking and lose 1 kg?")
+    assert len(fake_ml) == 2

@@ -154,6 +154,7 @@ def generate_fallback_reply(
 def what_if_reply(turn: dict[str, Any], card: dict[str, Any] | None) -> str:
     """The app's own part of every what-if reply: all the numbers (only from the card), the reasons and the cautions."""
     parts: list[str] = []
+    opening = ""
     status = turn.get("status")
     if card is not None:
         date = check_in_date(card.get("assessed_at"))
@@ -168,7 +169,12 @@ def what_if_reply(turn: dict[str, Any], card: dict[str, Any] | None) -> str:
                 f"With these changes, your estimated 10-year chance of a heart attack or stroke would be about "
                 f"{card['scenario_label']}, compared with {now} ({card['change_text'].lower()})."
             )
-        parts += card.get("unchanged") or []
+        effects = [*(card.get("moved") or []), *(card.get("unchanged") or [])]
+        if card.get("moved"):
+            listed = "\n".join(f"- {line}" for line in effects)
+            opening = f"{parts.pop()}\n\n**What moves your score**\n{listed}\n\n"
+        else:
+            parts += effects
         doctor = card.get("with_your_doctor") or []
         notes = card.get("notes") or []
         if card.get("best_achievable_only") and doctor:
@@ -204,7 +210,7 @@ def what_if_reply(turn: dict[str, Any], card: dict[str, Any] | None) -> str:
     parts += turn.get("explanations") or []
     if turn.get("salt_substitute"):
         parts.append("Salt substitutes are not recommended here; cutting down on salt and salty sauces is the safer way to lower blood pressure.")
-    return " ".join(parts) or "I can help you try changes to your risk factors. Pick one of the suggestions below."
+    return opening + " ".join(parts) or "I can help you try changes to your risk factors. Pick one of the suggestions below."
 
 
 NEXT_STEPS = {

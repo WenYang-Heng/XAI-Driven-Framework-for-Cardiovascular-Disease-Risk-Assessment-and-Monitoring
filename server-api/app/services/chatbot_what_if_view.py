@@ -130,12 +130,40 @@ def build_card(
         high_band_caveat="high" in {result.baseline.risk_category, target_band},
         notes=notes,
         disclaimer=result.disclaimer,
+        moved=[] if best_achievable_only else moved_text(result),
         unchanged=unchanged or [],
         assessed_at=assessed_at,
     )
 
 
-# ---------- a change that does not move the score ----------
+# ---------- which changes move the score, and why the others do not ----------
+
+MOVED_NAMES = {
+    "smoking": "quitting smoking",
+    "weight": "the change in weight",
+    "blood_pressure": "the change in your bottom blood pressure number",
+    "cholesterol": "the change in cholesterol",
+    "glucose": "the change in blood sugar",
+}
+
+
+def moved_text(result: PatientSimulationResponse) -> list[str]:
+    """With two or more changes: which lowered and which raised the estimate. The score adds up fixed points per factor, so
+    each change's own points hold in the combined scenario too. A single change is already covered by the main sentence."""
+    if len(result.changes) < 2:
+        return []
+    lines = []
+    for verb, names in (
+        ("lower", [MOVED_NAMES[change.lever] for change in result.changes if change.points_removed > 0]),
+        ("raise", [MOVED_NAMES[change.lever] for change in result.changes if change.points_removed < 0]),
+    ):
+        if names:
+            listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+            lines.append(f"{listed[0].upper()}{listed[1:]} {f'{verb}s' if len(names) == 1 else f'each {verb}'} your estimate.")
+    if len(lines) == 2 and result.scenario.total_points == result.baseline.total_points:
+        lines.append("Together they cancel out on this score.")
+    return lines
+
 
 STILL_HELPS = {
     "weight": "Losing weight still helps your blood pressure and your heart.",
@@ -276,30 +304,31 @@ def follow_up_chips(baseline: PatientAssessmentRequest, card: ChatbotWhatIf) -> 
 # ---------- AI prompt block ----------
 
 
+def advice_request(turn: ChatbotWhatIfTurn, card: ChatbotWhatIf) -> str:
+    """What the AI is asked when there is a card. The patient's own words ("what if I also...") ask about the score, which
+    the app has answered, and can point at a scenario the AI does not see."""
+    topics = [change.label.lower() for change in card.changes] + [HABIT_LABELS[habit] for habit in turn.unscored]
+    return f"Give me practical advice on: {', '.join(topics) or 'lowering my heart risk'}."
+
+
 def prompt_block(turn: ChatbotWhatIfTurn, card: ChatbotWhatIf | None) -> str:
-    """The what-if facts for the single AI call, in words. It carries no risk figure: the app writes those itself."""
+    """The what-if facts for the single AI call, in words. With a card the AI only advises: the app has already written the
+    numbers, which way the estimate moves and which changes moved it, so none of that is passed on."""
     lines: list[str] = []
     if card is not None:
-        lines.append("WHAT-IF RESULT (the app has already told the patient every number; write none yourself):")
+        lines.append("WHAT-IF ADVICE (the app has already told the patient the result and which changes move the score):")
         if card.best_achievable_only:
-            lines.append("- Question: the best the patient could reach on this score (every changeable factor below its cut-off).")
+            lines.append("- The patient asked about improving every factor they can change.")
+            if card.with_your_doctor:
+                lines.append("- Worked on with their doctor: " + ", ".join(DOCTOR_LABELS.get(item, item) for item in card.with_your_doctor) + ".")
         else:
-            lines.append("- Changes tried: " + "; ".join(f"{c.label}: {c.from_value} -> {c.to_value}" for c in card.changes))
-            lines.append("- These are all the changes in this estimate. Never describe any other change as part of it.")
-        moves = {-1: "goes DOWN", 0: "DOES NOT CHANGE", 1: "goes UP"}[card.change_direction]
-        lines.append(f"- The estimated 10-year chance of a heart attack or stroke {moves} (band now: {card.baseline_band}; with this: {card.scenario_band}).")
-        if card.unchanged:
-            lines.append("- Already explained to the patient: " + " ".join(card.unchanged))
-        if card.best_achievable_only and card.with_your_doctor:
-            lines.append("- Reaching this includes targets worked on with their doctor: " + ", ".join(DOCTOR_LABELS.get(item, item) for item in card.with_your_doctor) + ".")
-        if card.changes:
-            lines.append("- Where to start: " + ", ".join(f"{c.rank} {c.label}" for c in card.changes) + ".")
-        if card.small_crossings:
-            lines.append("- A small change crossed a score cut-off, so the jump overstates the real difference.")
+            lines.append("- Changes to advise on: " + "; ".join(f"{c.label}: {c.from_value} -> {c.to_value}" for c in card.changes))
+            lines.append(f"- One next step for: {card.changes[0].label}.")
+        if card.change_direction > 0:
+            lines.append("- What was tried is not a health goal: advise the healthier direction instead.")
         if card.warnings:
             lines.append("- Safety cautions: " + "; ".join(w.title for w in card.warnings) + ".")
-        if card.high_band_caveat:
-            lines.append("- In the high band this score tends to overestimate.")
+        lines.append("- Write only about health and habits. Do not mention the estimate or the score, or whether a change counts towards it.")
         lines.append("- Reply in 2-3 short sentences.")
     else:
         lines.append(f"WHAT-IF STATUS: {turn.status}. Do not quote any risk number or percentage.")
@@ -321,6 +350,6 @@ def prompt_block(turn: ChatbotWhatIfTurn, card: ChatbotWhatIf | None) -> str:
     for note in turn.notes:
         if note in NOTE_TEXT:
             lines.append("- " + NOTE_TEXT[note])
-    if turn.chips:
+    if turn.chips and card is None:
         lines.append("- Chips shown under your reply: " + "; ".join(item.label for item in turn.chips) + ".")
     return "\n".join(lines)
