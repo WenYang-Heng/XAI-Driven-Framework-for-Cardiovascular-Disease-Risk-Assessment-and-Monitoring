@@ -48,6 +48,11 @@ _NOT_POINTING = re.compile(
     r"\bthis (?:app|chat\w*|website|page|platform|system|score|assessment|week|month|year|morning|evening)\b|\bis it (?:\w+ )?(?:to|if|for|true|when)\b|\bdoes it mean\b"
     r"|\b(?:arrange|cancel|change|do|use|avoid|control|manage|lower|reduce|treat|prevent) (?:it|them)\b"
 )
+# "I still don't get it", "in simpler words": explain the last answer again.
+_SIMPLIFY = re.compile(
+    r"\b(?:simpler|simply|simple(?:r)? (?:words?|terms?|english|language|way)|easier (?:words?|terms?|to understand)|plain (?:words?|english|language)|layman\w*|like i'm (?:a |an )?(?:\d+|five|ten|kid|child|beginner)|lost me|too (?:technical|complicated))\b"
+    r"|\b(?:don't|do not|dont|didn't|did not|still not|can't) (?:really |quite |still )?(?:get|understand|follow)(?: (?:it|that|this|you|what you mean|what you said))?[\s.!?]*$|\bconfusing\b|^(?:sorry )?(?:i'm|i am) (?:still |a bit )?confused[\s.!?]*$"
+)
 SHORT_WORDS = 6
 
 # ---------- outside the app ----------
@@ -67,7 +72,7 @@ _OFF_TOPIC = re.compile(
 # Enough on their own, whatever else the message mentions ("is football good for my heart?").
 _HEART_TOPIC = re.compile(
     r"\b(?:heart|cardi\w*|cardiovascular|strokes?|blood pressure|bp|hypertens\w*|systolic|diastolic|cholesterol|ldl|hdl|triglycerides?|lipids?|blood sugar|glucose|diabet\w*|hba1c|bmi|overweight|obes\w*"
-    r"|smok\w*|cigarettes?|vap(?:e|es|ing)|nicotine|salt|salty|sodium|exercis\w*|workouts?|physical activity|diets?|fibre|fiber|arter(?:y|ies)|angina|palpitations?|pulse|statins?|darah tinggi|kolesterol|jantung|strok|kencing manis|merokok)\b"
+    r"|smok\w*|cigarettes?|vap(?:e|es|ing)|nicotine|salt|salty|sodium|exercis\w*|workouts?|physical activity|diets?|fibre|fiber|arter(?:y|ies)|atheroscl\w*|arrhythm\w*|aneurysms?|plaques?|clots?|blood vessels?|angina|palpitations?|pulse|statins?|darah tinggi|kolesterol|jantung|strok|kencing manis|merokok)\b"
 )
 _OTHER_TOPIC = re.compile(
     r"\b(?:weight|lose|quit|walk\w*|jog\w*|run|running|swim\w*|cycl\w*|gym|yoga|activ\w*|foods?|eat\w*|meals?|eggs?|vegetables?|fruits?|oats?|oil|fried|fats?|fatty|rice|nasi|mee|roti|santan|sambal|teh|kopi|coffee|caffeine|sugar\w*|sweets?|alcohol|beer|wine|drink\w*"
@@ -106,15 +111,29 @@ _ASSESSMENT = re.compile(
 _FILLER = set("a and another at back but do first for from go going it its last like me more much my next no of off on one ones or other others please so still that the them then these they this those to too up yes".split())
 
 
+# "Is mine high?": the measurement comes from the question before.
+_MINE = re.compile(r"^(?:and |so |but |ok(?:ay)? )?(?:(?:is|was|are) mine\b(?: \w+){0,3}|what(?:'s| is| was| about) mine)[\s?.!]*$")
+
+
+def asks_about_mine(message: str) -> bool:
+    return bool(_MINE.search(normalise(message)))
+
+
 def is_small_talk(message: str) -> bool:
     text = normalise(message)
     return bool(_GREETING.search(text) or _THANKS.search(text) or _OK.search(text))
 
 
+def asks_to_simplify(message: str) -> bool:
+    """Asks for the last answer again in easier words. "Explain cholesterol simply" names its own subject, so it does not."""
+    text = normalise(message)
+    return bool(_SIMPLIFY.search(text)) and not any(topic.search(text) for topic in (_HEART_TOPIC, _ACTION_PLAN, _ASSESSMENT, _REMINDER, _APPOINTMENT, _APP))
+
+
 def is_bare_follow_up(message: str) -> bool:
     """Means nothing without the question before it."""
     text = normalise(message)
-    return bool(_BARE_FOLLOW_UP.search(text)) or (
+    return bool(_BARE_FOLLOW_UP.search(text)) or asks_to_simplify(text) or bool(_MINE.search(text)) or (
         len(text.split()) <= SHORT_WORDS + 2
         and bool(_GET_THERE.search(text) or WHICH_FIRST.search(text)) and not (_HEART_TOPIC.search(text) or _ACTION_PLAN.search(text))
     )

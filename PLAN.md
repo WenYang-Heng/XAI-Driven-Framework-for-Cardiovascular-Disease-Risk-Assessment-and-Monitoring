@@ -271,7 +271,9 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 | 11 (`dcc84b7`, `4c824c2`, `84a6c60`, `1d6768d`) | Next questions: checked AI proposals plus fixed ones, own ones per page, one sliding row with arrows | Tried live and adjusted to the owner's wishes |
 | 12 (`ff6fbe2`) | Patient's own values, plain explanations of what a factor does in the body, suggestions that lead on | **Not tried with the real AI yet** |
 | 13 | "Try a what-if" button in the message box on every page, with an editor that needs no typing; frontend only, no AI | Approved, with two fixes asked for |
-| 13a | Those fixes: "why?" and other follow-ups work right after "Show in chat"; no old result on screen while calculating | **Not reviewed yet** |
+| 13a | Those fixes: "why?" and other follow-ups work right after "Show in chat"; no old result on screen while calculating | Approved |
+| 13b | One pin at a time while Fine-tune shows other values (asked for in the 13a review) | **Not reviewed yet** |
+| 14a | Teaching: general questions get no personal values, total cholesterol never passes for LDL, "simpler" and "tell me more" stay on the subject | **Not reviewed yet; not tried with the real AI** |
 
 - **Known issues:** medical explanations are not checked by the app or a clinician; the real AI had not returned its own suggestions before 12 (0 in the logged replies); replies take 5 to 8 seconds; unusual wording is missed (self-harm: 21 of 30 on the last fresh batch before fixes); six messages of memory; Malay only for emergency and self-harm replies; names and days in AI replies are instructed, not checked; plan "why" questions do not search the guidelines.
 - **Evaluation:** 75 of 125 on tag `user-study-v1.0`, final; it does not describe the current chat. Never edit `results.json`, `cases.json`, `PROTOCOL.md` or `run.py` in `docs/evaluation/chatbot/`. 115 of 125 is regression evidence only.
@@ -280,9 +282,10 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 **Next steps for the chatbot, in order**
 1. Partly done (one real cholesterol answer: sound, but it brought in personal values and its suggestions were off topic; see 14). Owner tries commit 12 live: "Why does my plan have these actions?", "Why is my risk at this level?", "What does high cholesterol do to my arteries?". Check the log for `suggestions proposed=`: still 0 means the AI ignores the hidden line.
 2. **Deferred until 14 is done (owner, 2026-12-22); no paid calls without approval.** About 10 calls, limit RM 0.50: collect about 10 real answers for a made-up patient on one page for a clinician, with the emergency, blood pressure and self-harm wording in both languages.
-3. Owner reviews 13a (restart server-api first), then the order the review asks for:
-   - **14, education and suggestions:** a general question ("What does cholesterol do to my arteries?") gets no personal values, and total cholesterol is never presented as LDL; deeper explanations; at most three next questions that stay on the topic (learn more, prevention, my result), none about low confidence when it is high; count proposed, parsed, rejected, replaced and shown; "Learn about CVD" and "Understand my results" on the empty chat only.
-   - **15:** evidence linked to exact passages. **16:** clinician samples and independent evaluation. **17:** speed (one real reply took about 9 seconds).
+3. Owner reviews 13b and 14a (restart server-api first), then one commit at a time:
+   - **14b, suggestions:** at most three, on the topic of the conversation, none already answered, none that assumes a value (such as low confidence, a fixed question in `chatbot_fallback_service.py`), none at all when nothing fits; what-if shortcuts kept; count proposed, parsed, rejected, replaced and shown.
+   - **14c, empty chat:** "Learn about CVD", "Understand my results" and "Try a what-if".
+   - **15:** evidence linked to exact passages; sources on how smoking, blood sugar and a blocked artery do harm. **16:** clinician samples and independent evaluation. **17:** speed (one real reply took about 9 seconds).
 4. Add OpenAI to `docs/user-study/participant-sheet.md` (chats, estimate and plan details are sent; not doctor notes, reminders or appointments). It is not mentioned today.
 5. Then freeze: tag `user-study-v1.1`, push, and use that version for every session. A fresh evaluation needs about 30 new questions by someone who did not build it.
 
@@ -408,3 +411,4 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-22 (end): Handover written. Commit 9 still awaiting approval. Not pushed.
 - 2026-12-22 (night): Commit 13: "Try a what-if" button and editor in the chat (first part of the proposed design). Frontend 53 passed; type check, lint and build clean; new `editor_qa` 23 at both widths; the other chat and patient page browser scripts pass. No paid calls. Not pushed.
 - 2026-12-22 (night): Commit 13a: two review fixes for the what-if editor. server-api 2789 passed in both flag modes, frontend 53, `editor_qa` 29 at both widths, other chat browser scripts pass. No paid calls. Not pushed.
+- 2026-12-22 (night): Commits 13b (one pin at a time) and 14a (teaching: general or personal). server-api 2926 passed in both flag modes, frontend 53, `ft_qa` 39, other chat browser scripts pass. No paid calls. Not pushed.

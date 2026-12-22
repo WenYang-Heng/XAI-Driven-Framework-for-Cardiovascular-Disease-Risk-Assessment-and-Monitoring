@@ -10,10 +10,10 @@ from collections.abc import Callable
 from typing import Any
 
 from app.models import ChatbotHistoryMessage
-from app.services import chatbot_lookups
+from app.services import chatbot_lookups, chatbot_teaching
 from app.services.chatbot_numbers import check_in_date
 from app.services.chatbot_records import Records, Unavailable, factors_of, is_current_score, moment_of
-from app.services.chatbot_router import is_bare_follow_up, normalise, split_parts
+from app.services.chatbot_router import asks_about_mine, is_bare_follow_up, normalise, split_parts
 from app.services.chatbot_what_if_view import percent_label, whole
 
 PLAN = {"plan", "first_action", "action_why", "action_easier", "action_examples"}
@@ -45,7 +45,7 @@ def asks_about_the_plan(message: str) -> bool:
 
 def asks_about_the_result(message: str) -> bool:
     """"Is my cholesterol raising my risk?": about their own result."""
-    return bool(re.search(r"^(?:is|are|does|do|how much (?:is|does)|what)\b.*\b(?:rais\w*|affect\w*|increas\w*|driv\w*|add\w*)\b.*\bmy (?:risk|estimate|score|result)\b", normalise(message)))
+    return bool(re.search(r"^(?:is|are|does|do|how (?:much )?(?:is|does|do)|what)\b.*\b(?:rais\w*|affect\w*|increas\w*|driv\w*|add\w*)\b.*\bmy (?:risk|estimate|score|result)\b", normalise(message)))
 
 
 def recent_topic(recent: list[ChatbotHistoryMessage]) -> str | None:
@@ -142,6 +142,8 @@ def _other_factors(latest: dict[str, Any]) -> list[str]:
 def _value(key: str, latest: dict[str, Any]) -> str | None:
     name = _MEASURED.get(key)
     value = chatbot_lookups.reading_text(name, latest) if name else None
+    if value and name == "cholesterol":
+        return f"{value} ({chatbot_teaching.TOTAL_ONLY})"
     return f"BMI {value}" if value and name == "bmi" else value
 
 
@@ -168,7 +170,7 @@ def _action_facts(item: dict[str, Any], latest: dict[str, Any]) -> dict[str, Any
 
 _SHOWN = {
     "plan": "their saved action plan", "risk": "their saved result", "reminders": "their reminders", "appointment": "their appointments", "my_doctor": "who their doctor is",
-    "doctor": "what their doctor wrote", "my_reading": "a saved measurement", "today": "today's actions and reminders", "exercise": "their exercise limits",
+    "doctor": "what their doctor wrote", "my_reading": "a saved measurement", "my_lipid_part": "which cholesterol values are saved", "today": "today's actions and reminders", "exercise": "their exercise limits",
 }
 
 
@@ -198,6 +200,8 @@ def safe_history(recent: list[ChatbotHistoryMessage], is_safety: Callable[[str],
 
 
 def _shown(asked: str, reply: str) -> str:
+    if asks_about_mine(asked):
+        return "(The app showed a saved measurement.)"
     names = [name for part in split_parts(asked) if (name := chatbot_lookups.find(part))]
     if not names:
         return reply if not re.search(r"\byour doctor (?:added|reviewed|asked)\b|\(from your doctor\)", reply, re.IGNORECASE) else "(The app showed what their doctor saved.)"

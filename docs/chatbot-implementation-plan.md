@@ -471,6 +471,22 @@ First part of `chatbot-education-and-simulator-architecture.md` (its 10b). A pat
 - **Follow-ups after "Show in chat":** the server looked for a typed question before a what-if card, so "why?" was not understood, or was answered about an older question. A card is now a subject of its own. "Why did my estimate go down?" straight after a card is about the card; with "since my last check-in" it is not.
 - **While calculating:** the last result was only faded. Now the figure, band, change, reasons and warnings are hidden (also from screen readers) and "Calculating…" is shown; pin, show and ask stay off. Fine-tune on a card had the same fault and is fixed too.
 
+### Commit 13b — One pin at a time
+
+The Pin button at the top of a card pins the card's own result, so it is hidden while Fine-tune shows other values. "Pin scenario" is then the only pin; Reset brings the other one back.
+
+### Commit 14a — Teaching: general or personal
+
+The first real answer to "What does high cholesterol do to my arteries?" brought in the saved cholesterol result, because any "my" in a health question attached the matching value.
+
+- **General or personal** (`chatbot_teaching.py`, fixed rules): "my cholesterol" is personal, "my arteries" and "when my blood pressure is high" are not. A general question sends no saved value, estimate or plan, also right after a question about the result.
+- **Total cholesterol is not LDL.** The AI is told which one the app has. "Is my LDL high?" is answered by the app: that number is not asked for. A reply that states the patient's LDL or HDL is refused. "Is my cholesterol high?" now says which range the value is in.
+- **Follow-ups:** "I still don't get it" asks for the same idea in another way, searched with the subject and not with those words. "Tell me more" goes on to the next part. "Is mine high?" takes the measurement from the question before. "What about LDL?" after an explanation is no longer read as a what-if.
+- **Depth:** the request says how to pitch each kind of answer. There are no written answers, and still one generation and at most one embedding request.
+- **Evidence:** for cholesterol, arteries and blood pressure the keyword half of the search also gets the guidelines' own words ("atherosclerosis"). Checked with keyword search only. For smoking, heart attacks and blood sugar the indexed guidelines have little on how they do harm; that is for commit 15.
+
+Not measured: real replies. Everything ran with a fake AI, so depth, tone and the combined search still need a look with the real one.
+
 ### Optional — Approved paid evaluation and reporting
 
 **Approval gate** — Stop until the owner explicitly approves the model, estimated cost and RM limit. Use synthetic information only. Count generation, embeddings, retries and failed requests against the budget.

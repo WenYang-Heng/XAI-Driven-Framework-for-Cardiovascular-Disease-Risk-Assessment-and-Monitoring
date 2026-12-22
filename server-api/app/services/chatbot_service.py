@@ -27,6 +27,7 @@ from app.services import (
     chatbot_readings,
     chatbot_self_harm,
     chatbot_suggestions,
+    chatbot_teaching,
     chatbot_what_if,
     chatbot_what_if_meaning,
     chatbot_what_if_view,
@@ -38,7 +39,7 @@ from app.services import (
 from app.services.auth import Actor
 from app.services.chatbot_citations import check_citations
 from app.services.chatbot_numbers import check_in_date, explanation_problem, first_unsupported_figure, may_be_a_figure, mentions_the_score
-from app.services.chatbot_router import WHICH_FIRST, WHY, Route, is_bare_follow_up, is_small_talk, normalise, route, split_parts, split_questions
+from app.services.chatbot_router import WHICH_FIRST, WHY, Route, asks_about_mine, asks_to_simplify, is_bare_follow_up, is_small_talk, normalise, route, split_parts, split_questions
 from app.services.chatbot_records import Limits, Records, Unavailable, factors_of, is_current_score, moment_of
 from app.services.chatbot_what_if import ParsedWhatIf
 
@@ -224,6 +225,8 @@ def _checked(turn: PreparedTurn, text: str | None) -> str | None:
             problem = problem or "explains the score"
     else:
         problem = "unsupported figure" if _wrong_number(turn, text, _known_figures(turn)) else None
+    if chatbot_teaching.invents_ldl(text):
+        problem = problem or "states an LDL or HDL the app does not have"
     if turn.limits is not None and (broken := broken_limit(text, turn.limits)):
         problem = problem or broken
     if problem:
@@ -338,11 +341,18 @@ async def prepare_turn(
     turn.records = Records(actor.id) if actor else None
     # What-ifs need the signed-in patient's own score; signed out, the chatbot gives general answers only.
     parsed, other_questions = _read_what_if(turn.message, what_if_levers, from_chip) if actor else (None, [])
+    if parsed is not None and not parsed.levers and not from_chip and _WHAT_ABOUT.search(normalise(turn.message)):
+        before = _find_subject(recent, actor)
+        if before is not None and before.kind == "question":
+            parsed = None  # "what about LDL?" after an explanation asks for the next one, not for a scenario
     if parsed is not None:
         await _prepare_what_if(turn, parsed, other_questions, actor)
     else:
         await _prepare_question(turn, recent, actor, what_if_levers)
     return turn
+
+
+_WHAT_ABOUT = re.compile(r"^(?:and |so |but |ok(?:ay)? )?(?:what|how) about (?!if\b)(?:\w+ ?){1,3}[\s?.!]*$")
 
 
 def _offer(parsed: ParsedWhatIf) -> ChatbotWhatIfTurn:
@@ -412,6 +422,9 @@ async def _prepare_question(turn: PreparedTurn, recent: list[ChatbotHistoryMessa
     subject = _find_subject(recent, actor)
     last_reply = next((item.content for item in reversed(recent) if item.role == "assistant"), "")
     question = turn.message
+    if asks_about_mine(question) and subject is not None and (named := _their_own(subject.message)):
+        question = turn.ai_message = named  # "is mine high?" after an explanation of cholesterol
+        subject = None
     turn.route = found = route(question, has_subject=subject is not None, asked=last_reply.rstrip().endswith("?"))
     if subject is not None and subject.kind == "scenario" and recent[-1].what_if_card and _WHY_IT_MOVED.search(normalise(question)):
         turn.route = found = Route("follow_up", search=True, refers_back=True)  # about the card in view, not earlier check-ins
@@ -454,12 +467,16 @@ async def _prepare_question(turn: PreparedTurn, recent: list[ChatbotHistoryMessa
         return
     if found.intent == "follow_up" and subject is not None and subject.kind == "lookup":
         # The answer before this one came from the patient's records, so it is never sent on.
-        if chatbot_lookups.find(subject.message) not in chatbot_lookups.MORE_AFTER:
+        before = chatbot_lookups.find(subject.message)
+        if before in _MEASUREMENTS:
+            subject = Subject("question", subject.index, subject.message)  # "what does that mean?": explain that value
+        elif before not in chatbot_lookups.MORE_AFTER:
             turn.prepared = chatbot_fallback_service.UNCLEAR_REPLY
             return
-        turn.route = found = Route("assessment", search=True)
-        turn.ai_message = "How can I lower my risk?"
-        subject = None
+        else:
+            turn.route = found = Route("assessment", search=True)
+            turn.ai_message = "How can I lower my risk?"
+            subject = None
 
     query_before = None
     about = found
@@ -468,6 +485,9 @@ async def _prepare_question(turn: PreparedTurn, recent: list[ChatbotHistoryMessa
         if found.intent == "follow_up":
             about = route(subject.message)
     asked = f"{query_before or ''} {question}".strip()
+    concept = _teaches(found, question, subject)
+    if how := chatbot_teaching.guidance(question, concept, found.intent == "follow_up"):
+        turn.context["how_to_explain"] = how
     advice = _may_give_advice(about, asked)
     if turn.records is not None and advice:
         turn.limits = await _limits(turn)
@@ -475,12 +495,38 @@ async def _prepare_question(turn: PreparedTurn, recent: list[ChatbotHistoryMessa
             turn.prepared = chatbot_lookups.safety_text(turn.limits)
             return
     if turn.records is not None:
-        turn.context.update(await run_in_threadpool(_patient_context, turn.records, about, asked))
+        if not concept:
+            turn.context.update(await run_in_threadpool(_patient_context, turn.records, about, asked))
         if about.intent != "unknown" and (rules := limit_rules(turn.limits)):
             turn.context["limits"] = rules
-    await _retrieve(turn, turn.ai_message or turn.message, query_before, guidelines=about.search)
+    query = turn.ai_message or turn.message
+    if query_before and asks_to_simplify(question):
+        query, query_before = query_before, None  # the same evidence again: "in simpler words" is no topic
+    await _retrieve(turn, query, query_before, guidelines=about.search, keywords=chatbot_teaching.clinical_words(asked) if concept else "")
     if found.intent == "follow_up" and subject is not None:
         turn.backup = _subject_backup(turn, subject)
+
+
+# Lookups that show one saved value, which "what does that mean?" then asks about.
+_MEASUREMENTS = {"my_reading", "my_lipid_part"}
+
+
+def _teaches(found: Route, question: str, subject: "Subject | None") -> bool:
+    """A general question about heart health, so nothing of the patient's belongs in the answer. A follow-up takes after the
+    question it points back at, unless it asks about the patient's own value."""
+    if found.intent not in {"education", "follow_up", "unknown"} or chatbot_teaching.about_their_own(question):
+        return False
+    if found.refers_back:
+        return subject is not None and subject.kind == "question" and chatbot_teaching.is_concept(subject.message)
+    return chatbot_teaching.is_concept(question)
+
+
+def _their_own(message: str) -> str | None:
+    """"Is my cholesterol high?", for "is mine high?" after a question about cholesterol. None when that names no single value."""
+    if chatbot_teaching.about_lipid_part(message):
+        return "Is my LDL high?"
+    names = chatbot_lookups.asked_readings(message)
+    return f"Is my {names[0].replace('_', ' ')} high?" if len(names) == 1 else None
 
 
 async def _talk_it_through(turn: PreparedTurn, recent: list[ChatbotHistoryMessage], subject: "Subject | None") -> bool:
@@ -492,6 +538,8 @@ async def _talk_it_through(turn: PreparedTurn, recent: list[ChatbotHistoryMessag
     name = _follow_up_lookup(text, subject) if found.intent == "follow_up" and subject is not None else chatbot_lookups.find(turn.message)
     if name is not None and found.intent != "follow_up" and not chatbot_conversation.talks(turn.message, name):
         return False
+    if name is None and (_teaches(found, turn.message, subject) or (found.intent == "follow_up" and subject is not None and chatbot_lookups.find(subject.message) in _MEASUREMENTS)):
+        return False  # an earlier question about their result or plan does not make this one personal
     topic = chatbot_conversation.topic_of(name)
     if name is None and found.intent == "action_plan" and chatbot_conversation.asks_about_the_plan(turn.message):
         topic, name = "plan", "plan"
@@ -524,6 +572,8 @@ async def _talk_it_through(turn: PreparedTurn, recent: list[ChatbotHistoryMessag
         turn.context["already_on_their_screen"] = "all of this: do not list it again, talk about what it means for their question"
     if rules := limit_rules(turn.limits):
         turn.context["limits"] = rules
+    if asks_to_simplify(turn.message):
+        turn.context["how_to_explain"] = chatbot_teaching.guidance(turn.message, False, True)
     _log(f"conversation topic={topic} name={name or '-'} history={len(turn.history)}")
     # A question about the result is also one about heart disease: the guidelines are searched for the factors that raise it.
     labels = "; ".join(item["factor"] for item in saved.get("raising_it_biggest_first", []) if item["can_change"])
@@ -654,8 +704,11 @@ def _patient_context(records: Records, found: Route, asked: str) -> dict[str, An
             return {"patient": {"saved_actions": items}}
         if found.intent == "action_plan":
             return {"patient": {"saved_actions": "none for the latest check-in"}}
-        if found.intent == "education" and re.search(r"\bmy\b", normalise(asked)):
-            readings = {name: value for name in chatbot_lookups.asked_readings(asked) if (value := chatbot_lookups.reading_text(name, latest))}
+        if found.intent == "education" and chatbot_teaching.about_their_own(asked):
+            names = chatbot_lookups.asked_readings(asked) or (["cholesterol"] if chatbot_teaching.about_lipid_part(asked) else [])
+            readings = {name: value for name in names if (value := chatbot_lookups.reading_text(name, latest))}
+            if "cholesterol" in readings:
+                readings["cholesterol"] += f" ({chatbot_teaching.TOTAL_ONLY})"
             return {"patient": {"check_in": date, **readings}} if readings else {}
     except Unavailable as error:
         return {"patient": {"unavailable": f"their saved {error.what} could not be loaded"}} if found.intent in {"assessment", "action_plan"} else {}
@@ -690,6 +743,10 @@ def _find_subject(recent: list[ChatbotHistoryMessage], actor: Actor | None) -> S
         if item.role == "assistant" and item.what_if_card:
             before = recent[index - 1] if index else None
             return Subject("scenario", index, before.content if before is not None and before.role == "user" else "")
+        if item.role == "user" and asks_about_mine(item.content):
+            before = _find_subject(recent[:index], actor)
+            if before is not None and (named := _their_own(before.message)):
+                return Subject("lookup", index, named)
         if item.role != "user" or is_small_talk(item.content) or is_bare_follow_up(item.content):
             continue
         reply = next((later for later in recent[index + 1 :] if later.role == "assistant"), None)
@@ -725,7 +782,7 @@ async def _prepare_scenario_question(turn: PreparedTurn, subject: Subject, actor
             return
 
     text = normalise(turn.message)
-    why, first = bool(WHY.search(text)), bool(WHICH_FIRST.search(text))
+    why, first = bool(WHY.search(text)) or asks_to_simplify(text), bool(WHICH_FIRST.search(text))
     if why or first:
         card, status = await _resolve_what_if(ParsedWhatIf(levers=levers), actor)
         if card is None:
@@ -764,10 +821,10 @@ def _search_context(turn: PreparedTurn) -> dict[str, Any]:
     return {"page": turn.context.get("page", "unknown"), "top_factors": patient.get("risk_factors_they_can_change") or []}
 
 
-async def _retrieve(turn: PreparedTurn, query: str, previous_user_message: str | None = None, guidelines: bool = True) -> None:
+async def _retrieve(turn: PreparedTurn, query: str, previous_user_message: str | None = None, guidelines: bool = True, keywords: str = "") -> None:
     """App help, plus a guideline search (at most one embedding request) when the question needs one."""
     turn.retrieved_knowledge = await run_in_threadpool(
-        chatbot_rag_service.retrieve_knowledge, query, _search_context(turn), previous_user_message=previous_user_message, guidelines=guidelines
+        chatbot_rag_service.retrieve_knowledge, query, _search_context(turn), previous_user_message=previous_user_message, guidelines=guidelines, keywords=keywords
     )
     hit_labels = ",".join(
         f"{item.get('source_id')}:p{item.get('page')}" if item.get("kind") == "guideline" else str(item.get("topic"))
