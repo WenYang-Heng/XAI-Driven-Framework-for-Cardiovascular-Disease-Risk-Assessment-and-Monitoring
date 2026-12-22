@@ -16,10 +16,11 @@ from app.services import clinical, ml_client, storage
 REPORTING_ZONE = ZoneInfo("Asia/Kuala_Lumpur")
 RISK_LEVELS = ("low", "moderate", "high")
 
-# NFR-02 in the project report. Set for the first model; the page shows honestly which ones today's models miss.
-PERFORMANCE_TARGETS = {"auc_roc": 0.85, "sensitivity_recall": 0.80, "specificity": 0.75}
+# NFR-02 in the project report, revised for the 10-year Framingham task: AUC at least 0.70, and average predicted risk
+# within 2 percentage points of the observed event rate. Sensitivity and specificity are reported without a pass mark.
+PERFORMANCE_TARGETS = {"auc_roc": 0.70, "calibration_gap": 0.02}
 SNAPSHOT_COLUMNS = (
-    "model_name", "model_version", *storage.SNAPSHOT_METRICS,
+    "model_name", "model_version", *storage.SNAPSHOT_METRICS, "calibration_metrics",
     "true_negative", "false_positive", "false_negative", "true_positive", "created_at",
 )
 
@@ -129,13 +130,20 @@ async def performance() -> dict[str, Any]:
         "measured_at": measured_at,
         "default_model": clinical.default_model_name(),
         "targets": PERFORMANCE_TARGETS,
-        "models": [
-            {**model, "below_target": [name for name, target in PERFORMANCE_TARGETS.items() if model[name] < target]}
-            for model in models
-        ],
+        "models": [{**model, "below_target": _missed_targets(model)} for model in models],
         "reference": await _reference_score(),
         "history": _metric_changes(),
     }
+
+
+def _missed_targets(model: dict[str, Any]) -> list[str]:
+    missed = ["auc_roc"] if model["auc_roc"] < PERFORMANCE_TARGETS["auc_roc"] else []
+    calibration = model.get("calibration_metrics")  # older saved results do not have it
+    if calibration:
+        gap = abs(calibration["mean_predicted_risk"] - calibration["observed_rate"])
+        if round(gap, 4) > PERFORMANCE_TARGETS["calibration_gap"]:
+            missed.append("calibration_gap")
+    return missed
 
 
 async def _reference_score() -> dict[str, Any] | None:

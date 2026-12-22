@@ -11,9 +11,9 @@ export type Overview = {
   daily: { day: string; clinician: number; patient: number }[];
 };
 
-export type TargetMetric = "auc_roc" | "sensitivity_recall" | "specificity";
+export type TargetMetric = "auc_roc" | "calibration_gap";
 
-type MetricValues = Record<TargetMetric, number> & {
+type MetricValues = Record<"auc_roc" | "sensitivity_recall" | "specificity", number> & {
   model_name: ModelKey;
   accuracy: number;
   brier_score: number | null;
@@ -21,6 +21,10 @@ type MetricValues = Record<TargetMetric, number> & {
 
 export type ModelResult = MetricValues & {
   below_target: TargetMetric[];
+  /** Missing from results saved before it was measured. */
+  calibration_metrics?: { mean_predicted_risk: number; observed_rate: number } | null;
+  /** Live results only. */
+  moderate_cutoff?: { decision_threshold: number; sensitivity_recall: number; specificity: number } | null;
   confusion_matrix: { true_negative: number; false_positive: number; false_negative: number; true_positive: number };
 };
 

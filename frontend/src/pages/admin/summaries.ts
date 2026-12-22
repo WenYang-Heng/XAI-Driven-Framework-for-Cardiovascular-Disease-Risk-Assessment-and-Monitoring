@@ -6,8 +6,7 @@ export type Summary = { tone: "success" | "warning" | "soft"; title: string; det
 
 export const metricLabels: Record<TargetMetric, string> = {
   auc_roc: "AUC",
-  sensitivity_recall: "Sensitivity",
-  specificity: "Specificity",
+  calibration_gap: "Average risk",
 };
 
 const actionLabels: Record<string, string> = {
@@ -40,11 +39,15 @@ export function performanceSummary(data: Pick<Performance, "default_model" | "mo
   if (!model) return null;
   const { true_positive: found, false_negative: missed, false_positive: alarms, true_negative: clear } = model.confusion_matrix;
   const name = modelLabels[model.model_name];
-  const below = model.below_target.map((key) => (key === "auc_roc" ? "AUC" : metricLabels[key].toLowerCase()));
+  const below = model.below_target.map((key) => (key === "auc_roc" ? "AUC" : "average risk"));
+  const judged = Boolean(model.calibration_metrics);
+  const unjudged = judged ? "" : ". Average risk could not be checked";
   return {
-    tone: below.length ? "warning" : "success",
-    title: below.length ? `${name} misses ${below.length} of 3 targets: ${list(below)}` : `${name} meets all 3 targets`,
-    detail: `On ${found + missed + alarms + clear} test patients it flagged ${found} of the ${found + missed} who went on to have a cardiovascular event, and ${alarms} of the ${alarms + clear} who did not.`,
+    tone: below.length ? "warning" : judged ? "success" : "soft",
+    title: below.length
+      ? judged ? `${name} misses ${below.length} of 2 targets: ${list(below)}` : `${name} misses the AUC target${unjudged}`
+      : judged ? `${name} meets both targets` : `${name} meets the AUC target${unjudged}`,
+    detail: `At the 20% line it flagged ${found} of the ${found + missed} test patients who went on to have a cardiovascular event, and ${alarms} of the ${alarms + clear} who did not.`,
   };
 }
 
@@ -97,7 +100,7 @@ function cell(value: string | number) {
 }
 
 export function reportCsv(report: Report): string {
-  const blank = (value: number | null) => value ?? "";
+  const blank = (value: number | null | undefined) => value ?? "";
   const counts = (item: string, risk: RiskCounts): Row[] =>
     ([["Total", risk.total], ["Low risk", risk.low], ["Moderate risk", risk.moderate], ["High risk", risk.high]] as const)
       .map(([measure, value]) => ["Assessment activity", item, measure, value]);
@@ -121,8 +124,12 @@ export function reportCsv(report: Report): string {
           return [
             ["Model performance", name, "Accuracy", model.accuracy],
             ["Model performance", name, "AUC", model.auc_roc],
-            ["Model performance", name, "Sensitivity", model.sensitivity_recall],
-            ["Model performance", name, "Specificity", model.specificity],
+            ["Model performance", name, "Average predicted risk", blank(model.calibration_metrics?.mean_predicted_risk)],
+            ["Model performance", name, "Observed event rate", blank(model.calibration_metrics?.observed_rate)],
+            ["Model performance", name, "Sensitivity at 10%", blank(model.moderate_cutoff?.sensitivity_recall)],
+            ["Model performance", name, "Specificity at 10%", blank(model.moderate_cutoff?.specificity)],
+            ["Model performance", name, "Sensitivity at 20%", model.sensitivity_recall],
+            ["Model performance", name, "Specificity at 20%", model.specificity],
             ["Model performance", name, "Targets missed", model.below_target.map((key) => metricLabels[key]).join("; ") || "None"],
           ];
         })

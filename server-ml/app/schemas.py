@@ -216,6 +216,17 @@ class CrossValidationMetrics(BaseModel):
     brier_score_std: float
 
 
+class CalibrationMetrics(BaseModel):
+    mean_predicted_risk: float
+    observed_rate: float
+
+
+class CutoffMetrics(BaseModel):
+    decision_threshold: float
+    sensitivity_recall: float
+    specificity: float
+
+
 class ModelMetricsResponse(BaseModel):
     model_name: ModelName
     accuracy: float
@@ -227,6 +238,8 @@ class ModelMetricsResponse(BaseModel):
     brier_score: float
     decision_threshold: float
     cross_validation: CrossValidationMetrics | None = None
+    calibration_metrics: CalibrationMetrics | None = None
+    moderate_cutoff: CutoffMetrics | None = None
     confusion_matrix: ConfusionMatrix
 
 
