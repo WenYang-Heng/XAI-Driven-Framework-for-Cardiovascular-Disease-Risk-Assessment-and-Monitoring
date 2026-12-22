@@ -29,6 +29,7 @@ INTAKE = {
 def history_item(**overrides) -> dict:
     return {
         "assessment_id": "assess-1", "user_id": USER, "created_at": "2026-12-13T10:00:00",
+        "risk_score": 0.194, "risk_category": "moderate", "confidence_level": "high", "missing_inputs": [],
         "prediction_method": score_card.PREDICTION_METHOD,
         "explanation": {"score_card": {"card_version": score_card.CARD_VERSION, "factors": []}},
         **INTAKE, **overrides,
@@ -130,12 +131,12 @@ def test_one_ai_call_and_the_prompt_carries_no_risk_figure(signed_in, history, f
     body = ask("What if I quit smoking and lose 5 kg?")
     assert len(ai) == 1
     block = ai[0]["what_if_block"]
-    # The app writes the numbers (test_chatbot_numbers.py); the AI only hears which way the estimate moves.
-    assert not re.search(r"\d+%|percentage point|out of 100", block) and "goes DOWN" in block
+    # The app writes the numbers (test_chatbot_numbers.py) and what moved them; the AI is only asked for advice.
+    assert not re.search(r"\d+%|percentage point|out of 100", block) and "Changes to advise on" in block
     assert body["what_if"]["change_text"].lower() in body["reply"]
     assert "2-3 short sentences" in block
 
-    messages = chatbot_ai_service.build_input_messages("q", {}, [], [], [], block)
+    messages = chatbot_ai_service.build_input_messages("q", {}, [], [], block)
     assert json.loads(messages[1]["content"])["what_if"] == block
     system = messages[0]["content"]
     assert "Never write a risk number in any form" in system

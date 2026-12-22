@@ -1,6 +1,6 @@
 # CardioXAI chatbot implementation plan
 
-**Status** — Approved by the owner on 22 December 2026 with the corrections below. Commits 1 to 3 are done. Commit 4 is awaiting review and is the safe stopping point. Stop after each commit for review.
+**Status** — Approved by the owner on 22 December 2026 with the corrections below. Commits 1 to 4 are done. Commits 4a to 6a are reviewed and approved. Commit 6b is awaiting review. Then the version is frozen for the user study, Commit 7 is deferred and Commit 8 is kept. Stop after each commit for review.
 
 The chatbot should explain a patient's saved cardiovascular assessment, simulate supported changes accurately, recognise potential emergencies and connect patients to their existing care plan. The evaluation should show which answers are correct, where the system fails and what the results can support in the FYP report.
 
@@ -194,6 +194,25 @@ Preserve `_latest_baseline` scoring-model compatibility checks. Remove demo valu
 - The page sends a result only with a real check-in, marked current or past. The demo score was removed. Leaving an old check-in returns every page, including the action plan, to the newest one.
 - A failed read is reported as unavailable, in the chat and on the Risk Explorer, not as "no assessment".
 
+### Commit 4a — One scenario at a time
+
+Reviewing commit 4 with the real AI found that "What if I lose 1 kg?", asked after "What if I quit smoking?", was explained as both changes together. The numbers were right, but the AI had been sent the earlier messages.
+
+- What-if requests carry no earlier messages, to the AI or to the guideline search. The scenario the application resolved is the whole description, including any change it merged from the last card.
+- An unchanged score is answered by the application alone, with the reason and a next step. The AI is called only if the question also names a habit the score does not use.
+- The reasons name the measurement they are about, for example "For weight, this score only changes when your BMI goes below 25".
+- `tests/test_chatbot_what_if_sequence.py` checks the scenario and the exact messages sent, on both endpoints.
+
+### Commit 4b — The app explains what moved the score
+
+The live review of 4a confirmed that scenarios are separate, but after "What if I also quit smoking?" the AI wrote that quitting "does not change the result further", when it was the only change that lowered it.
+
+- With two or more changes, the app lists which lower the estimate, which raise it, which leave it unchanged and why, and says when they cancel out. This uses the points each change already has in the simulator result, so there is no extra scoring call.
+- The AI is asked only for practical advice on the changes. It no longer receives the direction, the ranking, the reasons or the patient's wording. The cost is that a second question inside a what-if message is not answered.
+- An AI reply that mentions the estimate or the score is replaced with the prepared next step. How often this happens with the real AI is not known yet.
+
+**Left for later** — Unchanged scenarios can still make an embedding request, because the search runs before scoring (Commit 5). Showing the time when two check-ins share a date (optional). For Commit 5: the suggested question "How do I get there?" can be refused as off-topic, and ordinary follow-ups still receive the last six messages, which may describe several scenarios.
+
 **Phase 1 review** — Demonstrate emergency precedence, clarification, compatible simulations, no-change explanations and immediate stream completion with the AI unavailable.
 
 ## Phase 2 — Personalised patient context
@@ -211,6 +230,27 @@ Establish one router for what-if, assessment, action plan, reminder, appointment
 Use the router from Part A. Remove the superseded keyword filter. Handle greetings, acknowledgements, “why?”, “yes please” and requests for examples using the most recent relevant intent. Clarify ambiguous references.
 
 **Acceptance** — Answer BMI and booking questions. Redirect unrelated football and programming questions. Exercise every suggested question on every supported page while preserving emergency precedence, authentication and data availability checks.
+
+**Result (22 December 2026)**
+
+- `chatbot_router.py` sorts every message with fixed rules, the same on every page. It replaces the keyword filter, which refused 13 of the app's own suggested questions and accepted "What was the football result?".
+- **Unrecognised messages go to the AI**, which is told to redirect unrelated questions. Only clearly unrelated requests are refused at once. The first version refused anything it did not recognise, and testing showed that keyword lists do not generalise.
+- **Follow-ups** ("why?", "tell me more") are sent with only the exchange they are about. A question that stands alone is sent with no earlier messages.
+- **Questions about a what-if card** use the changes the app scored. "Why?" and "Which change should I start with?" are answered from the score without the AI. "How do I get there?" asks the AI for practical steps towards healthy goals.
+- **Two questions in one message**: the what-if is scored and the other question is passed to the same AI call. If it cannot be answered, the reply says so.
+- **Mixed changes**: a change that goes the unhealthy way is marked, so it is never advised as a goal.
+- **Requests**: guideline search runs after the reply type is known. Greetings, clarifications, unchanged scores, refusals and score questions make no request. Reminder, appointment and app questions make no embedding request.
+- Fixed on the way: a what-if equal to the saved value (for example normal blood sugar when it is already normal) failed with an error since commit 4b. The app help also still said appointments use demo data.
+
+| Fictional phrasings, first run | Kind recognised | Genuine questions refused | Unrelated ones refused at once |
+|---|---|---|---|
+| Set 2, first rules (44 genuine, 8 unrelated) | 21/44 | Not recorded (these rules refused what they did not recognise) | Not recorded separately |
+| Set 3, wider rules (46 and 8) | 23/46 | Not recorded | Not recorded separately |
+| Set 4, final policy (20 and 10) | 6/20 | 0/20 | 8/10, the other 2 go to the AI |
+
+Set 1 was written together with the rules, so it is not evidence. Quote set 4: no genuine question refused, on 20 phrasings by the same author. How well the real AI redirects unrelated questions has not been checked.
+
+**Left for Commit 6** — "What reminders are due soon?", "When is my next appointment?" and "Which action should I start with?" are routed correctly but still answered from the page, not from saved data.
 
 ### Commit 6 — Saved patient information and minimum data sent out
 
@@ -247,6 +287,36 @@ Apply the minimum-context rule from Commit 5 to every outbound payload. Verify i
 - Verify outgoing requests with fake clients. Include a conversation that switches from blood pressure to appointments and a reminder question asked from Risk Explorer.
 
 **Acceptance** — Confirm the exact fields sent externally, including retrieval queries. Verify account isolation, consistent answers across pages and continued enforcement of clinical constraints.
+
+**Result (22 December 2026)**
+
+- `chatbot_records.py` reads the signed-in patient's own records through the services the pages use, only when a question needs them. Nothing about the patient is taken from the request any more. Clinician and admin accounts get no records here.
+- `chatbot_lookups.py` recognises questions about those records and answers them without the AI or a guideline search: latest risk, change between check-ins, what raises the estimate, saved readings, the plan, the first action, today, doctor's notes, reminders and appointments. The answer is the same on every page.
+- **Safety limits** come from the action plan's own rules (`build_constraints`): the latest reading, the safety answers and the doctor's instructions. From 180/110 there are no exercise tips. From 210/120 there are no lifestyle tips, only the urgent guidance. AI text that breaks a limit is replaced. If the limits cannot be read, exercise counts as off.
+- **What the AI receives** is built per question. General and unrelated questions get no patient information. Reminders, appointments, doctor's notes, doctor-written actions and suggested questions are never sent. Before this commit every request carried the page's score, factors and reminders, and the "action items" it carried were generic tips, not the saved plan.
+- A what-if card is now recognised from a flag on the message instead of the reply's opening words, and unrelated questions no longer show links into the app.
+- "Have I completed my goals?" says that progress is kept only in the browser. Storing it needs a database change, which is outside this plan.
+
+| Recognising questions about records, first run on fictional phrasings | Right |
+|---|---|
+| Set 1, written before the rules | 49/50 |
+| Set 2, written after them | 35/50: 13 not recognised, 1 given the wrong lookup, 1 matched when it should not |
+
+Quote set 2. A question that is not recognised goes to the normal route, where the AI is told to point to the right page and not to guess. All were then corrected and are regression tests (`tests/lookup_phrases.json`). The same author wrote the rules and the phrasings.
+
+**Limits** — The check on AI text is a word list, so unusual wording can pass it. Replies for patients with a limit (including everyone in the high group) arrive in one piece instead of streaming. A patient can still type private details into a question, and those are sent as written.
+
+### Commit 6a — Deleting a check-in
+
+The live review of commit 6 found that a check-in could not be deleted. The first of two delete statements returned no rows, which the database helper treats as an error, so every delete on Postgres failed and was rolled back. In-memory tests could not see this, and the page did not show the error.
+
+- One statement now deletes the patient's own check-in. The schema removes its answers with it and keeps its action plan, unlinked.
+- A failed delete is shown on the Risk Explorer.
+- `tests/test_postgres_assessments.py` runs against a disposable Postgres built from the repository's migrations: 3 of its 6 tests failed before the fix, all pass after it.
+
+### Commit 6b — Reminders at the same time
+
+"What should I do today?" failed when two reminders were due at the same time, because the reminders themselves were compared to order them. They are now ordered by time only, as in the reminder list, and reminders that share a time keep their saved order.
 
 **Phase 2 review** — In the browser, try follow-ups and every suggested question, then ask for latest risk, request an explanation, simulate a change, select a saved action, check today's reminders and ask about the next appointment. Repeat a relevant question from another page. Use this as the main viva demonstration.
 

@@ -6,6 +6,8 @@ import type { ChatbotPageContext } from "./ChatbotContext";
 export type ChatbotMessage = {
   role: "user" | "assistant";
   content: string;
+  /** This reply showed a what-if card, so "why?" and "how do I get there?" are about that scenario. */
+  what_if_card?: boolean;
 };
 
 /** A guideline the reply cites; the server checks it against the excerpts it retrieved. */
@@ -40,7 +42,7 @@ export type ChatbotWhatIf = {
   change_text: string;
   change_direction: -1 | 0 | 1;
   natural_frequency: string;
-  changes: { lever: string; label: string; from_value: string; to_value: string; change_text: string; rank: number; small_crossing: boolean }[];
+  changes: { lever: string; label: string; from_value: string; to_value: string; change_text: string; rank: number; small_crossing: boolean; effect?: -1 | 0 | 1; worse?: boolean }[];
   with_your_doctor: string[];
   small_crossings: { lever: string; field: string; label: string; threshold: number; from_value: number; to_value: number }[];
   warnings: WhatIfWarning[];
@@ -49,6 +51,8 @@ export type ChatbotWhatIf = {
   disclaimer: string;
   /** Why a change did not move the score; missing on chats stored before this field existed. */
   unchanged?: string[];
+  /** With two or more changes: which of them moved the estimate. Always stated in the reply. */
+  moved?: string[];
   /** When the check-in behind "now" was made (ISO). */
   assessed_at?: string | null;
 };
@@ -74,6 +78,8 @@ export type ChatbotReply = {
   what_if_turn: ChatbotWhatIfTurn | null;
   /** A possible medical emergency: fixed 999 guidance, shown on its own. */
   urgent: boolean;
+  /** False when links into the app would have nothing to do with the reply (greetings, unrelated questions). */
+  show_actions: boolean;
 };
 
 type ChatbotRequest = {
@@ -88,13 +94,22 @@ type ChatbotRequest = {
 const HISTORY_LIMIT = 6;
 const HISTORY_MESSAGE_CHARS = 500;
 
+/** Only what the server uses: the page, which check-in is open, and what the suggested questions depend on. Answers use the
+ * records the server loads itself, so plan items, reminders and explanations are not sent. */
+const PAGE_CONTEXT_KEYS = ["page", "active_page", "assessment_status", "assessment_date", "risk_category", "confidence_level", "top_factors", "missing_inputs"];
+
+function whatThePageShows(context: ChatbotPageContext) {
+  return Object.fromEntries(PAGE_CONTEXT_KEYS.filter((key) => key in context).map((key) => [key, context[key]]));
+}
+
 function requestBody({ message, pageContext, conversationHistory, whatIfLevers, fromChip }: ChatbotRequest) {
   return JSON.stringify({
     message,
-    page_context: pageContext,
+    page_context: whatThePageShows(pageContext),
     conversation_history: conversationHistory.slice(-HISTORY_LIMIT).map((historyMessage) => ({
       role: historyMessage.role,
       content: historyMessage.content.slice(0, HISTORY_MESSAGE_CHARS),
+      what_if_card: Boolean(historyMessage.what_if_card),
     })),
     what_if_levers: whatIfLevers ?? null,
     from_chip: Boolean(fromChip),
@@ -144,6 +159,7 @@ function normaliseReply(payload: Partial<ChatbotReply>): ChatbotReply {
     what_if: payload.what_if && typeof payload.what_if === "object" ? payload.what_if : null,
     what_if_turn: payload.what_if_turn && typeof payload.what_if_turn === "object" ? payload.what_if_turn : null,
     urgent: payload.urgent === true,
+    show_actions: payload.show_actions !== false,
   };
 }
 

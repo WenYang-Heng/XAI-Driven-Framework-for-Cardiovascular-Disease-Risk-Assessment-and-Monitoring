@@ -672,6 +672,8 @@ ChatRole = Literal["user", "assistant"]
 class ChatbotHistoryMessage(BaseModel):
     role: ChatRole
     content: str = Field(..., min_length=1, max_length=500)
+    # The reply showed a what-if card, so "why?" and "how do I get there?" are about that scenario.
+    what_if_card: bool = False
 
 
 class ChatbotMessageRequest(BaseModel):
@@ -709,6 +711,8 @@ class ChatbotWhatIfChange(BaseModel):
     change_text: str = Field(..., description="This change on its own, e.g. '9 percentage points lower'")
     rank: int
     small_crossing: bool = False
+    effect: Literal[-1, 0, 1] = Field(0, description="Which way this change moves the estimate")
+    worse: bool = Field(False, description="The change goes the unhealthy way (e.g. weight gain), whatever the score does")
 
 
 class ChatbotWhatIf(BaseModel):
@@ -737,6 +741,8 @@ class ChatbotWhatIf(BaseModel):
     high_band_caveat: bool = False
     notes: list[str] = Field(default_factory=list)
     disclaimer: str
+    # With two or more changes: which of them lowered or raised the estimate, in patient words.
+    moved: list[str] = Field(default_factory=list)
     # Why a change did not move the score (cut-off not crossed, under 10 cigarettes, ...), in patient words.
     unchanged: list[str] = Field(default_factory=list)
     # When the check-in behind "now" was made.
@@ -764,6 +770,8 @@ class ChatbotMessageResponse(BaseModel):
     what_if_turn: ChatbotWhatIfTurn | None = None
     # A possible medical emergency: fixed 999 guidance, with no suggestions, sources or what-if card.
     urgent: bool = False
+    # False when links into the app (book, remind, open the plan) would have nothing to do with the reply.
+    show_actions: bool = True
 
 
 class ReminderRequest(BaseModel):

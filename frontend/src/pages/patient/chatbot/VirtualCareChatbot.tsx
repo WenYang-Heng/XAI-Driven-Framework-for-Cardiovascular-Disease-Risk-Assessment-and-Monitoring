@@ -115,8 +115,8 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         owner,
         messages
           .filter((message) => message.id !== welcomeMessage.id)
-          .map(({ id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, urgent }) => ({
-            id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, urgent,
+          .map(({ id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, urgent, noActions }) => ({
+            id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, urgent, noActions,
           })),
         serverQuestions,
         whatIfState,
@@ -180,7 +180,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
     if (lastCompleted?.role === "user" && lastCompleted.content === trimmed) completed.pop();
     const history: ChatbotMessage[] = completed
       .slice(-HISTORY_MESSAGES)
-      .map(({ role, content: text }) => ({ role, content: text }));
+      .map(({ role, content: text, whatIf }) => ({ role, content: text, what_if_card: Boolean(whatIf) }));
     const replyId = crypto.randomUUID();
 
     setMessages((current) => [
@@ -230,6 +230,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         whatIf: response.what_if,
         whatIfTurn: response.what_if_turn,
         urgent: response.urgent,
+        noActions: !response.show_actions,
         streaming: false,
         expectCard: false,
       }));
@@ -267,11 +268,11 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
 
   const sendChip = (chip: ChatbotChip) => {
     setStarterChips([]);
-    // Starter chips begin a new scenario; card chips build on the last one.
+    // Starter chips begin a new scenario; card chips build on the last one, and its questions ("How do I get there?") are about it.
     const starter = starterChips.includes(chip);
     void sendMessage(
       chip.message,
-      chip.from_chip && !starter ? { fromChip: true, chipLabel: chip.label } : { levers: null, fromChip: chip.from_chip, chipLabel: chip.label },
+      starter ? { levers: null, fromChip: chip.from_chip, chipLabel: chip.label } : { fromChip: chip.from_chip, chipLabel: chip.label },
     );
   };
 
@@ -444,7 +445,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                   onRetry={retry}
                   retryDisabled={isLoading}
                   actions={
-                    onAction && message.id === lastReplyId && message.id !== welcomeMessage.id && !message.streaming && message.tone !== "error" && !message.urgent
+                    onAction && message.id === lastReplyId && message.id !== welcomeMessage.id && !message.streaming && message.tone !== "error" && !message.urgent && !message.noActions
                       ? replyActions(message.content, pageContext)
                       : []
                   }

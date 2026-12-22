@@ -137,7 +137,7 @@ const cards = (page) => page.locator("article");
   await d.screenshot({ path: path.join(SHOTS, "review-queue.png") });
   await row.click(); await d.getByRole("button", { name: "Edit", exact: true }).first().waitFor();
   await d.screenshot({ path: path.join(SHOTS, "review-plan.png"), fullPage: true });
-  check("doctor sees cholesterol in the unit the patient entered", (await d.getByText("190 mg/dL").count()) === 1 && (await d.getByText(/mmol/).count()) === 0);
+  check("doctor sees cholesterol in both units, converted correctly", (await d.getByText("4.9 mmol/L (190 mg/dL)").count()) === 1);
   await d.getByRole("button", { name: "Edit", exact: true }).first().click();
   let dialog = d.getByRole("dialog");
   await dialog.getByRole("textbox", { name: "Title", exact: true }).fill("Doctor edited action");

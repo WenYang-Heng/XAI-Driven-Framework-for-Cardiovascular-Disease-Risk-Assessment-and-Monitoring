@@ -74,6 +74,11 @@ _CONDITIONAL = re.compile(r"\bif\b|\bsuppose\b|\bimagine\b|\bsimulate\b|\bwhat a
 
 # ---------- medicine ----------
 
+
+def mentions_medicine(message: str) -> bool:
+    return bool(_MEDICINE.search(message.lower()))
+
+
 _MEDICINE = re.compile(
     r"\b(?:stop\w*|quit\w*|skip\w*|come off|coming off|get off|start\w*|take|taking|took|chang\w*|switch\w*|doubl\w*|reduc\w*|lower\w*|halv\w*|increas\w*|miss\w*)\b"
     r"(?:\s+(?!without\b)[\w']+){0,5}?\s+(?:medicines?|medications?|meds|pills?|tablets?|statins?|insulin|metformin|aspirin|prescriptions?|dos(?:e|es|age)|ubat)\b"
