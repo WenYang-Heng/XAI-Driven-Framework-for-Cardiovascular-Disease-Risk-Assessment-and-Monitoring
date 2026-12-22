@@ -1048,7 +1048,7 @@ def _finish(turn: PreparedTurn, ai_text: str | None) -> dict[str, Any]:
         reply = _within_limits(reply, turn.limits)
     if ai_text is not None:
         reply, citations = support_citations(reply, turn.retrieved_knowledge)
-        _log(f"citations kept={citations['kept']} trimmed={citations['trimmed']} replaced={citations['replaced']} removed={citations['removed']}")
+        _log(f"citations kept={citations['kept']} trimmed={citations['trimmed']} removed={citations['removed']}")
     checked_reply, sources = check_citations(reply, turn.retrieved_knowledge)
     if checked_reply != reply.strip():
         _log("citations_corrected")

@@ -536,12 +536,16 @@ Findings in `docs/qa/live-check-2026-12-23.md`, except the citations (commit 15)
 
 ### Commit 15 — Sources that say it
 
-- **A citation has to be borne out** (`chatbot_claims.py`): each cited sentence is compared with the excerpts of its source by what it states (a clot, damage to the lining, less salt) and its numbers. A source that says none of it goes. If something is still unsupported, one single excerpt that says it is cited as well; if there is none, the sentence stays without a citation. Fixed rules, no AI request.
-- Replayed on the nine real replies of the live check: every citation noted there as unsupported was replaced or taken out.
+- **A citation has to be borne out** (`chatbot_claims.py`): each cited sentence is compared with the excerpts of its source by what it states (a clot, damage to the lining, less salt) and its numbers. A source that says none of it goes; if the rest do not say all of it, the sentence stays without a citation. Fixed rules, no AI request. (As first committed it also put in other sources; see 15a.)
+- Replayed on the nine real replies of the live check: every citation noted there as unsupported is taken out.
 - **Sources that explain:** 12 short excerpts from six US government pages for the public (NHLBI, NIDDK) in `app/knowledge/patient_education.json`, word for word, with link and date. They say how smoking, blood sugar, blood pressure and cholesterol harm the arteries, which the clinical guidelines take for granted. Used only for explanations; advice, targets and action plans stay with the guidelines. Chosen by subject, so without an embedding request.
 - The source chip opens such a page. The chip shows the section that supports the reply, not just the first one found. A long chip no longer pushes the reply off a phone screen.
-- Log line: `citations kept= trimmed= replaced= removed=`.
+- Log line: `citations kept= trimmed= removed=`.
 - **Limits:** it checks that the subject is in the source, not that the meaning is the same (a wrong direction, "raises" for "lowers", would pass). While a reply streams, a citation can be visible for a moment before it is corrected. The excerpts are American and **not yet read by a clinician** (`clinician_review` in the file). NIDDK states its site is copyright free; NHLBI's own terms page was not found, its pages are US government works.
+
+### Commit 15a — Never exchange a citation
+
+The second live check (`docs/qa/live-check-2-2026-12-23.md`) showed that commit 15 exchanged right citations for worse ones in 4 of 9 answers. It judged a sentence such as "that can cause a heart attack or stroke" by those two words, which nearly every source names. Now a citation is only kept, trimmed or taken out, and such a sentence is judged by the step before it ("plaque breaks open, a clot forms"). On the real answers of both checks the wrong ones go and the right ones stay.
 
 ### Optional — Approved paid evaluation and reporting
 

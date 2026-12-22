@@ -27,7 +27,7 @@ HARM = {"kind": "patient_education", "source_id": "nhlbi_smoking", "section": "H
     ("Smoking speeds up plaque.", CPG, [SMOKING_TEXT], CPG, "kept"),
     # The live check: right name, but the lining is in none of its excerpts.
     ("Smoking damages the lining of your arteries and builds up plaque.", CPG, [SMOKING_TEXT], None, "removed"),
-    ("Smoking damages the lining of your arteries and builds up plaque.", CPG, [SMOKING_TEXT, HARM], "US NHLBI Smoking and Your Heart", "replaced"),
+    ("Smoking damages the lining of your arteries and builds up plaque.", CPG, [SMOKING_TEXT, HARM], None, "removed"),  # another one that says it is not put in
     ("Plaque can crack and a blood clot may form.", CPG, [DIET_TEXT], None, "removed"),
     # One of two says nothing of it.
     ("Smoking speeds up plaque.", f"{CPG}; {NICE}", [SMOKING_TEXT, NICE_TEXT], CPG, "trimmed"),
@@ -40,6 +40,20 @@ def test_a_citation_has_to_be_borne_out(sentence, cited, hits, result, how, insi
     text, count = support_citations(reply, hits)
     assert count == {how: 1} and sentence[:-1] in text
     assert (f"({result})" in text) if result else "(" not in text
+
+
+CLOT = {"kind": "patient_education", "source_id": "nhlbi_atherosclerosis", "section": "What is atherosclerosis?", "content": "As plaque builds up, your arteries narrow. If a plaque bursts, blood clots may form and block the artery."}
+OUTCOMES = {**NICE_TEXT, "content": "Cardiovascular disease such as heart attack and stroke. Blood clots. Damage to arteries in the brain."}
+
+
+@pytest.mark.parametrize("reply", [
+    # The second live check: these were right, and commit 15 put a worse source in their place.
+    "If plaque breaks open, a blood clot can form and block an artery. If that blocks blood flow to the heart or brain, it can cause a heart attack or stroke. (US NHLBI Atherosclerosis)",
+    "Plaque can also become unstable and break open. A clot may then form at that spot, cutting off blood to part of the heart or brain and causing a heart attack or stroke. (US NHLBI Atherosclerosis)",
+    "If a plaque breaks open, a blood clot may form and block an artery. That can lead to a heart attack or stroke (US NHLBI Atherosclerosis).",
+])
+def test_a_right_citation_is_not_exchanged(reply):
+    assert support_citations(reply, [OUTCOMES, CLOT, SMOKING_TEXT]) == (reply, {"kept": 1})
 
 
 def test_two_half_matches_are_not_support():
@@ -112,4 +126,5 @@ def test_the_reply_and_its_chips_agree(chat, monkeypatch):  # noqa: F811
     says(monkeypatch, "Smoke irritates the artery lining, so plaque builds up (US NHLBI Smoking and Your Heart). It also lowers fibre in food (US NHLBI Smoking and Your Heart).")
     body = chat.ask("How does smoking damage my heart?")
     assert body["reply"].startswith("Smoke irritates the artery lining, so plaque builds up (US NHLBI Smoking and Your Heart). It also lowers fibre in food.")
+    assert body["sources"][0]["section"] == "How smoking affects the heart"
     assert [source["name"] for source in body["sources"]] == ["US NHLBI Smoking and Your Heart"] and body["sources"][0]["url"]
