@@ -73,7 +73,7 @@ def no_search(queries, per_query, source_ids):
 @pytest.fixture
 def slot_ai(monkeypatch):
     fake = SlotAI()
-    monkeypatch.setattr(ai, "_client", lambda: fake)
+    monkeypatch.setattr(ai, "_client", lambda **options: fake)
     monkeypatch.setattr(ai, "_search_guidelines", no_search)
     monkeypatch.setenv("ACTION_PLAN_GENERATOR", "slots")
     return fake

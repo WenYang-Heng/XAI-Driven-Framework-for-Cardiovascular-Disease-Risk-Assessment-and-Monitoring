@@ -124,8 +124,10 @@ def search_guidelines(
     queries: dict[str, str],
     per_query: int = 2,
     source_ids: Iterable[str] | None = None,
+    semantic: bool = True,
 ) -> dict[str, list[dict[str, Any]]]:
     """Top guideline excerpts for several labelled queries, embedded in one call. Never raises.
+    `semantic=False`: keyword ranking only, with no embedding call.
 
     Returns {label: [excerpt, ...]}; labels with no relevant excerpt map to an empty list.
     """
@@ -136,7 +138,7 @@ def search_guidelines(
     allowed = index.allowed(source_ids)
 
     try:
-        query_matrix = _embed_queries([queries[label] for label in labels])
+        query_matrix = _embed_queries([queries[label] for label in labels]) if semantic else None
     except Exception as error:
         _log(f"guideline_semantic_unavailable reason={type(error).__name__}")
         query_matrix = None

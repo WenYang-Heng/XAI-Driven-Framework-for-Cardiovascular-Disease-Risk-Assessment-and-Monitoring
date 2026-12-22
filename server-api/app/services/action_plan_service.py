@@ -1,5 +1,6 @@
 import re
 import sys
+from contextlib import nullcontext
 from dataclasses import asdict
 from datetime import date
 from typing import Any
@@ -17,6 +18,7 @@ from app.services import (
     action_plan_planner,
     action_plan_quality,
     action_plan_reuse,
+    action_plan_steps,
     action_plan_usefulness,
     score_card,
     storage,
@@ -125,7 +127,10 @@ async def generate_action_plan(
         if reused is not None:
             return await _save_plan(user_id, assessment, assessment_input, preferences, constraints, *reused)
 
-    with action_plan_ai_service.track_usage() as ai_usage:
+    # V2: replacing an existing plan sends at most one writer request (no retries, rewrites or embeddings).
+    capped = grounding.v2_enabled() and regenerate and previous is not None
+    with (action_plan_ai_service.track_usage() as ai_usage,
+          action_plan_ai_service.single_request() if capped else nullcontext() as cap):
         try:
             if generator == "slots":
                 plan, quality, slots = _generate_slots(assessment, assessment_input, preferences, constraints, carried)
@@ -157,6 +162,8 @@ async def generate_action_plan(
     metadata["quality"] = quality
     # Token counts only (no text): what this plan cost, for the evaluation and cost tracking.
     metadata["ai_usage"] = ai_usage.as_dict()
+    if cap is not None:
+        metadata["regeneration"] = {"mode": "rebuild", "requests": cap.sent}
 
     normalised_plan = _normalise_plan(plan, assessment, assessment_input, preferences, constraints, carried).model_dump()
     if grounding.v2_enabled():
@@ -242,7 +249,8 @@ def _reuse_saved_goals(
     preferences: dict[str, Any] | None,
     constraints: PlanConstraints,
 ) -> tuple[dict[str, Any], str, str | None, dict[str, Any]] | None:
-    """V2 New plan with unchanged inputs: the latest plan's actions in saved order, no AI call (design §4.5).
+    """V2 New plan with unchanged inputs: the latest plan's actions in saved order, with new first steps where one AI
+    request gives a safe one (design §4.5).
     Returns (plan payload, generated_by, ai_model, metadata), or None to plan normally (reason in metadata)."""
     items, reason = action_plan_reuse.reusable_items(
         previous, metadata["plan_key"], lambda item: _session_cap(item, preferences, constraints),
@@ -258,7 +266,20 @@ def _reuse_saved_goals(
         if key in previous_meta:
             metadata[key] = previous_meta[key]
     with action_plan_ai_service.track_usage() as ai_usage:
-        pass  # no AI call on reuse: the counts stay zero
+        items, metadata["regeneration"] = action_plan_steps.vary_first_steps(
+            items, preferences, constraints,
+            allowed_for=lambda item: grounding.allowlist(
+                assessment_input, assessment.get("risk_score"),
+                action_plan_fallback_service.fallback_item_for(
+                    item["factor_key"], item["pillar"], assessment, assessment_input, preferences, constraints
+                ), item,
+            ),
+            # Figures: the step may use no clinical figure the saved card doesn't already show.
+            review=lambda item, peers: _review_candidate(
+                item, action_plan_quality.allowed_numbers(item["reason"], item["target"]), constraints, None, peers
+            ),
+            plan_problem=lambda changed: _reuse_safety_problem(changed, assessment, assessment_input, preferences, constraints),
+        )
     metadata.update(
         fallback_used=False,
         quality={"checked": True, "method": "reused_goals", "auto_fixed": 0, "replaced": []},
@@ -270,7 +291,12 @@ def _reuse_saved_goals(
     )
     plan = {key: previous[key] for key in ("title", "summary")}
     plan.update(items=items, disclaimer=action_plan_fallback_service.DISCLAIMER)
-    return plan, previous.get("generated_by") or "rule_based", previous.get("ai_model"), metadata
+    generated_by, ai_model = previous.get("generated_by") or "rule_based", previous.get("ai_model")
+    if generated_by == "rule_based" and metadata["regeneration"]["accepted"]:
+        # The template plan now shows AI-written steps, so it may no longer be labelled as rules only.
+        generated_by, ai_model = "ai_assisted", metadata["regeneration"]["ai_model"]
+        metadata["ai_model"] = ai_model
+    return plan, generated_by, ai_model, metadata
 
 
 def _reuse_safety_problem(
@@ -715,7 +741,9 @@ def _quality_review(
         replacement: dict[str, Any] | None = None
         others = [other["title"] for other in items if other is not item]
         try:
-            if rewrite is not None:
+            if action_plan_ai_service.request_capped():
+                pass  # a rebuild has no repair request: straight to the vetted template
+            elif rewrite is not None:
                 rewritten = rewrite(cleaned, others, action_plan_quality.describe(issues))
                 if rewritten is not None:
                     candidate_clean, _ = action_plan_quality.strip_refs(rewritten[0])
@@ -761,6 +789,7 @@ def _pop_extras(item: dict[str, Any], session_cap: int = 7) -> dict[str, Any]:
         "template_id": item.pop("template_id", None),
         "helps_with": list(item.pop("helps_with", None) or []),
         "also_covers": list(item.pop("also_covers", None) or []),
+        **({"step_source": step_source} if (step_source := item.pop("step_source", None)) else {}),
     }
 
 
