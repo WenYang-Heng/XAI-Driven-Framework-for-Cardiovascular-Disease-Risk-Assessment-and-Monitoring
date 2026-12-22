@@ -1148,7 +1148,8 @@ def generate_ai_first_steps(
     slots: list[dict[str, Any]], preferences: dict[str, Any] | None, constraints: Any
 ) -> tuple[dict[str, str], dict[str, str]]:
     """New first steps for the given goals in one request (see parse_first_steps). Call inside single_request().
-    The message holds only what is built here: no ids, health values, screening reasons or doctor's words."""
+    The message holds only what is built here: no ids, screening reasons or doctor's words. The caller leaves out any
+    slot whose goal or step states a health measurement or condition (action_plan_steps.has_sensitive_content)."""
     _require_ai()
     context = {
         "user_preferences": _preferences_context(

@@ -152,6 +152,73 @@ def test_the_request_holds_no_ids_health_values_or_doctor_text(client, patient, 
     assert doctor["next_step"] == "Put the diary in your bag."
 
 
+# ---------- 6b: a saved goal or step that quotes the patient's health is never sent ----------
+
+SENSITIVE = [
+    "With your BMI of 31.8, start with a short walk after dinner.", "Your reading of 145/92 is up, so take a walk.",
+    "At 92 kg, take the stairs.", "Bring 145 down with less salt.", "Your cholesterol of 6.2 mmol/l needs less santan.",
+    "Take a walk, as your risk is 62%.", "At age 62, walk slowly.", "Walk after dinner for your diabetes.",
+    "You smoke 12 cigarettes, so delay one.", "Walk to bring down your high blood pressure.", "Keep below the 140/90 threshold.",
+]
+
+
+@pytest.mark.parametrize("text", SENSITIVE)
+def test_health_details_are_detected(text):
+    assert steps.has_sensitive_content(text)
+
+
+def test_no_eligible_template_card_is_mistaken_for_health_details():
+    from app.services import action_plan_fallback_service as fallback
+    from tests.template_grid import PATIENTS, PREFERENCES, _assessment
+    from app.services.action_plan_constraints import build_constraints
+    from app.services.action_plan_factors import ordered_factors
+
+    checked = 0
+    for (risk, inputs), prefs in ((patient, prefs) for patient in PATIENTS.values() for prefs in PREFERENCES[::9]):
+        assessment = _assessment(risk)
+        limits = build_constraints(assessment, inputs, [factor.key for factor in ordered_factors(assessment, inputs)], prefs)
+        for item in fallback.compose_template_items(assessment, inputs, prefs, limits):
+            if steps.skip_reason(item) is None:
+                checked += 1
+                assert not any(steps.has_sensitive_content(item[field]) for field in ("target", "next_step")), item["next_step"]
+    assert checked > 50
+
+
+def _rewrite_steps(plan, text, only_first=False):
+    from app.services import storage
+
+    rows = [row for row in storage._action_items if row["action_plan_id"] == plan["action_plan_id"]]
+    meta = {item["action_item_id"]: item for item in plan["items"]}
+    eligible = [row for row in rows if steps.skip_reason({**meta[row["action_item_id"]], "target": ""}) is None]
+    for row in eligible[:1] if only_first else eligible:
+        row["next_step"] = text
+    return len(eligible)
+
+
+def test_a_step_quoting_a_measurement_is_left_out_and_the_others_continue(client, first, transport, monkeypatch):
+    monkeypatch.setattr(action_plan_service, "_reuse_safety_problem", lambda *args: None)  # any saved step, however it got there
+    eligible = _rewrite_steps(first, SENSITIVE[0], only_first=True)
+    plan, report = again(client)
+    assert report["skipped"]["sensitive_content"] == 1 and report["accepted"] == report["eligible"] == eligible - 1 > 0
+    assert "31.8" not in json.dumps(transport.requests) and "BMI" not in transport.requests[0]["input"][1]["content"]
+    assert next_steps(plan).count(SENSITIVE[0]) == 1  # the patient still sees the saved step
+    assert "31.8" not in json.dumps(report)  # counts only
+
+
+def test_a_measurement_in_the_goal_is_not_sent_either(monkeypatch):
+    monkeypatch.setattr(ai, "generate_ai_first_steps", lambda *_: pytest.fail("the AI was called"))
+    _, report = steps.vary_first_steps([{**WALK, "target": "Walk to lower 145/92"}], PREFS, None, None, None, None)
+    assert report["skipped"] == {"sensitive_content": 1} and report["requests"] == 0
+
+
+def test_no_request_when_every_slot_is_excluded(client, first, transport, monkeypatch):
+    monkeypatch.setattr(action_plan_service, "_reuse_safety_problem", lambda *args: None)
+    eligible = _rewrite_steps(first, SENSITIVE[0])
+    _, report = again(client)
+    assert report["skipped"]["sensitive_content"] == eligible and report["eligible"] == 0
+    assert transport.requests == [] and report["requests"] == 0 and report["fallback_rate"] is None
+
+
 # ---------- failures keep the saved step ----------
 
 
