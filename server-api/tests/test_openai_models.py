@@ -155,7 +155,7 @@ def test_chatbot_reply_and_stream(api):
     assert chatbot.generate_ai_reply(**arguments)["reply"] == "Hello"
     api.text = "Less |kuah."
     assert list(chatbot.stream_ai_reply(**arguments)) == ["Less ", "kuah."]
-    assert len(api.requests) == 2 and all(is_luna(request) and request["max_output_tokens"] == 380 for request in api.requests)
+    assert len(api.requests) == 2 and all(is_luna(request) and request["max_output_tokens"] == 480 for request in api.requests)
     assert api.requests[1]["stream"] is True
 
 

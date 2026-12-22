@@ -20,7 +20,7 @@ def suggested_questions() -> list[str]:
     """Every question the app can offer: the frontend's lists, the server's lists, and the card's own questions."""
     chat = ROOT / "frontend/src/pages/patient/chatbot"
     guided = (chat / "guidedQuestions.ts").read_text(encoding="utf-8")
-    server = "".join((ROOT / f"server-api/app/services/{name}.py").read_text(encoding="utf-8") for name in ("chatbot_fallback_service", "chatbot_service", "chatbot_what_if_view"))
+    server = "".join((ROOT / f"server-api/app/services/{name}.py").read_text(encoding="utf-8") for name in ("chatbot_fallback_service", "chatbot_service", "chatbot_what_if_view", "chatbot_suggestions"))
     found = set(re.findall(r'"((?:[A-Z][^"\n{}]+\?)|Give me [^"\n]+|Summarize [^"\n]+|Help me set [^"\n]+)"', guided + server))
     personal = [
         "What does my 57% risk score mean?", "How can I manage smoking 10 or more cigarettes a day, my #3 risk driver?", "How can I manage weight / BMI?",

@@ -37,6 +37,12 @@ def talks(message: str, name: str) -> bool:
     return topic_of(name) is not None and (bool(_EXPLAINS.search(text)) or not shows)
 
 
+def asks_about_the_plan(message: str) -> bool:
+    """"Why is the walk in my plan?": about the plan, though not in the words of a lookup."""
+    text = normalise(message)
+    return bool(re.search(r"\b(?:my|this) (?:action )?(?:plan|actions?)\b", text) and _EXPLAINS.search(text))
+
+
 def recent_topic(recent: list[ChatbotHistoryMessage]) -> str | None:
     """"plan" or "risk" when one of the last three questions was about it: "that one is too hard" is still about the plan."""
     for item in [item for item in reversed(recent) if item.role == "user"][:3]:
