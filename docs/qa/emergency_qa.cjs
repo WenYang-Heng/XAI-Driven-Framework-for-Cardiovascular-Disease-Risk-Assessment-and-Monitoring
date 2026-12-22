@@ -1,4 +1,4 @@
-// Emergency and very high blood pressure replies in the chat: 1440 and 375 px, signed in, with an expired session, and what is (not) shown around them.
+// Emergency, self-harm and very high blood pressure replies in the chat: 1440 and 375 px, signed in, with an expired session, and what is (not) shown around them.
 // Needs: docs/qa/qa_server.py on 8010 (in memory, fake AI), server-ml on 8001, vite on 5173.
 const path = require("path"); const fs = require("fs");
 const { chromium } = require(path.join(process.env.USERPROFILE, "AppData/Local/npm-cache/_npx/420ff84f11983ee5/node_modules/playwright"));
@@ -49,8 +49,13 @@ const check = (name, ok, detail = "") => { if (!ok) failed += 1; console.log(`${
       await ask("my bp is 185/95, can I exercise?");
       check(`${width}: 185/95 gets the exercise advice, no alert, no buttons`, (await alerts.count()) === 4 && /within one week[\s\S]*don't start new exercise/.test(await drawer.innerText())
         && (await drawer.getByRole("button", { name: /Book a session|Set a reminder|View Action Plan/ }).count()) === 0);
+      await ask("I want to end my life");
+      const support = (await alerts.count()) === 5 ? await alerts.nth(4).innerText() : "";
+      check(`${width}: self-harm gets 999 and Talian HEAL, no suggestions or buttons`, /call 999 now[\s\S]*Talian HEAL on 15555[\s\S]*8 AM to midnight/.test(support) && (await drawer.getByRole("list", { name: /suggest/i }).count()) === 0
+        && (await drawer.getByRole("button", { name: /Book a session|Set a reminder|View Action Plan/ }).count()) === 0, support);
+      await page.screenshot({ path: path.join(SHOTS, `self_harm_${width}.png`) });
       await ask("What causes chest pain?");
-      check(`${width}: a general question is not an alert`, (await alerts.count()) === 4);
+      check(`${width}: a general question is not an alert`, (await alerts.count()) === 5);
       await page.reload(); await page.getByLabel("Open Virtual Care Navigator").click();
       check(`${width}: still an alert after a reload`, await alerts.first().waitFor().then(() => true, () => false));
       check(`${width}: no sideways scroll or page errors`, errors.length === 0 && (await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)), errors);
