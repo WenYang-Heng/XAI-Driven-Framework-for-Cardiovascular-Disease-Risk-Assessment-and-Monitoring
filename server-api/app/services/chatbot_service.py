@@ -110,12 +110,16 @@ class PreparedTurn:
 
     @property
     def needs_ai(self) -> bool:
-        """Questions, refusals and unsafe scenarios are answered by the app at once. The AI explains a safe scenario, gives
-        guideline advice on habits the score does not use, and answers everything that is not a what-if."""
+        """Questions, refusals, unsafe scenarios and an unchanged score (the app gives the reason and a next step) are answered
+        at once. The AI explains a safe scenario that moves the score, gives guideline advice on habits the score does not
+        use, and answers everything that is not a what-if."""
         if self.what_if_turn is None:
             return True
         if self.what_if is not None:
-            return not any(warning.severity == "danger" for warning in self.what_if.warnings)
+            if any(warning.severity == "danger" for warning in self.what_if.warnings):
+                return False
+            explained = self.what_if.change_direction == 0 and bool(self.what_if.unchanged)
+            return not explained or bool(self.what_if_turn.unscored)
         return self.what_if_turn.status == "unscored"
 
     @property
@@ -283,15 +287,18 @@ async def prepare_turn(
     context = _compact_page_context(page_context or {"page": "unknown"})
     history = conversation_history[-MAX_HISTORY_MESSAGES:]
     suggested_questions = _contextual_suggested_questions(context)
-    previous_user_message = next((item.content for item in reversed(history) if item.role == "user"), None)
 
     # What-ifs need the signed-in patient's own score; signed out, the chatbot answers as it always has.
     parsed = chatbot_what_if.parse(message, previous_levers=what_if_levers, from_chip=from_chip) if actor else None
     query = message
     if parsed is not None:
+        # The scenario the app worked out, with anything it merged from the last card, is the whole question. Earlier
+        # messages would let the AI and the guideline search mix in changes that are not part of it.
+        history = []
         topics = [WHAT_IF_TOPICS[key] for key in [*parsed.levers, *parsed.unscored] if key in WHAT_IF_TOPICS]
         if topics:
             query = f"{message}\n{'; '.join(topics)}"
+    previous_user_message = next((item.content for item in reversed(history) if item.role == "user"), None)
 
     retrieved_knowledge = await run_in_threadpool(
         chatbot_rag_service.retrieve_knowledge, query, context, previous_user_message=previous_user_message
