@@ -3,7 +3,7 @@ import { Loader2, Scale } from 'lucide-react';
 import type { AssessmentDetail, FeatureContribution, FeatureKey, ModelKey, PredictionResult } from '../types';
 import { comparisonModels, featureMeta, modelLabels } from '../constants';
 import { ApiError, clinicianApi } from '../api';
-import { percent } from '../utils';
+import { riskPercent } from '../utils';
 import { compareDirection, deriveAgreement, explanationMatches } from '../explanations';
 import { Badge } from '../../../components/ui/Badge';
 import { Card, CardHeader } from '../../../components/ui/Card';
@@ -114,13 +114,13 @@ function ComparisonView({ prediction, patientValues }: { prediction: PredictionR
   return (
     <div className="space-y-5">
       <div className="grid gap-3 md:grid-cols-4">
-        <Summary label="Estimated 10-year risk" value={percent(prediction.risk_score, 2)} tone={prediction.risk_level === "high" ? "red" : prediction.risk_level === "moderate" ? "amber" : "green"} />
+        <Summary label="Estimated 10-year risk" value={riskPercent(prediction.risk_score)} tone={prediction.risk_level === "high" ? "red" : prediction.risk_level === "moderate" ? "amber" : "green"} />
         <Summary label={`Top-${TOP_N} factors shared`} value={compared ? `${overlap} of ${compared}` : "–"} />
         <Summary label="Rank agreement" value={rankCorrelation?.toFixed(2) ?? "–"} hint="Spearman correlation of absolute contributions" />
         <Summary label="Same direction" value={comparable ? `${matchCount} of ${comparable}` : "–"} tone={level === "High" ? "green" : level === "Moderate" ? "amber" : level === "Low" ? "red" : undefined} />
       </div>
       <p className="text-sm leading-6 text-slate-600">
-        SHAP starts at {percent(prediction.xai.shap.base_value, 2)} and shows how each input changes the estimate in percentage points.
+        SHAP starts at {riskPercent(prediction.xai.shap.base_value)} and shows how each input changes the estimate in percentage points.
         LIME weights show how a local approximation responds to these inputs. Only SHAP adds up to the model prediction.
       </p>
 
@@ -168,7 +168,7 @@ function ComparisonView({ prediction, patientValues }: { prediction: PredictionR
 
 /** High-risk yes/no with the model probability. */
 function resultLabel(prediction: PredictionResult) {
-  return `${prediction.risk_level} · ${percent(prediction.risk_score, 2)}`;
+  return `${prediction.risk_level} · ${riskPercent(prediction.risk_score)}`;
 }
 
 function Summary({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: "green" | "amber" | "red" }) {
