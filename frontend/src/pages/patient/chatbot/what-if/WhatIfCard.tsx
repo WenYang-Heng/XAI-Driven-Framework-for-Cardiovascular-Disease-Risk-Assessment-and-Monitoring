@@ -5,6 +5,7 @@ import type { ChatbotChip, ChatbotWhatIf, ChatbotWhatIfTurn, WhatIfLevers } from
 import { FineTunePanel } from "./FineTunePanel";
 import { PeopleGrid } from "./PeopleGrid";
 import { useFineTune } from "./useFineTune";
+import { WhatIfExplanations } from "./WhatIfExplanations";
 import { DOCTOR_NAMES, HABIT_NAMES, HOW_TO_REACH, LEVER_NAMES } from "./whatIfText";
 
 type WhatIfCardProps = {
@@ -148,6 +149,12 @@ export function WhatIfCard(props: WhatIfCardProps) {
           <span className="text-xs font-semibold">{pinned ? "Pinned" : "Pin"}</span>
         </button>
       </div>
+
+      {turn?.explanations?.length ? (
+        <div className="px-4 pt-2">
+          <WhatIfExplanations lines={turn.explanations} />
+        </div>
+      ) : null}
 
       {/* 3. The estimate pair and the slim bar. */}
       <div className="grid gap-3 px-4 pb-3 pt-2">

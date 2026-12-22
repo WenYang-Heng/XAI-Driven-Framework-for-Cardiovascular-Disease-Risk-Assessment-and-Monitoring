@@ -78,10 +78,12 @@ async function open(browser, email) {
     await doctor.page.waitForTimeout(2500);
     const seen = [];
     for (const route of ["/", "/patients", "/schedule", "/reviews"]) {
-      await doctor.page.goto(`http://localhost:5173${route}`); await doctor.page.waitForTimeout(1500);
-      seen.push((await doctor.page.locator("body").innerText()).length);
+      await doctor.page.goto(`http://localhost:5173${route}`);
+      // Wait for content, not for a fixed time: a slow machine still shows "Loading" after a second or two.
+      const loaded = await doctor.page.waitForFunction(() => document.body.innerText.length > 150 && !/^\s*Loading/.test(document.body.innerText), null, { timeout: 12000 }).then(() => true, () => false);
+      seen.push(loaded ? "ok" : `${route}: ${(await doctor.page.locator("body").innerText()).slice(0, 80)}`);
     }
-    check("clinician pages load", seen.every((length) => length > 150), seen);
+    check("clinician pages load", seen.every((state) => state === "ok"), seen);
     check("no refused calls or page errors (clinician)", doctor.bad.length === 0 && doctor.errors.length === 0, [doctor.bad, doctor.errors]);
     const doctorCalls = doctor.calls.filter((c) => /patient-assessments|\/reminders/.test(c.url));
     check("clinician pages do not use the patient routes", doctorCalls.length === 0, doctorCalls);

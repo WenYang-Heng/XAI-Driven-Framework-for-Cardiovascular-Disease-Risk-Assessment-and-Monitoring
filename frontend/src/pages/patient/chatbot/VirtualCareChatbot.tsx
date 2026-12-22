@@ -478,7 +478,8 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                 />
               ) : message.whatIfTurn && !message.streaming ? (
                 <WhatIfTurnCard
-                  turn={message.whatIfTurn}
+                  // The prepared reply (AI unavailable) already contains the reasons: don't repeat them in the card.
+                  turn={{ ...message.whatIfTurn, explanations: message.whatIfTurn.explanations?.filter((line) => !message.content.includes(line)) }}
                   isLatest={message.id === lastReplyId}
                   busy={isLoading}
                   pendingChip={pendingChip}

@@ -1,6 +1,6 @@
 # CardioXAI chatbot implementation plan
 
-**Status** — Approved by the owner on 22 December 2026 with the corrections below. Commit 1 is done. Commit 2 is awaiting review. Stop after each commit for review.
+**Status** — Approved by the owner on 22 December 2026 with the corrections below. Commits 1 and 2 are done. Commit 3 is awaiting review. Stop after each commit for review.
 
 The chatbot should explain a patient's saved cardiovascular assessment, simulate supported changes accurately, recognise potential emergencies and connect patients to their existing care plan. The evaluation should show which answers are correct, where the system fails and what the results can support in the FYP report.
 
@@ -149,6 +149,8 @@ Refine [the existing parser](../server-api/app/services/chatbot_what_if.py) agai
 | “What if my weight changes?” | Ask for direction and amount |
 
 **Acceptance** — Assert the exact intended scenario before scoring. Cover conflicting instructions, missing baselines, unsupported inputs and modifications to previous scenarios. Ambiguity must never produce a guessed number.
+
+**Result (22 December 2026)** — `chatbot_what_if_meaning.py` reads each clause first and takes out changes that are denied, about someone else, about medicine or not used by the score. The parser then reads numbers from what is left. Relative changes become the value they stand for, using the saved reading. The reason for anything left out is shown on the card and given to the AI. On 50 phrasings written after the rules, the first run gave 48 right, 0 wrong numbers and 2 not understood. Both were then added, so the set is now regression evidence (`tests/test_chatbot_what_if_meaning.py`). The same author wrote the rules and the phrasings, and only English is covered.
 
 ### Commit 4 — Application-owned numbers and assessment integrity
 

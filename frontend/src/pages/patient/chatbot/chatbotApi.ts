@@ -58,6 +58,8 @@ export type ChatbotWhatIfTurn = {
   unscored: string[];
   salt_substitute: boolean;
   notes: string[];
+  /** What was left out of the estimate and why; missing on chats stored before this field existed. */
+  explanations?: string[];
 };
 
 export type ChatbotReply = {

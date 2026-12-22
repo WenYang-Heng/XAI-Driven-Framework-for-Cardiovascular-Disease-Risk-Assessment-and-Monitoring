@@ -241,6 +241,8 @@ def prompt_block(turn: ChatbotWhatIfTurn, card: ChatbotWhatIf | None) -> str:
                 "no_change": "- Nothing on the score changes; explain why using the notes.",
             }[turn.status]
         )
+    if turn.explanations:
+        lines.append("- Left out of the estimate; the chat shows this too, so agree with it and never contradict it: " + " ".join(turn.explanations))
     if turn.unscored:
         lines.append("- Not measured by this score: " + ", ".join(HABIT_LABELS[habit] for habit in turn.unscored) + " (guideline advice only, no number).")
     if turn.salt_substitute:

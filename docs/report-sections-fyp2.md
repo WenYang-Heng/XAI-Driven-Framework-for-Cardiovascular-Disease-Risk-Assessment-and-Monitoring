@@ -41,10 +41,11 @@ The numbers never come from the language model. A rule-based parser turns the qu
 |---|---|
 | Parser, first run on 45 phrasings | 40 correct (88.9%) |
 | Parser, after fixing 5 gaps and adding 5 new phrasings | 49 of 50 correct (98.0%) |
-| Wrong numbers produced | 0 |
+| Wrong numbers produced on these phrasings | 0 |
+| Parser, 50 new phrasings after the December revision (first run) | 48 correct, 0 wrong numbers, 2 not understood |
 | Browser checks of the full flow | 33 of 33 passed |
 
-The first-run figure is the fairer measure of unseen phrasing, since the gaps it found were then fixed on the same questions. The phrasings are fictional, in English only, and written by the project team.
+The first-run figure is the fairer measure of unseen phrasing, since the gaps it found were then fixed on the same questions. Later probing outside this set found wrong results, for example "don't quit" scored as quitting and an LDL value read as total cholesterol. The parser was revised to detect denied changes, other people, medicines and unsupported measures, then tested on 50 new phrasings. The phrasings are fictional, in English only, and written by the project team.
 
 Source: `docs/chatbot-what-if.md`.
 
