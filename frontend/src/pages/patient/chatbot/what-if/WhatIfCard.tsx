@@ -9,6 +9,8 @@ import { WhatIfExplanations } from "./WhatIfExplanations";
 import { DOCTOR_NAMES, HABIT_NAMES, HOW_TO_REACH, LEVER_NAMES } from "./whatIfText";
 
 type WhatIfCardProps = {
+  /** Text of the reply above the card: notes it already states are not repeated. */
+  reply: string;
   whatIf: ChatbotWhatIf;
   turn: ChatbotWhatIfTurn | null;
   /** Only the latest card can stack, remove or reset changes; older cards keep Pin. */
@@ -32,6 +34,12 @@ type WhatIfCardProps = {
   /** Ask the assistant how to reach the fine-tuned levers (one chat message). */
   onAskTuned: (levers: WhatIfLevers) => void;
 };
+
+/** "13 Dec 2026". Times without a zone are UTC, as the server stores them. */
+function checkInDate(value: string) {
+  const date = new Date(/(?:Z|[+-]\d\d:?\d\d)$/.test(value) ? value : `${value}Z`);
+  return Number.isNaN(date.getTime()) ? "saved" : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
 
 const DELTA_TONE = {
   [-1]: "bg-emerald-50 text-emerald-800 ring-emerald-200",
@@ -70,6 +78,10 @@ export function WhatIfCard(props: WhatIfCardProps) {
       ? "A bottom blood pressure number of 100 or more is lowered with your doctor, usually with treatment."
       : null;
   const unscored = turn?.unscored ?? [];
+  const notes = tuneOn && tune.live
+    ? (whatIf.change_direction === 0 && levers.length ? ["This score moves in steps, so a change can leave the number where it was. It can still make a difference to your heart."] : [])
+    : [...(turn?.explanations ?? []), ...(whatIf.unchanged ?? [])].filter((line) => !props.reply.includes(line));
+  const checkIn = whatIf.assessed_at ?? props.whatIf.assessed_at;
 
   return (
     <article
@@ -150,9 +162,10 @@ export function WhatIfCard(props: WhatIfCardProps) {
         </button>
       </div>
 
-      {turn?.explanations?.length ? (
+      {/* The reply above the card already gives the notes for its own scenario; a fine-tuned one gets a general note. */}
+      {notes.length ? (
         <div className="px-4 pt-2">
-          <WhatIfExplanations lines={turn.explanations} />
+          <WhatIfExplanations lines={notes} />
         </div>
       ) : null}
 
@@ -160,7 +173,7 @@ export function WhatIfCard(props: WhatIfCardProps) {
       <div className="grid gap-3 px-4 pb-3 pt-2">
         <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
           <div className="grid gap-1">
-            <span className="text-xs font-medium text-slate-500">Now</span>
+            <span className="text-xs font-medium text-slate-500">{checkIn ? `Now (check-in ${checkInDate(checkIn)})` : "Now"}</span>
             <span className="text-lg font-semibold tabular-nums text-slate-500">{whatIf.baseline_label}</span>
             <RiskPill level={whatIf.baseline_band} compact />
           </div>

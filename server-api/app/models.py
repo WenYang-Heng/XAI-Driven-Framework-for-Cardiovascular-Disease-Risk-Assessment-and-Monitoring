@@ -870,6 +870,10 @@ class ChatbotWhatIf(BaseModel):
     high_band_caveat: bool = False
     notes: list[str] = Field(default_factory=list)
     disclaimer: str
+    # Why a change did not move the score (cut-off not crossed, under 10 cigarettes, ...), in patient words.
+    unchanged: list[str] = Field(default_factory=list)
+    # When the check-in behind "now" was made.
+    assessed_at: str | None = None
 
 
 class ChatbotWhatIfTurn(BaseModel):

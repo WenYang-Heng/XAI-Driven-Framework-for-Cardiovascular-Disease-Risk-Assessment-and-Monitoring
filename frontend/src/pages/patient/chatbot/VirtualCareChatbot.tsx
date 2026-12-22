@@ -6,6 +6,7 @@ import {
   type ChatbotChip,
   type ChatbotMessage,
   type ChatbotWhatIf,
+  type ChatbotWhatIfTurn,
   type ChatbotSource,
   type WhatIfLevers,
   WhatIfLeversRejected,
@@ -458,6 +459,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                 <WhatIfCard
                   whatIf={message.whatIf}
                   turn={message.whatIfTurn ?? null}
+                  reply={message.content}
                   isLatest={message.id === lastCardId}
                   isCurrent={
                     !(typeof latestAssessmentId === "string" && latestAssessmentId && latestAssessmentId !== message.whatIf.assessment_id)
@@ -478,8 +480,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                 />
               ) : message.whatIfTurn && !message.streaming ? (
                 <WhatIfTurnCard
-                  // The prepared reply (AI unavailable) already contains the reasons: don't repeat them in the card.
-                  turn={{ ...message.whatIfTurn, explanations: message.whatIfTurn.explanations?.filter((line) => !message.content.includes(line)) }}
+                  turn={turnWithoutRepeats(message.whatIfTurn, message.content)}
                   isLatest={message.id === lastReplyId}
                   busy={isLoading}
                   pendingChip={pendingChip}
@@ -636,6 +637,11 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
       </div>
     </section>
   );
+}
+
+/** The reply usually states the notes already: the card shows only the ones it does not. */
+function turnWithoutRepeats(turn: ChatbotWhatIfTurn, reply: string): ChatbotWhatIfTurn {
+  return { ...turn, explanations: turn.explanations?.filter((line) => !reply.includes(line)) };
 }
 
 function ChatBubble({

@@ -1,6 +1,6 @@
 # CardioXAI chatbot implementation plan
 
-**Status** — Approved by the owner on 22 December 2026 with the corrections below. Commits 1 and 2 are done. Commit 3 is awaiting review. Stop after each commit for review.
+**Status** — Approved by the owner on 22 December 2026 with the corrections below. Commits 1 to 3 are done. Commit 4 is awaiting review and is the safe stopping point. Stop after each commit for review.
 
 The chatbot should explain a patient's saved cardiovascular assessment, simulate supported changes accurately, recognise potential emergencies and connect patients to their existing care plan. The evaluation should show which answers are correct, where the system fails and what the results can support in the FYP report.
 
@@ -183,6 +183,16 @@ Preserve `_latest_baseline` scoring-model compatibility checks. Remove demo valu
 | Unchanged result | Distinguish unchanged score bands, unsupported factors and display rounding. |
 
 **Acceptance** — Test the light-smoker scenario and explain why an unchanged score does not establish that quitting has no benefit. Never present old values as current measurements.
+
+**Result (22 December 2026)**
+
+- `chatbot_numbers.py` checks AI text. What-if replies carry the application's number sentence, and the AI receives no risk figure to repeat. Its explanation is dropped if it contains one or contradicts the direction. Questions, refusals and unsafe scenarios use no AI call.
+- General answers still stream. A sentence that holds a figure waits until it is complete, and a personal risk figure that is not in the supplied material stops the reply.
+- Hidden retries are off for both OpenAI calls.
+- On AI sentences written before the filter was run on them, the first set gave 13 of 20 bad ones stopped and 19 of 20 good ones allowed. After tightening, a second set gave 17 of 20 and 20 of 20. All are now regression tests (`tests/explanation_sentences.json`). The filter is not complete, which is why the AI is also given no figures.
+- Unchanged results state the reason: under 10 cigarettes a day, a cut-off not crossed, only the bottom blood pressure number counted, or rounding.
+- The page sends a result only with a real check-in, marked current or past. The demo score was removed. Leaving an old check-in returns every page, including the action plan, to the newest one.
+- A failed read is reported as unavailable, in the chat and on the Risk Explorer, not as "no assessment".
 
 **Phase 1 review** — Demonstrate emergency precedence, clarification, compatible simulations, no-change explanations and immediate stream completion with the AI unavailable.
 

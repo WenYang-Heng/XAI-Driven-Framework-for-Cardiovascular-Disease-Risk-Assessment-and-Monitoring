@@ -242,7 +242,7 @@ def test_a_denied_change_shows_no_card_and_says_why(signed_in, history, fake_ml,
     body = ask("What if I don't quit smoking?")
     turn = body["what_if_turn"]
     assert body["what_if"] is None and fake_ml == [] and turn["status"] == "no_change"
-    assert turn["explanations"] and turn["explanations"][0] in ai[0]["what_if_block"]
+    assert turn["explanations"] and turn["explanations"][0] in body["reply"] and ai == []
     assert turn["chips"][0]["message"] == "What if I quit smoking?"
 
 

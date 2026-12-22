@@ -385,7 +385,7 @@ def _embed_queries(queries: list[str]) -> Any:
 
     if not os.getenv("OPENAI_API_KEY"):
         raise RuntimeError("OPENAI_API_KEY is not configured")
-    client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"), timeout=EMBEDDING_TIMEOUT_SECONDS)
+    client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"), timeout=EMBEDDING_TIMEOUT_SECONDS, max_retries=0)
     response = client.embeddings.create(model=embedding_model(), input=queries)
     matrix = np.asarray([item.embedding for item in response.data], dtype=np.float32)
     return matrix / np.linalg.norm(matrix, axis=1, keepdims=True)

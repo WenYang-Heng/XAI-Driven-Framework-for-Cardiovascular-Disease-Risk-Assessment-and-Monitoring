@@ -35,7 +35,7 @@ Sources: `docs/fasterrisk-card-size-comparison.md`, `server-ml/app/score_cards/f
 
 FYP1 proposed a separate simulator page. It was built, then replaced with what-if questions in the chat, because the page repeated information from the Risk Explorer and did not lead to any next step. All six FR-06 requirements are implemented in the new form.
 
-The numbers never come from the language model. A rule-based parser turns the question into changes to the five modifiable rules, the score card calculates the result, and the language model only explains it. Habits the card does not measure, such as diet and exercise, receive guidance without a number. If the scoring service is unavailable, no estimate is shown.
+The numbers never come from the language model. A rule-based parser turns the question into changes to the five modifiable rules, the score card calculates the result, and the language model only explains it. The application writes the sentence containing the numbers, and the language model is not given them. Its explanation is checked by fixed rules and replaced with prepared text if it contains a risk figure or contradicts the result. When a change does not move the score, the interface explains which cut-off was not crossed. Habits the card does not measure, such as diet and exercise, receive guidance without a number. If the scoring service is unavailable, no estimate is shown.
 
 | Check | Result |
 |---|---|
@@ -96,6 +96,7 @@ Source: `docs/evaluation/luna-held-out/README.md`.
 - **Population.** Framingham is a historical, mostly white US cohort. The cards have not been validated or recalibrated for Malaysians.
 - **Small test set.** There are 67 events in the test set, so the confidence intervals are wide.
 - **Sensitivity.** At the 20% cut-off the patient card identifies about 30% of the people who later had an event. A low or moderate result is not reassurance that no event will occur.
+- **Score cut-offs hide some benefits.** Stopping from fewer than 10 cigarettes a day, or losing weight without crossing a BMI of 25, does not change the score. The interface explains this, but the estimate itself does not reflect the benefit.
 - **What-if results are not causal.** They show how the score changes when an answer changes, not the effect of treatment.
 - **Guideline targets.** The app uses the Malaysian target of below 140/90 mmHg, or below 140/80 with diabetes. It does not apply the separate target of below 150/90 from age 80, and it does not ask about heart, kidney or stroke history, which can call for a lower target.
 - **Action plans.** The evaluation used synthetic patients and automated checks. It shows that encoded rules were followed, not that plans are clinically suitable or improve health.

@@ -47,6 +47,10 @@ export type ChatbotWhatIf = {
   high_band_caveat: boolean;
   notes: string[];
   disclaimer: string;
+  /** Why a change did not move the score; missing on chats stored before this field existed. */
+  unchanged?: string[];
+  /** When the check-in behind "now" was made (ISO). */
+  assessed_at?: string | null;
 };
 
 export type WhatIfStatus = "card" | "unscored" | "clarify" | "no_assessment" | "unavailable" | "no_change";
