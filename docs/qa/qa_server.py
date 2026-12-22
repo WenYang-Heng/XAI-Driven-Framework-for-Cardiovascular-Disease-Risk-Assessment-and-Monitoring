@@ -1,6 +1,6 @@
 """server-api for browser QA: the real app with the proposed rollout settings, no database, no email and no OpenAI.
 
-    cd server-api && .venv/Scripts/python ../docs/qa/qa_server.py      # http://localhost:8010
+    cd server-api && .venv/Scripts/python ../docs/qa/qa_server.py      # http://localhost:8010 (or QA_PORT)
 
 Everything is kept in memory and lost on exit. Sign-in is still checked against the project's Supabase Auth.
 GET /qa/ai/down makes the fake AI fail, /qa/ai/up brings it back; /qa/ai/calls lists the request kinds sent.
@@ -86,4 +86,4 @@ def qa_ai(action: str) -> dict:
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="127.0.0.1", port=8010, log_level="warning")
+    uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("QA_PORT", "8010")), log_level="warning")

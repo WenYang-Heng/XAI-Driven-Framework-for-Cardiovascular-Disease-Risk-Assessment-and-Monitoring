@@ -66,6 +66,8 @@ export type ChatbotReply = {
   sources: ChatbotSource[];
   what_if: ChatbotWhatIf | null;
   what_if_turn: ChatbotWhatIfTurn | null;
+  /** A possible medical emergency: fixed 999 guidance, shown on its own. */
+  urgent: boolean;
 };
 
 type ChatbotRequest = {
@@ -135,6 +137,7 @@ function normaliseReply(payload: Partial<ChatbotReply>): ChatbotReply {
     sources: Array.isArray(payload.sources) ? payload.sources : [],
     what_if: payload.what_if && typeof payload.what_if === "object" ? payload.what_if : null,
     what_if_turn: payload.what_if_turn && typeof payload.what_if_turn === "object" ? payload.what_if_turn : null,
+    urgent: payload.urgent === true,
   };
 }
 

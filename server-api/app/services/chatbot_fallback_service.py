@@ -72,7 +72,7 @@ def generate_fallback_reply(
     if any(term in lowered for term in ["chest pain", "shortness of breath", "faint", "emergency"]):
         return (
             "If you have urgent symptoms such as chest pain, severe shortness of breath, fainting, or severe weakness, "
-            "please seek urgent medical help through your local emergency services."
+            "please call 999 now or go to the nearest emergency department."
         )
 
     if any(term in lowered for term in ["risk", "score", "category", "result"]):

@@ -75,7 +75,10 @@ def history(monkeypatch):
 
 @pytest.fixture
 def signed_in(monkeypatch):
-    monkeypatch.setitem(app.dependency_overrides, auth.optional_actor, lambda: auth.Actor(USER, "GENERAL_USER"))
+    async def actor(credentials):
+        return auth.Actor(USER, "GENERAL_USER")
+
+    monkeypatch.setattr(auth, "optional_actor", actor)
 
 
 client = TestClient(app)

@@ -17,6 +17,7 @@ from app.models import (
 )
 from app.services import (
     chatbot_ai_service,
+    chatbot_emergency,
     chatbot_fallback_service,
     chatbot_rag_service,
     chatbot_what_if,
@@ -101,6 +102,21 @@ class PreparedTurn:
     what_if: ChatbotWhatIf | None = None
     what_if_turn: ChatbotWhatIfTurn | None = None
     what_if_block: str | None = None
+    # A symptom from long ago: answered as usual, plus fixed advice to tell a doctor.
+    past_symptom: bool = False
+
+
+def emergency_payload(message: str) -> dict[str, Any]:
+    """The whole reply to a possible emergency, the same for both endpoints. Needs no other service."""
+    _log("emergency_escalated")
+    return {
+        "reply": chatbot_emergency.reply(message),
+        "suggested_questions": [],
+        "sources": [],
+        "what_if": None,
+        "what_if_turn": None,
+        "urgent": True,
+    }
 
 
 async def generate_chatbot_message(
@@ -217,9 +233,10 @@ async def prepare_turn(
         retrieved_knowledge=retrieved_knowledge,
         in_scope=True,
         started_at=started_at,
+        past_symptom=chatbot_emergency.assess(message) == "past",
     )
     if parsed is None:
-        turn.in_scope = _is_in_scope(message, suggested_questions, history, retrieved_knowledge)
+        turn.in_scope = turn.past_symptom or _is_in_scope(message, suggested_questions, history, retrieved_knowledge)
         return turn
 
     # A what-if is always about the patient's heart health, so it skips the scope check.
@@ -300,7 +317,7 @@ async def _latest_baseline(user_id: str) -> tuple[PatientAssessmentRequest | Non
 def _out_of_scope(turn: PreparedTurn) -> dict[str, Any]:
     latency_ms = int((time.perf_counter() - turn.started_at) * 1000)
     _log(f"scope_blocked latency_ms={latency_ms}")
-    return {"reply": OUT_OF_SCOPE_RESPONSE, "suggested_questions": turn.suggested_questions, "sources": []}
+    return {"reply": OUT_OF_SCOPE_RESPONSE, "suggested_questions": turn.suggested_questions, "sources": [], "urgent": False}
 
 
 def _fallback_reply(turn: PreparedTurn) -> str:
@@ -308,6 +325,8 @@ def _fallback_reply(turn: PreparedTurn) -> str:
         return chatbot_fallback_service.what_if_reply(
             turn.what_if_turn.model_dump(), turn.what_if.model_dump() if turn.what_if else None
         )
+    if turn.past_symptom:
+        return ""  # _finish adds the fixed advice; the keyword replies would treat it as happening now
     return chatbot_fallback_service.generate_fallback_reply(turn.message, turn.context, turn.retrieved_knowledge)
 
 
@@ -321,12 +340,15 @@ def _finish(turn: PreparedTurn, reply: str) -> dict[str, Any]:
         suggested_questions = _next_suggested_questions(checked_reply, turn.suggested_questions, turn.context)
     if checked_reply != reply.strip():
         _log("citations_corrected")
+    if turn.past_symptom:
+        checked_reply = f"{checked_reply}\n\n{chatbot_emergency.past_note(turn.message)}".strip()
     return {
         "reply": checked_reply,
         "suggested_questions": suggested_questions,
         "sources": sources,
         "what_if": turn.what_if.model_dump() if turn.what_if else None,
         "what_if_turn": turn.what_if_turn.model_dump() if turn.what_if_turn else None,
+        "urgent": False,
     }
 
 

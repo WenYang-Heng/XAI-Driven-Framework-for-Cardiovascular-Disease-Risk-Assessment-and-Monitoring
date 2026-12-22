@@ -18,7 +18,7 @@ Last updated: 2026-12-22 · Branch: `dev-wy`
 | 5. Action plan accuracy (clinician review) | Offline baseline, Commit 2 (number check), 3a (allocation), 3b (grounded templates, evidence mapping) 4 (writer checks, paraphrases), 5 (goals kept on New plan) and 6, 6a, 6b (new first steps only, review fixes) done. Evaluated on `gpt-6-luna` (dev + held-out) and browser-checked; slots + `ACTION_PLAN_V2_ENABLED` on in the local `.env` as a documented exception (repairs 9.8%, target 5%). Code defaults unchanged. | 99% |
 | 6. Chatbot guideline corpus | Hybrid search + eval done; 6 PDFs missing | 85% |
 | 7. Viva preparation | Q&A document rewritten and report sections drafted; slides (22 Nov) need updating; user study and NFR runs to confirm | 35% |
-| 8. Chatbot improvement | Commit 1 of 8 done (sign-in and ownership), awaiting review; plan in `docs/chatbot-implementation-plan.md` | 12% |
+| 8. Chatbot improvement | Commits 1 (sign-in and ownership) and 2 (emergency detection) of 8 done; 2 awaiting review; plan in `docs/chatbot-implementation-plan.md` | 25% |
 
 ## General plan
 
@@ -223,7 +223,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - Risk Explorer and simulator share the 8-rule card. Unentered diastolic/weight show "Not entered" and are sent as unknown until the patient moves the slider. Clinician (6 rules) and patient (8 rules) estimates differ by design. With server-ml down, assessments and the simulator return 503 (no fallback); the simulator shows the API message.
 - Sign-in on the patient assessment and reminder endpoints: fixed 2026-12-22 (commit 1 of stage 8). `/simulate` stays open on purpose (stores and reads nothing). The Edge Function's "no token, no run" check is in the code but only applies once redeployed; not type-checked here (no Deno).
 - `send-test-email` still lets a signed-in patient send their own reminder to any address (demo feature, see stage 2).
-- Chatbot faults found 2026-12-22, fixed in stage 8 commits 2 to 7: some what-ifs scored wrongly ("don't quit", "my dad", LDL, "by 10%"), symptoms read as lifestyle questions, AI risk numbers not checked live, generic action-plan context, demo score sent without an assessment. Until commit 3 is in, claim "0 wrong numbers" only for the 50 test phrasings.
+- Chatbot faults found 2026-12-22, fixed in stage 8 commits 3 to 7 (symptoms: done in 2): some what-ifs scored wrongly ("don't quit", "my dad", LDL, "by 10%"), symptoms read as lifestyle questions, AI risk numbers not checked live, generic action-plan context, demo score sent without an assessment. Until commit 3 is in, claim "0 wrong numbers" only for the 50 test phrasings.
 - BP goal is < 140/90 for everyone without diabetes. The CPG target from age 80 is < 150/90 (p.45); not applied, listed as a limitation.
 - The general chatbot system prompt gained what-if rules: re-run the chatbot eval in phase 5.
 - `index.css` has an unlayered `button { font: inherit }` that overrides Tailwind text/weight classes on buttons app-wide; new chat components put typography on inner spans. Not changed globally (would restyle clinician views).
@@ -239,7 +239,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 **Viva period starts 2027-01-04 (owner, 2026-12-22).** Focus is report and viva. The action-plan generator is frozen: no advice-quality round (stage 5, items 8 and 9) before the viva; report it as future work. The local app runs slots + `ACTION_PLAN_V2_ENABLED` on `gpt-6-luna`.
 
 1. **Owner, first:** confirm the exact viva slot and the upload deadline (the briefing says demo recording and slides go to Latihan Ilmiah before the viva). Confirm whether the user study (SUS, health literacy) for objective S2-O3 was done; if not, run a small one or report the objective as partially fulfilled.
-2. **Chatbot improvement (stage 8):** owner reviews commit 1, then commit 2 (emergency detection). Safe stopping point after commit 4.
+2. **Chatbot improvement (stage 8):** owner reviews commit 2, then commit 3 (what-if interpretation). Safe stopping point after commit 4. Ask Dr Nor Ashikin to review the emergency wording and the Malay text. Undecided: self-harm messages still get the off-topic reply.
 3. **NFR evidence:** NFR-04 and NFR-05 (20 assessments; check unique id, time and card version), NFR-06 (10 runs each in Chrome and Firefox; Chrome is not installed on this machine).
 4. **Slides:** apply the slide list in `docs/FYP_Viva_QA_Preparation_CardioXAI.doc`; add the FR/NFR fulfilment, new-features and complexity slides the briefing asks for.
 5. **Report:** adapt `docs/report-sections-fyp2.md`; update changed requirements and design diagrams.
@@ -311,3 +311,4 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-22 (later): First real slots plan checked in the live DB; medicine reminder added; advice-quality proposals recorded (item 9).
 - 2026-12-22 (later): Viva date known, generator frozen. CPG figures verified in the PDF; chatbot help corrected from "coronary heart disease" to "heart attack or stroke" (current card); viva Q&A rewritten for the FYP2 system; report sections drafted. 1312 passed in both flag modes; type check, lint and build pass. Not pushed.
 - 2026-12-22 (later): Chatbot plan corrected and approved (8 commits). Commit 1: sign-in and ownership on assessments and reminders, reminder processor closed without a token, expired chat sessions ask to sign in. 1349 passed in both flag modes, server-ml 36; browser checks 17/17, 36/36, 29/29. No paid calls. Not pushed.
+- 2026-12-22 (later): Stage 8 commit 2: rule-based emergency detection (English and Malay, 999) ahead of sign-in, search, what-ifs and the AI. First run on the final unseen batch: 37/40 caught, 0/40 false alarms. 1478 passed in both flag modes, server-ml 36; browser checks 14/14, 17/17, 36/36, 29/29. No paid calls. Not pushed.

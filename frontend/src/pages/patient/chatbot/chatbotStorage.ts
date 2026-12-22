@@ -18,6 +18,8 @@ export type StoredChatMessage = {
   whatIfTurn?: ChatbotWhatIfTurn | null;
   /** Pinned what-if card, for Compare (at most 3 in a conversation). */
   pinned?: boolean;
+  /** Emergency guidance (999): no suggestions or actions under it. */
+  urgent?: boolean;
 };
 
 /**

@@ -3,7 +3,7 @@
 const path = require("path"); const fs = require("fs");
 const { chromium } = require(path.join(process.env.USERPROFILE, "AppData/Local/npm-cache/_npx/420ff84f11983ee5/node_modules/playwright"));
 const { jsonHeaders } = require("./session.cjs");
-const API = "http://localhost:8010", PATIENT = "test.patient@cardioxai.test", DOCTOR = "test.clinician@cardioxai.test";
+const API = `http://localhost:${process.env.QA_PORT || 8010}`, PATIENT = "test.patient@cardioxai.test", DOCTOR = "test.clinician@cardioxai.test";
 const USER_ID = "795826f1-d45f-4459-bc04-367b176fbd01", OTHER = "00000000-0000-0000-0000-00000000beef";
 const lines = fs.readFileSync(path.join(process.env.USERPROFILE, "Documents/CardioXAI-test-accounts.txt"), "utf8").split(/\r?\n/);
 const password = (email) => lines.find((line) => line.includes(email)).trim().split(/\s+/)[2];
@@ -18,11 +18,11 @@ async function open(browser, email) {
   const calls = []; const state = { expired: false };
   await context.route("http://localhost:8000/**", (route) => state.expired
     ? route.fulfill({ status: 401, contentType: "application/json", body: '{"detail":"Your session has expired."}' })
-    : route.continue({ url: route.request().url().replace("localhost:8000", "localhost:8010") }));
+    : route.continue({ url: route.request().url().replace("localhost:8000", `localhost:${process.env.QA_PORT || 8010}`) }));
   // While "expired", the refresh fails too, as it does for a revoked session.
   await context.route("**/auth/v1/token?grant_type=refresh_token", (route) => state.expired ? route.fulfill({ status: 400, contentType: "application/json", body: '{"error":"invalid_grant"}' }) : route.continue());
   const page = await context.newPage(); page.setDefaultTimeout(12000);
-  page.on("request", (r) => { if (/localhost:80[01]0\/api/.test(r.url())) calls.push({ method: r.method(), url: r.url(), auth: Boolean(r.headers().authorization) }); });
+  page.on("request", (r) => { if (/localhost:80\d\d\/api/.test(r.url())) calls.push({ method: r.method(), url: r.url(), auth: Boolean(r.headers().authorization) }); });
   const errors = []; page.on("pageerror", (e) => errors.push(e.message));
   const bad = []; page.on("response", (r) => { if (!state.expired && [401, 403, 500].includes(r.status()) && /\/api\//.test(r.url())) bad.push(`${r.status()} ${r.url()}`); });
   await page.goto("http://localhost:5173/");

@@ -889,6 +889,8 @@ class ChatbotMessageResponse(BaseModel):
     sources: list[ChatbotSource] = Field(default_factory=list)
     what_if: ChatbotWhatIf | None = None
     what_if_turn: ChatbotWhatIfTurn | None = None
+    # A possible medical emergency: fixed 999 guidance, with no suggestions, sources or what-if card.
+    urgent: bool = False
 
 
 class ReminderRequest(BaseModel):
