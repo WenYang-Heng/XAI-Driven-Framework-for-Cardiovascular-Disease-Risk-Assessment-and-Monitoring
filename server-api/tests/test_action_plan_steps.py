@@ -6,12 +6,15 @@ every request, the SDK retry setting and any embedding call. No network, no data
 
 import asyncio
 import json
+import re
 from types import SimpleNamespace
 
 import pytest
 
 from app.services import action_plan_ai_service as ai, action_plan_directives, action_plan_reuse as reuse, action_plan_service, action_plan_steps as steps
 from app.services.action_plan_directives import CareDirective
+from app.services.action_plan_goals import WEEK_ORDER
+from app.services.action_plan_limited_items import encourages_limited_item
 from tests.conftest import DEFAULT_INPUT, PREFS, USER, generate
 from tests.test_action_plan_reuse import regenerate, signatures
 from tests.test_clinician_review import BASE, DOCTOR, as_doctor, as_patient, assigned, doctors  # noqa: F401  (fixtures)
@@ -267,6 +270,92 @@ def test_limits_are_checked_even_though_they_are_not_all_sent(monkeypatch):
     plate = {**DRINK, "factor_key": "healthy_plate", "title": "Fill half your plate", "target": "Half-plate vegetables at dinner",
              "next_step": "Build one plate this week."}
     assert outcome(plate, "Add chicken to your vegetable plate at dinner.", monkeypatch, prefs={"diets": ["vegetarian"]}) == "forbidden_food"
+
+
+# ---------- 6a: activity limits on every pillar, substitution direction, repeating schedules ----------
+
+
+@pytest.mark.parametrize("item, step", [
+    (SMOKE, "Delay your cigarette by sprinting around the block."),
+    (SMOKE, "Delay your cigarette with a brisk walk."),
+    (DRINK, "Swap one sweet drink for water after a run."),
+])
+def test_a_light_activity_limit_covers_every_pillar(monkeypatch, item, step):
+    light = CareDirective(exercise_clearance="light")
+    assert outcome(item, step, monkeypatch, directive=light) == "restricted_exercise"
+
+
+def test_everyday_words_are_not_read_as_activity_on_other_cards(monkeypatch):
+    light = CareDirective(exercise_clearance="light")
+    assert outcome(DRINK, "Try skipping the sugar in your kopi on Monday.", monkeypatch, directive=light) == "accepted"
+    assert outcome(SMOKE, "Delay a cigarette with an easy walk on Monday.", monkeypatch, directive=light) == "accepted"
+
+
+def test_the_wider_activity_check_is_v2_only(monkeypatch):
+    from app.services.action_plan_constraints import build_constraints, rules
+    from app.services.action_plan_quality import review_against_constraints
+    from tests.conftest import make_assessment
+
+    limits = build_constraints(make_assessment(), DEFAULT_INPUT, [], PREFS, CareDirective(exercise_clearance="light"))
+    card = {**SMOKE, "next_step": "Delay a cigarette by sprinting."}
+    codes = lambda: [issue.code for issue in review_against_constraints(card, limits, rules())]  # noqa: E731
+    assert codes() == ["restricted_exercise"]
+    monkeypatch.setenv("ACTION_PLAN_V2_ENABLED", "false")
+    assert codes() == []
+
+
+@pytest.mark.parametrize("step", [
+    "Swap teh tarik for plain water.", "Ask for less sugar in your usual drink.", "Order teh o kosong instead of teh tarik.",
+    "Instead of teh tarik, order teh o kosong.", "Choose plain water over a soft drink.", "Switch from teh tarik to teh o kosong.",
+    "Substitute plain water for sirap bandung.", "Swap one fried dish this week.", "Ask for less salt and kicap in your lunch.",
+    "Take kicap on the side.", "Taste your food before adding kicap.", "Pick a trigger and delay that cigarette by 10 minutes.",
+    "Wait 10 minutes before lighting your first cigarette.", "Plan an alcohol-free Friday dinner.", "Fill a water bottle before work.",
+])
+def test_steps_that_cut_down_a_limited_item_pass(step):
+    assert not encourages_limited_item(step)
+
+
+@pytest.mark.parametrize("step", [
+    "Swap plain water for teh tarik.", "Have a cigarette instead of chewing gum.", "Instead of water, order teh tarik.",
+    "Choose a soft drink over plain water.", "Substitute teh tarik for water.", "Switch to teh tarik at lunch.",
+    "Swap teh tarik for sirap bandung.", "Swap your walk for a rest.", "Skip the gym and have a cigarette.",
+    "Don't skip your cigarette.", "Do not cut down on salt.", "Delay lunch for a cigarette.", "Skip water. Have a beer.",
+    "Swap teh tarik for water and have a cigarette.", "Have less water and more sugar.", "Add kicap to your rice.",
+])
+def test_steps_that_go_the_wrong_way_or_are_unclear_are_rejected(step):
+    assert encourages_limited_item(step)
+
+
+def test_no_food_swap_from_the_data_file_passes_in_reverse():
+    from app.services.food_swaps import all_swaps
+
+    accepted = 0
+    for swap in all_swaps():
+        usual, better = (re.sub(r"\([^)]*\)", "", swap[key]).strip().lower() for key in ("instead_of", "try"))
+        assert encourages_limited_item(f"Swap {better} for {usual}."), swap
+        assert encourages_limited_item(f"Choose {usual} instead of {better}."), swap
+        accepted += not encourages_limited_item(f"Choose {better} instead of {usual}.")
+    assert accepted >= 0.9 * len(all_swaps())  # the right way round may be refused when unclear, but rarely
+
+
+@pytest.mark.parametrize("step, expected", [
+    ("Walk for 10 minutes every weekday.", "goal_frequency_mismatch"), ("Take a 10-minute walk each weekend.", "goal_frequency_mismatch"),
+    ("Walk for 10 minutes every other day.", "goal_frequency_mismatch"), ("Walk twice each morning.", "goal_frequency_mismatch"),
+    ("Walk around the taman on weekdays.", "goal_frequency_mismatch"), ("Walk Monday to Friday after work.", "goal_frequency_mismatch"),
+    ("Walk on Mondays after work.", "goal_frequency_mismatch"), ("Walk several times on Monday.", "goal_frequency_mismatch"),
+    ("Take a walk after each meal.", "goal_frequency_mismatch"), ("Walk around the taman this weekend.", "goal_days_mismatch"),
+    ("Prepare your walking shoes on Monday.", "accepted"), ("Pick a walking route tonight.", "accepted"),
+])
+def test_a_step_may_not_state_its_own_schedule(monkeypatch, step, expected):
+    assert outcome(WALK, step, monkeypatch) == expected
+
+
+def test_a_schedule_the_goal_itself_states_is_allowed(monkeypatch):
+    everyday = {**WALK, "sessions_per_week": 7, "suggested_days": list(WEEK_ORDER)}
+    assert outcome(everyday, "Take a walk around the taman every day.", monkeypatch) == "accepted"
+    sitting = {**WALK, "factor_key": "sitting", "title": "Break up long sitting", "target": "Stand up every 30 minutes",
+               "next_step": "Stand up and move about every 30 minutes."}
+    assert outcome(sitting, "Set a timer to stand up every 30 minutes at work.", monkeypatch) == "accepted"
 
 
 def test_a_step_that_repeats_another_card_is_rejected(monkeypatch):

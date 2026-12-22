@@ -60,6 +60,9 @@ exercise:
   screening_description: "You answered yes to a health question, so activity stays light. Please see a doctor before starting new exercise."
   # Words that mean more than light activity; not allowed in exercise items when restricted.
   restricted_disallowed_terms: [brisk, jog, jogging, run, running, vigorous, hiit, sprint, sprinting, intense, high-intensity, uphill, skipping, hiking]
+  # ACTION_PLAN_V2_ENABLED: the same limit for what a card of any pillar asks for. Leaves out words with everyday
+  # meanings on food and habit cards ("skipping sugar", "an intense craving").
+  light_only_disallowed_terms: [brisk, briskly, jog, jogs, jogging, run, runs, running, vigorous, vigorously, hiit, sprint, sprints, sprinting, high-intensity, uphill, hike, hikes, hiking, burpee, burpees, jumping jacks, star jumps, skip rope, skipping rope, jump rope, power walk, power walking, fast walk, fast walking, race, racing, heavy weights]
 
   # Heart-rate targets are never allowed (we have no clinical basis to set them).
   heart_rate_patterns: ['\bbpm\b', 'beats per minute', 'heart rate', 'max(?:imum)? heart', '% of (?:your )?max']
