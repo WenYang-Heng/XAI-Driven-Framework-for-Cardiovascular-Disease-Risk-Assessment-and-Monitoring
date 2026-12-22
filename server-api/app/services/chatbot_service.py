@@ -1182,6 +1182,7 @@ def _suggestions(turn: PreparedTurn, refused: bool = False, unrecognised: bool =
         if not fixed and intent in _PAGE_QUESTIONS_AFTER:
             fixed = turn.suggested_questions
 
+    subject = turn.message if chatbot_suggestions.names_a_subject(turn.message) or not turn.topic else turn.topic
     known, factors = _known_figures(turn), chatbot_suggestions.factors_raising_it(turn.records)
 
     def why_not(question: str) -> str | None:
@@ -1189,7 +1190,7 @@ def _suggestions(turn: PreparedTurn, refused: bool = False, unrecognised: bool =
             return "reply_refused"
         if turn.what_if_turn is not None or unrecognised:
             return "not_used_here"  # the card brings its own; or the question was not one for this chat
-        return chatbot_suggestions.problem(question, known, turn.asked, signed_in and bool(about), signed_in, on_subject, factors)
+        return chatbot_suggestions.problem(question, known, turn.asked, signed_in and bool(about), signed_in, on_subject, factors, subject)
 
     choice = chatbot_suggestions.choose(turn.written, turn.proposed, why_not, fixed, lambda question: _within_the_limits(turn, question), turn.asked)
     _log(choice.record())

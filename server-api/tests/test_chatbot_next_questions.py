@@ -152,3 +152,76 @@ def test_a_general_question_asks_for_general_next_questions(chat, history, ai): 
     assert "medical name" in how and "what it measures" in how
     chat.ask("Why is my risk at this level?")
     assert "Name their own factor" in json.loads(outgoing(ai[-1])[0]["content"])["last_line"]
+
+
+# ---------- nothing that takes an unknown value for granted, nothing beside the subject (14b.1) ----------
+
+HOW_IT_STANDS = ["cholesterol", "smoking"]
+PRESUMES = [
+    "Why is my LDL outside the recommended range?", "How can I bring my LDL back to normal?", "Why is my LDL above target?", "What made my LDL go up?", "How dangerous is my LDL?", "How fast can my LDL come down?", "Will my HDL recover?",
+    "Why do I have high LDL?", "What if my LDL was normal?", "What should I do about my triglycerides?", "Is my bad cholesterol harming me?",
+    # Known to the app, but not something that raises this patient's estimate.
+    "Why is my blood pressure above target?", "How can I bring my blood sugar down again?", "What if my blood sugar was normal?", "Why do I have high blood pressure?", "How do I fix my weight?",
+]
+NEUTRAL = [
+    "What is LDL cholesterol?", "How is LDL measured?", "Do I have an LDL result?", "How can I find out my LDL?", "Is my LDL measured in the check-in?", "What does a high LDL mean?", "Does my result include LDL?",
+    "Is my blood pressure normal?", "What does my blood sugar result mean?", "How does my weight affect my heart?", "How can I check my blood pressure at home?", "Should I worry about my blood sugar?",
+    "Why is my cholesterol high?", "How can I lower my cholesterol?", "What if my cholesterol was normal?", "What if I quit smoking?",  # these two raise it
+]
+
+
+@pytest.mark.parametrize("question", PRESUMES)
+def test_a_question_that_takes_a_value_for_granted_is_dropped(question):
+    assert chatbot_suggestions.problem(question, "", [], True, True, factors=HOW_IT_STANDS) == "assumes_a_value"
+
+
+@pytest.mark.parametrize("question", NEUTRAL)
+def test_a_neutral_question_is_kept(question):
+    assert chatbot_suggestions.problem(question, "", [], True, True, factors=HOW_IT_STANDS) is None
+
+
+def test_a_non_smoker_is_not_offered_quitting():
+    assert chatbot_suggestions.problem("What if I quit smoking?", "", [], True, True, factors=["cholesterol"]) == "assumes_a_value"
+
+
+@pytest.mark.parametrize("asked", [[ARTERIES], [ARTERIES, "Tell me more"], [ARTERIES, "I still don't get it"]])
+def test_the_reviewed_presumptions_on_both_endpoints(asked, chat, monkeypatch, counted):  # noqa: F811
+    says(monkeypatch, "It builds up.\n[[" + " | ".join(PRESUMES[:3]) + "]]")
+    for question in asked:
+        offered = chat.ask(question)["suggested_questions"]
+    assert not set(offered) & set(PRESUMES) and about_cholesterol(offered)
+    assert counted[-1]["reasons"] == "assumes_a_value:3" and counted[-1]["shown_fixed"] == "3"
+
+
+@pytest.mark.parametrize("asked", [[ARTERIES], [ARTERIES, "Tell me more"]])
+def test_other_health_subjects_do_not_interrupt(asked, chat, history, monkeypatch, counted):  # noqa: F811
+    history[0] = check_in(factors=[AGE, SMOKING])
+    says(monkeypatch, "It builds up.\n[[What is blood pressure? | How can I sleep better? | What if I quit smoking?]]")
+    for question in asked:
+        offered = chat.ask(question)["suggested_questions"]
+    assert about_cholesterol(offered) and counted[-1]["reasons"] == "off_subject:3" and counted[-1]["shown_ai"] == "0"
+
+
+ON, OFF = None, "off_subject"
+
+
+@pytest.mark.parametrize("subject,question,expected", [
+    # The six the real AI wrote in the live check.
+    *((ARTERIES, question, ON) for question in ("How can plaque block an artery?", "What is LDL cholesterol?", "What can help protect my arteries?", "What can make plaque break open?", "How does a blood clot form?", "Can arteries recover from plaque?")),
+    # Related, in other words.
+    (ARTERIES, "Which foods raise it?", ON), (ARTERIES, "How does it cause a stroke?", ON), (ARTERIES, "Does exercise raise good cholesterol?", ON), (ARTERIES, "Does smoking make plaque worse?", ON), (ARTERIES, "Can young people get it too?", ON), (ARTERIES, "What does blood flow have to do with it?", ON),
+    ("How does high blood pressure damage my heart?", "How much salt is too much?", ON), ("How does high blood pressure damage my heart?", "Can stress raise blood pressure?", ON), ("How does smoking damage my heart?", "How do I handle cravings?", ON), ("How does extra weight affect my heart?", "How much exercise do I need?", ON),
+    ("How does diabetes affect my blood vessels?", "Which foods raise blood sugar?", ON), ("What is cardiovascular disease?", "How does smoking damage my heart?", ON), ("What is cardiovascular disease?", "Why is high blood pressure dangerous?", ON),
+    # Something else.
+    (ARTERIES, "How can I sleep better for my heart?", OFF), (ARTERIES, "Why is my risk at this level?", OFF), (ARTERIES, "What is a normal blood sugar?", OFF), (ARTERIES, "Which action should I start with?", OFF), (ARTERIES, "What's the best I could reach?", OFF), (ARTERIES, "What if I lose 5 kg?", ON),
+    ("How does smoking damage my heart?", "What is LDL?", OFF), ("How does smoking damage my heart?", "What if I lose 5 kg?", OFF), ("How does sleep affect my heart?", "What is a healthy plate?", OFF),
+])
+def test_what_belongs_to_the_subject(subject, question, expected):
+    assert chatbot_suggestions.problem(question, "", [], False, True, on_subject=True, factors=HOW_IT_STANDS, subject=subject) == expected
+
+
+def test_a_talk_about_the_result_may_go_to_any_factor(chat, history, monkeypatch, counted):  # noqa: F811
+    history[0] = check_in(factors=[AGE, SMOKING])
+    says(monkeypatch, "Smoking counts most.\n[[How does smoking damage my heart? | What is cholesterol? | What if I quit smoking?]]")
+    chat.ask("Why is my risk at this level?")
+    assert counted[-1]["shown_ai"] == "3"

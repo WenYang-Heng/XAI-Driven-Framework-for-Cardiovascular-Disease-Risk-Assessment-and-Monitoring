@@ -85,7 +85,7 @@ def test_they_know_where_the_patient_stands(chat, history, plan, ai_down):  # no
 
 def test_every_fixed_question_can_be_answered():
     fixed = {text for row in chatbot_suggestions._PATH for text in row[1:] if text} | {text for _, items in chatbot_suggestions._HABITS for text in items} | set(chatbot_suggestions._BASICS) | {text for more in chatbot_suggestions._MORE for text in more} | set(chatbot_suggestions._ARTERIES[1])
-    assert [text for text in fixed if not fits(text, "", [], False, True)] == []
+    assert [text for text in fixed if not fits(text, "", [], False, True, ["smoking", "weight", "cholesterol", "blood pressure", "blood sugar"])] == []
     assert all(chatbot_what_if.parse(text).levers for text in (row[3] for row in chatbot_suggestions._PATH) if text)
     assert chatbot_lookups.find("Why is my risk at this level?") == "why_risk" and chatbot_lookups.find("Why does my plan have these actions?") is None
 

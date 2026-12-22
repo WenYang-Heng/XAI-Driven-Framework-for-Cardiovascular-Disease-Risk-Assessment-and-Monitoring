@@ -96,7 +96,7 @@ const post = async (route, body) => { const r = await fetch(`http://${HOST}${rou
     check("the chat goes back to it too", text.includes(`${risk}%`) && !/215/.test(text), text);
     await qa("chat/down"); text = await ask("Which action should I start with?");
     check("its saved plan is used again", plan.items.some((item) => text.includes(item.title)), text);
-    await nav(/^Action Plan/); await page.waitForTimeout(800);
+    await nav(/^Action Plan/); await page.locator("main").getByText(plan.items[0].title).first().waitFor({ timeout: 8000 }).catch(() => {});
     check("the Action Plan page shows it again", (await page.locator("main").innerText()).includes(plan.items[0].title));
     check("no page errors", errors.length === 0, errors);
   } finally { await browser.close(); }
