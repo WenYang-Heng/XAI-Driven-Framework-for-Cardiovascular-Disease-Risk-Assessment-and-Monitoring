@@ -1,80 +1,135 @@
 ﻿<html><head><meta charset="utf-8"><style>body{font-family:Arial;line-height:1.35}h1{font-size:24px}h2{font-size:18px;margin-top:24px}.q{font-weight:bold;color:#111;margin-top:12px}.a{margin-bottom:10px}table{border-collapse:collapse;width:100%;margin:12px 0}td,th{border:1px solid #444;padding:7px;vertical-align:top}th{background:#eee}</style></head><body>
-<h1>FYP Viva Q&A Preparation - CardioXAI Non-Domain Expert Module</h1>
-<p><b>Project:</b> Explainable AI-Based Cardiovascular Disease Risk Assessment and Monitoring System</p>
-<p><b>Subtopic 2:</b> Personalized cardiovascular disease health monitoring for non-domain expert users.</p>
-<h2>Objective Measurement</h2>
-<table><tr><th>Objective</th><th>Implemented Feature</th><th>How to Measure</th><th>Metrics</th></tr>
-<tr><td>Deliver personalized CVD risk insights using simple scores, visual indicators, and plain-language explanations.</td><td>Risk score, risk category, risk scale, top factors, XAI explanation.</td><td>User comprehension test before/after using the result page.</td><td>Correct interpretation rate, perceived clarity, explanation usefulness.</td></tr>
-<tr><td>Develop health monitoring with risk prediction, lifestyle recommendation, and simulation.</td><td>Assessment form, ML prediction, what-if simulator, action plan generator.</td><td>Functional testing and scenario-based user tasks.</td><td>Task completion rate, error rate, time-on-task.</td></tr>
-<tr><td>Test engagement, health literacy, and informed decision-making.</td><td>Assessment history, reminders, chatbot, action plans.</td><td>Usability study and questionnaire in FYP2.</td><td>SUS score, satisfaction score, number of actions/reminders created.</td></tr>
+<h1>FYP Viva Q&amp;A Preparation - CardioXAI, Subtitle 2</h1>
+<p>Personalised cardiovascular health monitoring for non-domain users. Updated 22 December 2026 for the FYP2 system. Answers are written to be spoken: say the first sentence, then add detail only if asked.</p>
+<h2>Numbers to know</h2>
+<table>
+<tr><th>Topic</th><th>Figure</th><th>What it means</th></tr>
+<tr><td>Data</td><td>3,730 people, 334 events (9.0%)</td><td>Framingham, first heart attack, coronary death or stroke within 10 years</td></tr>
+<tr><td>Patient score card</td><td>8 rules, test AUC 0.735</td><td>746 test patients, 67 events. Published Framingham BMI equation: 0.739 on the same people</td></tr>
+<tr><td>Risk bands</td><td>Under 10%, 10 to under 20%, 20% and above</td><td>Low, moderate, high</td></tr>
+<tr><td>High band</td><td>34% predicted, 24% observed</td><td>The card over-predicts here, and the what-if card says so</td></tr>
+<tr><td>Sensitivity / specificity</td><td>0.30 / 0.91 at the 20% cut-off</td><td>It misses about 7 in 10 later events at this cut-off</td></tr>
+<tr><td>Guideline search</td><td>38 questions: 84.2% to 100%</td><td>Correct passage retrieved, before and after. MRR 0.789 to 0.904</td></tr>
+<tr><td>What-if parser</td><td>88.9% first run, 98.0% after fixes</td><td>0 wrong numbers in both</td></tr>
+<tr><td>Action plans</td><td>11 reserved cases, 0 rule violations</td><td>Repair rate 9.8% against a 5% target: missed</td></tr>
+<tr><td>Automated tests</td><td>1,312 server-api, 36 server-ml</td><td>All passing on 22 December 2026</td></tr>
 </table>
-<h2>1. Project Overview</h2>
-<p class="q">Q: What is your project about?</p><p class="a">It is a cardiovascular disease risk assessment and monitoring system that uses machine learning and explainable AI to help non-domain expert users understand their estimated CVD risk, top contributing factors, and practical next steps.</p>
-<p class="q">Q: What is your main contribution?</p><p class="a">The main contribution is not only predicting risk, but translating the prediction into user-friendly explanation, action planning, reminders, and chatbot guidance for preventive awareness.</p>
-<p class="q">Q: Why should this system exist when calculators already exist?</p><p class="a">Existing tools such as PREVENT, ACC, and QRISK mainly provide risk scores. My system adds patient-friendly explanation, top contributing factors, action plans, reminders, simulation, and chatbot support.</p>
-<h2>2. Problem Statement and Justification</h2>
-<p class="q">Q: What problem are you solving?</p><p class="a">The problem is that many AI-based health tools are difficult to understand, lack explainability, and do not provide enough personalized support for non-domain users to act on the result.</p>
-<p class="q">Q: How does your system address low health literacy?</p><p class="a">It uses simple input fields, visual risk indicators, plain-language explanation, modifiable factor labels, and short suggested actions instead of clinical terminology.</p>
-<p class="q">Q: What is the research gap from your literature review?</p><p class="a">Existing systems often focus on either risk calculation, diagnosis, explainability, or governance separately. My module combines prediction, explanation, personalized recommendations, reminders, and conversational support for non-domain users.</p>
-<h2>3. Dataset Selection</h2>
-<p class="q">Q: Why use the Kaggle Cardiovascular Disease Dataset?</p><p class="a">It contains user-friendly features such as age, height, weight, blood pressure, cholesterol, glucose, smoking, activity, and alcohol. These match what ordinary users can provide.</p>
-<p class="q">Q: Why not use UCI for the non-domain module?</p><p class="a">The UCI dataset contains clinical features such as ECG results, chest pain type, ST depression, thalassemia, and exercise test data. These are not realistic for non-domain users to know.</p>
-<p class="q">Q: What are the limitations of the Kaggle dataset?</p><p class="a">It may not represent local users, cholesterol and glucose are categorical, and the target label is not the same as a clinically validated future risk probability. Therefore it is suitable for prototype estimation, not diagnosis.</p>
-<p class="q">Q: How did you clean the dataset?</p><p class="a">I removed duplicates, converted age from days to years, validated realistic height, weight and blood pressure ranges, ensured diastolic BP is lower than systolic BP, calculated BMI, and removed extreme BMI outliers.</p>
-<h2>4. Machine Learning Implementation</h2>
-<p class="q">Q: How is the prediction implemented?</p><p class="a">The system uses a supervised binary classification pipeline. The cleaned dataset is split into training and test sets using an 80/20 stratified split with random_state 42. Several models are trained and compared.</p>
-<p class="q">Q: Which models did you compare?</p><p class="a">Logistic Regression, Random Forest, XGBoost, Neural Network, and Gradient Boosting. This allows comparison between interpretable, ensemble, and more complex models.</p>
-<p class="q">Q: Why use multiple metrics?</p><p class="a">Accuracy alone can be misleading. Precision, recall, F1-score, ROC-AUC, and confusion matrix give a better view of performance, especially for health-related classification where false positives and false negatives matter.</p>
-<p class="q">Q: Why use ROC-AUC?</p><p class="a">ROC-AUC measures how well the model separates CVD and non-CVD cases across different thresholds. It is useful for comparing model discrimination.</p>
-<p class="q">Q: Which model performed best?</p><p class="a">XGBoost achieved the best ROC-AUC in the four-model comparison, while Gradient Boosting was very close and easier to explain for the prototype.</p>
-<p class="q">Q: Is your model clinically valid?</p><p class="a">No. It is a prototype educational risk estimation model. It needs calibration, local validation, fairness testing, and clinical review before real healthcare use.</p>
-<h2>5. Risk Score and Classification</h2>
-<p class="q">Q: What does the risk score mean?</p><p class="a">It is the model-estimated probability that the user's input pattern matches the dataset's CVD label. It is not a guaranteed future clinical probability.</p>
-<p class="q">Q: Why classify as low, moderate, and high?</p><p class="a">Risk categories help non-domain users interpret the percentage more easily. They turn a numerical output into a more understandable visual and textual result.</p>
-<p class="q">Q: How do you justify the 0-30, 31-70, 71-100 thresholds?</p><p class="a">They are prototype thresholds for easier interpretation of the 0-100% probability. I would openly state that they are not clinically validated and should be calibrated in FYP2.</p>
-<h2>6. XAI and Explanation</h2>
-<p class="q">Q: Why use XAI?</p><p class="a">CVD prediction can be seen as a black box. XAI helps show which factors influenced the prediction, improving transparency and user trust.</p>
-<p class="q">Q: Why use SHAP?</p><p class="a">SHAP provides local explanations for individual predictions and shows the direction and magnitude of each feature's contribution. This is suitable for explaining a user's specific result.</p>
-<p class="q">Q: Why not only use feature importance?</p><p class="a">Feature importance is usually global and does not explain one user's result clearly. SHAP is better for case-level explanation.</p>
-<p class="q">Q: Are your explanations truly XAI or hardcoded?</p><p class="a">The factor ranking comes from XAI or fallback model importance. The user-friendly text is controlled wording that translates technical factors safely. So the source is model-based, while the wording is designed for usability.</p>
-<p class="q">Q: Can SHAP prove causality?</p><p class="a">No. SHAP explains model contribution, not causal effect. I should say a factor influenced the estimate, not that changing it will definitely reduce disease risk.</p>
-<h2>7. What-if Lifestyle Simulator</h2>
-<p class="q">Q: What is the purpose of the simulator?</p><p class="a">It helps users explore how changes in modifiable factors may affect projected risk, supporting awareness and motivation.</p>
-<p class="q">Q: Does it prove risk reduction?</p><p class="a">No. It is model-based projection, not causal proof. Real health outcomes depend on many factors and professional medical guidance.</p>
-<p class="q">Q: How would you evaluate it?</p><p class="a">I would test whether users understand modifiable factors better, whether they find the simulator useful, and whether the output remains realistic for common scenarios.</p>
-<h2>8. Action Plan Generator</h2>
-<p class="q">Q: How are action plans generated?</p><p class="a">They are generated based on the risk category and top modifiable factors. The system recommends practical next steps linked to factors such as blood pressure, activity, cholesterol, smoking, glucose, or BMI.</p>
-<p class="q">Q: Why include action plans?</p><p class="a">A risk score alone may not tell users what to do. Action plans convert risk explanation into practical preventive steps.</p>
-<p class="q">Q: How do you prevent unsafe advice?</p><p class="a">The system avoids diagnosis and medication advice, focuses on general lifestyle guidance, and encourages healthcare professional consultation for concerning cases.</p>
-<h2>9. Reminder System</h2>
-<p class="q">Q: Why include reminders?</p><p class="a">Reminders support follow-through. They help users turn action plan items into scheduled health-related tasks.</p>
-<p class="q">Q: Can reminders work when the app is closed?</p><p class="a">Yes, if backend scheduling is configured. Supabase scheduled functions can periodically process due reminders and send email through Resend.</p>
-<p class="q">Q: Why use Resend?</p><p class="a">Resend provides a simple API for transactional emails, making it suitable for prototype reminder email delivery.</p>
-<h2>10. Virtual Care Navigator Chatbot</h2>
-<p class="q">Q: Why use an LLM chatbot?</p><p class="a">It allows users to ask follow-up questions naturally. This is useful for non-domain users who may not know how to interpret risk scores or action plans.</p>
-<p class="q">Q: How do you prevent hallucination?</p><p class="a">The chatbot uses scope control, safety rules, page context, and trusted knowledge snippets. It is instructed not to invent user data, diagnose disease, or give medication advice.</p>
-<p class="q">Q: Why use RAG-style knowledge snippets?</p><p class="a">They ground the answer in trusted information and reduce reliance on the LLM's general memory.</p>
-<p class="q">Q: What happens if the question is out of scope?</p><p class="a">The chatbot politely redirects users back to the CVD risk assessment app, action plan, reminders, or general CVD education within its allowed scope.</p>
-<h2>11. Usability Testing</h2>
-<p class="q">Q: How would you test usability in FYP2?</p><p class="a">I would run user tasks and measure SUS score, task completion rate, time-on-task, error rate, satisfaction, and qualitative feedback.</p>
-<p class="q">Q: What tasks would users perform?</p><p class="a">Complete an assessment, interpret the risk result, identify top factors, use the simulator, generate an action plan, create a reminder, and ask the chatbot a question.</p>
-<p class="q">Q: How would you test health literacy improvement?</p><p class="a">I would use pre-test and post-test questions asking users to explain risk category, identify modifiable factors, and choose a suitable next action.</p>
-<h2>12. Ethics, Safety, and Privacy</h2>
-<p class="q">Q: Is the system medically safe?</p><p class="a">It is safer when positioned as an educational prototype, not a diagnostic tool. It includes disclaimers and encourages professional consultation for high-risk or unclear cases.</p>
-<p class="q">Q: Can it replace a doctor?</p><p class="a">No. It cannot replace clinical judgment, laboratory testing, or medical diagnosis. It supports awareness and preparation for professional consultation.</p>
-<p class="q">Q: What are the privacy risks?</p><p class="a">The system handles sensitive health data, so risks include unauthorized access and misuse. FYP2 should strengthen access control, data minimization, secure storage, and audit logging.</p>
-<h2>13. FYP2 Plan</h2>
-<p class="q">Q: What will you do in FYP2?</p><p class="a">I will focus on evaluation and refinement: model calibration, usability testing, explanation evaluation, chatbot safety testing, reminder automation, and improving simulator assumptions.</p>
-<p class="q">Q: What are your success criteria?</p><p class="a">Acceptable model performance, understandable explanations, good usability score, high task completion rate, safe chatbot responses, and evidence that users better understand their risk and next steps.</p>
-<h2>14. High-Risk Examiner Questions</h2>
-<p class="q">Q: Why should users trust your prediction?</p><p class="a">They should not blindly trust it. They should treat it as a transparent estimate supported by model comparison, XAI explanation, and clear limitations.</p>
-<p class="q">Q: Your dataset is not local. How can it be valid?</p><p class="a">This is a limitation. The dataset is suitable for prototype development because it matches non-domain user inputs, but FYP2 should test generalizability and ideally use local or more representative data.</p>
-<p class="q">Q: What if the model gives a wrong result?</p><p class="a">That risk exists. The system avoids diagnosis, provides disclaimers, encourages professional advice, and requires future calibration and validation.</p>
-<p class="q">Q: Why use an LLM in healthcare?</p><p class="a">The LLM is used for explanation and navigation, not diagnosis. Safety rules and context restrictions reduce risk while improving accessibility for non-domain users.</p>
-<h2>15. One-Minute Summary</h2>
-<p>My project is an explainable AI-based cardiovascular disease risk assessment and monitoring system for non-domain expert users. The system uses user-friendly inputs to estimate CVD risk, then explains the result using visual indicators and XAI-based top contributing factors. It also supports users through action plans, reminders, a what-if simulator, and a virtual care navigator chatbot. The goal is not to diagnose disease, but to improve preventive awareness, health literacy, and user engagement. In FYP2, I will focus on evaluation, including usability testing, explanation understanding, model calibration, chatbot safety, and reminder automation.</p>
-<h2>16. Things to Say If Challenged</h2>
-<ul><li>This is an educational prototype, not a medical diagnostic system.</li><li>The score is model-estimated and requires clinical validation.</li><li>The dataset was chosen because it matches non-domain user inputs.</li><li>SHAP explains model contribution, not causality.</li><li>The simulator shows projection, not guaranteed risk reduction.</li><li>The chatbot uses safety rules and trusted context to reduce hallucination.</li></ul>
-<h2>17. Weaknesses to Openly Admit</h2>
-<ul><li>The model is not clinically validated or locally calibrated.</li><li>Risk thresholds are prototype thresholds.</li><li>Kaggle data may not represent Malaysian users.</li><li>LLM responses require safety evaluation.</li><li>Real user testing is needed in FYP2.</li></ul>
+<h2>What changed, and why</h2>
+<table>
+<tr><th>Before</th><th>Now</th><th>Reason</th></tr>
+<tr><td>UCI and Kaggle data (FYP1)</td><td>Framingham</td><td>It follows people for 10 years, so it supports a 10-year risk estimate</td></tr>
+<tr><td>Simulator page</td><td>What-if questions in the chat</td><td>The page repeated the Risk Explorer and led nowhere. All six FR-06 requirements are still met</td></tr>
+<tr><td>gpt-4.1-mini</td><td>gpt-6-luna</td><td>The old model shuts down on 14 January 2027</td></tr>
+<tr><td>Resend email</td><td>Gmail SMTP</td><td>Same function, using the project mail account</td></tr>
+<tr><td>Mock appointments</td><td>Real database and API</td><td>Closes the panel's comment about the weak link between patient and clinician</td></tr>
+</table>
+<h2>Slides that need updating (deck dated 22 November)</h2>
+<ul>
+<li>Slides 2 and 3: FR-06 is done, not in progress. Test count is no longer 332.</li>
+<li>Slide 4: change FR-06-01 to FR-06-06 to Done, and explain the move into the chat.</li>
+<li>Slide 6: N-04 to N-07 say "Mock data". Appointments now use the real database.</li>
+<li>Slide 7: NFR-05 says the model version is not stored. The score card version is now saved with each assessment. Repeat the 20-record check before claiming it. NFR-06 still needs its Chrome and Firefox runs.</li>
+<li>Slides 8, 11 and 12: replace gpt-4.1-mini with gpt-6-luna, and Resend with Gmail SMTP.</li>
+<li>Slide 13: remove "mock store in browser localStorage".</li>
+<li>Slide 14: replace the score card result (AUC 0.69, 751 patients) with the current card (0.735, 746 patients).</li>
+<li>Slide 15: the follow-up booking is no longer mock data.</li>
+</ul>
+<h2>1. Overview</h2>
+<div class="q">Q: What is your project about?</div>
+<div class="a">It helps ordinary users understand their estimated 10-year risk of a heart attack or stroke, and decide what to do next. It explains the estimate in plain language, then supports the user with an action plan, reminders, a chat assistant and appointments with a doctor.</div>
+<div class="q">Q: What is your main contribution?</div>
+<div class="a">Connecting an explainable risk score to safe, personalised follow-up. The score, the limits on advice and the goals come from rules that can be checked. The language model only writes and explains.</div>
+<div class="q">Q: Calculators such as QRISK already exist. Why build this?</div>
+<div class="a">They mainly give a score. My module shows which factors raised it, which can be changed, what a change would do to the estimate, and what to do next. I do not claim my score is more accurate than theirs.</div>
+<h2>2. Data and risk score</h2>
+<div class="q">Q: Why did you change the dataset?</div>
+<div class="a">The FYP1 data describe whether someone has disease now. Framingham follows people over time, so it can support a 10-year estimate using routine measurements that users may know.</div>
+<div class="q">Q: What was wrong with the outcome label?</div>
+<div class="a">The Kaggle version counted 265 of its 644 positives who had no heart disease event. We rebuilt the outcome from the original event dates: first heart attack, coronary death or stroke within 10 years.</div>
+<div class="q">Q: What is FasterRisk, and why use it for patients?</div>
+<div class="a">It learns a small score card: each rule adds a whole number of points, and the total maps to a risk. The explanation is the calculation itself, so every point can be traced. My card has 8 rules.</div>
+<div class="q">Q: Your AUC is only 0.735. Is that good enough?</div>
+<div class="a">It is moderate discrimination, and close to the published Framingham equation at 0.739 on the same test patients. That is enough for an educational prototype, not for clinical use.</div>
+<div class="q">Q: Why do doctors and patients see different scores?</div>
+<div class="a">The clinician module uses 6 rules and mine uses 8. I added smoking and BMI because patients can act on them. The accuracy difference is not statistically significant. The same person can therefore see two estimates, which is a limitation. Using one card is future work.</div>
+<div class="q">Q: How do you justify the 10% and 20% cut-offs?</div>
+<div class="a">They follow common practice for 10-year risk, and were agreed with our cardiologist. In the test set, the observed event rate rises across the groups: 1.8%, 6.8%, 14.8% and 23.8%.</div>
+<div class="q">Q: Is it valid for Malaysians?</div>
+<div class="a">Not yet. Framingham is a historical, mostly white US cohort. It needs validation and recalibration on local data. The advice does use Malaysian guidelines, but that does not make the score locally valid.</div>
+<div class="q">Q: What if it tells a high-risk person they are low risk?</div>
+<div class="a">That can happen. At the 20% cut-off the card catches about 30% of later events. That is why the app calls it an estimate, never a diagnosis, and a low result should not be taken as an all-clear.</div>
+<h2>3. Explainability</h2>
+<div class="q">Q: Where is the XAI in your module?</div>
+<div class="a">The score card is interpretable by design. Each factor shown to the user is a rule in the card, labelled as changeable or fixed. The clinician module uses SHAP and LIME for the more complex models.</div>
+<div class="q">Q: Why not use SHAP for patients?</div>
+<div class="a">SHAP approximates how a complex model behaves. My card is simple enough to show the exact contribution of each rule, so an approximation is unnecessary.</div>
+<div class="q">Q: Does the explanation prove cause?</div>
+<div class="a">No. It shows what raised the estimate. Changing a factor changes the score, but I cannot promise the same change in a person's real risk.</div>
+<h2>4. What-if questions</h2>
+<div class="q">Q: Where did the simulator go?</div>
+<div class="a">It moved into the chat. Users type a question such as "What if I quit smoking?" and see the current and new estimate side by side. They can fine-tune the values and compare up to three scenarios.</div>
+<div class="q">Q: Does the AI calculate the number?</div>
+<div class="a">No. A rule-based parser reads the question and the score card calculates the result. The AI only explains it. If scoring is down, no number is shown.</div>
+<div class="q">Q: Why does exercise not change the score?</div>
+<div class="a">It is not one of the card's rules. Showing a number would mean inventing one, so the app gives guideline advice instead.</div>
+<div class="q">Q: How accurate is the parser?</div>
+<div class="a">40 of 45 phrasings on the first run, then 49 of 50 after fixes, with no wrong numbers. The first figure is the fairer estimate, because I fixed the gaps on the same questions.</div>
+<h2>5. Action plan</h2>
+<div class="q">Q: How is a plan generated?</div>
+<div class="a">Rules choose the actions, goals and limits from the user's risk factors, answers and doctor's instructions. The AI writes the wording. The server then checks each card, and a failing card is rewritten once or replaced with a prepared template.</div>
+<div class="q">Q: How do you keep the advice safe?</div>
+<div class="a">Exercise is turned off at 180/110 or above, medicines and doses are never suggested, and numbers must match the approved goals. A doctor can review, edit and lock items. These checks enforce my rules. They do not prove that a plan is clinically suitable.</div>
+<div class="q">Q: How did you evaluate it?</div>
+<div class="a">I used 20 synthetic cases for development, froze the version, then ran 11 reserved cases once. No saved plan broke a rule. The repair rate was 9.8%, which missed my 5% target.</div>
+<div class="q">Q: You missed your target. Why use it?</div>
+<div class="a">I kept the target and reported the miss. It measures how often the first draft needs repair, and that happens before the user sees anything. The older generator needed repair 78.3% of the time. I recorded the choice as an exception.</div>
+<div class="q">Q: Were those 11 cases unseen?</div>
+<div class="a">Not completely. They were reserved from AI prompt tuning, but had been used earlier to test the rules and templates offline.</div>
+<div class="q">Q: Did a doctor judge the plans?</div>
+<div class="a"><b>[Fill in only what actually happened: what Dr Nor Ashikin reviewed, and when. The evaluation itself used automated checks, not a clinical review.]</b></div>
+<h2>6. Chat assistant</h2>
+<div class="q">Q: How do you reduce hallucination?</div>
+<div class="a">The app searches 1,006 passages from nine guidelines and gives the best matches to the AI. A cited guideline is removed if it was not retrieved. Off-topic, diagnosis and medication questions are refused. This reduces the risk but does not remove it.</div>
+<div class="q">Q: Why combine keyword and embedding search?</div>
+<div class="a">Keywords are good at exact terms and embeddings at meaning. With the larger set of guidelines as well, the correct passage was found for all 38 questions, up from 84.2%. That measures search, not whether every written answer is correct.</div>
+<div class="q">Q: What if Malaysian and foreign guidelines disagree?</div>
+<div class="a">The chat names both. Action plans use Malaysian sources only.</div>
+<div class="q">Q: What happens if OpenAI is down?</div>
+<div class="a">The chat and action plan fall back to prepared text. The risk score does not use OpenAI at all.</div>
+<h2>7. Reminders and appointments</h2>
+<div class="q">Q: Do reminders work when the app is closed?</div>
+<div class="a">Email reminders do: a scheduled job in Supabase sends those that are due. Notifications inside the app need it to be open. The email job is paused between demos to save quota.</div>
+<div class="q">Q: How do you prevent double booking?</div>
+<div class="a">The server checks the slot again when booking, and a database constraint blocks overlapping appointments, even if two people book at the same moment.</div>
+<h2>8. Users and objectives</h2>
+<div class="q">Q: How did you meet objective 3, health literacy and informed decisions?</div>
+<div class="a"><b>[Needs your real results. State the number of participants, SUS score, and correct answers before and after. If the study was not done, say the objective is partially fulfilled and explain why. Automated tests are not evidence of better health literacy.]</b></div>
+<div class="q">Q: What evidence did you collect from users?</div>
+<div class="a">FYP1 surveyed 30 users, and 21 rated their CVD familiarity 1 out of 5. None chose a gauge, so the app uses a coloured risk band. <b>[Add FYP2 user testing here.]</b></div>
+<h2>9. Security, privacy and ethics</h2>
+<div class="q">Q: How is health data protected?</div>
+<div class="a">Users sign in through Supabase. Action plans, appointments, the clinician module and admin pages check the user's session on the server. Database keys stay on the server, and row-level security is enabled.</div>
+<p>Know this before you answer: the patient assessment and reminder endpoints do not check the session yet. Anyone who knows a user's ID could call them. Do not say that every endpoint is protected unless this has been fixed.</p>
+<div class="q">Q: Is any health data sent to OpenAI?</div>
+<div class="a">Yes, the values needed to write the answer or plan, such as a blood pressure reading. A real deployment would need consent, a data agreement and a review under Malaysian data protection law.</div>
+<div class="q">Q: Can it replace a doctor?</div>
+<div class="a">No. It is an educational prototype. It gives estimates and general guidance, and directs people to a doctor when readings are very high.</div>
+<h2>10. Complexity and process</h2>
+<div class="q">Q: What was technically difficult?</div>
+<div class="a">Keeping the AI inside limits that can be checked. The server fixes the goals first, then checks numbers, medicines, food restrictions and sources in the generated text. Appointments also had to handle time zones and simultaneous bookings.</div>
+<div class="q">Q: Which part is yours, and which is your teammate's?</div>
+<div class="a">I built the patient module: risk explorer, action plan, reminders, care navigator and appointments. Yen Hua Shen built the clinician and admin module. We share the Framingham data and the services. <b>[Check this wording together.]</b></div>
+<div class="q">Q: What would you do differently?</div>
+<div class="a">I would settle the dataset and outcome first, because changing them meant rebuilding the score. I would also test with users earlier.</div>
+<h2>Limitations to admit first</h2>
+<ul>
+<li>The score is not validated for Malaysians, and it over-predicts in the high band.</li>
+<li>It misses about 7 in 10 later events at the 20% cut-off.</li>
+<li>Patients and doctors use different score cards.</li>
+<li>Plans were tested on synthetic patients with automated checks.</li>
+<li>The app does not ask about heart, kidney or stroke history, and does not apply the separate blood pressure target for people aged 80 and above.</li>
+<li>The chat's what-if questions work in English only.</li>
+</ul>
+<h2>One-minute summary</h2>
+<p>My module helps ordinary users understand and act on their cardiovascular risk. It estimates the 10-year chance of a heart attack or stroke using an 8-rule score card trained on Framingham data, so every point can be explained. Users can ask what-if questions in the chat, and the score card, not the AI, calculates the answer. Rules then build an action plan with safe goals, and the AI writes the wording within those limits. Reminders and appointments support follow-up. On 11 reserved test cases, no saved plan broke a safety rule, although 9.8% of cards needed repair against my 5% target. The score still needs validation on Malaysian data, so this is an educational prototype, not a diagnostic tool.</p>
 </body></html>

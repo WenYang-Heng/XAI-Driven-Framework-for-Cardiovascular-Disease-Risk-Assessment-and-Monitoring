@@ -12,12 +12,12 @@ Last updated: 2026-12-22 · Branch: `dev-wy`
 | 0. Merge `main` (Framingham clinician revamp) | Merged on `merge-main`, tests pass | 90% |
 | 1. Fix local environment | Done | 100% |
 | 2. Reminder notifications | In-app notifications and scheduled Gmail emails verified live; email schedule paused by choice (re-enable before demos) | 95% |
-| 3. Lifestyle simulator on Framingham | Backend, tests and eval done; page UI superseded by 3b; CPG `VERIFY` items and report section outstanding | 96% |
+| 3. Lifestyle simulator on Framingham | Backend, tests and eval done; page UI superseded by 3b; CPG figures verified and report section drafted | 100% |
 | 3b. Chatbot what-if (replaces the simulator page) | Phases 1–6 done (6: fine-tune + 100-people grid) | 100% |
 | 4. Appointments backend | Phases 1–3 done; booking flow and hours/time-off editor browser-checked on the live DB | 98% |
 | 5. Action plan accuracy (clinician review) | Offline baseline, Commit 2 (number check), 3a (allocation), 3b (grounded templates, evidence mapping) 4 (writer checks, paraphrases), 5 (goals kept on New plan) and 6, 6a, 6b (new first steps only, review fixes) done. Evaluated on `gpt-6-luna` (dev + held-out) and browser-checked; slots + `ACTION_PLAN_V2_ENABLED` on in the local `.env` as a documented exception (repairs 9.8%, target 5%). Code defaults unchanged. | 99% |
 | 6. Chatbot guideline corpus | Hybrid search + eval done; 6 PDFs missing | 85% |
-| 7. Viva preparation | Slides exist (untracked `.pptx`) | ? |
+| 7. Viva preparation | Q&A document rewritten and report sections drafted; slides (22 Nov) need updating; user study and NFR runs to confirm | 35% |
 
 ## General plan
 
@@ -63,7 +63,7 @@ Design: `docs/lifestyle-simulator-redesign.md` (backend); UI superseded by stage
 - [x] Decided: 8-rule card on patient pages only (Risk Explorer + simulator); clinician view stays on 6 rules (separate team module)
 - [x] Decided (Option A, dataset-only): controls only for the 5 modifiable card rules; diet, salt, alcohol, exercise, sleep, stress are guidance cards that change no number. Blood sugar counts as removable in best achievable risk ("with your doctor")
 - [x] Glucose confirmed as casual serum glucose (NHLBI BioLINCC Framingham Teaching Dataset Documentation, p.3): UI label "blood sugar"
-- [ ] Verify in PDF (Malaysian Hypertension CPG 2018): salt −7.8/2.7 mmHg (section 4.2, not in the index; left out of the guidance card), general < 140/90 (used, marked `VERIFY` in `simulator/targets.ts`) and age 80+ < 150/90 (not used) targets
+- [x] Verified in the PDF (Malaysian Hypertension CPG 2018, 2026-12-22): salt −7.8/2.7 mmHg (p.39, from 11.6 g to 3.8 g a day; still not shown), general < 140/90 under 80 (p.45, source now cited in the app), 80+ < 150/90 (p.45, not applied)
 - [x] server-ml checkpoint 1: 8-rule CVD card exported to `score_cards/framingham.json` by `train_framingham_score.py` (now trains on the clinician split; identical to the compared card, test AUC 0.735); bands derived from 10%/20% (low 0–10, moderate 11–13, high 14+); score groups 0–5, 6–10, 11–13, 14+ (test 1.8%, 6.8%, 14.8%, 23.8%) in the card and `/framingham/score-card`; server-ml 39 passed
 - [x] server-ml: `POST /framingham/simulate` scores up to 20 named input sets per call (same fields as `/predict`)
 - [x] server-api checkpoint 2: intake → 8-rule card inputs (cholesterol exact/category, diastolic exact else missing, BMI from height + weight else weight category); new factors (cholesterol, diastolic BP, weight); `card_version` in the explanation; history adds `score_card_version` (method names unchanged); diastolic 100+ merged into the `blood_pressure` factor (action-plan driver); BP category not missing and never counted as 100+. Frontend: trend and "previous" compare only the same card version (old-card results tagged "Older score" with card bands), outcome label from the card, icons/labels for cholesterol and weight. Real server-ml check: 200, no 422. server-api 741 passed; frontend type check, lint, build pass
@@ -74,7 +74,7 @@ Design: `docs/lifestyle-simulator-redesign.md` (backend); UI superseded by stage
 - [x] Offline action-plan eval on the 8-rule card: score-card cases now scored by the real card (+4 card cases, 31 total); all rules met, driver coverage 0.793 → 0.804, no regressions (results in `docs/lifestyle-simulator-redesign.md`)
 - [x] FR-06-01 to FR-06-06 status recorded (canonical SRS numbering, `docs/chatbot-what-if.md`)
 - [x] Browser check (Playwright, test patient, real server-ml, server-api in memory so no live DB writes): 38/38 checks pass across complex high-risk patient, small crossings, light smoker, band caveat, missing/category inputs, warnings, ranking, Compare + pre-redesign saved scenario, 375 px layout and server-ml down (503 message, no number). Fixed on the way: track labels overlapping (goal label now above the bar, milestone below), whole percentages on simulator and Risk Explorer with the change worked out from the shown figures, mobile bar band, "At goal" shown on unsafe values, Risk Explorer CHD wording on 8-rule results, React key-spread error in the check-in chart
-- [ ] Report section (patient 8-rule vs clinician 6-rule card boundary)
+- [x] Report section drafted (patient 8-rule vs clinician 6-rule card boundary): `docs/report-sections-fyp2.md`
 
 ### 3b. Chatbot what-if (replaces the simulator page; `docs/chatbot-what-if.md`)
 - [x] Phase 1: rule-based parser `chatbot_what_if.py` (intent gate, 5 levers, best achievable, unscored habits, cut-down → clarify, impossible requests, follow-up merging, client lever validation), scenario builder, personalised clarification chips; `patient_targets.py` mirrors `targets.ts` (parity test with the card file and the frontend). 100 tests; server-api 874 passed
@@ -220,7 +220,8 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - "Cleared on" in standing instructions shows the directive's `updated_at` (last save), not a separate clearance date; no column for it.
 - Supabase was paused; restarted and fully migrated 2026-12-12 (plus `016_reminder_timezone.sql` later that day). There is no migration history table: migrations are applied by hand, so check the live schema before applying new ones.
 - Risk Explorer and simulator share the 8-rule card. Unentered diastolic/weight show "Not entered" and are sent as unknown until the patient moves the slider. Clinician (6 rules) and patient (8 rules) estimates differ by design. With server-ml down, assessments and the simulator return 503 (no fallback); the simulator shows the API message.
-- Simulator BP goal uses the general < 140/90 target (marked VERIFY in `simulator/targets.ts`); age 80+ < 150/90 not used until verified in the CPG PDF.
+- **Patient assessment and reminder endpoints have no sign-in check (found 2026-12-22, confirmed in memory):** anyone who knows a user id can read, add or delete that user's assessments and reminders. All other patient, clinician and admin routes tested return 401. Not fixed yet.
+- BP goal is < 140/90 for everyone without diabetes. The CPG target from age 80 is < 150/90 (p.45); not applied, listed as a limitation.
 - The general chatbot system prompt gained what-if rules: re-run the chatbot eval in phase 5.
 - `index.css` has an unlayered `button { font: inherit }` that overrides Tailwind text/weight classes on buttons app-wide; new chat components put typography on inner spans. Not changed globally (would restyle clinician views).
 - Chatbot fallback (used only when OpenAI is unavailable) answered "How can I lower my blood pressure?" with text about the check-in questions; no sources shown.
@@ -232,17 +233,15 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 
 ## Next actions
 
-**Handover, 2026-12-22.** The action-plan generator is finished and evaluated. The local app runs slots + `ACTION_PLAN_V2_ENABLED` on `gpt-6-luna`. Waiting on the owner: the report/viva date, which decides between 1 and 2. Recommended if the date is close: 1, and use 2 as "limitations and future work".
+**Viva period starts 2027-01-04 (owner, 2026-12-22).** Focus is report and viva. The action-plan generator is frozen: no advice-quality round (stage 5, items 8 and 9) before the viva; report it as future work. The local app runs slots + `ACTION_PLAN_V2_ENABLED` on `gpt-6-luna`.
 
-1. **Report and viva.**
-   - Evaluation section from `docs/evaluation/luna-held-out/README.md`. Say "reserved from AI prompt tuning", not "unseen"; report the missed 5% repair target (9.8%); state the run date (Luna has no dated version).
-   - Score-card section (patient 8-rule vs clinician 6-rule card), chat what-if and FR-06 evidence (`docs/chatbot-what-if.md`).
-   - The viva prep document still describes the removed simulator page.
-   - Verify the CPG figures marked `VERIFY` (stage 3).
-2. **Advice-quality round (items 8 and 9 in stage 5), only if approved.** First tag the evaluated version: commit `084b596` (frozen generator). Then the changes, tested for free; then about 10 new synthetic cases run once, slots only, about RM 0.10. Never re-run the 11 held-out cases as evidence.
-3. **Before a demo:** re-enable the reminder email schedule (stage 2); any other machine needs the same `.env` lines (`gpt-6-luna` twice before 2027-01-14, `ACTION_PLAN_GENERATOR=slots`, `ACTION_PLAN_V2_ENABLED=true`).
-4. **Small fixes:** gate the Reminders page demo email behind a setting; browser-check the Login Enter-key fix; optional `CANCEL_TOO_LATE` check.
-5. Optional: Telegram reminders; missing guideline PDFs (stage 6).
+1. **Owner, first:** confirm the exact viva slot and the upload deadline (the briefing says demo recording and slides go to Latihan Ilmiah before the viva). Confirm whether the user study (SUS, health literacy) for objective S2-O3 was done; if not, run a small one or report the objective as partially fulfilled.
+2. **Decision needed:** require sign-in on the patient assessment and reminder endpoints (see Known issues). Small change in server-api and the frontend, then a browser check.
+3. **NFR evidence:** NFR-04 and NFR-05 (20 assessments; check unique id, time and card version), NFR-06 (10 runs each in Chrome and Firefox; Chrome is not installed on this machine).
+4. **Slides:** apply the slide list in `docs/FYP_Viva_QA_Preparation_CardioXAI.doc`; add the FR/NFR fulfilment, new-features and complexity slides the briefing asks for.
+5. **Report:** adapt `docs/report-sections-fyp2.md`; update changed requirements and design diagrams.
+6. **Demo:** re-enable the reminder email schedule (stage 2), rehearse, record. Any other machine needs the same `.env` lines (`gpt-6-luna` twice before 2027-01-14, `ACTION_PLAN_GENERATOR=slots`, `ACTION_PLAN_V2_ENABLED=true`).
+7. After the viva or if time allows: gate the demo email, browser-check the Login Enter-key fix, `CANCEL_TOO_LATE` check, missing guideline PDFs, Telegram.
 
 **How to run things** (from `server-api/`)
 - Paid evaluation runs need the owner's approval each time, with a limit. Ledger: `scripts/output/checkpoint-spend.sqlite` (RM 1.11 of 2.50 used); answers are cached in `scripts/output/eval_cache` and replay for free (`--replay-only`). Both folders are local only: do not delete them.
@@ -307,3 +306,4 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-22 (later): Evaluation conclusions recorded (7h) and patient/clinician workflow browser-checked, 26/26 (7i); cholesterol unit fixed on the doctor page. No defaults changed. Not pushed.
 - 2026-12-22 (later): Switched the local app to slots + V2 by owner decision (7j) and pushed `dev-wy`.
 - 2026-12-22 (later): First real slots plan checked in the live DB; medicine reminder added; advice-quality proposals recorded (item 9).
+- 2026-12-22 (later): Viva date known, generator frozen. CPG figures verified in the PDF; chatbot help corrected from "coronary heart disease" to "heart attack or stroke" (current card); viva Q&A rewritten for the FYP2 system; report sections drafted. 1312 passed in both flag modes; type check, lint and build pass. Not pushed.
