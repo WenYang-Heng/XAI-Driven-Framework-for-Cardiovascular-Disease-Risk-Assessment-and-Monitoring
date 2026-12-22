@@ -1,0 +1,89 @@
+"""server-api for browser QA: the real app with the proposed rollout settings, no database, no email and no OpenAI.
+
+    cd server-api && .venv/Scripts/python ../docs/qa/qa_server.py      # http://localhost:8010
+
+Everything is kept in memory and lost on exit. Sign-in is still checked against the project's Supabase Auth.
+GET /qa/ai/down makes the fake AI fail, /qa/ai/up brings it back; /qa/ai/calls lists the request kinds sent.
+"""
+
+import json
+import os
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parents[2] / "server-api"
+os.chdir(ROOT)
+sys.path.insert(0, str(ROOT))
+
+from dotenv import dotenv_values, load_dotenv  # noqa: E402
+
+load_dotenv(ROOT / ".env")
+from scripts.eval_action_plans import DATABASE_ENV_VARS, block_databases  # noqa: E402
+
+for name in list(os.environ):
+    # Supabase Auth needs its URL and key; database and mail settings go.
+    if (name in DATABASE_ENV_VARS and not name.startswith("SUPABASE")) or name.startswith("SMTP"):
+        os.environ[name] = ""
+# Sign-in is checked with the browser's public key only: this process holds nothing that could write to the project.
+for name in ("SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY"):
+    os.environ[name] = ""
+os.environ["SUPABASE_PUBLISHABLE_KEY"] = dotenv_values(ROOT.parent / "frontend" / ".env")["VITE_SUPABASE_PUBLISHABLE_KEY"]
+os.environ.update(OPENAI_API_KEY="qa-fake", ACTION_PLAN_GENERATOR="slots", ACTION_PLAN_V2_ENABLED="true",
+                  OPENAI_ACTION_PLAN_MODEL="gpt-6-luna", OPENAI_CHATBOT_MODEL="gpt-6-luna")
+
+import openai  # noqa: E402
+import uvicorn  # noqa: E402
+
+STATE = {"up": True, "calls": []}
+
+
+def slot_text(slot: dict, rewrite: bool) -> dict:
+    values = [value for value in slot["patient_values"] if not value.replace(".", "").isdigit()]
+    return {
+        "slot_id": slot["slot_id"], "title": f"{'Swapped' if rewrite else 'AI'} card {'abcdefghij'[int(slot['slot_id'].split('_')[1]) - 1]}", "factor": slot["factor"],
+        "difficulty": "easy", "reason": f"Your value {values[0] if values else ''} matters here.", "timeframe": "This week",
+        "specific_examples": [*(slot.get("required_examples") or []), "Ask for less kuah"][:4], "next_step": "Start on Monday after lunch.",
+        "barrier_plan": "Short on time? Do the smallest version after lunch.", "measure": "Log it each day",
+        "target": slot["goal"]["target"], "source_refs": [],
+    }
+
+
+def create(**request):
+    name = request["text"]["format"]["name"]
+    STATE["calls"].append(name)
+    if not STATE["up"]:
+        raise TimeoutError("fake outage")
+    user = json.loads(request["input"][1]["content"])
+    if name == "first_steps":
+        items = [{"slot_id": slot["slot_id"], "next_step": f"{slot['goal']['target']}, starting tomorrow."} for slot in user["slots"]]
+    else:
+        items = [slot_text(slot, "replace_text" in user) for slot in user["slots"]]
+    return SimpleNamespace(output_text=json.dumps({"items": items}), usage=SimpleNamespace(input_tokens=1, output_tokens=1))
+
+
+def no_embeddings(**_request):
+    raise RuntimeError("no embeddings in QA")
+
+
+openai.OpenAI = lambda **_options: SimpleNamespace(
+    responses=SimpleNamespace(create=create), embeddings=SimpleNamespace(create=no_embeddings))
+
+from app.main import app  # noqa: E402
+
+block_databases()
+from app.services import storage  # noqa: E402
+
+assert not storage.database_enabled() and not storage._supabase_enabled()
+
+
+@app.get("/qa/ai/{action}")
+def qa_ai(action: str) -> dict:
+    if action in ("up", "down"):
+        STATE["up"] = action == "up"
+        STATE["calls"].clear()
+    return {"up": STATE["up"], "calls": list(STATE["calls"])}
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="127.0.0.1", port=8010, log_level="warning")
