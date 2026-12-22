@@ -123,7 +123,7 @@ export const INPUT_LABELS: { key: string; label: string; format?: (value: unknow
   { key: "systolic_bp", label: "Systolic BP", format: (value) => `${value} mmHg` },
   { key: "diastolic_bp", label: "Diastolic BP", format: (value) => `${value} mmHg` },
   { key: "bp_category", label: "BP (category)" },
-  { key: "total_cholesterol", label: "Total cholesterol", format: (value) => `${value} mmol/L` },
+  { key: "total_cholesterol", label: "Total cholesterol", format: (value) => `${value} mg/dL` },
   { key: "cholesterol_category", label: "Cholesterol (category)" },
   { key: "glucose_category", label: "Blood sugar" },
   { key: "diabetes_history", label: "Diabetes" },
