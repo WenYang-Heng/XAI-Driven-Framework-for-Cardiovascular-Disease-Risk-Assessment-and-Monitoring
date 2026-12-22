@@ -8,6 +8,12 @@ export const LEVER_NAMES: Record<string, string> = {
   glucose: "blood sugar",
 };
 
+/** "Blood pressure": a change whose new value has not been scored yet. */
+export function leverTitle(lever: string) {
+  const name = LEVER_NAMES[lever] ?? lever;
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
 export const HABIT_NAMES: Record<string, string> = {
   activity: "Physical activity",
   salt: "Salt",

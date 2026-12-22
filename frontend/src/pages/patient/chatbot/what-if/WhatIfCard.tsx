@@ -7,7 +7,7 @@ import { PeopleGrid } from "./PeopleGrid";
 import { useFineTune } from "./useFineTune";
 import { WarningBanner, isDanger } from "./WarningBanner";
 import { WhatIfExplanations } from "./WhatIfExplanations";
-import { DOCTOR_NAMES, HABIT_NAMES, HOW_TO_REACH, LEVER_NAMES, MOVES_IN_STEPS, checkInDate, smallCrossingText } from "./whatIfText";
+import { DOCTOR_NAMES, HABIT_NAMES, HOW_TO_REACH, LEVER_NAMES, MOVES_IN_STEPS, checkInDate, leverTitle, smallCrossingText } from "./whatIfText";
 
 type WhatIfCardProps = {
   /** Text of the reply above the card: notes it already states are not repeated. */
@@ -57,9 +57,13 @@ export function WhatIfCard(props: WhatIfCardProps) {
   const whatIf = tuneOn && tune.live ? tune.live : props.whatIf;
   const tuneFailed = tuneOn && tune.failed;
   const tunePending = tuneOn && tune.pending;
+  // While a change is being scored (or could not be), the last result belongs to other values: its figure, band, reasons and
+  // warnings are hidden, not faded. They keep their space, so the controls below don't jump.
+  const noResult = tunePending || tuneFailed;
+  const whenKnown = noResult ? "invisible" : "";
   const danger = isDanger(whatIf.warnings);
-  const levers = Object.keys(whatIf.levers);
-  const changeFor = (lever: string) => whatIf.changes.find((change) => change.lever === lever);
+  const levers = Object.keys(noResult ? tune.levers : whatIf.levers);
+  const changeFor = (lever: string) => (noResult ? undefined : whatIf.changes.find((change) => change.lever === lever));
   const targetLabel = whatIf.best_achievable_only ? "Best achievable" : "With these changes";
   // An unsafe scenario is never something to build on: no "+" changes on it, and its change is shown neutrally.
   // While fine-tuning, the card's own chips (built on its original levers) step aside.
@@ -82,14 +86,14 @@ export function WhatIfCard(props: WhatIfCardProps) {
       aria-label="What-if result"
       className="grid min-w-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm"
     >
-      <p className="sr-only">
+      <p className={noResult ? "hidden" : "sr-only"}>
         {targetLabel}: estimated 10-year chance of a heart attack or stroke {whatIf.scenario_label}, {whatIf.scenario_band} risk,
         compared with {whatIf.baseline_label} now. {whatIf.change_text}. {whatIf.natural_frequency} with these values.
         {danger ? " Some numbers are outside a safe range." : ""}
       </p>
 
       {/* 1. Safety first: never hidden in a drawer. */}
-      <WarningBanner warnings={whatIf.warnings} />
+      {tuneFailed ? null : <WarningBanner warnings={whatIf.warnings} outdated={noResult} />}
 
       {/* 2. Active changes + pin. */}
       <div className="flex items-start justify-between gap-2 px-4 pt-3">
@@ -103,7 +107,7 @@ export function WhatIfCard(props: WhatIfCardProps) {
           ) : (
             levers.map((lever) => {
               const change = changeFor(lever);
-              const label = change ? `${change.label}: ${change.to_value}` : LEVER_NAMES[lever] ?? lever;
+              const label = change ? `${change.label}: ${change.to_value}` : leverTitle(lever);
               return (
                 <li key={lever} className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full bg-cyan-50 pl-3 text-xs font-semibold text-cyan-800">
                   <span className="min-w-0 truncate py-1.5">{label}</span>
@@ -142,7 +146,7 @@ export function WhatIfCard(props: WhatIfCardProps) {
 
       {/* The reply above the card already gives the notes for its own scenario; a fine-tuned one gets a general note. */}
       {notes.length ? (
-        <div className="px-4 pt-2">
+        <div className={`px-4 pt-2 ${whenKnown}`}>
           <WhatIfExplanations lines={notes} />
         </div>
       ) : null}
@@ -170,24 +174,28 @@ export function WhatIfCard(props: WhatIfCardProps) {
               <div className="grid gap-1" aria-busy={tunePending}>
                 <span className="text-xs font-medium text-slate-500">{targetLabel}</span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className={`text-[28px] font-bold leading-8 tabular-nums text-slate-950 motion-safe:transition-opacity ${tunePending ? "opacity-50" : ""}`} data-scenario-label>
-                    {whatIf.scenario_label}
-                  </span>
+                  {tunePending ? (
+                    <span className="text-sm font-semibold leading-8 text-slate-700">Calculating…</span>
+                  ) : (
+                    <span className="text-[28px] font-bold leading-8 tabular-nums text-slate-950" data-scenario-label>
+                      {whatIf.scenario_label}
+                    </span>
+                  )}
                   {/* Always takes its space, so the number never shifts when the spinner appears. */}
                   <Loader2 aria-hidden="true" className={`h-4 w-4 shrink-0 text-cyan-700 motion-safe:animate-spin ${tunePending ? "visible" : "invisible"}`} />
                 </span>
-                <RiskPill level={whatIf.scenario_band} />
+                <span className={whenKnown}><RiskPill level={whatIf.scenario_band} /></span>
               </div>
               <span
                 data-change-text
-                className={`mb-0.5 inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums ring-1 ${DELTA_TONE[danger ? 0 : whatIf.change_direction]}`}
+                className={`mb-0.5 inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums ring-1 ${DELTA_TONE[danger ? 0 : whatIf.change_direction]} ${whenKnown}`}
               >
                 {whatIf.change_text}
               </span>
             </>
           )}
         </div>
-        {tuneFailed ? null : <EstimateBar whatIf={whatIf} />}
+        {tuneFailed ? null : <div className={whenKnown}><EstimateBar whatIf={whatIf} /></div>}
       </div>
       {tuneOn ? (
         <p className="sr-only" aria-live="polite">
@@ -201,7 +209,7 @@ export function WhatIfCard(props: WhatIfCardProps) {
 
       {/* 4. Natural frequency, with the optional 100-people grid. */}
       {tuneFailed ? null : (
-        <>
+        <div className={whenKnown}>
           <p className="border-t border-slate-100 bg-slate-50 px-4 py-2.5 text-sm leading-5 text-slate-700" data-natural-frequency>
             {whatIf.natural_frequency} with these values would have a heart attack or stroke in the next 10 years.
           </p>
@@ -211,7 +219,7 @@ export function WhatIfCard(props: WhatIfCardProps) {
             band={whatIf.scenario_band}
             unsafe={danger}
           />
-        </>
+        </div>
       )}
 
       {unscored.length ? (
@@ -292,7 +300,7 @@ export function WhatIfCard(props: WhatIfCardProps) {
       ) : null}
 
       {/* 6. Drawers. */}
-      {whatIf.changes.length ? (
+      {whatIf.changes.length && !noResult ? (
         <Drawer title="Where to start">
           <ol className="grid">
             {whatIf.changes.map((change) => (
@@ -319,7 +327,7 @@ export function WhatIfCard(props: WhatIfCardProps) {
       ) : null}
       <Drawer title="Details & safety notes">
         <ul className="grid gap-2 px-2 text-xs leading-5 text-slate-600">
-          {whatIf.small_crossings.map((crossing) => (
+          {(noResult ? [] : whatIf.small_crossings).map((crossing) => (
             <li key={crossing.field}>
               {smallCrossingText(crossing)}
             </li>
@@ -331,7 +339,7 @@ export function WhatIfCard(props: WhatIfCardProps) {
               Best achievable on this score: <span className="font-semibold tabular-nums">{whatIf.best_label}</span>.
             </li>
           ) : null}
-          {whatIf.high_band_caveat ? (
+          {whatIf.high_band_caveat && !noResult ? (
             <li>In the high band this score tends to overestimate: on test data it predicted about 34% where about 24% actually had a heart attack or stroke.</li>
           ) : null}
           <li>{whatIf.disclaimer} Talk to a healthcare professional before changing any treatment.</li>

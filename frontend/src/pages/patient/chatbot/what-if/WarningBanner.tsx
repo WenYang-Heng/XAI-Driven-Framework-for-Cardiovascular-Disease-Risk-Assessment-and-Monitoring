@@ -3,13 +3,14 @@ import type { WhatIfWarning } from "../chatbotApi";
 
 export const isDanger = (warnings: WhatIfWarning[]) => warnings.some((warning) => warning.severity === "danger");
 
-/** Safety warnings for a scenario, most serious first. Never hidden in a drawer. `isScenario` is false for the saved values themselves. */
-export function WarningBanner({ warnings, isScenario = true }: { warnings: WhatIfWarning[]; isScenario?: boolean }) {
+/** Safety warnings for a scenario, most serious first. Never hidden in a drawer. `isScenario` is false for the saved values themselves.
+ * `outdated`: they belong to the values before; not shown, but the space is kept. */
+export function WarningBanner({ warnings, isScenario = true, outdated = false }: { warnings: WhatIfWarning[]; isScenario?: boolean; outdated?: boolean }) {
   if (!warnings.length) return null;
   const danger = isDanger(warnings);
   const sorted = [...warnings].sort((a, b) => (a.severity === "danger" ? -1 : 0) - (b.severity === "danger" ? -1 : 0));
   return (
-    <div className={`grid gap-1.5 px-4 py-3 text-sm leading-5 ${danger ? "bg-rose-50 text-rose-900" : "bg-amber-50 text-amber-900"}`} role={danger ? "alert" : undefined}>
+    <div className={`grid gap-1.5 px-4 py-3 text-sm leading-5 ${danger ? "bg-rose-50 text-rose-900" : "bg-amber-50 text-amber-900"} ${outdated ? "invisible" : ""}`} role={danger ? "alert" : undefined}>
       {sorted.map((warning) => (
         <p key={`${warning.code}-${warning.lever ?? "all"}`} className="flex items-start gap-2">
           {warning.severity === "danger" ? (
