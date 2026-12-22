@@ -70,6 +70,11 @@ def explanation_problem(text: str, direction: int | None) -> str | None:
     return None
 
 
+def mentions_the_score(text: str) -> bool:
+    """With a card, the app explains the score and the AI only gives advice, so any mention of it is out of place."""
+    return bool(re.search(r"\b(?:estimate[sd]?|scor(?:es?|ed|ing))\b", text, re.IGNORECASE))
+
+
 def _contradicts(sentence: str, direction: int) -> bool:
     """The sentence says this scenario moves the estimate another way than it does. A general statement such as "smoking raises
     your risk" is not about the scenario, and "quitting still lowers your real risk" is right even when the score stays put."""

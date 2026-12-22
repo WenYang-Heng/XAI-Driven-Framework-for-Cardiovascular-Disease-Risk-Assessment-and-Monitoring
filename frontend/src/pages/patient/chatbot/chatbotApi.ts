@@ -49,6 +49,8 @@ export type ChatbotWhatIf = {
   disclaimer: string;
   /** Why a change did not move the score; missing on chats stored before this field existed. */
   unchanged?: string[];
+  /** With two or more changes: which of them moved the estimate. Always stated in the reply. */
+  moved?: string[];
   /** When the check-in behind "now" was made (ISO). */
   assessed_at?: string | null;
 };

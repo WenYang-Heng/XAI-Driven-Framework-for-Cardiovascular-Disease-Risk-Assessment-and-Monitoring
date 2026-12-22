@@ -83,7 +83,7 @@ Errors: server-ml down → `what_if: null`, and the reply says the estimate can'
 
 ## AI prompt
 
-> Changed 2026-12-22 (stage 8, commit 4): the block no longer carries any risk figure. The app writes the number sentence, the AI only explains, and its text is checked and shown in one piece. Clarifications, refusals and unsafe scenarios make no AI call. The example below is the original design.
+> Changed 2026-12-22 (stage 8, commit 4): the block no longer carries any risk figure. The app writes the number sentence, the AI only explains, and its text is checked and shown in one piece. Clarifications, refusals, unsafe scenarios and unchanged scores make no AI call. Since commit 4b the app also states which changes moved the score, and the AI gives advice only. The example below is the original design.
 
 A short block is added to the single existing call:
 
