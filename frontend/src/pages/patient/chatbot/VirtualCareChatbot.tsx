@@ -23,6 +23,7 @@ import { LEVER_NAMES, MAX_PINNED, looksLikeWhatIf, withoutLeverMessage } from ".
 import { pageKey, pageQuestions } from "./guidedQuestions";
 import { keepScrollInside } from "./keepScrollInside";
 import { replyActions, type ChatAction } from "./chatPersonalisation";
+import { StartCards } from "./StartCards";
 import { SuggestionRow } from "./SuggestionRow";
 
 type ChatbotUiMessage = StoredChatMessage & {
@@ -55,7 +56,7 @@ const welcomeMessage: ChatbotUiMessage = {
   id: "welcome",
   role: "assistant",
   content:
-    "Hi, I'm your Virtual Care Navigator. Ask me about your risk estimate, your action plan or what to do next. I answer from Malaysian and international heart-health guidelines.",
+    "Hi, I'm your Virtual Care Navigator. I answer from Malaysian and international heart-health guidelines.",
 };
 
 const PAGE_LABELS: Record<string, string> = {
@@ -559,6 +560,16 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
               ) : null}
             </div>
           ))}
+          {!hasConversation && !starterChips.length ? (
+            <StartCards
+              context={pageContext}
+              onAsk={(question) => void sendMessage(question)}
+              onWhatIf={() => {
+                setCompareOpen(false);
+                setEditorOpen(true);
+              }}
+            />
+          ) : null}
           {showTypingDots ? <TypingDots /> : null}
           <div ref={endRef} />
           </div>
@@ -647,7 +658,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                 value={input}
                 maxLength={MAX_MESSAGE_CHARS}
                 aria-label="Message the Virtual Care Navigator"
-                placeholder="Ask about your result, plan or heart health..."
+                placeholder="Ask about your heart health…"
                 onChange={(event) => {
                   setInput(event.target.value);
                   autoGrow(event.target);

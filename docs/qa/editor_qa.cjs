@@ -29,7 +29,7 @@ const pct = (value) => `${Math.round(value)}%`;
     const loaded = page.waitForResponse((r) => /patient-assessments\/history/.test(r.url()));
     await page.locator('button[type="submit"]').click(); await loaded; await page.waitForTimeout(400);
     const drawer = page.getByRole("dialog", { name: "Virtual Care Navigator" }), editor = drawer.getByRole("region", { name: "Try a what-if" });
-    const tryIt = drawer.getByRole("button", { name: "Try a what-if" }), box = drawer.getByLabel("Message the Virtual Care Navigator");
+    const tryIt = drawer.getByRole("button", { name: "Try a what-if", exact: true }), box = drawer.getByLabel("Message the Virtual Care Navigator");
     const open = async () => { if (!(await drawer.isVisible())) await page.getByLabel("Open Virtual Care Navigator").click(); await drawer.waitFor(); };
     const settled = async () => { await page.waitForTimeout(300); await page.waitForFunction(() => !document.querySelector('[aria-label="Stop the reply"]')); };
     const scored = async () => { await page.waitForTimeout(300); await editor.locator('[aria-busy="false"]').first().waitFor(); };

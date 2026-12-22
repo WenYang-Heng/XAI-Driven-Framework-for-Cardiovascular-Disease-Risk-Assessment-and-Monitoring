@@ -2,6 +2,8 @@
 cholesterol never passes for LDL, and "simpler" or "tell me more" stays on the subject. Fictional patient, fake AI."""
 
 import json
+import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -290,3 +292,26 @@ def test_the_patients_words_find_the_clinical_passages(monkeypatch):
     assert chatbot_rag_service.retrieve_guidelines(ARTERIES) == []
     found = chatbot_rag_service.retrieve_guidelines(ARTERIES, keywords=chatbot_teaching.clinical_words(ARTERIES))
     assert found and any("atheroscl" in item["content"].lower() for item in found)
+
+
+# ---------- the lists on an empty chat (14c) ----------
+
+
+def start_lists():
+    source = (Path(__file__).resolve().parents[2] / "frontend/src/pages/patient/chatbot/guidedQuestions.ts").read_text(encoding="utf-8")
+    learn = re.findall(r'question: "([^"]+)"', source)
+    with_result = re.search(r'\? \["What is my latest risk\?"[^\]]*\]', source).group()
+    return learn, re.findall(r'"([^"]+)"', with_result)
+
+
+def test_the_start_lists_are_answered_as_meant(chat, ai):  # noqa: F811
+    learn, results = start_lists()
+    assert len(learn) == 7 and len(results) == 4
+    for question in learn:
+        calls = len(ai)
+        reply = chat.ask(question)
+        assert len(ai) == calls + 1 and "patient" not in context(ai[-1]) and not reply["urgent"], question
+    for question in results:
+        calls = len(ai)
+        reply = chat.ask(question)["reply"]
+        assert (len(ai) > calls and "patient" in context(ai[-1])) or "13 Dec 2026" in reply or "check-in" in reply, (question, reply)
