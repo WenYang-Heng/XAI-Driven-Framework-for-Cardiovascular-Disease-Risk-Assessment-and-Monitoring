@@ -30,10 +30,9 @@ def guided_questions_for_context(page_context: dict[str, Any]) -> list[str]:
     elif page == "action_plan":
         questions = [
             "Which action should I start with?",
-            "Can you explain this action plan?",
-            "Give me examples for this action",
+            "What should I do today?",
+            "Why does my plan have these actions?",
             "How can I track my progress?",
-            "How can I make this easier?",
         ]
     elif page == "reminders":
         questions = [

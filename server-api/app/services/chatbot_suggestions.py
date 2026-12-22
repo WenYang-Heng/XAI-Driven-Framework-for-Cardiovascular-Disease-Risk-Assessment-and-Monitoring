@@ -120,7 +120,7 @@ def fixed(about: set[str], question: str, records: Records | None) -> list[str]:
     if "plan" in about or "today" in about:
         if not has_plan:
             return ["How do I create an action plan?", "How do action plans work?", *try_out[:1]]
-        return ["Which action should I start with?", "How can I make this easier?", "Why does my plan have these actions?", "What should I do today?"]
+        return ["Which action should I start with?", "What should I do today?", "Why does my plan have these actions?", "How can I track my progress?"]
     if "risk" in about:
         next_step = "Which action should I start with?" if has_plan else "How do I create an action plan?"
         return ["Why is my risk at this level?", *try_out[:1], next_step, *try_out[1:2]]

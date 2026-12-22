@@ -50,13 +50,15 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
     check("the AI gets the saved actions, and that they are on the screen", facts.patient.saved_actions_most_important_first.length >= 3 && /do not list it again/.test(facts.already_on_their_screen), facts);
     check("no booking button because of the word doctor, none for the open page", (await links().count()) === 0, await links().allInnerTexts());
     await page.screenshot({ path: path.join(SHOTS, "conversation.png") });
-    const offered = drawer.getByRole("list", { name: "Suggested questions" }).getByRole("listitem"); let names = await offered.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")));
+    const offered = drawer.getByRole("list", { name: "Suggested questions" }).getByRole("listitem"); let names = await offered.evaluateAll((items) => items.map((item) => item.innerText));
     check("three next questions are offered for the plan", names.length === 3 && names[0] === "Which action should I start with?", names);
-    await qa("chat/suggests"); text = await ask("why is the walk in my plan?"); names = await offered.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")));
+    await qa("chat/suggests"); text = await ask("why is the walk in my plan?"); names = await offered.evaluateAll((items) => items.map((item) => item.innerText));
     check("the AI's own next questions are offered, its line is hidden, the medicine one is dropped", names[0] === "What's an easier version?" && !names.some((name) => /tablets/.test(name)) && !/\[\[|\|/.test(text.split("What's an easier")[0]), [names, text]);
     await page.screenshot({ path: path.join(SHOTS, "suggestions.png") });
-    const tops = await offered.evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().top))); const row = drawer.getByRole("list", { name: "Suggested questions" });
-    check("they sit in one row, in full, and the last one can be reached", new Set(tops).size === 1 && (await offered.nth(1).innerText()) === names[1] && await (async () => { await offered.last().scrollIntoViewIfNeeded(); const a = await offered.last().boundingBox(), b = await row.boundingBox(); return a.x + a.width <= b.x + b.width + 1; })(), tops);
+    const row = drawer.getByRole("list", { name: "Suggested questions" }), inView = async () => { const a = await offered.last().boundingBox(), b = await row.boundingBox(); return a.x >= b.x - 1 && a.x + a.width <= b.x + b.width + 1; }; const more = drawer.getByRole("button", { name: "More suggestions" });
+    check("one row, in full, big enough to press", (await offered.evaluateAll((items) => new Set(items.map((item) => Math.round(item.getBoundingClientRect().top))).size)) === 1 && (await offered.first().boundingBox()).height >= 44 && !(await inView()) && (await more.count()) === 1);
+    for (let i = 0; i < 4 && (await more.count()); i += 1) { await more.click(); await page.waitForTimeout(500); } check("the arrow reaches the last one, then goes away", (await inView()) && (await more.count()) === 0); await page.screenshot({ path: path.join(SHOTS, "suggestions_end.png") });
+    await drawer.getByRole("button", { name: "Earlier suggestions" }).click(); await page.waitForTimeout(600); await row.hover(); await page.mouse.wheel(0, 2000); await page.waitForTimeout(300); check("the mouse wheel reaches it too", await inView());
     before = (await heard()).replies; await offered.first().click(); await settled(); check("pressing one asks it, still about the plan", (await heard()).replies === before + 1 && !!(await context_()).patient?.saved_actions_most_important_first, (await heard()).input.at(-1)); await qa("chat/good");
     await ask("that one is too hard for me"); check("the next message is still about the plan", !!(await context_()).patient.saved_actions_most_important_first);
     before = (await heard()).replies; text = await ask("Show me my plan");
@@ -72,7 +74,7 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
     await page.mouse.move(400, 300); await page.mouse.wheel(0, 200); await page.waitForTimeout(250); check("the page still scrolls outside the chat", (await pageTop()) > start, await pageTop());
     await page.setViewportSize({ width: 1280, height: 900 });
     await close(); const seen = {};
-    for (const name of ["Risk Explorer", "Action Plan", "Reminders", "Appointments"]) { await nav(name); await page.waitForTimeout(500); await open(); seen[name] = (await offered.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")))).slice(0, 2); if (name === "Reminders") await page.screenshot({ path: path.join(SHOTS, "suggestions_reminders.png") }); await close(); }
+    for (const name of ["Risk Explorer", "Action Plan", "Reminders", "Appointments"]) { await nav(name); await page.waitForTimeout(500); await open(); seen[name] = (await offered.evaluateAll((items) => items.map((item) => item.innerText))).slice(0, 2); if (name === "Reminders") await page.screenshot({ path: path.join(SHOTS, "suggestions_reminders.png") }); await close(); }
     check("each page offers its own questions, also in a chat that is under way", Object.values(seen).every((two) => two.length === 2) && new Set(Object.values(seen).flat()).size === 8, seen);
     await nav("Reminders"); await qa("chat/good"); await ask("explain my plan again"); check("on another page it links to the plan", (await links().allInnerTexts()).join() === "View Action Plan", await links().allInnerTexts());
     await ask("why is my risk high?"); facts = await context_(); check("the result is talked through with its factors", facts.patient.raising_it_biggest_first.length > 2 && /in 100 people/.test(facts.patient.in_people), facts);

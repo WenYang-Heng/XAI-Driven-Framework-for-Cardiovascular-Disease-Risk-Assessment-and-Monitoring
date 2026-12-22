@@ -20,7 +20,8 @@ import { WhatIfTurnCard } from "./what-if/WhatIfTurnCard";
 import { LEVER_NAMES, MAX_PINNED, looksLikeWhatIf, withoutLeverMessage } from "./what-if/whatIfText";
 import { pageKey, pageQuestions } from "./guidedQuestions";
 import { keepScrollInside } from "./keepScrollInside";
-import { chipLabel, replyActions, type ChatAction } from "./chatPersonalisation";
+import { replyActions, type ChatAction } from "./chatPersonalisation";
+import { SuggestionRow } from "./SuggestionRow";
 
 type ChatbotUiMessage = StoredChatMessage & {
   /** True while the reply is still arriving. */
@@ -561,32 +562,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
             </div>
           ) : null}
           {!isLoading && !starterChips.length && guidedQuestions.length ? (
-            <div
-              role="list"
-              aria-label="Suggested questions"
-              // One scrollable row; the fade on the right hints that there is more. A vertical mouse wheel
-              // scrolls it sideways, and the browser scrollbar is hidden (touch and trackpad still swipe).
-              onWheel={(event) => {
-                if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) event.currentTarget.scrollLeft += event.deltaY;
-              }}
-              className="-mx-1 mb-2 flex items-center gap-2 overflow-x-auto overscroll-contain px-1 pb-2 [mask-image:linear-gradient(to_right,black_85%,transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            >
-              {guidedQuestions.map((question) => (
-                <button
-                  key={question}
-                  type="button"
-                  role="listitem"
-                  title={question}
-                  aria-label={question}
-                  onClick={() => sendMessage(question)}
-                  // White with a cyan tint so chips read as actions, distinct from the grey assistant bubbles.
-                  className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-cyan-200 bg-white px-3 py-1.5 text-xs font-medium text-cyan-800 transition-colors hover:border-cyan-300 hover:bg-cyan-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200"
-                >
-                  {/* The size sits on a span: the global button rule beats Tailwind text classes on the button. Next questions are shown in full. */}
-                  <span className="block text-xs font-medium">{followUps ? question : chipLabel(question)}</span>
-                </button>
-              ))}
-            </div>
+            <SuggestionRow questions={guidedQuestions} onAsk={(question) => void sendMessage(question)} />
           ) : null}
 
           <form

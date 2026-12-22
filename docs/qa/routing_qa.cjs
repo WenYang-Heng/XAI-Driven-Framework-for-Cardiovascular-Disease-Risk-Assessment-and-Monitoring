@@ -76,8 +76,8 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
       await close(); await nav(new RegExp(`^${name}`)); await page.waitForTimeout(500); await open();
       await drawer.getByRole("button", { name: /new chat/i }).first().click();
       const confirm = drawer.getByRole("button", { name: /^(start new|yes|clear|start new chat)/i }); if (await confirm.count()) await confirm.first().click();
-      const starters = drawer.locator("button[title]").filter({ hasNotText: /^$/ });
-      const questions = (await starters.evaluateAll((all) => all.map((b) => b.title))).filter((t) => /\?$|^Give me|^Summarize/.test(t));
+      const starters = drawer.getByRole("list", { name: "Suggested questions" }).getByRole("listitem");
+      const questions = await starters.allInnerTexts();
       const bad = [];
       for (const question of questions) if (refused.test(await ask(question))) bad.push(question);
       check(`${name}: every starter question is answered (${questions.length})`, questions.length > 0 && bad.length === 0, [questions, bad]);
