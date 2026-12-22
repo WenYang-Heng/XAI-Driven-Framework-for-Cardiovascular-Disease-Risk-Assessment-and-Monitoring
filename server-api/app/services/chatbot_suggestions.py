@@ -69,19 +69,37 @@ _POINTS_BACK = re.compile(r"\b(?:it|that|this|these|those|them|one|ones|easier|h
 _COMMON = set("a an and are be can could do does for how i if in is it me my of on or should that the this to was what which with would you".split())
 
 
-# "Why is my cholesterol high?", "my high blood sugar": only for something known to raise this patient's estimate.
-_STATE = r"(?:high|low|raised|elevated|abnormal|bad|borderline)"
+# A question about one of the patient's own values takes for granted that something is wrong with it ("why is my LDL above target?",
+# "how can I bring it back to normal?"), unless it is one of these. That is fine only for what is known to raise their estimate.
 _MEASURED = r"(?:cholesterol|ldl|hdl|triglycerides?|blood pressure|bp|blood sugar|glucose|weight|bmi)"
-_ASSUMES = re.compile(rf"\bmy {_STATE} {_MEASURED}\b|^why (?:is|are|was) my {_MEASURED}\b.*\b{_STATE}\b")
+_OWN_VALUE = re.compile(rf"\bmy (?:(?!results?\b|check|doctor|body|app\b)[\w-]+ ){{0,2}}{_MEASURED}\b|^why (?:do|did) i have\b.*\b{_MEASURED}\b")
+_FINDS_OUT = r"\b(?:check|measure[ds]?|find out|test(?:ed)?|know|track|record(?:ed)?|saved|included)\b"
+_ASKS_WHETHER_IT_IS_THERE = re.compile(_FINDS_OUT)
+_ASKS_ABOUT_A_SAVED_VALUE = re.compile(rf"^(?:is|are|was|does|do|did|should|could|can)\b|^what (?:is|was|does)\b|^how (?:does|do) my\b|^how can i keep\b|{_FINDS_OUT}")
 
 
-def fits(question: str, known: str, asked: Iterable[str], in_conversation: bool, signed_in: bool) -> bool:
-    return problem(question, known, asked, in_conversation, signed_in) is None
+def fits(question: str, known: str, asked: Iterable[str], in_conversation: bool, signed_in: bool, factors: Iterable[str] = ()) -> bool:
+    return problem(question, known, asked, in_conversation, signed_in, factors=factors) is None
 
 
-def problem(question: str, known: str, asked: Iterable[str], in_conversation: bool, signed_in: bool, on_subject: bool = False, factors: Iterable[str] = ()) -> str | None:
-    """Why a proposed question is not one to offer, or None. `on_subject`: the conversation is about heart health itself, so nothing
-    about the app. `factors`: what raises their estimate. The patient's limits are checked by the caller (chatbot_service)."""
+def _takes_a_value_for_granted(question: str, text: str, factors: list[str]) -> bool:
+    if re.search(r"\bwhat if i\b.*\b(?:quit|stop|give up)\b.*\bsmok", text):
+        return not _raises_it("smoking", factors)
+    if not _OWN_VALUE.search(text):
+        return False
+    if about_lipid_part(question):  # never saved, so all there is to ask is whether and how it is measured
+        return not _ASKS_WHETHER_IT_IS_THERE.search(text)
+    return not _ASKS_ABOUT_A_SAVED_VALUE.search(text) and not _raises_it(text, factors)
+
+
+def _raises_it(text: str, factors: list[str]) -> bool:
+    return any(re.search(row[0], factor) for row in _PATH if re.search(row[0], text) for factor in factors)
+
+
+def problem(question: str, known: str, asked: Iterable[str], in_conversation: bool, signed_in: bool, on_subject: bool = False, factors: Iterable[str] = (), subject: str = "") -> str | None:
+    """Why a proposed question is not one to offer, or None. `on_subject`: the conversation is about heart health itself, namely about
+    `subject` (the question that named it), so it has to belong there. `factors`: what raises their estimate. The patient's limits
+    are checked by the caller (chatbot_service)."""
     text = normalise(question)
     if not 8 <= len(question) <= _LONGEST or "\n" in question or text.count("?") != 1:
         return "unusable"
@@ -91,17 +109,20 @@ def problem(question: str, known: str, asked: Iterable[str], in_conversation: bo
         return "asks_the_chat_to_act"
     if already_asked(question, asked):
         return "asked_before"
-    if chatbot_readings.mentions_high_reading(question) or (_ASSUMES.search(text) and (about_lipid_part(question) or not any(re.search(row[0], factor) for row in _PATH if re.search(row[0], text) for factor in factors))):
+    if chatbot_readings.mentions_high_reading(question) or _takes_a_value_for_granted(question, text, [factor.lower() for factor in factors]):
         return "assumes_a_value"
-    if re.match(r"(?:and |but )?what if\b", text):
+    aside = on_subject and not belongs(question, subject)
+    if re.match(r"(?:and |but )?what if\b", text) or chatbot_what_if.BEST.search(text):
+        if aside:
+            return "off_subject"
         return None if signed_in and chatbot_what_if.parse(question) is not None else "not_for_this_chat"  # the app scores it, so its numbers are free
     if number_not_given(question, known):
         return "unknown_number"
     intent = route(question, has_subject=in_conversation).intent
     if intent in {"out_of_scope", "greeting", "thanks", "unclear"}:
         return "not_for_this_chat"
-    if on_subject and intent in {"app_help", "reminder", "appointment"}:
-        return "off_subject"
+    if on_subject:
+        return "off_subject" if aside or intent in {"app_help", "reminder", "appointment"} else None
     if intent not in {"unknown", "follow_up"}:
         return None
     # No topic of its own: only in a conversation about the plan or the result, and tied to it.
@@ -189,6 +210,38 @@ _HABITS = (
     (r"\b(?:exercis\w*|walk\w*|active|activity|gym)\b", ["How does exercise help my heart?", "What is a realistic walking goal?"]),
     (r"\bsleep\w*", ["How does sleep affect my heart?"]), (r"\bstress\w*", ["How does stress affect my heart?"]),
 )
+
+
+# ---------- what belongs together ----------
+
+_SUBJECTS = {
+    "smoking": rf"{_PATH[0][0]}|\bcravings?\b", "weight": rf"{_PATH[1][0]}|\bkg\b|\bfat loss\b", "cholesterol": rf"{_PATH[2][0]}|\btriglycerides?\b|\blipid\w*", "blood pressure": _PATH[3][0], "blood sugar": _PATH[4][0],
+    "arteries": _ARTERIES[0], "food": rf"{_HABITS[0][0]}|\b(?:fats?|oils?|fried|fibre|fiber|(?<!blood )sugar|eggs?|fish|meat|fruits?|coffee|alcohol)\b", "exercise": _HABITS[1][0], "sleep": _HABITS[2][0], "stress": _HABITS[3][0],
+}
+# Where a talk about one of them can go next. A question that also names the present subject always belongs ("does smoking make
+# plaque worse?"), so this is only for one that does not.
+_RELATED = {
+    "smoking": {"arteries"}, "weight": {"food", "exercise"}, "cholesterol": {"arteries", "food", "exercise", "weight"}, "blood pressure": {"arteries", "food", "exercise", "weight"},
+    "blood sugar": {"arteries", "food", "exercise", "weight"}, "arteries": {"cholesterol"}, "food": {"weight", "cholesterol", "blood pressure", "blood sugar"}, "exercise": {"weight", "blood pressure"},
+    "sleep": {"stress"}, "stress": {"sleep"},
+}
+# The disease all of them lead to: any of them may go there, and from there to any of them.
+_HEART = re.compile(r"\b(?:heart|cardi\w*|cvd|strokes?|angina|arrhythm\w*|blood flow|circulation|risk factors?)\b")
+_THE_SAME_THING = re.compile(r"\b(?:it|this|that|these|those|they|them)\b")
+
+
+def _subjects(text: str) -> set[str]:
+    return {name for name, pattern in _SUBJECTS.items() if re.search(pattern, normalise(text))}
+
+
+def belongs(question: str, subject: str) -> bool:
+    """Whether a question goes on from the subject of the conversation, or to something close to it."""
+    now, asked = _subjects(subject), _subjects(question)
+    if asked:
+        return not now or bool(asked & now.union(*(_RELATED[name] for name in now)))
+    text = normalise(question)
+    # Names nothing: about heart disease in general, or pointing back at what was just explained.
+    return bool(_HEART.search(text) or _THE_SAME_THING.search(text)) and route(question).intent not in {"assessment", "action_plan"}
 
 
 def names_a_subject(text: str) -> bool:

@@ -511,6 +511,12 @@ The review of 14a found that "Your LDL is normal" was visible while it streamed,
 - **Record**, one log line per reply that is not an emergency, counts only: `suggestions proposed= parsed= accepted= rejected= reasons= not_shown= shown_ai= shown_fixed= shown=`. `proposed >= parsed = accepted + rejected`, `accepted = shown_ai + not_shown`, `shown = shown_ai + shown_fixed`. It is what the server offers: the chat shows a what-if card's own buttons instead, and another page's questions after moving there. Not written when `APP_ENV` is production.
 - Not measured: what the real AI proposes, and whether the wording changes reach its answers.
 
+### Commit 14b.1 — What the AI may propose
+
+- **Values:** a proposed question about the patient's own LDL, HDL or triglycerides is dropped unless it asks whether or how it is measured. About a value the app may have, only neutral forms are kept ("Is my blood pressure normal?", "What does my result mean?"), unless that factor is known to raise their estimate. Quitting smoking is only proposed when smoking does. What is allowed is listed, not what is forbidden.
+- **Subject:** while a general question is discussed, a proposal, a what-if included, has to name the present subject or one that belongs with it (`_RELATED` in `chatbot_suggestions.py`), be about heart disease in general, or point back ("Can young people get it too?"). In a talk about the result or the plan any factor is fine.
+- Prepared questions fill the places of dropped ones, as before. The six questions the real AI wrote in the live check all still pass.
+
 ### Optional — Approved paid evaluation and reporting
 
 **Approval gate** — Stop until the owner explicitly approves the model, estimated cost and RM limit. Use synthetic information only. Count generation, embeddings, retries and failed requests against the budget.
