@@ -60,10 +60,12 @@ def backend(request, monkeypatch):
     return request.param
 
 
-def metrics(model_name: str, auc: float = 0.74, sensitivity: float = 0.36, specificity: float = 0.89) -> dict:
+def metrics(model_name: str, auc: float = 0.74, predicted: float = 0.0958) -> dict:
     return {
-        "model_name": model_name, "accuracy": 0.84, "precision": 0.24, "sensitivity_recall": sensitivity,
-        "specificity": specificity, "f1_score": 0.29, "auc_roc": auc, "brier_score": 0.0787, "decision_threshold": 0.2,
+        "model_name": model_name, "accuracy": 0.84, "precision": 0.24, "sensitivity_recall": 0.36,
+        "specificity": 0.89, "f1_score": 0.29, "auc_roc": auc, "brier_score": 0.0787, "decision_threshold": 0.2,
+        "calibration_metrics": {"mean_predicted_risk": predicted, "observed_rate": 0.0898},
+        "moderate_cutoff": {"decision_threshold": 0.1, "sensitivity_recall": 0.66, "specificity": 0.72},
         "confusion_matrix": {"true_negative": 603, "false_positive": 76, "false_negative": 43, "true_positive": 24},
     }
 
@@ -217,12 +219,14 @@ def test_assessments_outside_the_period_or_entered_in_error_are_left_out(ml, bac
 
 
 def test_each_model_is_checked_against_every_target(ml):
-    ml["metrics"] = [metrics("xgboost", 0.90, 0.85, 0.80), metrics("logistic_regression")]
+    ml["metrics"] = [metrics("logistic_regression"), metrics("neural_network", 0.645, predicted=0.16), metrics("xgboost", 0.70, predicted=0.1098)]
 
     body = admin_get("performance")
 
     below = {model["model_name"]: model["below_target"] for model in body["models"]}
-    assert below == {"xgboost": [], "logistic_regression": ["auc_roc", "sensitivity_recall"]}
+    assert below == {"logistic_regression": [], "neural_network": ["auc_roc", "calibration_gap"], "xgboost": []}
+    assert body["targets"] == {"auc_roc": 0.70, "calibration_gap": 0.02}
+    assert body["models"][0]["moderate_cutoff"]["sensitivity_recall"] == 0.66
     assert body["default_model"] == "logistic_regression"
     assert body["source"] == "live"
     assert body["reference"]["test_auc"] == 0.7389
@@ -251,6 +255,19 @@ def test_last_saved_metrics_are_labelled_when_the_model_service_is_down(ml, monk
     assert body["measured_at"]
     assert {model["model_name"] for model in body["models"]} == set(MODELS)
     assert body["models"][0]["confusion_matrix"]["true_positive"] == 24
+    assert body["models"][0]["calibration_metrics"]["mean_predicted_risk"] == 0.0958
+
+
+def test_calibration_that_was_never_saved_is_not_judged(ml, monkeypatch):
+    for row in ml["metrics"]:
+        row["calibration_metrics"] = None
+    admin_get("performance")
+    take_offline(monkeypatch)
+
+    model = admin_get("performance")["models"][0]
+
+    assert model["calibration_metrics"] is None
+    assert model["below_target"] == []
 
 
 def test_performance_is_unavailable_without_live_or_saved_metrics(ml, monkeypatch):

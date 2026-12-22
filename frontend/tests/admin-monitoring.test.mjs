@@ -12,24 +12,31 @@ const text = await vite.ssrLoadModule('/src/pages/admin/summaries.ts');
 
 const model = (changes = {}) => ({
   model_name: 'logistic_regression', accuracy: 0.84, sensitivity_recall: 0.3582, specificity: 0.8881, auc_roc: 0.7444,
-  brier_score: 0.0787, below_target: ['auc_roc', 'sensitivity_recall'],
+  brier_score: 0.0787, below_target: [], calibration_metrics: { mean_predicted_risk: 0.0958, observed_rate: 0.0898 },
+  moderate_cutoff: { decision_threshold: 0.1, sensitivity_recall: 0.6567, specificity: 0.7202 },
   confusion_matrix: { true_negative: 603, false_positive: 76, false_negative: 43, true_positive: 24 },
   ...changes,
 });
 const performance = (changes) => ({ default_model: 'logistic_regression', models: [model(changes)] });
 
 test('performance names the missed targets and says what they mean in people', () => {
-  const summary = text.performanceSummary(performance());
+  const summary = text.performanceSummary(performance({ below_target: ['auc_roc', 'calibration_gap'] }));
   assert.equal(summary.tone, 'warning');
-  assert.equal(summary.title, 'Logistic Regression misses 2 of 3 targets: AUC and sensitivity');
-  assert.equal(summary.detail,
-    'On 746 test patients it flagged 24 of the 67 who went on to have a cardiovascular event, and 76 of the 679 who did not.');
+  assert.equal(summary.title, 'Logistic Regression misses 2 of 2 targets: AUC and average risk');
 });
 
-test('performance is only good news when every target is met', () => {
-  const summary = text.performanceSummary(performance({ below_target: [] }));
+test('meeting the targets still shows how many events are missed', () => {
+  const summary = text.performanceSummary(performance());
   assert.equal(summary.tone, 'success');
-  assert.equal(summary.title, 'Logistic Regression meets all 3 targets');
+  assert.equal(summary.title, 'Logistic Regression meets both targets');
+  assert.equal(summary.detail,
+    'At the 20% line it flagged 24 of the 67 test patients who went on to have a cardiovascular event, and 76 of the 679 who did not.');
+});
+
+test('a target that could not be checked is not claimed as met', () => {
+  const summary = text.performanceSummary(performance({ calibration_metrics: null }));
+  assert.equal(summary.title, 'Logistic Regression meets the AUC target. Average risk could not be checked');
+  assert.equal(summary.tone, 'soft');
 });
 
 const group = (name, changes = {}) => ({
@@ -99,7 +106,9 @@ test('CSV export has every section and cannot run formulas in a spreadsheet', ()
   assert.equal(lines[0], 'Section,Item,Measure,Value');
   assert.ok(lines.includes('Assessment activity,Clinician assessments,High risk,1'));
   assert.ok(lines.includes('Assessment activity,2026-12-22,Patient check-ins,1'));
-  assert.ok(lines.includes('Model performance,Logistic Regression,Sensitivity,0.3582'));
+  assert.ok(lines.includes('Model performance,Logistic Regression,Sensitivity at 20%,0.3582'));
+  assert.ok(lines.includes('Model performance,Logistic Regression,Sensitivity at 10%,0.6567'));
+  assert.ok(lines.includes('Model performance,Logistic Regression,Average predicted risk,0.0958'));
   assert.ok(lines.some((line) => line.startsWith(`Fairness (Logistic Regression),"'=Women, ""all""",`)));
   assert.ok(lines.includes('Input drift,,Not available when this report was made,'));
 });

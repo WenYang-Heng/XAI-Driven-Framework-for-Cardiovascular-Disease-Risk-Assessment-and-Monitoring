@@ -145,6 +145,17 @@ class CrossValidationMetrics(BaseModel):
     brier_score_std: float
 
 
+class CalibrationMetrics(BaseModel):
+    mean_predicted_risk: float = Field(..., ge=0, le=1)
+    observed_rate: float = Field(..., ge=0, le=1)
+
+
+class CutoffMetrics(BaseModel):
+    decision_threshold: float = Field(..., ge=0, le=1)
+    sensitivity_recall: float = Field(..., ge=0, le=1)
+    specificity: float = Field(..., ge=0, le=1)
+
+
 class ModelMetricsResponse(BaseModel):
     model_name: ModelName
     accuracy: float = Field(..., ge=0, le=1)
@@ -156,6 +167,8 @@ class ModelMetricsResponse(BaseModel):
     brier_score: float | None = Field(None, ge=0, le=1)
     decision_threshold: float | None = Field(None, ge=0, le=1)
     cross_validation: CrossValidationMetrics | None = None
+    calibration_metrics: CalibrationMetrics | None = None
+    moderate_cutoff: CutoffMetrics | None = None
     confusion_matrix: ConfusionMatrix
 
 
