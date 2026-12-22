@@ -28,9 +28,9 @@ const stroke = {
 };
 
 test('the model band is shown when no guideline rule applies', () => {
-  assert.deepEqual(riskDisplay('low', 0.0424, plain('low')), { level: 'low', text: 'Low · 4.24%', source: 'model' });
+  assert.deepEqual(riskDisplay('low', 0.0424, plain('low')), { level: 'low', text: 'Low · 4%', source: 'model' });
   // Other outcomes, and API versions without the rules, keep the stored band.
-  assert.deepEqual(riskDisplay('moderate', 0.15, null), { level: 'moderate', text: 'Moderate · 15.00%', source: 'model' });
+  assert.deepEqual(riskDisplay('moderate', 0.15, null), { level: 'moderate', text: 'Moderate · 15%', source: 'model' });
 });
 
 test('a guideline rule replaces a lower model band', () => {
@@ -38,7 +38,7 @@ test('a guideline rule replaces a lower model band', () => {
 });
 
 test('a score that agrees with the guideline is still shown', () => {
-  assert.equal(riskDisplay('high', 0.33, veryHighBp).text, 'High · 33.00%');
+  assert.equal(riskDisplay('high', 0.33, veryHighBp).text, 'High · 33%');
 });
 
 test('a score that does not apply is never shown, even when the band matches', () => {
@@ -61,7 +61,7 @@ test('very high blood pressure shows an alert and never a "Low risk" headline', 
   assert.match(html, /194\/122 mmHg/);
   assert.match(html, /High risk/);
   assert.doesNotMatch(html, /Low risk/);
-  assert.match(html, /4\.24%/); // the model output stays visible, as secondary information
+  assert.match(html, /CVD risk of 4%/); // the model output stays visible, as secondary information
   assert.doesNotMatch(html, /Model check/); // green "No" rows would contradict the alert
 });
 
