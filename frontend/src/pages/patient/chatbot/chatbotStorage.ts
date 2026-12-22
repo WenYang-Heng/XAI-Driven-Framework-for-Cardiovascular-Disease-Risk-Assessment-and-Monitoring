@@ -20,8 +20,8 @@ export type StoredChatMessage = {
   pinned?: boolean;
   /** Emergency guidance (999): no suggestions or actions under it. */
   urgent?: boolean;
-  /** No links into the app under this reply (greetings, unrelated questions). */
-  noActions?: boolean;
+  /** Links into the app that fit the question; none for greetings and unrelated questions. */
+  actions?: string[];
 };
 
 /**

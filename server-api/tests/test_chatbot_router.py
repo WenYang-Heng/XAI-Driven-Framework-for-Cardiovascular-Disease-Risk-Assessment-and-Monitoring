@@ -107,7 +107,7 @@ def test_unrelated_requests_are_refused_without_any_request(message, chat, ai, s
     ("What if my BP is 200/125?", 0, 0),  # unsafe
     ("What if I quit smoking?", 1, 1), ("What if I walk more?", 1, 1),
     ("How do reminders work?", 1, 0), ("How do I book an appointment?", 1, 0), ("Is 19% a lot?", 1, 0),
-    ("What does my risk score mean?", 0, 0), ("What reminders do I have?", 0, 0), ("When is my next appointment?", 0, 0),
+    ("What does my risk score mean?", 1, 0), ("What is my latest risk?", 0, 0), ("Show me my plan", 0, 0), ("What reminders do I have?", 0, 0), ("When is my next appointment?", 0, 0),
     ("What is BMI?", 1, 1), ("How can I lower my blood pressure?", 1, 1), ("What does 140 over 90 mean?", 1, 1),
 ])
 def test_requests_are_only_made_when_needed(message, generations, embeddings, chat, ai, searches):  # noqa: F811
@@ -125,22 +125,22 @@ def test_a_question_about_a_missing_result_is_answered_by_the_app(signed_in, his
 # ---------------------------------------------------------------- follow-ups
 
 
-def test_a_follow_up_gets_only_the_exchange_it_is_about(chat, ai, searches):  # noqa: F811
+def test_a_follow_up_searches_only_for_the_exchange_it_is_about(chat, ai, searches):  # noqa: F811
     chat.ask("How do reminders work?")
     chat.ask("How can I eat less salt?")
     chat.ask("thanks")
     chat.ask("can you give me an example?")
     sent = json.dumps(outgoing(ai[-1])[1:])
-    assert "eat less salt" in sent and "reminders work" not in sent
+    assert "eat less salt" in sent
     assert searches[-1] == ("can you give me an example?", "How can I eat less salt?")
     chat.ask("why?")  # still about the salt question
     assert "eat less salt" in json.dumps(outgoing(ai[-1])[1:])
 
 
-def test_a_new_topic_carries_no_history(chat, ai):  # noqa: F811
+def test_a_new_topic_keeps_the_conversation(chat, ai):  # noqa: F811
     chat.ask("How can I eat less salt?")
     chat.ask("What is BMI?")
-    assert [item["content"] for item in outgoing(ai[-1])[1:]] == ["What is BMI?"]
+    assert [item["content"] for item in outgoing(ai[-1])[1:]] [-1] == "What is BMI?" and "How can I eat less salt?" in json.dumps(outgoing(ai[-1])[1:])
 
 
 def test_ok_accepts_an_offer_and_otherwise_ends_the_topic(signed_in, history, ai):  # noqa: F811
@@ -205,7 +205,7 @@ def test_a_later_topic_replaces_the_scenario(chat, ai):  # noqa: F811
     chat.ask("How can I eat less salt?")
     chat.ask("why?")
     sent = json.dumps(outgoing(ai[-1])[1:])
-    assert "less salt" in sent and "quit smoking" not in sent
+    assert "less salt" in sent and "percentage points" not in sent and "%" not in sent  # the scenario's numbers are taken out
 
 
 # ---------------------------------------------------------------- two questions in one message

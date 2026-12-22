@@ -422,6 +422,18 @@ A patient can type anything into the chat, so a message about suicide or self-ha
 
 The rules were adjusted after each batch, so today's near-perfect result on them is regression evidence only. **Unusual wording will still be missed.** Neither the rules nor the wording has been clinically reviewed; counselling is out of scope.
 
+### Commit 10 — A conversation, not a printout
+
+The owner asked about BMI, then "what can you explain about my action plan", and got the saved list with no link to what was said before.
+
+- **Talked through by the AI:** questions that ask for more than the record ("explain", "why", "which one first", "that one is too hard"). It gets the saved facts, the page and the last six messages (`chatbot_conversation.py`).
+- **Still instant, no AI:** "show me my plan", the latest risk, readings, reminders, appointments, comparing check-ins, what-if numbers and every safety reply.
+- **Checked:** in these replies every number must be one the AI was given, and exercise and food limits still apply. Otherwise, or with the AI down, the saved record is shown. Names of actions and days are not checked, only instructed.
+- **What now leaves the app:** saved actions with their reasons, the estimate with its factors, and recent messages. Never the doctor's words, reminders, appointments, what-if values or safety messages: those become a short note in the history. This replaces the rule from commits 4a to 6 that earlier messages were sent only for follow-ups.
+- **Links under a reply** come from the question, chosen by the server. Before, the word "doctor" anywhere in a reply offered a booking.
+
+Tested with fake AI only: how natural and accurate the real replies are is not measured. The frozen evaluation (tag `user-study-v1.0`) does not describe this version.
+
 ### Optional — Approved paid evaluation and reporting
 
 **Approval gate** — Stop until the owner explicitly approves the model, estimated cost and RM limit. Use synthetic information only. Count generation, embeddings, retries and failed requests against the budget.

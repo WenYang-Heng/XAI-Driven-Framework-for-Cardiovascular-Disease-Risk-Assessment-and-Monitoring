@@ -785,6 +785,8 @@ class ChatbotMessageResponse(BaseModel):
     urgent: bool = False
     # False when links into the app (book, remind, open the plan) would have nothing to do with the reply.
     show_actions: bool = True
+    # The links that fit the question, chosen by the server: book_appointment | new_reminder | open_action_plan.
+    actions: list[str] = Field(default_factory=list)
 
 
 class ReminderRequest(BaseModel):

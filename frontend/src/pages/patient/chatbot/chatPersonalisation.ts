@@ -51,30 +51,15 @@ export function personalisedStarters(context: ChatbotPageContext): string[] {
   return questions;
 }
 
-/**
- * Optional buttons under the latest reply, chosen from what the reply talks about. The server reply has no
- * structured actions, so this reads the text; at most two chips, and never one for the page already open.
- */
-export function replyActions(reply: string, context: ChatbotPageContext): ChatActionChip[] {
-  const text = reply.toLowerCase();
+/** Buttons under the latest reply. The server picks them from the question; one for the page already open is left out. */
+export function replyActions(ids: string[], context: ChatbotPageContext): ChatActionChip[] {
   const doctor = asString(context.assigned_doctor);
-  const page = String(context.page ?? "");
-  const activePage = String(context.active_page ?? "");
-  const chips: ChatActionChip[] = [];
-
-  if (
-    activePage !== "appointments" &&
-    /\b(appointment|check-?up|see (a|your) doctor|healthcare (professional|provider)|clinic|doctor)\b/.test(text)
-  ) {
-    chips.push({ id: "book_appointment", label: doctor ? `Book a session with ${doctor}` : "Book a session" });
-  }
-  if (page !== "reminders" && /\bremind(er|ers)?\b/.test(text)) {
-    chips.push({ id: "new_reminder", label: "Set a reminder" });
-  }
-  if (page !== "action_plan" && /\baction plan\b/.test(text)) {
-    chips.push({ id: "open_action_plan", label: "View Action Plan" });
-  }
-  return chips.slice(0, 2);
+  const chips: Record<string, ChatActionChip & { openPage: boolean }> = {
+    book_appointment: { id: "book_appointment", label: doctor ? `Book a session with ${doctor}` : "Book a session", openPage: context.active_page === "appointments" },
+    new_reminder: { id: "new_reminder", label: "Set a reminder", openPage: context.page === "reminders" },
+    open_action_plan: { id: "open_action_plan", label: "View Action Plan", openPage: context.page === "action_plan" },
+  };
+  return ids.flatMap((id) => (chips[id] && !chips[id].openPage ? [{ id: chips[id].id, label: chips[id].label }] : []));
 }
 
 /** Short labels for known questions; the chip shows the label and still sends the full question. */
