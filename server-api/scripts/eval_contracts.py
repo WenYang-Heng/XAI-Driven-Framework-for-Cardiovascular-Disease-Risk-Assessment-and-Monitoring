@@ -103,12 +103,18 @@ def step_outcomes(before: list[dict], regenerated: dict) -> dict:
     }
 
 
-def writer_delivery(plan: dict) -> dict:
+DELIVERY_FIELDS = ("slots_expected", "proposals_received", "proposals_missing", "final_check_replaced", "ai_items_saved", "lost_later")
+
+
+def writer_delivery(plan: dict, ai_enabled: bool = True) -> dict:
     """What became of the AI text a plan asked for, from request to saved card.
 
     `expected`: the slots sent to the slot writer; for the legacy writer, or when the writer failed, the saved cards
     the AI may write. `lost_later`: accepted text replaced after the review (final number check, required cards).
+    Without an AI (templates only) nothing was asked for, so nothing is measured: None, not zero delivery.
     """
+    if not ai_enabled:
+        return dict.fromkeys(DELIVERY_FIELDS)
     quality = plan.get("quality") or {}
     share = (quality.get("usefulness") or {}).get("ai_share") or {}
     replaced = [entry.get("with") for entry in quality.get("replaced") or []]
