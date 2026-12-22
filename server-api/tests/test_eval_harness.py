@@ -6,6 +6,7 @@ budget and cache all run. No network, no database, no cost.
 
 import asyncio
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -373,6 +374,16 @@ def metered_run(budget, name="score_card_assessment"):
         return run(name, judge=True, meter=meter)
 
 
+def test_two_cases_never_share_one_answer(fake, metered, monkeypatch):
+    index, case = evaluation.select_cases("score_card_assessment")[0]
+    twin = replace(case, name="twin")  # the same patient, so every request is identical
+    for each in (case, twin):
+        meter = CaseMeter(metered)
+        with metered.metered_client(), meter.running():
+            asyncio.run(evaluation.evaluate(each, index, MODEL, judge=True, meter=meter))
+    assert [fake.kinds.count(kind) for kind in ("writer", "steps", "judge")] == [2, 2, 2]
+
+
 def test_a_replay_costs_nothing_now_and_reports_the_same_equivalent_cost(fake, metered):
     live = metered_run(metered)
     calls = len(fake.kinds)
@@ -511,3 +522,107 @@ def test_every_paid_request_goes_through_the_budget(fake, monkeypatch, tmp_path)
     assert len(fake.kinds) == calls and replayed["spent_rm"] == 0  # the same run again is free
     assert {key: live[key] for key in ("steps_accepted", "first_ai_items", "cost_rm")} == \
         {key: replayed[key] for key in ("steps_accepted", "first_ai_items", "cost_rm")}
+
+
+# ---------- 7d: Luna pricing, records of the run, and reports when nothing worked ----------
+
+
+def test_each_input_token_is_billed_at_one_rate():
+    price = evaluation.PRICES_USD_PER_MILLION[MODEL]
+    assert price == {"input": 0.10, "cached_input": 0.01, "cache_write": 0.125, "output": 0.50}
+    expected = (1000 * 0.10 + 4000 * 0.01 + 7000 * 0.125 + 300 * 0.50) / 1e6 * evaluation.USD_TO_MYR
+    assert evaluation.cost_rm(MODEL, 12000, 4000, 300, 7000) == pytest.approx(expected)
+    old = evaluation.PRICES_USD_PER_MILLION["gpt-4.1-mini"]  # no cache-write price: the ordinary rate
+    assert evaluation.cost_rm("gpt-4.1-mini", 1000, 0, 0, 1000) == pytest.approx(1000 * old["input"] / 1e6 * evaluation.USD_TO_MYR)
+
+
+def test_the_budget_covers_a_request_that_is_all_cache_writes(tmp_path):
+    held = []
+
+    def provider(**request):
+        held.append(budget.balance())
+        tokens = len(json.dumps(request).encode())  # more tokens than this text can really have
+        return SimpleNamespace(usage=SimpleNamespace(input_tokens=tokens, output_tokens=request["max_output_tokens"]))
+
+    budget = Budget(tmp_path / "spend.sqlite", 7, 2.50)
+    budget.send(provider, model=MODEL, input="x" * 20000)
+    written = (20000 * 0.125 + 4096 * 0.50) / 1e6 * 5
+    assert held[0] >= budget.balance() >= written
+
+
+def test_cache_writes_reach_the_reported_cost(fake, metered, monkeypatch):
+    real = fake.create
+
+    def with_writes(**request):
+        response = real(**request)
+        response.usage.input_tokens_details = SimpleNamespace(cached_tokens=0, cache_write_tokens=1000)
+        return response
+
+    plain = metered_run(metered)
+    monkeypatch.setattr(fake, "create", with_writes)
+    monkeypatch.setenv("ACTION_PLAN_AI_CACHE_DIR", ai.cache_dir().as_posix() + "-writes")
+    row = metered_run(metered)
+    assert row["cache_write_tokens"] == row["input_tokens"] > 0
+    assert row["cost_rm"] - plain["cost_rm"] == pytest.approx(row["input_tokens"] * 0.025 / 1e6 * evaluation.USD_TO_MYR, abs=2e-6)
+
+
+def test_templates_only_has_no_delivery_rate_but_an_outage_has_zero(fake, monkeypatch):
+    monkeypatch.setenv("ACTION_PLAN_GENERATOR", "slots")
+    fake.fail = {"writer"}
+    assert evaluation.summarise([run()])["ai_delivery_rate"] == 0
+    monkeypatch.setenv("OPENAI_API_KEY", "")
+    summary = evaluation.summarise([run()])
+    assert summary["ai_delivery_rate"] is None and set(summary["ai_delivery"].values()) == {None}
+
+
+def test_a_run_where_every_case_fails_still_writes_its_report(live_cli, monkeypatch):
+    real = evaluation.evaluate
+
+    async def crash(case, *args, **options):
+        await real(case, *args, **options)
+        raise TypeError("private detail")
+
+    monkeypatch.setattr(evaluation, "evaluate", crash)
+    code, saved = live_cli()
+    assert code == 1 and saved["rows"] == [] and saved["gates"] == {"failed_builds": "fail"}
+    assert saved["summary"]["failures"] == {"error:TypeError": 2} and saved["summary"]["spent_rm_this_run"] > 0
+    assert saved["run"]["ledger_rm"] > 0 and saved["run"]["complete"] is False and "private" not in json.dumps(saved)
+
+
+def test_a_run_records_its_settings_model_and_dates(live_cli, fake, monkeypatch):
+    real = fake.create
+
+    def named(**request):
+        response = real(**request)
+        response.model = "gpt-6-luna"
+        return response
+
+    monkeypatch.setattr(fake, "create", named)
+    code, saved = live_cli()
+    recorded, base = saved["run"], saved["run"]["basis"]
+    assert code == 0 and recorded["returned_models"] == ["gpt-6-luna"]
+    assert recorded["started_at"] <= recorded["answers_from"] <= recorded["answers_until"] <= recorded["finished_at"]
+    assert base["model"] == base["judge_model"] == "gpt-6-luna" and base["judge_effort"] == "none"
+    assert base["writer_settings"] == {"reasoning": {"effort": "none"}} and base["openai_sdk"]
+    assert (base["writer_max_output_tokens"], base["steps_max_output_tokens"], base["judge_max_output_tokens"]) == (4096, 1000, 128)
+    saved["run"]["complete"] = True
+    for change in ({"writer_settings": {"reasoning": {"effort": "low"}}}, {"openai_sdk": "9.9"}):
+        other = json.loads(json.dumps(saved))
+        other["run"]["basis"].update(change)
+        assert len(compare.problems(saved, other)) == 1
+    other = json.loads(json.dumps(saved))
+    other["run"]["returned_models"] = ["gpt-6-luna-new"]
+    assert compare.problems(saved, other) == ["the provider reported different models"]
+
+
+def test_a_measured_run_ignores_the_effort_in_the_environment(monkeypatch, tmp_path):
+    import os
+
+    saved = dict(os.environ)
+    try:
+        os.environ["OPENAI_ACTION_PLAN_REASONING_EFFORT"] = "high"
+        evaluation.configure_environment(evaluation.parse_args(["--checkpoint", "7", "--cache-dir", str(tmp_path)]))
+        assert os.environ["OPENAI_ACTION_PLAN_REASONING_EFFORT"] == "none" and os.environ["OPENAI_ACTION_PLAN_MODEL"] == "gpt-6-luna"
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)

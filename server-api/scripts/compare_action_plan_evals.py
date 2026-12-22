@@ -39,6 +39,9 @@ def problems(first: dict[str, Any], second: dict[str, Any]) -> list[str]:
     found = [f"different {key}" for key in SAME_VERSIONS if first["versions"][key] != second["versions"][key]]
     old, new = first["run"]["basis"], second["run"]["basis"]
     found += [f"different {key.replace('_', ' ')}" for key in sorted({*old, *new}) if old.get(key) != new.get(key)]
+    returned = [run["run"].get("returned_models") or [] for run in (first, second)]
+    if all(returned) and returned[0] != returned[1]:
+        found.append("the provider reported different models")
     if first["run"]["split"] != second["run"]["split"]:
         found.append("different split")
     if first["run"]["ai_text"] != second["run"]["ai_text"] and "templates only" in (first["run"]["ai_text"], second["run"]["ai_text"]):
@@ -76,7 +79,7 @@ def paired(first: dict[str, Any], second: dict[str, Any]) -> dict[str, dict[str,
 
 
 def cost_gate(first: dict[str, Any], second: dict[str, Any]) -> str:
-    old, new = (run["summary"]["generation_cost_rm_per_plan"] for run in (first, second))
+    old, new = (run["summary"].get("generation_cost_rm_per_plan") for run in (first, second))
     if not old or new is None:
         return "not measured"  # a free baseline (templates, or unpriced) says nothing about cost
     return "pass" if new <= old else "fail"
