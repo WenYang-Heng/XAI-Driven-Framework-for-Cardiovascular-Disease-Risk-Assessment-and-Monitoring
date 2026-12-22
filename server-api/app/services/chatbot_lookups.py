@@ -11,7 +11,7 @@ from typing import Any
 from app.services import chatbot_records as records_module
 from app.services.chatbot_numbers import check_in_date, patient_now, to_patient_time
 from app.services.chatbot_records import Limits, Records, Unavailable, factors_of, is_current_score, moment_of
-from app.services.chatbot_router import normalise
+from app.services.chatbot_router import normalise, route
 from app.services.chatbot_what_if_view import describe_change, percent_label, whole
 from app.services.patient_targets import BMI_GOAL, bmi_for, bp_target_for
 
@@ -22,28 +22,37 @@ _RESULT = r"(?:risk|risk score|score|results?|estimate|percentage|check-?in|asse
 _READING = r"(?:bmi|blood pressure|bp|cholesterol|weight|blood sugar|glucose|height)"
 _PLAN = r"(?:action )?plan"
 _PATTERNS: tuple[tuple[str, str], ...] = (
+    ("today", r"^(?!.*\b(?:remind me to|set|bp|blood pressure|measured?|ate|eat|walked|feel\w*|pain)\b).*(?:\b(?:do|doing|plan|planned|list|tasks?|actions?|goals?|looks? like|supposed|meant|schedule\w*)\b.*\btoday\b|\btoday\b.*\b(?:do|doing|plan|planned|list|tasks?|actions?|goals?|supposed|meant)\b)"),
     ("risk_change", rf"\b(?:has|have|did|is) {_MY} (?:\w+ )?{_RESULT}\b.*\b(?:improv\w*|chang\w*|better|worse|gone|go|went|going|increas\w*|decreas\w*|drop\w*|ris\w+|lower|higher)\b"
-                    rf"|\b(?:did|have) i improved?\b|\bany (?:change|improvement)s?\b.*\b(?:since|check-?in|risk|score)\b|\bam i doing better\b|\bam i (?:improving|getting better|getting worse)\b|\bcompare\b.*\b(?:check-?ins?|results?|assessments?|scores?|last|previous)\b|\bwhy did {_MY} (?:risk|score|estimate|percentage)\b.*\b(?:go|change|rise|drop|increase)\b"),
-    ("why_risk", rf"\bwhy (?:is|am|was|do) (?:{_MY} )?(?:\w+ )?(?:risk|score|estimate|percentage|i)\b.*\b(?:high|moderate|low|level|category|group|this|so|raised|risk)\b"
-                 rf"|\b(?:what|which) (?:is|are|was) (?:my (?:main |top |biggest |changeable )*risk factors?|(?:raising|pushing|increasing|driving|causing|affecting|making) my (?:risk|score|estimate)(?: up)?)\b|\bwhat's (?:raising|pushing|increasing|driving|making|affecting) my (?:risk|score|estimate)\b|\bmy (?:main|top|biggest) risk (?:factors?|drivers?)\b|\bwhich of my habits\b"),
+                    rf"|\b(?:did|have) i improved?\b|\b(?:better|worse|changed?|improved?)\b.*\b(?:compared (?:to|with)|than|since) (?:my |the )?(?:last|previous|before)\b|\bany (?:change|improvement)s?\b.*\b(?:since|check-?in|risk|score)\b|\bam i doing better\b|\bam i (?:improving|getting better|getting worse)\b|\bcompare\b.*\b(?:check-?ins?|results?|assessments?|scores?|last|previous)\b|\bwhy did {_MY} (?:risk|score|estimate|percentage)\b.*\b(?:go|change|rise|drop|increase)\b"),
+    ("why_risk", rf"\bbehind (?:my|this|the) (?:\w+ )?(?:risk|score|estimate|result)\b|^why\b.*\bmy (?:risk|score|estimate)\b|\b(?:affects?|raises?|matters?)\b.*\bmy (?:risk|score|estimate)\b.*\b(?:most|more)\b|\bwhy (?:is|am|was|do) (?:{_MY} )?(?:\w+ )?(?:risk|score|estimate|percentage|i)\b.*\b(?:high|moderate|low|level|category|group|this|so|raised|risk)\b"
+                 rf"|\b(?:what|which) (?:is|are|was) (?:my (?:main |top |biggest |changeable )*risk factors?|(?:raising|pushing|increasing|driving|causing|affecting|making) my (?:risk|score|estimate)(?: up)?)\b|\bwhat (?:makes|made|raises|raised|causes|caused|contributes? to|contributed to) my (?:risk|score|estimate)\b|\bwhat's (?:raising|pushing|increasing|driving|making|affecting) my (?:risk|score|estimate)\b|\bmy (?:main|top|biggest) risk (?:factors?|drivers?)\b|\bwhich of my habits\b"),
     ("missing", r"\bmissing (?:values?|inputs?|answers?|information)\b.*\b(?:should i|do i|are|did i)\b|\bwhat (?:is|did i leave|values? (?:are|is)) (?:missing|out)\b|\b(?:should|do) i\b.*\bmissing (?:values?|inputs?)\b"),
-    ("my_reading", rf"\b(?:what|whats|what's|tell me|show me|remind me of)\b(?: (?:is|was|are|were|about))?(?: me)? my (?:last |latest |current |saved |recorded )?(?:total )?{_READING}(?: (?:reading|level|number|value|result))?s?(?: (?:now|today|last time|at my last check-?in|was|is))?[\s?.!]*$|\bremind me what my {_READING} (?:is|was)\b|\bwhat {_READING} did i (?:enter|put|give|report)\b|^is my {_READING}(?: (?:reading|level))? (?:high|low|normal|ok|okay|good|bad)[\s?.!]*$"),
+    ("my_reading", rf"\b(?:what|which|show|tell|pull|check|see|remind)\b.*\b{_READING}\b.*\b(?:i (?:gave|put|entered|keyed|key in|typed|reported|had)|did i|last (?:time|check-?in)|come out|came out|on record|saved)\b|\b(?:what|whats|what's|tell me|show me|remind me of)\b(?: (?:is|was|are|were|about))?(?: me)? my (?:last |latest |current |saved |recorded )?(?:total )?{_READING}(?: (?:reading|level|number|value|result))?s?(?: (?:now|today|last time|at my last check-?in|was|is))?[\s?.!]*$|\bremind me what my {_READING} (?:is|was)\b|\bwhat {_READING} did i (?:enter|put|give|report)\b|^my (?:last|latest|current|saved)? ?{_READING}(?: (?:reading|level))?(?: (?:from|at|in) (?:my |the )?(?:last|latest) .*)?[\s?.!]*$|^is my {_READING}(?: (?:reading|level))? (?:high|low|normal|ok|okay|good|bad)[\s?.!]*$"),
     ("progress", rf"\b(?:am i|i am|i'm) (?:progressing|doing with (?:my|the) {_PLAN}|on track)\b|\bhow (?:am i doing|(?:is|'s) my progress)\b|\bmy progress\b|\b(?:have|did) i (?:completed?|finish(?:ed)?|done|do|met|meet|reach(?:ed)?)\b.*\b(?:goals?|actions?|tasks?|plan)\b|\bhow many (?:goals?|actions?|tasks?)\b.*\b(?:done|completed?|finished)\b"),
     ("doctor", r"\b(?:what|did|has|have|does)\b.*\b(?:doctor|dr|clinician)\b(?: \w+){0,2} (?:recommend\w*|say|said|advise\w*|suggest\w*|tell|told|want me|approv\w*|review\w*|leave|left|add\w*|write|written|note\w*|change\w*|check(?:ed)?)\b|\b(?:notes?|instructions?|advice|recommendations?) (?:from|by) (?:my |the )?(?:doctor|dr)\b|\b(?:doctor|dr)'?s? (?:notes?|instructions?|advice|recommendations?|review)\b|\bplan (?:been )?(?:reviewed|approved)\b"),
     ("exercise", r"^(?:so |and |but )?(?:can|could|may|should|is it (?:safe|ok|okay|fine|alright)(?: for me)?(?: to)?|am i (?:allowed|able|ok|fit)(?: to)?)\b(?: i)?(?: \w+){0,3} (?:exercis\w*|work ?out|working out|jog\w*|run|running|go to the gym|be (?:more )?active|physical activity|play (?:sports?|badminton|football)|swim\w*|cycl\w*|lift weights)\b(?! (?:after|before|while|during))"),
-    ("action_examples", r"\bexamples?\b.*\b(?:action|plan|step|goal|task)\b"),
-    ("action_easier", rf"\b(?:make|making)\b.*\b(?:this|it|that|action|plan|step|goal|task)\b.*\beasier\b|\b(?:action|{_PLAN}|goal|step)s? (?:is|are|feels?|seems?) (?:too |so |very )?(?:hard|difficult|much)\b"),
+    ("action_examples", r"\b(?:examples?|ideas?|samples?)\b.*\b(?:action|plan|step|goal|task)\b"),
+    ("action_easier", rf"\b(?:smaller|simpler|easier|lighter|shorter)\b.*\b(?:for|of|than)\b.*\b(?:action|plan|step|goal|task)\b|\b(?:make|making)\b.*\b(?:this|it|that|action|plan|step|goal|task)\b.*\beasier\b|\b(?:action|{_PLAN}|goal|step)s? (?:is|are|feels?|seems?) (?:too |so |very )?(?:hard|difficult|much)\b"),
     ("today", rf"\bwhat (?:should|can|do|must) i (?:need to |have to )?do today\b|\bwhat(?:'s| is| are)?\b.*\b(?:for|on|due|planned|scheduled|{_PLAN})\b.*\btoday\b|\btoday's (?:actions?|{_PLAN}|tasks?|goals?)\b|\banything (?:to do|for me|planned|on) today\b|\bdo i (?:need|have) to do\b.*\btoday\b"),
-    ("first_action", r"\bwhich (?:one of )?(?:my )?(?:action|task|goal|step)s?\b.*\b(?:start|first|begin|priority|important|matters? most)\b|\bfirst (?:thing|step|action)\b.*\b(?:should|plan|do)\b|\bwhat should i (?:focus on|start with|do) first\b|\bwhere (?:should|do|can) i (?:start|begin)\b|\bmost important (?:thing|action|step|change)\b|\bmy (?:first|top) (?:action|priority|step)\b"),
+    ("first_action", r"\bwhich (?:one of )?(?:my )?(?:action|task|goal|step|plan)s?\b.*\b(?:start|first|begin|priority|important|matters? most)\b|\bfirst (?:thing|step|action)\b.*\b(?:should|plan|do)\b|\bwhat should i (?:focus on|start with|do) first\b|\bwhere (?:should|do|can) i (?:start|begin)\b|\bmost important (?:thing|action|step|change)\b|\bmy (?:first|top) (?:action|priority|step)\b|^what to do first\b"),
     ("plan", rf"\b(?:what(?:'s| is| are)?|show|list|see|explain|summari[sz]e|read|tell me about|go through|describe)\b(?: \w+){{0,4}}? (?:my|this|the|saved) (?:\w+ )?(?:{_PLAN}|actions|goals|action items)\b(?! (?:page|work))|\bdo i have (?:a|an) (?:action )?plan\b|\bwhat (?:goals|actions) (?:do i have|are in)\b|\bwhat are my (?:goals|actions)\b"),
     ("reminders", r"\b(?:what|which|show|list|see|any|how many|do i have)\b.*\breminders?\b(?!.*\b(?:work|mean|for)\b)|\breminders? (?:are |is )?(?:due|coming up|today|set)\b|\bwhen(?:'s| is) my next reminder\b"),
     ("my_doctor", r"\bwho(?:'s| is) my (?:doctor|dr|clinician)\b|\bwhat(?:'s| is) my doctor's name\b|\bdo i have a doctor\b|\bwhich doctor (?:do i have|am i)\b"),
-    ("appointment", r"^(?!.*\b(?:ask|bring|prepare|expect)\b).*\b(?:when|what time|what|which day|where)\b.*\b(?:next|upcoming|my) (?:\w+ )?(?:appointments?|visits?|bookings?|consultation)\b(?!.*\b(?:ask|bring|prepare|expect)\b)|\b(?:do i have|have i got|are there|show|list|any)\b.*\b(?:appointments?|visits?|bookings?)\b|\bwhen (?:am i|do i|will i) (?:see|seeing|meet|meeting)\b.*\b(?:doctor|dr)\b|\bwhen is my (?:appointment|visit|booking)\b"),
+    ("appointment", r"^(?!.*\b(?:ask|bring|prepare|expect)\b).*\b(?:when|what time|what|which day|where)\b.*\b(?:next|upcoming|my) (?:\w+ )?(?:appointments?|visits?|bookings?|consultation)\b(?!.*\b(?:ask|bring|prepare|expect)\b)|\b(?:do i have|have i got|are there|show|list|any)\b.*\b(?:appointments?|visits?|bookings?)\b|\bwhen (?:am i|do i|will i) (?:see|seeing|meet|meeting)\b.*\b(?:doctor|dr)\b|\bwhen is my (?:appointment|visit|booking)\b|\bwho (?:will|am) i (?:be )?(?:see|seeing|meet|meeting)\b"),
     ("latest_risk", rf"\bwhat(?:'s| is| was| does)?\b(?: \w+)?? my (?:latest |last |current |newest |new |saved |own )?(?:\d+(?:\.\d+)?% )?(?:cvd |heart |estimated )?(?:{_RESULT}|risk (?:category|level))\b(?! factors?)"
-                    rf"|\b(?:summari[sz]e|show|tell me|explain|go through|see)\b(?: \w+){{0,3}}? my (?:\w+ )?(?:{_RESULT}|risk category)\b|\bhow (?:high|bad|good) is my (?:risk|score|results?|estimate)\b|^my (?:latest |current )?(?:risk|risk score|score|result)[\s?.!]*$|\bam i (?:at |in the )?(?:a )?(?:high|moderate|low)(?: risk| group)?\b"),
+                    rf"|\b(?:summari[sz]e|show|tell me|explain|go through|see)\b(?: \w+){{0,3}}? my (?:\w+ )?(?:{_RESULT}|risk category)\b|\bhow risky am i\b|^how (?:to|do i|can i) (?:know|see|find|check|get|view) my (?:risk|score|results?|estimate)\b|\bmy (?:latest|current|last) (?:number|figure)\b|\blast time(?:'s)? results?\b|\bhow (?:high|bad|good) is my (?:risk|score|results?|estimate)\b|^my (?:latest |current )?(?:risk|risk score|score|result)[\s?.!]*$|\bam i (?:at |in the )?(?:a )?(?:high|moderate|low)(?: risk| group)?\b"),
 )
 _COMPILED = tuple((name, re.compile(pattern)) for name, pattern in _PATTERNS)
 _HOW_TO = re.compile(r"^(?:how (?:do|can|should|to)|can you help me)\b.*\b(?:lower|reduce|improve|create|make (?:a|an|my) (?:new )?(?:action )?plan|set|book|cancel|change|take)\b")
+
+
+# How the app works, a change to a record, or an opinion: not a request to see one.
+_NOT_A_LOOKUP = re.compile(
+    r"^(?:how (?:do|can|could|should|to)|can (?:you|i|we)|could (?:you|i)|help|i want|please (?:set|add|book|cancel|change)|why|should|does|do you)\b|\b(?:set(?! up)|sett?ing|create|add|make|cancel|change|edit|delete|remove|turn (?:on|off)|book|resched\w*"
+    r"|postpone|move|arrange|swap|replace|repeat|snooze|mean|means|work|works|working|cost|ask|bring|prepare|use|useful|remind me to|too (?:hard|many|much)|difficult|hard|sure|accurate|accuracy|trust|confidence|worr\w+|scared|normal|bad|good|a lot"
+    r"|missed|finished|done|how long|new)\b|\d+ ?(?:%|percent|out of)"
+)
 
 
 def find(message: str) -> str | None:
@@ -51,7 +60,28 @@ def find(message: str) -> str | None:
     text = normalise(message)
     if _HOW_TO.search(text) and "easier" not in text:
         return None
-    return next((name for name, pattern in _COMPILED if pattern.search(text)), None)
+    return next((name for name, pattern in _COMPILED if pattern.search(text)), None) or _by_subject(text)
+
+
+def _by_subject(text: str) -> str | None:
+    """No known wording matched. A question about one of the patient's own records shows that record, unless it asks how something
+    works or wants it changed: seeing the record is more use than general text that knows nothing about it."""
+    if _NOT_A_LOOKUP.search(text):
+        return None
+    about = route(text)
+    if about.intent == "reminder":
+        return "reminders"
+    if about.intent == "appointment":
+        return "appointment"
+    if about.intent == "action_plan":
+        return "doctor" if re.search(r"\b(?:doctor|dr|clinician)\b", text) else "first_action" if re.search(r"\b(?:first|start|begin|important|priority)\b", text) else "plan"
+    if about.intent == "assessment" and re.search(r"\b(?:my|latest|last|current)\b", text) and len(text.split()) <= 12:
+        if re.search(r"\b(?:factors?|behind|reasons?|causes?|causing|because|drivers?|makes?|making|affects?|affecting)\b", text):
+            return "why_risk"
+        if re.search(r"\b(?:improve\w*|better|worse|change\w*|before|previous|compared?|trend)\b", text):
+            return "risk_change"
+        return None if about.search else "latest_risk"
+    return None
 
 
 # What "why?" and "tell me more" mean after one of these answers; None means there is nothing more to look up.
@@ -107,6 +137,20 @@ def safety_text(limits: Limits) -> str | None:
             "high_estimated_risk": "Your estimated risk is in the high group. ",
         }.get(limits.reason or "", "")
         return reason + LIGHT_ONLY
+    return None
+
+
+def stated_reading_text(systolic: float | None, diastolic: float | None) -> str | None:
+    """For a very high blood pressure the patient types in: the same bands and advice as for a saved reading, before anything else."""
+    top, bottom = systolic or 0, diastolic or 0
+    reading = f"{top:g}/{bottom:g} mmHg" if top and bottom else f"{top or bottom:g}"
+    if top >= 210 or bottom >= 120:
+        return (
+            f"If your blood pressure is {reading} now, you need medical review without delay. Please go to a clinic or emergency department now and "
+            "ask for a repeat check. If you feel unwell, call 999."
+        )
+    if top >= 180 or bottom >= 110:
+        return f"If your blood pressure is {reading}, that is very high. Please see a doctor within one week, or sooner if you feel unwell, and don't start new exercise until they tell you it is safe."
     return None
 
 
@@ -304,7 +348,7 @@ def goal_text(item: dict[str, Any]) -> str:
 def _action(records: Records, message: str) -> dict[str, Any] | None:
     """The action the question names ("the salt action"), or the one to start with."""
     ranked = ranked_actions(records.plan or {}, records.limits)
-    words = set(re.findall(r"[a-z]{4,}", normalise(message))) - {"action", "actions", "plan", "this", "that", "give", "example", "examples", "make", "easier", "more", "some", "step", "goal", "task", "please", "with", "feel", "hard"}
+    words = set(re.findall(r"[a-z]{4,}", normalise(message))) - {"action", "actions", "first", "next", "start", "which", "what", "come", "comes", "should", "smaller", "simpler", "version", "sample", "ideas", "idea", "doctor", "today", "have", "option", "plan", "this", "that", "give", "example", "examples", "make", "easier", "more", "some", "step", "goal", "task", "please", "with", "feel", "hard"}
     named = [item for item in ranked if words & set(re.findall(r"[a-z]{4,}", f"{item.get('title')} {item.get('factor')}".lower()))]
     return (named or ranked or [None])[0]
 

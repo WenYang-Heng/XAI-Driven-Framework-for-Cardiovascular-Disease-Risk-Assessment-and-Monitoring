@@ -66,12 +66,13 @@ export function WhatIfTurnCard({ turn, isLatest, busy, pendingChip, onChip, onRe
     );
   }
 
+  if (turn.notes.includes("high_reading")) return null; // the reply says what to do; there is nothing to try out
   if (turn.status === "clarify") {
     return (
       <article aria-label="Pick an option" className="grid min-w-0 gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm">
         <p className="flex items-center gap-2 text-sm font-semibold text-slate-800">
           <MessageCircleQuestion aria-hidden="true" className="h-4 w-4 shrink-0 text-cyan-700" />
-          {turn.explanations?.length ? "This needs a different question" : "Pick an option to try"}
+          {turn.notes.includes("offer") ? "Is this what you mean?" : turn.explanations?.length ? "This needs a different question" : "Pick an option to try"}
         </p>
         <WhatIfExplanations lines={turn.explanations} />
         {chipRow ?? <p className="text-xs text-slate-500">Ask again with a number, for example "What if I lose 5 kg?"</p>}
