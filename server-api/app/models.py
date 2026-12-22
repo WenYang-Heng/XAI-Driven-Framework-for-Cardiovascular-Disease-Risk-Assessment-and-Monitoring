@@ -870,6 +870,10 @@ class ChatbotWhatIf(BaseModel):
     high_band_caveat: bool = False
     notes: list[str] = Field(default_factory=list)
     disclaimer: str
+    # Why a change did not move the score (cut-off not crossed, under 10 cigarettes, ...), in patient words.
+    unchanged: list[str] = Field(default_factory=list)
+    # When the check-in behind "now" was made.
+    assessed_at: str | None = None
 
 
 class ChatbotWhatIfTurn(BaseModel):
@@ -881,6 +885,8 @@ class ChatbotWhatIfTurn(BaseModel):
     unscored: list[str] = Field(default_factory=list)
     salt_substitute: bool = False
     notes: list[str] = Field(default_factory=list)
+    # Patient-facing sentences: what was left out of the estimate, and why (LDL, someone else, medicine, ...).
+    explanations: list[str] = Field(default_factory=list)
 
 
 class ChatbotMessageResponse(BaseModel):
@@ -889,6 +895,8 @@ class ChatbotMessageResponse(BaseModel):
     sources: list[ChatbotSource] = Field(default_factory=list)
     what_if: ChatbotWhatIf | None = None
     what_if_turn: ChatbotWhatIfTurn | None = None
+    # A possible medical emergency: fixed 999 guidance, with no suggestions, sources or what-if card.
+    urgent: bool = False
 
 
 class ReminderRequest(BaseModel):

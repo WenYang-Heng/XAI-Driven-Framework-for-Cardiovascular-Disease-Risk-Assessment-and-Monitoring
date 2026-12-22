@@ -1,12 +1,18 @@
+"""A patient's own reminders. Identity comes from the bearer token (services/auth.py), as for action plans.
+
+Clients still send `user_id`; it is accepted only when it matches the signed-in user (403 otherwise). `/process-due`
+is for a scheduler, not a patient: it needs REMINDER_PROCESSOR_TOKEN and stays closed until one is configured.
+"""
+
 import os
-from secrets import compare_digest
+import secrets
 
 from fastapi import APIRouter, Header, HTTPException, Query
 
 from app.models import ReminderRequest, ReminderTestEmailRequest, ReminderUpdateRequest
-from app.services.auth import Session
 from app.services.email_service import EmailNotConfiguredError
 from app.services import storage
+from app.services.auth import Session
 
 
 router = APIRouter(prefix="/api/reminders", tags=["reminders"])
@@ -23,7 +29,7 @@ async def process_due_reminder_emails(
 ) -> dict:
     if not REMINDER_PROCESSOR_TOKEN:
         raise HTTPException(status_code=503, detail="Reminder processing is not configured.")
-    if not compare_digest((x_reminder_processor_token or "").encode(), REMINDER_PROCESSOR_TOKEN.encode()):
+    if not secrets.compare_digest((x_reminder_processor_token or "").encode(), REMINDER_PROCESSOR_TOKEN.encode()):
         raise HTTPException(status_code=403, detail="Invalid reminder processor token.")
 
     result = await storage.process_due_reminder_emails(limit=limit, dry_run=dry_run)
@@ -47,13 +53,13 @@ async def send_test_reminder_email(
     reminder_id: str,
     request: ReminderTestEmailRequest,
     actor: Session,
-    user_id: str = Query(...),
+    user_id: str | None = Query(None),
 ) -> dict:
-    actor.own_id(user_id)
+    owner_id = actor.own_id(user_id)
     try:
         result = await storage.send_test_reminder_email(
             reminder_id,
-            user_id,
+            owner_id,
             to_email=request.to_email,
             recipient_name=request.recipient_name,
         )
@@ -74,7 +80,7 @@ async def update_reminder(
     reminder_id: str,
     request: ReminderUpdateRequest,
     actor: Session,
-    user_id: str = Query(...),
+    user_id: str | None = Query(None),
 ) -> dict:
     reminder = await storage.update_reminder(reminder_id, actor.own_id(user_id), request.model_dump())
     if not reminder:
@@ -83,7 +89,7 @@ async def update_reminder(
 
 
 @router.delete("/{reminder_id}")
-async def delete_reminder(reminder_id: str, actor: Session, user_id: str = Query(...)) -> dict:
+async def delete_reminder(reminder_id: str, actor: Session, user_id: str | None = Query(None)) -> dict:
     deleted = await storage.delete_reminder(reminder_id, actor.own_id(user_id))
     if not deleted:
         raise HTTPException(status_code=404, detail="Reminder not found.")

@@ -1,8 +1,9 @@
 // Fine-tune + 100-people grid QA. In-memory server-api on 8010 (browser 8000 is routed there), real server-ml.
 const path = require("path"); const fs = require("fs");
 const { chromium } = require(path.join(process.env.USERPROFILE, "AppData/Local/npm-cache/_npx/420ff84f11983ee5/node_modules/playwright"));
+const { jsonHeaders } = require("./session.cjs");
 const SHOTS = path.join(__dirname, "shots"); fs.mkdirSync(SHOTS, { recursive: true });
-const API = "http://localhost:8010";
+const API = `http://localhost:${process.env.QA_PORT || 8010}`;
 const USER_ID = "795826f1-d45f-4459-bc04-367b176fbd01";
 const pw = fs.readFileSync(path.join(process.env.USERPROFILE, "Documents/CardioXAI-test-accounts.txt"), "utf8").split(/\r?\n/).find((l) => l.includes("test.patient@")).trim().split(/\s+/)[2];
 const BASE = { user_id: USER_ID, age: 62, sex: "male", height_cm: 170, weight: 82, bp_input_type: "exact", systolic_bp: 130, diastolic_bp: 85,
@@ -12,7 +13,7 @@ const results = [];
 const check = (group, name, ok, detail = "") => results.push(`${ok ? "PASS" : "FAIL"} [${group}] ${name}${ok ? "" : "  -> " + String(detail).replace(/\n/g, " | ").slice(0, 300)}`);
 
 async function save(intake) {
-  const r = await fetch(`${API}/api/patient-assessments`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(intake) });
+  const r = await fetch(`${API}/api/patient-assessments`, { method: "POST", headers: await jsonHeaders("test.patient@cardioxai.test", pw), body: JSON.stringify(intake) });
   if (!r.ok) throw new Error(`assessment ${r.status} ${await r.text()}`);
 }
 async function simulateDirect(baseline, scenario) {
@@ -23,10 +24,11 @@ const pct = (v) => (v < 0.5 ? "<1%" : `${Math.round(v)}%`);
 
 async function session(browser, width) {
   const context = await browser.newContext({ viewport: { width, height: 900 } });
-  await context.route("http://localhost:8000/**", (route) => route.continue({ url: route.request().url().replace("localhost:8000", "localhost:8010") }));
+  await context.route("http://localhost:8000/**", (route) => route.continue({ url: route.request().url().replace("localhost:8000", `localhost:${process.env.QA_PORT || 8010}`) }));
   const page = await context.newPage();
   const log = []; const net = { chat: [], simulate: [] };
-  page.on("console", (m) => { if (m.type() === "error" && !/status of 503/.test(m.text())) log.push(m.text().slice(0, 200)); });
+  // A failed request is reported with its address by the response listener below, so the generic console line is skipped.
+  page.on("console", (m) => { if (m.type() === "error" && !/status of (503|404)/.test(m.text())) log.push(m.text().slice(0, 200)); });
   page.on("pageerror", (e) => log.push("pageerror " + e.message));
   page.on("request", (req) => {
     if (/api\/chatbot\//.test(req.url())) net.chat.push(JSON.parse(req.postData() || "{}"));

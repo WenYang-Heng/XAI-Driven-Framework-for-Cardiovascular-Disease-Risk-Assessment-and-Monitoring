@@ -12,11 +12,11 @@ import type { LucideIcon } from "lucide-react";
 import { Button } from "../../components/ui/Button";
 import { Card, CardHeader } from "../../components/ui/Card";
 import { API_BASE_URL } from "../domain-expert/constants";
-import { sessionHeaders } from "../../lib/supabase";
 import { ExpertApplicationNotice } from "./ExpertApplicationNotice";
 import { ActionPlanPage } from "./action-plan/ActionPlanPage";
 import { AppointmentsPage } from "./appointments/AppointmentsPage";
 import type { FollowUpRequest } from "./appointments/components/BookingWizard";
+import { sessionFetch } from "../../lib/supabase";
 import { getMyDoctor } from "../../lib/appointments/appointmentsService";
 import type { ChatAction } from "./chatbot/chatPersonalisation";
 import { AssessmentHistoryPage, type AssessmentHistoryItem, type PatientExplanation, type XaiTopFactor } from "./assessment-history/AssessmentHistoryPage";
@@ -89,39 +89,6 @@ const navItems: NavItem[] = [
   { id: "appointments", label: "Appointments", icon: CalendarDays },
 ];
 
-const riskFactors: RiskFactor[] = [
-  {
-    name: "High Blood Pressure",
-    type: "Modifiable",
-    impact: "High impact",
-    description:
-      "Blood pressure is one of your strongest risk contributors. Improving it may help lower your estimated CVD risk.",
-    action: "Reduce salt intake and monitor blood pressure regularly.",
-  },
-  {
-    name: "Low Physical Activity",
-    type: "Modifiable",
-    impact: "Medium impact",
-    description:
-      "Low activity level can affect weight, heart health, and blood circulation over time.",
-    action: "Start with achievable walking or light exercise goals.",
-  },
-  {
-    name: "Age Group",
-    type: "Non-modifiable",
-    impact: "Medium impact",
-    description:
-      "Age is considered because cardiovascular risk usually increases over time.",
-    action: "Focus on modifiable factors such as activity, smoking, blood pressure, and monitoring.",
-  },
-];
-
-function riskCategory(score: number): RiskCategory {
-  if (score <= 30) return { label: "Low Risk", tone: "green" };
-  if (score <= 70) return { label: "Moderate Risk", tone: "amber" };
-  return { label: "High Risk", tone: "red" };
-}
-
 /** The model decides the band (the FasterRisk score and the older models use different cut-offs). */
 function categoryFromLevel(level: "low" | "moderate" | "high"): RiskCategory {
   if (level === "high") return { label: "High Risk", tone: "red" };
@@ -129,104 +96,8 @@ function categoryFromLevel(level: "low" | "moderate" | "high"): RiskCategory {
   return { label: "Low Risk", tone: "green" };
 }
 
-function calculateDemoRisk(form: AssessmentForm) {
-  let score = 4;
-  score += Math.max(0, (form.age - 35) * 0.28);
-  score += form.sex === "male" ? 1.8 : 0.8;
-  score += form.bpInputType === "exact" ? Math.max(0, (form.systolicBp - 115) * 0.13) : 1.2;
-  score += form.cholesterolCategory === "well_above_normal" ? 2.6 : form.cholesterolCategory === "above_normal" ? 1.2 : 0;
-  score += glucoseCategory(form) === "well_above_normal" ? 3.3 : glucoseCategory(form) === "above_normal" ? 1.4 : 0;
-  score += form.smoking === "yes" ? 4.4 : 0;
-  score += form.activity === "no" ? 3.2 : 0;
-  score += bmi(form) >= 30 ? 2.4 : bmi(form) >= 25 ? 1.2 : 0;
-
-  return Math.min(38, Math.max(5, Math.round(score * 10) / 10));
-}
-
-function buildRiskFactors(form: AssessmentForm): RiskFactor[] {
-  const factors: RiskFactor[] = [];
-
-  if (form.bpInputType === "exact" && form.systolicBp >= 130) {
-    factors.push({
-      name: "Blood Pressure",
-      type: "Modifiable",
-      impact: form.systolicBp >= 140 ? "High impact" : "Medium impact",
-      description:
-        "Your blood pressure reading is above the usual healthy range. Lowering it may help reduce strain on your heart and blood vessels.",
-      action: "Track blood pressure, reduce salty food, and ask a healthcare professional if readings stay high.",
-    });
-  }
-
-  if (form.activity === "no") {
-    factors.push({
-      name: "Physical Activity",
-      type: "Modifiable",
-      impact: "High impact",
-      description:
-        "Being less active can affect weight, blood pressure, cholesterol, and long-term heart health.",
-      action: "Start with a realistic walking or light exercise target and increase gradually.",
-    });
-  }
-
-  if (form.cholesterolCategory !== "normal") {
-    factors.push({
-      name: "Cholesterol",
-      type: "Modifiable",
-      impact: "Medium impact",
-      description:
-        "Higher cholesterol can contribute to fatty build-up in blood vessels over time.",
-      action: "Choose more fibre-rich foods and discuss follow-up testing with a healthcare professional.",
-    });
-  }
-
-  if (form.smoking !== "no") {
-    factors.push({
-      name: "Smoking Status",
-      type: "Modifiable",
-      impact: "High impact",
-      description:
-        "Smoking can damage blood vessels and increase the chance of cardiovascular problems.",
-      action: "Consider a smoking reduction or cessation plan with proper support.",
-    });
-  }
-
-  if (bmi(form) >= 25) {
-    factors.push({
-      name: "Weight / BMI",
-      type: "Modifiable",
-      impact: bmi(form) >= 30 ? "High impact" : "Medium impact",
-      description:
-        "Weight category can affect blood pressure, glucose control, cholesterol, and long-term cardiovascular risk.",
-      action: "Focus on gradual, sustainable changes in activity, monitoring, and follow-up care.",
-    });
-  }
-
-  if (glucoseCategory(form) === "well_above_normal") {
-    factors.push({
-      name: "Blood Sugar Control",
-      type: "Modifiable",
-      impact: "High impact",
-      description:
-        "High blood sugar or diabetes can increase the risk of blood vessel and heart problems over time.",
-      action: "Track glucose if advised and discuss care targets with a healthcare professional.",
-    });
-  }
-
-  if (form.age >= 55) {
-    factors.push({
-      name: "Age Group",
-      type: "Non-modifiable",
-      impact: "Medium impact",
-      description:
-        "This factor cannot be changed, but it helps explain why regular monitoring and healthier habits matter.",
-      action: "Focus on modifiable factors such as activity, smoking, and blood pressure monitoring.",
-    });
-  }
-
-  return factors.length ? factors.slice(0, 3) : riskFactors;
-}
-
-function buildSavedRiskFactors(explanation: PatientExplanation | undefined, fallback: RiskFactor[]): RiskFactor[] {
+/** Factors of a saved check-in; none without one. */
+function buildSavedRiskFactors(explanation: PatientExplanation | undefined): RiskFactor[] {
   if (explanation && !Array.isArray(explanation) && explanation.xai?.top_factors?.length) {
     const increasedRiskFactors = explanation.xai.top_factors.filter((factor) => factor.direction === "increased_risk");
     const displayFactors = increasedRiskFactors.length ? increasedRiskFactors : explanation.xai.top_factors;
@@ -248,10 +119,6 @@ function buildSavedRiskFactors(explanation: PatientExplanation | undefined, fall
     .filter((message) => message && !message.toLowerCase().includes("not a medical diagnosis"))
     .slice(0, 4);
 
-  if (!usableMessages.length) {
-    return fallback;
-  }
-
   const mappedFactors: RiskFactor[] = usableMessages
     .map((message): RiskFactor => {
       const name = factorNameFromPlainLanguage(message);
@@ -265,7 +132,7 @@ function buildSavedRiskFactors(explanation: PatientExplanation | undefined, fall
     })
     .filter((factor) => factor.name !== "Model Factor");
 
-  return mappedFactors.length ? dedupeRiskFactors(mappedFactors) : fallback;
+  return dedupeRiskFactors(mappedFactors);
 }
 
 function dedupeRiskFactors(factors: RiskFactor[]) {
@@ -417,9 +284,7 @@ function createAssessmentDraft(): AssessmentForm {
 }
 
 async function loadAssessmentHistory(userId: string): Promise<AssessmentHistoryItem[]> {
-  const response = await fetch(`${API_BASE_URL}/api/patient-assessments/history/${userId}`, {
-    headers: await sessionHeaders(),
-  });
+  const response = await sessionFetch(`${API_BASE_URL}/api/patient-assessments/history/${userId}`);
   if (!response.ok) {
     throw new Error("Unable to load assessment history.");
   }
@@ -428,9 +293,8 @@ async function loadAssessmentHistory(userId: string): Promise<AssessmentHistoryI
 }
 
 async function deletePatientAssessment(assessmentId: string, userId: string): Promise<void> {
-  const response = await fetch(`${API_BASE_URL}/api/patient-assessments/${assessmentId}?user_id=${userId}`, {
+  const response = await sessionFetch(`${API_BASE_URL}/api/patient-assessments/${assessmentId}?user_id=${userId}`, {
     method: "DELETE",
-    headers: await sessionHeaders(),
   });
   if (!response.ok) {
     throw new Error("Unable to delete assessment.");
@@ -519,6 +383,9 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
   const [reminders, setReminders] = useState<ReminderRecord[]>([]);
   const [assessmentError, setAssessmentError] = useState<string | null>(null);
   const [isAssessmentLoading, setIsAssessmentLoading] = useState(false);
+  /** The saved results could not be loaded, which is not the same as having none. */
+  const [historyFailed, setHistoryFailed] = useState(false);
+  const [historyAttempt, setHistoryAttempt] = useState(0);
   const [isAssessmentHistoryLoading, setIsAssessmentHistoryLoading] = useState(Boolean(currentUser?.id));
   const userId = currentUser?.id;
   const [bookingRequest, setBookingRequest] = useState<FollowUpRequest | null>(null);
@@ -541,15 +408,26 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
     };
   }, [userId]);
 
-  const previewRisk = useMemo(() => calculateDemoRisk(assessment), [assessment]);
-  const currentRisk = latestPrediction ? Math.round(latestPrediction.risk_score * 1000) / 10 : previewRisk;
-  const formRiskFactors = useMemo(() => buildRiskFactors(assessment), [assessment]);
-  const personalizedRiskFactors = useMemo(
-    () => buildSavedRiskFactors(latestPrediction?.explanation, formRiskFactors),
-    [formRiskFactors, latestPrediction],
-  );
+  const personalizedRiskFactors = useMemo(() => buildSavedRiskFactors(latestPrediction?.explanation), [latestPrediction]);
 
-  const currentCategory = latestPrediction ? categoryFromLevel(latestPrediction.risk_level) : riskCategory(currentRisk);
+  /**
+   * Which saved result this page shows, for the chatbot. A score is only passed on with a real check-in, and an older one
+   * opened from history is marked as past, so the chat never presents it as today's risk.
+   */
+  const assessmentContext = useMemo(() => {
+    if (isAssessmentHistoryLoading) return { assessment_status: "loading" };
+    if (historyFailed) return { assessment_status: "unavailable" };
+    if (!latestPrediction) return { assessment_status: "none" };
+    const shown = assessmentHistory.find((item) => item.assessment_id === latestAssessmentId);
+    const isPast = Boolean(shown) && shown !== assessmentHistory[0];
+    return {
+      assessment_status: isPast ? "past" : "current",
+      assessment_date: shown?.assessed_at ?? shown?.created_at ?? null,
+      risk_score: Math.round(latestPrediction.risk_score * 1000) / 10,
+      risk_category: categoryFromLevel(latestPrediction.risk_level).label,
+    };
+  }, [assessmentHistory, historyFailed, isAssessmentHistoryLoading, latestAssessmentId, latestPrediction]);
+
   const pageChatbotContext = useMemo<ChatbotPageContext>(() => {
     const topFactors = personalizedRiskFactors.map((factor) => factor.name);
     // Used for data-aware starter questions in the chatbot ("How can I manage …, my #2 risk driver?").
@@ -578,8 +456,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
     if (activePage === "risk") {
       return {
         page: "assessment_result",
-        risk_score: currentRisk,
-        risk_category: currentCategory.label,
+        ...assessmentContext,
         confidence_level: latestPrediction?.confidence_level ?? "unknown",
         top_factors: topFactors,
         modifiable_factors: modifiableFactors,
@@ -592,7 +469,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
     if (activePage === "action") {
       return {
         page: "action_plan",
-        risk_category: currentCategory.label,
+        ...assessmentContext,
         assessment_id: latestAssessmentId ?? assessmentHistory[0]?.assessment_id ?? null,
         top_factors: topFactors,
         modifiable_factors: modifiableFactors,
@@ -623,18 +500,15 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
     return {
       page: "unknown",
       active_page: activePage,
-      latest_risk_score: hasAssessment ? currentRisk : null,
-      latest_risk_category: hasAssessment ? currentCategory.label : "not assessed",
+      ...assessmentContext,
       ...doctor,
     };
   }, [
     activePage,
+    assessmentContext,
     assignedDoctor,
     assessmentHistory,
     assessmentStep,
-    currentCategory.label,
-    currentRisk,
-    hasAssessment,
     latestAssessmentId,
     latestPrediction,
     personalizedRiskFactors,
@@ -644,7 +518,8 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
   const chatbotPageContext = useMemo<ChatbotPageContext>(() => ({
     ...pageChatbotContext,
     // On every page: what-if follow-ups are tied to this assessment (a retake starts them fresh).
-    latest_assessment_id: latestAssessmentId ?? assessmentHistory[0]?.assessment_id ?? null,
+    // What-ifs always start from the newest check-in, also while an older one is open.
+    latest_assessment_id: assessmentHistory[0]?.assessment_id ?? latestAssessmentId ?? null,
   }), [pageChatbotContext, latestAssessmentId, assessmentHistory]);
 
   useEffect(() => {
@@ -656,6 +531,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
     setIsAssessmentHistoryLoading(true);
     loadAssessmentHistory(userId)
       .then((items) => {
+        setHistoryFailed(false);
         setAssessmentHistory(items);
 
         const latest = items[0];
@@ -671,6 +547,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
         setHasAssessment(true);
       })
       .catch(() => {
+        setHistoryFailed(true);
         setAssessmentHistory([]);
         setHasAssessment(false);
         setLatestPrediction(null);
@@ -681,7 +558,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
     loadReminders(userId)
       .then(setReminders)
       .catch(() => setReminders([]));
-  }, [userId]);
+  }, [userId, historyAttempt]);
 
   const refreshReminders = async () => {
     if (!userId) {
@@ -707,6 +584,12 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
   const changePage = (tab: PatientTab) => {
     if (tab !== "assessment") {
       setViewingAssessmentId(null);
+      // Leaving an older check-in: the other pages (and the action plan) work from the newest one again.
+      const newest = assessmentHistory[0];
+      if (newest && newest.assessment_id !== latestAssessmentId) {
+        setLatestPrediction(historyItemToPrediction(newest));
+        setLatestAssessmentId(newest.assessment_id);
+      }
     }
     setActivePage(tab);
   };
@@ -761,9 +644,9 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
     setAssessmentError(null);
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/patient-assessments`, {
+      const response = await sessionFetch(`${API_BASE_URL}/api/patient-assessments`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...await sessionHeaders() },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(formToPatientAssessmentPayload(assessment, userId)),
       });
 
@@ -777,6 +660,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
       setViewingAssessmentId(null);
       setHasAssessment(true);
       setAssessmentHistory(await loadAssessmentHistory(userId));
+      setHistoryFailed(false);
       setActivePage("risk");
     } catch (error) {
       setAssessmentError(error instanceof Error ? error.message : "Unable to save this assessment.");
@@ -837,7 +721,15 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
                 SectionTitle={SectionTitle}
               />
             ) : null}
-            {activePage === "risk" ? (
+            {activePage === "risk" && historyFailed ? (
+              <Card>
+                <CardHeader title="Your saved results couldn't be loaded" subtitle="They are not lost. Please try again in a few minutes." />
+                <Button className="mt-4" onClick={() => setHistoryAttempt((attempt) => attempt + 1)}>
+                  Try again
+                </Button>
+              </Card>
+            ) : null}
+            {activePage === "risk" && !historyFailed ? (
               <AssessmentHistoryPage
                 userId={userId}
                 items={assessmentHistory}

@@ -6,9 +6,11 @@ that is not a what-if, so the chatbot answers it as before. Numbers always come 
 (`simulator.simulate`); nothing here estimates risk.
 
 Design: docs/chatbot-what-if.md. Same rules as the simulator: age, sex and diagnoses are fixed, smoking can
-only stop, values stay inside what `PatientAssessmentRequest` accepts.
+only stop, values stay inside what `PatientAssessmentRequest` accepts. What is denied, about someone else, about medicine
+or not used by the score is taken out first (`chatbot_what_if_meaning`); anything unclear asks instead of guessing.
 """
 
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -16,6 +18,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from app.models import PatientAssessmentRequest, PatientSimulationRequest
+from app.services import chatbot_what_if_meaning as meaning_rules
 from app.services.patient_targets import (
     BMI_GOAL,
     CARD_CUT_OFFS,
@@ -48,8 +51,11 @@ class InvalidLevers(ValueError):
 @dataclass(frozen=True)
 class Clarification:
     lever: str  # a lever key, or "scenario" for whole-message issues
-    reason: str  # vague | cut_down | ambiguous_number | out_of_range | impossible | needs_both_numbers | height_unknown | weight_unknown | invalid
+    # vague | cut_down | ambiguous_number | out_of_range | impossible | needs_both_numbers | height_unknown | weight_unknown
+    # | baseline_unknown | which_number (value: the change) | add_or_replace (value: the new change, other: both together) | invalid
+    reason: str
     value: float | None = None
+    other: float | None = None
 
 
 @dataclass(frozen=True)
@@ -67,11 +73,17 @@ class ParsedWhatIf:
     impossible: list[str] = field(default_factory=list)  # start_smoking | age | sex | diagnosis
     salt_substitute: bool = False
     merged: bool = False
+    # Patient-facing sentences: what was not used in the estimate, and why.
+    explanations: list[str] = field(default_factory=list)
+    # The message must not be scored at all (medicine, only about someone else, an unclear change to the last scenario).
+    blocked: bool = False
+    # Nothing changes: the patient said they would not make the change, or took out the only one.
+    unchanged: bool = False
 
     @property
     def needs_score(self) -> bool:
         """Only scored changes (or the best achievable) call the simulator; unscored habits never do."""
-        return bool(self.levers) or self.best_achievable
+        return (bool(self.levers) or self.best_achievable) and not self.blocked
 
 
 # ---------- intent ----------
@@ -99,11 +111,27 @@ EXPLICIT_WHAT_IF = re.compile(r"\bwhat if\b|\bsuppose\b|\bimagine\b|\bsimulate\b
 
 REFINEMENT = re.compile(
     r"\balso\b|\bas well\b|\band if i\b|\band what if\b|\binstead\b|\bwhat about adding\b|\bplus\b|\bon top\b"
-    r"|\badditionally\b|\btogether with\b"
+    r"|\badditionally\b|\btogether with\b|^and\b|\bmake it\b|\banother \d|\d\s*\w* more\b"
+    r"|\bwithout (?:quitting|stopping|losing|gaining|lowering|reducing|changing|the)\b"
 )
+MORE = re.compile(r"\banother\b|\bmore\b|\bfurther\b|\badditional\b|\bextra\b")
+INSTEAD = re.compile(r"\binstead\b|\bmake it\b")
 
 NUM = r"(\d+(?:\.\d+)?)"
 BELOW = r"(below|under|<|less than)?\s*"
+
+# ---------- relative changes and ranges ----------
+
+UNIT = r"(%|percent|per cent|mg/?dl|mmol(?:/l)?|kgs?|kilos?|kilograms?|lbs?|pounds?|mmhg|points?)"
+CHANGE_BY = re.compile(rf"\bby (?:about |around |another |a further )?{NUM}\s*{UNIT}?")
+CHANGE_AFTER = re.compile(rf"\b{NUM}\s*{UNIT}?\s*(?:points? )?(?:lower|less|lighter|higher|more|heavier)\b")
+CHANGE_PCT = re.compile(rf"\b{NUM}\s*(%|percent|per cent)")
+DOWN = re.compile(r"\b(?:drop\w*|lower\w*|reduc\w*|decreas\w*|fall\w*|fell|down|less|lighter|cut\w*|los\w+|lost|improv\w*)\b")
+UP = re.compile(r"\b(?:up|increas\w*|ris\w+|rose|rais\w+|higher|gain\w*|heavier|more|worse\w*)\b")
+FROM_TO = re.compile(r"\bfrom\s+\d+(?:\.\d+)?(?:\s*(?:/|over)\s*\d+)?\s*(?:%|mg/?dl|mmol(?:/l)?|kgs?|kilos?|kilograms?|lbs?|pounds?|mmhg)?\s+(?:down |up )?to\b")
+BETWEEN = re.compile(rf"\bbetween\s+{NUM}\s*(?:kgs?|kilos?|%)?\s+and\s+{NUM}")
+RANGE = re.compile(rf"\b{NUM}\s*(?:kgs?|kilos?|%)?\s*(?:-|–|to|or)\s*{NUM}\b\s*{UNIT}?(?!\s*(?:minutes?|mins?|hours?|days?|weeks?|months?|years?|times|/))")
+CLAUSE_BREAK = re.compile(r"[,;?!]|\band\b|\bbut\b|\bthen\b")
 
 # ---------- smoking ----------
 
@@ -112,14 +140,14 @@ START_SMOKING = re.compile(r"\b(?:start|begin|take up|go back to)\s+smoking\b|\b
 QUIT_SMOKING = re.compile(
     rf"\b(?:quit|quitting|stop|stopping|stopped|give up|giving up)\b(?:\s+\w+){{0,2}}?\s+{SMOKING_WORD}"
     rf"|\b{SMOKING_WORD}\b(?:\s+\w+){{0,2}}?\s+(?:quit|stop(?:ped)?)\b"
-    r"|\bsmoke-?free\b|\bnon-?smoker\b|\bno longer smok\w*|\bquit completely\b"
+    r"|\bsmoke-?free\b|\bnon-?smoker\b|\bno longer (?:a )?smok\w*|\bquit completely\b"
 )
 CUT_DOWN = re.compile(
     rf"\b(?:cut (?:down|back)|reduce|smoke less|fewer|less|half|halve)\b(?:\s+(?:to|on|my|the|number of|\d+))*\s+{SMOKING_WORD}"
     rf"|\bsmoke (?:less|fewer|half)\b|\bsmok\w*\b(?:\s+\w+){{0,2}}?\s+half as much\b"
     rf"|\b{SMOKING_WORD}\s+(?:reduced|fewer|less|in half)\b"
     rf"|\b(?:only|just)\s+\d+\s+{SMOKING_WORD}|\b\d+\s+{SMOKING_WORD}\s+(?:a|per)\s+day\b"
-    r"|\binstead of quitting\b"
+    rf"|\binstead of quitting\b|\b(?:only|just) smoke\s+\d+\b|\bsmok\w*\s+\d+\s+{SMOKING_WORD}"
 )
 # "If I quit, what happens?": quit with no object means smoking (quitting anything else names it).
 BARE_QUIT = re.compile(r"\bquit\b(?=\s*(?:$|[,.?!]|and\b|then\b|what\b|how\b))")
@@ -128,18 +156,23 @@ BARE_QUIT = re.compile(r"\bquit\b(?=\s*(?:$|[,.?!]|and\b|then\b|what\b|how\b))")
 
 KG = r"(?:kg|kgs|kilo|kilos|kilograms?)"
 LB = r"(?:lb|lbs|pounds?)"
-LOSE_KG = re.compile(rf"\b(?:lose|losing|lost|drop|shed|cut)\s+(?:about |around |another )?{NUM}\s*{KG}\b")
-LOSE_LB = re.compile(rf"\b(?:lose|losing|lost|drop|shed)\s+(?:about |around )?{NUM}\s*{LB}\b")
+LOSE_KG = re.compile(rf"\b(?:lose|losing|lost|drop|shed|cut)\s+(?:about |around |another |a further )?{NUM}\s*{KG}\b")
+LOSE_LB = re.compile(rf"\b(?:lose|losing|lost|drop|shed)\s+(?:about |around |another |a further )?{NUM}\s*{LB}\b")
 LOSE_PCT = re.compile(rf"\b(?:lose|losing|lost|drop|shed|cut)\s+(?:about |around )?{NUM}\s*(?:%|percent|per cent)")
-GAIN_KG = re.compile(rf"\b(?:gain|gained|put on)\s+{NUM}\s*{KG}\b")
-ABS_KG = re.compile(rf"\b{NUM}\s*{KG}\b")
+GAIN_KG = re.compile(rf"\b(?:gain|gained|put on)\s+(?:about |around |another )?{NUM}\s*{KG}\b")
+GAIN_LB = re.compile(rf"\b(?:gain|gained|put on)\s+(?:about |around |another )?{NUM}\s*{LB}\b")
+GAIN_PCT = re.compile(rf"\b(?:gain|gained|put on)\s+(?:about |around )?{NUM}\s*(?:%|percent|per cent)")
+ABS_KG = re.compile(rf"\b{NUM}\s*{KG}\b(?!\s+of\s+(?!my\b|body\b))")  # not "3 kg of rice"
+ABS_LB = re.compile(rf"\b{NUM}\s*{LB}\b(?!\s+of\s+(?!my\b|body\b))")
+WEIGHT_WORD = re.compile(r"\bweigh(?:t|s|ed|ing)?\b")
+WEIGHT_NO_UNIT = re.compile(rf"\bweigh(?:t|s|ed|ing)?\b(?:\s+(?!in\b|by\b)[a-z]+){{0,3}}?\s+{NUM}\b(?!\s*(?:kg|kilo|lb|pound|%|percent|times|days?|weeks?|months?|years?|\.\d))")
 BMI_VALUE = re.compile(
     rf"\bbmi\b(?:\s+(?:of|to|at|is|be|was|were|goes|gets|falls|drops?|comes down)(?:\s+(?:to|down))?|\s+down to)?\s*{BELOW}{NUM}"
 )
 HEALTHY_WEIGHT = re.compile(r"\b(?:healthy|normal|ideal|good)\s+(?:body\s+)?weight\b|\bno longer overweight\b|\bnot overweight\b")
 WEIGHT_VAGUE = re.compile(
     r"\b(?:lose|losing|lost|drop|shed|reduce|cut)\b(?:\s+\w+){0,3}\s+(?:weight|kilos?|kg|pounds)\b|\bslimmer\b|\bthinner\b"
-    r"|\blose weight\b|\bweight loss\b"
+    r"|\blose weight\b|\bweight loss\b|\b(?:gain|put on)\s+(?:\w+\s+){0,2}weight\b|\bweight (?:changes?|changed|goes (?:up|down)|went (?:up|down)|increases?|decreases?|rises?|drops?|falls?|improves?|gets? (?:better|worse))\b"
 )
 
 # ---------- blood pressure ----------
@@ -147,6 +180,8 @@ WEIGHT_VAGUE = re.compile(
 BP_WORD = r"(?:bp|blood pressure|pressure)"
 BP_PAIR = re.compile(r"\b(\d{2,3})\s*(?:/|over)\s*(\d{2,3})\b")
 BP_LINKER = r"(?:\s+(?:blood pressure|bp))?(?:\s+(?:number|reading))?(?:\s+(?:of|to|at|is|be|was|drops?(?:\s+to)?|down to|=))?\s*"
+PART = r"(?:(bottom|lower|top|upper)(?: (?:blood pressure|bp))? (?:number|reading|figure)|(diastolic|dbp|systolic|sbp))"
+BP_PART = re.compile(rf"\b{PART}\b")
 DIASTOLIC = re.compile(rf"\b(?:bottom|lower|diastolic|dbp|second)\b{BP_LINKER}{BELOW}(\d{{2,3}})\b")
 SYSTOLIC = re.compile(rf"\b(?:top|upper|systolic|sbp|first)\b{BP_LINKER}{BELOW}(\d{{2,3}})\b")
 BP_TARGET = re.compile(rf"\b{BP_WORD}\b.*\btarget\b|\btarget\b.*\b{BP_WORD}\b|\bbp target\b")
@@ -154,6 +189,7 @@ BP_SINGLE = re.compile(rf"\b{BP_WORD}\b\D{{0,20}}?\b(\d{{2,3}})\b")
 BP_VAGUE = re.compile(
     rf"\b(?:lower|reduce|bring down|control|better|normal|improve|drop)\b(?:\s+\w+){{0,2}}\s+{BP_WORD}\b"
     rf"|\b{BP_WORD}\b(?:\s+\w+){{0,2}}\s+(?:down|lower|normal|controlled|under control|better|drops|dropped|falls|fell|improves|improved)\b"
+    rf"|\b{BP_WORD} (?:changes?|changed|goes (?:up|down)|went (?:up|down)|increases?|decreases?|rises?|drops?|falls?|improves?|gets? (?:better|worse))\b"
 )
 
 # ---------- cholesterol ----------
@@ -162,7 +198,7 @@ CHOL_WORD = r"(?:total\s+)?(?:cholesterol|chol)"
 CHOL_VALUE = re.compile(rf"\b{CHOL_WORD}\b(?:\s+[a-z]+){{0,3}}?\s*{BELOW}{NUM}\s*(mg/?dl|mmol(?:/l)?)?")
 CHOL_NORMAL = re.compile(rf"\b{CHOL_WORD}\b(?:\s+\w+){{0,3}}\s+(?:normal|healthy|good|ok|okay|fine)\b|\b(?:normal|healthy|good)\s+{CHOL_WORD}\b")
 CHOL_ABOVE = re.compile(rf"\b{CHOL_WORD}\b(?:\s+\w+){{0,3}}\s+(?:borderline|above normal|slightly high)\b")
-CHOL_VAGUE = re.compile(rf"\b(?:lower|reduce|bring down|drop|improve|better)\b(?:\s+\w+){{0,2}}\s+{CHOL_WORD}\b|\b{CHOL_WORD}\b(?:\s+\w+){{0,2}}\s+(?:down|lower|better)\b")
+CHOL_VAGUE = re.compile(rf"\b(?:lower|reduce|bring down|drop|improve|better)\b(?:\s+\w+){{0,2}}\s+{CHOL_WORD}\b|\b{CHOL_WORD}\b(?:\s+\w+){{0,2}}\s+(?:down|lower|better)\b|\b{CHOL_WORD} (?:changes?|changed|goes (?:up|down)|went (?:up|down)|increases?|decreases?|rises?|drops?|falls?|improves?|gets? (?:better|worse))\b")
 
 # ---------- blood sugar ----------
 
@@ -173,7 +209,7 @@ GLUCOSE_NORMAL = re.compile(
     rf"|\b(?:normal|healthy|good|controlled)\s+{GLUCOSE_WORD}\b"
 )
 GLUCOSE_ABOVE = re.compile(rf"\b{GLUCOSE_WORD}\b(?:\s+\w+){{0,4}}\s+(?:above normal|prediabet\w*|borderline)\b")
-GLUCOSE_VAGUE = re.compile(rf"\b(?:lower|reduce|bring down|control|improve|better)\b(?:\s+\w+){{0,2}}\s+{GLUCOSE_WORD}\b")
+GLUCOSE_VAGUE = re.compile(rf"\b(?:lower|reduce|bring down|control|improve|better)\b(?:\s+\w+){{0,2}}\s+{GLUCOSE_WORD}\b|\b{GLUCOSE_WORD} (?:changes?|changed|goes (?:up|down)|went (?:up|down)|increases?|decreases?|rises?|drops?|falls?|improves?|gets? (?:better|worse))\b")
 
 # ---------- other ----------
 
@@ -191,10 +227,11 @@ UNSCORED_PATTERNS = {
 }
 SALT_SUBSTITUTE = re.compile(r"\bsalt substitutes?\b|\blow[- ]?sodium salt\b|\bpotassium salt\b")
 IMPOSSIBLE_PATTERNS = {
-    "age": re.compile(r"\byounger\b|\bbe \d+ again\b|\bmy age\b|\bif i (?:was|were) \d+\b|\bturn \d+ again\b"),
+    "age": re.compile(r"\byounger\b|\bbe \d+ again\b|\bmy age\b|\bif i (?:was|were) \d+\b(?!\s*(?:kgs?|kilos?|lbs?|pounds?|%))|\bturn \d+\b|\bif (?:i'm|i am) \d+ years\b|\bbecome \d+\b"),
     "sex": re.compile(r"\bif i (?:was|were|am) (?:a )?(?:woman|man|female|male)\b"),
     "diagnosis": re.compile(
         r"\b(?:no|not have|didn't have|did not have|without|cure|cured|remove|get rid of)\b(?:\s+\w+){0,3}\s+(?:diabetes|hypertension|diagnosis)\b"
+        r"|\b(?:had|have|get|got|develop|developed|diagnosed with)\s+(?:\w+\s+)?(?:diabetes|hypertension)\b"
     ),
 }
 
@@ -207,31 +244,101 @@ def parse(message: str, previous_levers: dict[str, Any] | None = None, from_chip
     first and raise InvalidLevers if tampered with.
     """
     text = _normalise(message)
-    refines = bool(previous_levers) and (from_chip or bool(REFINEMENT.search(text)))
+    asks_for_information = bool(INFORMATIONAL.search(text)) and not EXPLICIT_WHAT_IF.search(text)
+    refines = bool(previous_levers) and (from_chip or (bool(REFINEMENT.search(text)) and not asks_for_information))
     if not (from_chip or refines or _has_intent(text)):
         return None
 
+    meaning = meaning_rules.read(text)
     parsed = ParsedWhatIf()
-    remaining = _parse_blood_pressure(text, parsed)
+    remaining = _drop_ranges(FROM_TO.sub("to", BETWEEN.sub(r"\1 to \2", meaning.text)), parsed)
+    remaining = _parse_blood_pressure(remaining, parsed)
     remaining = _parse_smoking(remaining, parsed)
     remaining = _parse_weight(remaining, parsed)
     remaining = _parse_cholesterol(remaining, parsed)
     remaining = _parse_glucose(remaining, parsed)
-    parsed.best_achievable = bool(BEST.search(text))
+    parsed.best_achievable = bool(BEST.search(meaning.text))
     _parse_unscored(remaining, parsed)
     for reason, pattern in IMPOSSIBLE_PATTERNS.items():
-        if pattern.search(text):
+        if pattern.search(meaning.text):
             parsed.impossible.append(reason)
+    for lever in meaning.denied + meaning.unclear:
+        # "Quit smoking but don't quit", or "not below 200": ask, whatever else was read for that lever.
+        if (lever in parsed.levers or lever in meaning.unclear) and not any(item.lever == lever for item in parsed.clarify):
+            parsed.levers.pop(lever, None)
+            parsed.clarify.append(Clarification(lever, "vague"))
+    denied = [lever for lever in dict.fromkeys(meaning.denied) if not any(item.lever == lever for item in parsed.clarify)]
 
-    found = parsed.levers or parsed.best_achievable or parsed.unscored or parsed.clarify or parsed.impossible
-    if not found and not refines:
+    changes = bool(parsed.levers or parsed.best_achievable)
+    found = (
+        changes or parsed.unscored or parsed.clarify or parsed.impossible or denied or meaning.unsupported
+        or meaning.medicine or meaning.other_person
+    )
+    if not found and not from_chip:
         return None
+
+    parsed.blocked = meaning.medicine or (meaning.other_person and not changes)
+    if meaning.medicine:
+        parsed.explanations.append(meaning_rules.MEDICINE_TEXT)
+    if meaning.other_person:
+        parsed.explanations.append(meaning_rules.OTHER_PERSON_TEXT)
+    parsed.explanations += [meaning_rules.UNSUPPORTED[key][1] for key in meaning.unsupported]
+    parsed.explanations += [meaning_rules.IMPOSSIBLE_TEXT[key] for key in parsed.impossible]
 
     if refines:
         base = validate_levers(previous_levers or {})
-        parsed.levers = {**base, **parsed.levers}
+        if not changes and not denied and (parsed.clarify or parsed.impossible or meaning.unsupported):
+            parsed.blocked = True  # showing the last card again would look like an answer
+        for lever in denied:
+            base.pop(lever, None)
+        new_levers = _combine(base, parsed, text, from_chip)
+        parsed.levers = {**base, **new_levers}
         parsed.merged = True
+        if denied and not parsed.levers and not parsed.best_achievable:
+            parsed.unchanged = True
+            parsed.explanations.append(meaning_rules.REMOVED_TEXT)
+    else:
+        parsed.explanations += [meaning_rules.denied_text(lever) for lever in denied]
+        parsed.unchanged = bool(denied) and not changes
     return parsed
+
+
+def _combine(base: dict[str, dict[str, Any]], parsed: ParsedWhatIf, text: str, from_chip: bool) -> dict[str, dict[str, Any]]:
+    """New levers for a follow-up. "3 kg more" adds to the last scenario and "instead" replaces it; "also lose 3 kg" after
+    "lose 5 kg" could mean either, so it asks."""
+    levers = dict(parsed.levers)
+    for lever, spec in list(levers.items()):
+        key = next(iter(spec))
+        previous = base.get(lever)
+        if previous is None or not key.startswith("delta") or from_chip or INSTEAD.search(text):
+            continue
+        total = _added(previous, spec)
+        if total is not None and MORE.search(text):
+            try:
+                levers[lever] = _validate_spec(lever, total)
+                continue
+            except InvalidLevers:
+                question = Clarification(lever, "out_of_range")
+        elif lever == "weight" and key == "delta_kg" and total is not None and "delta_kg" in total:
+            question = Clarification(lever, "add_or_replace", spec["delta_kg"], total["delta_kg"])
+        else:
+            question = Clarification(lever, "vague")
+        del levers[lever]
+        parsed.clarify.append(question)
+        parsed.blocked = parsed.blocked or not levers
+    return levers
+
+
+def _added(previous: dict[str, Any], change: dict[str, Any]) -> dict[str, Any] | None:
+    """The last scenario's value with a further change on top, or None if the two can't be added."""
+    if "delta_kg" in change:
+        key = "delta_kg" if "delta_kg" in previous else "kg" if "kg" in previous else None
+        return {key: round(previous[key] + change["delta_kg"], 1)} if key else None
+    if "mgdl" in previous and "delta_mgdl" in change:
+        return {"mgdl": float(round(previous["mgdl"] + change["delta_mgdl"]))}
+    if "mgdl" in previous and "delta_pct" in change:
+        return {"mgdl": float(round(previous["mgdl"] * (1 + change["delta_pct"] / 100)))}
+    return None
 
 
 def _normalise(message: str) -> str:
@@ -261,6 +368,48 @@ def _in(value: float, bounds: tuple[float, float]) -> bool:
     return bounds[0] <= value <= bounds[1]
 
 
+def _clause(text: str, position: int) -> tuple[int, int]:
+    start, end = 0, len(text)
+    for cut in CLAUSE_BREAK.finditer(text):
+        if cut.end() <= position:
+            start = cut.end()
+        elif cut.start() >= position:
+            end = cut.start()
+            break
+    return start, end
+
+
+def _relative_change(text: str, subject: re.Pattern[str]) -> tuple[re.Match[str], float | None, str] | None:
+    """A change by an amount ("drops by 20", "10% lower") in the same clause as `subject`: (match, signed amount or None when
+    the direction is not said, unit)."""
+    for pattern in (CHANGE_BY, CHANGE_AFTER, CHANGE_PCT):
+        for match in pattern.finditer(text):
+            start, end = _clause(text, match.start())
+            clause = text[start:end]
+            if not subject.search(clause):
+                continue
+            words = BP_PART.sub(" ", clause)
+            down, up = bool(DOWN.search(words)), bool(UP.search(words))
+            sign = None if down == up else -1.0 if down else 1.0
+            return match, None if sign is None else sign * float(match.group(1)), (match.group(2) or "").replace("per cent", "%").replace("percent", "%")
+    return None
+
+
+def _drop_ranges(text: str, parsed: ParsedWhatIf) -> str:
+    """"Lose 5 to 10 kg" has no single answer: ask, and don't read either number."""
+    subjects = {"weight": WEIGHT_WORD, "cholesterol": re.compile(CHOL_WORD), "glucose": re.compile(GLUCOSE_WORD), "blood_pressure": re.compile(rf"\b{BP_WORD}\b|{PART}")}
+    for match in list(RANGE.finditer(text)):
+        start, end = _clause(text, match.start())
+        clause = text[start:end]
+        lever = next((key for key, pattern in subjects.items() if key != "weight" and pattern.search(clause)), None)
+        if lever is None and (re.search(rf"{KG}|{LB}|%", match.group(0)) or WEIGHT_WORD.search(clause)):
+            lever = "weight"
+        if lever:
+            parsed.clarify.append(Clarification(lever, "vague"))
+            text = _consume(text, match)
+    return text
+
+
 def _parse_smoking(text: str, parsed: ParsedWhatIf) -> str:
     if START_SMOKING.search(text):
         parsed.impossible.append("start_smoking")
@@ -274,8 +423,10 @@ def _parse_smoking(text: str, parsed: ParsedWhatIf) -> str:
 
 
 def _parse_weight(text: str, parsed: ParsedWhatIf) -> str:
+    if any(item.lever == "weight" for item in parsed.clarify):
+        return text
     spec: dict[str, Any] | None = None
-    for pattern, kind, scale in ((LOSE_KG, "delta_kg", -1.0), (LOSE_LB, "delta_kg", -0.4536), (GAIN_KG, "delta_kg", 1.0), (LOSE_PCT, "delta_pct", -1.0)):
+    for pattern, kind, scale in ((LOSE_KG, "delta_kg", -1.0), (LOSE_LB, "delta_kg", -0.4536), (GAIN_KG, "delta_kg", 1.0), (GAIN_LB, "delta_kg", 0.4536), (LOSE_PCT, "delta_pct", -1.0), (GAIN_PCT, "delta_pct", 1.0)):
         match = pattern.search(text)
         if match:
             value = round(float(match.group(1)) * scale, 1)
@@ -289,6 +440,18 @@ def _parse_weight(text: str, parsed: ParsedWhatIf) -> str:
             spec = {kind: value}
             text = _consume(text, match)
             break
+    if spec is None and (change := _relative_change(text, re.compile(rf"{WEIGHT_WORD.pattern}|\bbmi\b|{KG}\b|{LB}\b"))):
+        match, amount, unit = change
+        kilos = bool(re.fullmatch(KG, unit)) or bool(re.fullmatch(LB, unit))
+        if amount is None or not (kilos or unit == "%"):
+            parsed.clarify.append(Clarification("weight", "vague"))
+            return _consume(text, match)
+        amount = round(amount * (0.4536 if re.fullmatch(LB, unit) else 1), 1)
+        if amount == 0 or abs(amount) > (MAX_WEIGHT_CHANGE_PCT if unit == "%" else MAX_WEIGHT_CHANGE_KG):
+            parsed.clarify.append(Clarification("weight", "out_of_range", abs(amount)))
+            return _consume(text, match)
+        spec = {"delta_pct" if unit == "%" else "delta_kg": amount}
+        text = _consume(text, match)
     if spec is None and (match := BMI_VALUE.search(text)):
         bmi = round(float(match.group(2)) - (0.1 if match.group(1) else 0), 1)
         if not _in(bmi, BMI_RANGE):
@@ -296,8 +459,8 @@ def _parse_weight(text: str, parsed: ParsedWhatIf) -> str:
             return _consume(text, match)
         spec = {"bmi": bmi}
         text = _consume(text, match)
-    if spec is None and (match := ABS_KG.search(text)):
-        kg = float(match.group(1))
+    if spec is None and (match := ABS_KG.search(text) or ABS_LB.search(text)):
+        kg = round(float(match.group(1)) * (1 if match.re is ABS_KG else 0.4536), 1)
         if not _in(kg, WEIGHT_RANGE):
             parsed.clarify.append(Clarification("weight", "out_of_range", kg))
             return _consume(text, match)
@@ -305,6 +468,12 @@ def _parse_weight(text: str, parsed: ParsedWhatIf) -> str:
         text = _consume(text, match)
     if spec is None and HEALTHY_WEIGHT.search(text):
         spec = {"category": "healthy"}
+    if spec is not None and any(pattern.search(text) for pattern in (LOSE_KG, LOSE_LB, LOSE_PCT, GAIN_KG, GAIN_LB, ABS_KG, ABS_LB, BMI_VALUE)):
+        parsed.clarify.append(Clarification("weight", "vague"))  # two different weight changes
+        return text
+    if spec is None and (match := WEIGHT_NO_UNIT.search(text)):
+        parsed.clarify.append(Clarification("weight", "ambiguous_number", float(match.group(1))))
+        return _consume(text, match)
     if spec is not None:
         parsed.levers["weight"] = spec
     elif WEIGHT_VAGUE.search(text):
@@ -313,7 +482,21 @@ def _parse_weight(text: str, parsed: ParsedWhatIf) -> str:
 
 
 def _parse_blood_pressure(text: str, parsed: ParsedWhatIf) -> str:
+    if any(item.lever == "blood_pressure" for item in parsed.clarify):
+        return text
     spec: dict[str, Any] = {}
+    if change := _relative_change(text, re.compile(rf"\b{BP_WORD}\b|{PART}")):
+        match, amount, unit = change
+        start, end = _clause(text, match.start())
+        part = BP_PART.search(text[start:end])
+        if amount is None or unit not in ("", "mmhg", "point", "points") or text[match.end() : match.end() + 1] == "/":
+            parsed.clarify.append(Clarification("blood_pressure", "vague"))
+        elif part is None:
+            parsed.clarify.append(Clarification("blood_pressure", "which_number", amount))
+        else:
+            bottom = (part.group(1) or part.group(2)) in ("bottom", "lower", "diastolic", "dbp")
+            parsed.levers["blood_pressure"] = {"delta_diastolic" if bottom else "delta_systolic": amount}
+        return text[:start] + " " * (end - start) + text[end:]
     if (match := BP_PAIR.search(text)) and not re.search(rf"{CHOL_WORD}|{GLUCOSE_WORD}", text[max(0, match.start() - 25) : match.start()]):
         systolic, diastolic = float(match.group(1)), float(match.group(2))
         if not (_in(systolic, SYSTOLIC_RANGE) and _in(diastolic, DIASTOLIC_RANGE) and diastolic < systolic):
@@ -355,6 +538,18 @@ def _parse_blood_pressure(text: str, parsed: ParsedWhatIf) -> str:
 
 
 def _parse_cholesterol(text: str, parsed: ParsedWhatIf) -> str:
+    if any(item.lever == "cholesterol" for item in parsed.clarify):
+        return text
+    if change := _relative_change(text, re.compile(rf"\b{CHOL_WORD}\b")):
+        match, amount, unit = change
+        if amount is None or amount == 0 or unit not in ("", "%", "mg/dl", "mgdl", "mmol", "mmol/l", "point", "points") or (unit == "" and abs(amount) <= 5):
+            parsed.clarify.append(Clarification("cholesterol", "vague"))  # "by 1" could be mmol/L or mg/dL
+        elif unit == "%":
+            parsed.levers["cholesterol"] = {"delta_pct": amount}
+        else:
+            parsed.levers["cholesterol"] = {"delta_mgdl": float(round(amount * (CHOLESTEROL_MG_PER_MMOL if unit.startswith("mmol") else 1)))}
+        start, end = _clause(text, match.start())
+        return text[:start] + " " * (end - start) + text[end:]
     if match := CHOL_VALUE.search(text):
         value, unit = float(match.group(2)), match.group(3) or ""
         mg = value * CHOLESTEROL_MG_PER_MMOL if unit.startswith("mmol") or value <= 20 else value
@@ -374,6 +569,12 @@ def _parse_cholesterol(text: str, parsed: ParsedWhatIf) -> str:
 
 
 def _parse_glucose(text: str, parsed: ParsedWhatIf) -> str:
+    if any(item.lever == "glucose" for item in parsed.clarify):
+        return text
+    if change := _relative_change(text, re.compile(rf"\b{GLUCOSE_WORD}\b")):
+        # The check-in saves a blood sugar group, not a reading, so there is no number to change.
+        parsed.clarify.append(Clarification("glucose", "vague"))
+        return _consume(text, change[0])
     if match := GLUCOSE_VALUE.search(text):
         value, unit = float(match.group(2)), match.group(3) or ""
         mg = value * GLUCOSE_MG_PER_MMOL if unit.startswith("mmol") or value <= 35 else value
@@ -473,6 +674,35 @@ class ScenarioBuild:
     # already_non_smoker | glucose_with_doctor | bp_with_doctor | no_change:<lever>
     notes: list[str] = field(default_factory=list)
     clarify: list[Clarification] = field(default_factory=list)
+
+
+def resolve_relative(
+    levers: dict[str, dict[str, Any]], baseline: PatientAssessmentRequest
+) -> tuple[dict[str, dict[str, Any]], list[Clarification]]:
+    """Turn "10% lower" or "drops by 10" into the value it becomes, from the patient's saved reading. Without a saved reading,
+    or when the result is not plausible, it asks. Weight changes stay relative: the scenario builder handles them."""
+    resolved, clarify = dict(levers), []
+    spec = levers.get("cholesterol", {})
+    if "delta_pct" in spec or "delta_mgdl" in spec:
+        saved = baseline.total_cholesterol if baseline.cholesterol_input_type == "exact" else None
+        value = None if saved is None else saved * (1 + spec["delta_pct"] / 100) if "delta_pct" in spec else saved + spec["delta_mgdl"]
+        if value is None or not _in(value, CHOLESTEROL_RANGE):
+            del resolved["cholesterol"]
+            clarify.append(Clarification("cholesterol", "baseline_unknown" if value is None else "out_of_range"))
+        else:
+            resolved["cholesterol"] = {"mgdl": float(math.floor(value + 0.5))}
+    spec = levers.get("blood_pressure", {})
+    for key, bounds in (("systolic", SYSTOLIC_RANGE), ("diastolic", DIASTOLIC_RANGE)):
+        if f"delta_{key}" not in spec:
+            continue
+        saved = getattr(baseline, f"{key}_bp") if baseline.bp_input_type == "exact" else None
+        value = None if saved is None else float(saved + spec[f"delta_{key}"])
+        if value is None or not _in(value, bounds):
+            del resolved["blood_pressure"]
+            clarify.append(Clarification("blood_pressure", "baseline_unknown" if value is None else "out_of_range"))
+        else:
+            resolved["blood_pressure"] = {key: value}
+    return resolved, clarify
 
 
 def to_scenario(levers: dict[str, dict[str, Any]], baseline: PatientAssessmentRequest) -> ScenarioBuild:
@@ -597,9 +827,24 @@ def _chips_for(item: Clarification, baseline: PatientAssessmentRequest | None) -
             Chip("How mQuit can help", "How can mQuit help me quit smoking?"),
         ]
     if item.lever == "weight":
+        if item.reason == "add_or_replace" and item.value is not None and item.other is not None:
+            def total(kg: float) -> str:
+                return f"{'Lose' if kg < 0 else 'Gain'} {abs(kg):g} kg in total"
+
+            def message(kg: float) -> str:
+                return f"What if I {'lose' if kg < 0 else 'gain'} {abs(kg):g} kg?"
+
+            return [Chip(total(kg), message(kg)) for kg in (item.other, item.value) if kg]
+        if item.reason == "ambiguous_number" and item.value is not None and _in(item.value, WEIGHT_RANGE):
+            return [Chip(f"Weigh {item.value:g} kg", f"What if I weigh {item.value:g} kg?")] + _weight_chips(baseline)
         return _weight_chips(baseline)
     if item.lever == "blood_pressure":
         chips = []
+        if item.reason == "which_number" and item.value is not None and baseline and baseline.bp_input_type == "exact":
+            for name, saved, bounds in (("Top", baseline.systolic_bp, SYSTOLIC_RANGE), ("Bottom", baseline.diastolic_bp, DIASTOLIC_RANGE)):
+                if saved is not None and _in(saved + item.value, bounds):
+                    number = f"{saved + item.value:g}"
+                    chips.append(Chip(f"{name} number {number}", f"What if my {name.lower()} blood pressure number is {number}?"))
         if item.reason == "ambiguous_number" and item.value is not None:
             number = int(item.value)
             if _in(number, SYSTOLIC_RANGE):

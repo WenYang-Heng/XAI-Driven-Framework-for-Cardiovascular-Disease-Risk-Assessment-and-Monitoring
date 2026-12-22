@@ -64,15 +64,18 @@ The intake collects age and diabetes but not heart disease, kidney disease or ot
 | Patient | Target | Source |
 |---|---|---|
 | Diabetes | < 140/80; < 130/80 if younger or higher risk | CPG p.62 (verified in the index) |
-| General | < 140/90 | verify in PDF |
-| Age 80+ | < 150/90 | verify in PDF |
+| General (under 80) | < 140/90 | CPG section 5.1c, p.45 (checked in the PDF 2026-12-22) |
+| Age 80+ | < 150/90 | CPG section 5.1c, p.45 (checked in the PDF 2026-12-22); not applied in the app |
 
 Heart disease, previous stroke and kidney disease targets (< 130/80) need a new intake question (future work); until then, show the general target with "your doctor may set a lower one".
 
-## To verify before use (not found in the indexed CPG text)
+## Checked in the CPG PDF (2026-12-22)
 
-- Salt reduction −7.8/2.7 mmHg in Asians (section 4.2 is missing from the index).
-- General < 140/90 and age 80+ < 150/90 targets.
+- Salt: section 4.2, p.39. Cutting from about 11.6 g to 3.8 g of salt a day lowered BP by 7.8/2.7 mmHg in Asian people with hypertension. It is a large cut, so quote both amounts with the figure. Not shown in the app.
+- Targets < 140/90 under 80 and < 150/90 from 80: section 5.1c, p.45. High-risk patients: < 130/80 (same page).
+
+Still to verify:
+
 - Petal-X (SCORE2 visual counselling) trial, if cited in the report.
 
 Glucose type is no longer open (casual, see Card).

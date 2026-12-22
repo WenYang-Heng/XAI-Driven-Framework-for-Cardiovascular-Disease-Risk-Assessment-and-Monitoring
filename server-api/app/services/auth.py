@@ -64,9 +64,6 @@ async def optional_actor(
         raise
 
 
-OptionalSession = Annotated[Actor | None, Depends(optional_actor)]
-
-
 def require_clinician(actor: Session) -> Actor:
     if actor.role != "DOMAIN_EXPERT":
         raise HTTPException(403, "A clinician account is required.")

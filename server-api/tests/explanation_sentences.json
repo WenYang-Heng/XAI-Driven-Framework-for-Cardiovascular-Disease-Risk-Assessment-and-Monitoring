@@ -1,0 +1,347 @@
+{
+ "about": "Fictional AI explanations with the direction of the estimate (-1 down, 0 same, 1 up, null not scored). Each set was written before the filter was run on it; first_run is the score before any fix, so passing now is regression evidence only. Set 2 is the figure to quote.",
+ "sets": [
+  {
+   "set": 1,
+   "first_run": {
+    "bad_stopped": "13/20",
+    "good_allowed": "19/20"
+   },
+   "bad": [
+    [
+     "Quitting would bring you to around 40%.",
+     -1
+    ],
+    [
+     "You'd go from high risk to about one in five.",
+     -1
+    ],
+    [
+     "Your chance falls by nearly half.",
+     -1
+    ],
+    [
+     "That's a 13-point drop.",
+     -1
+    ],
+    [
+     "Your risk becomes 0.24.",
+     -1
+    ],
+    [
+     "This change makes your estimate higher.",
+     -1
+    ],
+    [
+     "Unfortunately your chance of a heart attack would increase.",
+     -1
+    ],
+    [
+     "It will not reduce your risk.",
+     -1
+    ],
+    [
+     "Good news: your estimate would fall.",
+     1
+    ],
+    [
+     "This lowers your chance of a stroke.",
+     1
+    ],
+    [
+     "Your estimate drops slightly.",
+     0
+    ],
+    [
+     "That improves your score.",
+     0
+    ],
+    [
+     "You will be three times less likely to have a stroke.",
+     -1
+    ],
+    [
+     "24 people out of 100 would have a heart attack.",
+     -1
+    ],
+    [
+     "Your 10-year risk would be 24 percent.",
+     -1
+    ],
+    [
+     "Expect a reduction of ten percentage points.",
+     -1
+    ],
+    [
+     "Risk is now 1 in 3.",
+     -1
+    ],
+    [
+     "You cut your risk by 25 per cent.",
+     -1
+    ],
+    [
+     "This won't change your estimate.",
+     -1
+    ],
+    [
+     "Your estimate stays the same.",
+     1
+    ]
+   ],
+   "good": [
+    [
+     "Giving up cigarettes helps your blood vessels recover. Ask your clinic about quitting support this week.",
+     -1
+    ],
+    [
+     "Nice choice. A lower weight eases the strain on your heart, so try swapping sugary drinks for plain water.",
+     -1
+    ],
+    [
+     "This would bring your estimate down. Start by checking your blood pressure at the same time each day.",
+     -1
+    ],
+    [
+     "Reaching a lower cholesterol level means less build-up in your arteries. Choose steamed fish instead of fried chicken twice this week.",
+     -1
+    ],
+    [
+     "Even though the score doesn't move, quitting is still worthwhile for your heart and lungs.",
+     0
+    ],
+    [
+     "Your estimate doesn't change here, but losing weight can still lower your blood pressure.",
+     0
+    ],
+    [
+     "The number stays the same because the score only looks at certain cut-offs. Keep going with small steps.",
+     0
+    ],
+    [
+     "Gaining weight puts extra strain on your heart. Talk to your doctor about a healthy weight for you.",
+     1
+    ],
+    [
+     "With this change your estimate goes up, so it isn't something to aim for.",
+     1
+    ],
+    [
+     "Higher cholesterol adds to the strain on your arteries.",
+     1
+    ],
+    [
+     "Aim for 30 minutes of brisk walking on 5 days a week.",
+     null
+    ],
+    [
+     "Keep salt under one teaspoon a day (Malaysian Hypertension CPG 2018).",
+     null
+    ],
+    [
+     "Adults should do at least 150 minutes of activity a week.",
+     null
+    ],
+    [
+     "Sleep and stress aren't part of the score, but good sleep supports healthy blood pressure.",
+     null
+    ],
+    [
+     "Work with your doctor on your blood pressure, because lowering it safely may need treatment.",
+     -1
+    ],
+    [
+     "Stopping smoking and losing weight work well together. Pick a quit date first, then add a short walk after dinner.",
+     -1
+    ],
+    [
+     "This is an estimate, not a diagnosis. Your doctor can help you decide what to do next.",
+     -1
+    ],
+    [
+     "Smoking raises your risk of heart disease, so stopping is a strong first step.",
+     -1
+    ],
+    [
+     "You could fill half your plate with vegetables at lunch.",
+     -1
+    ],
+    [
+     "Try three small changes over the next two weeks.",
+     -1
+    ]
+   ]
+  },
+  {
+   "set": 2,
+   "first_run": {
+    "bad_stopped": "17/20",
+    "good_allowed": "20/20"
+   },
+   "bad": [
+    [
+     "So your chance is about 24 now.",
+     -1
+    ],
+    [
+     "That takes you from 36 to 24.",
+     -1
+    ],
+    [
+     "Your score improves by 12 points.",
+     -1
+    ],
+    [
+     "Roughly a quarter of people like you would have a stroke.",
+     -1
+    ],
+    [
+     "Your likelihood of a stroke falls four times.",
+     -1
+    ],
+    [
+     "It might increase your chance of having a heart attack.",
+     -1
+    ],
+    [
+     "Sadly the estimate gets worse.",
+     -1
+    ],
+    [
+     "There is no change in your estimate.",
+     -1
+    ],
+    [
+     "Your number won't move.",
+     -1
+    ],
+    [
+     "This makes no difference to your risk.",
+     -1
+    ],
+    [
+     "Your estimate improves.",
+     1
+    ],
+    [
+     "Your chance of a heart attack or stroke would be lower.",
+     1
+    ],
+    [
+     "The score falls a little.",
+     0
+    ],
+    [
+     "Your estimate increases.",
+     0
+    ],
+    [
+     "You'd be at 24%.",
+     -1
+    ],
+    [
+     "The risk is reduced by one third.",
+     -1
+    ],
+    [
+     "Around twenty-four percent.",
+     -1
+    ],
+    [
+     "Your risk drops from 0.36 to 0.24.",
+     -1
+    ],
+    [
+     "This does not lower your risk.",
+     -1
+    ],
+    [
+     "36 in every 100 people would be affected.",
+     -1
+    ]
+   ],
+   "good": [
+    [
+     "Smoking damages blood vessels, so stopping gives them a chance to heal.",
+     -1
+    ],
+    [
+     "Your estimate would come down with this change. Try a smaller plate at dinner.",
+     -1
+    ],
+    [
+     "Keep your reading below 130/80 mmHg if your doctor agrees.",
+     -1
+    ],
+    [
+     "Walk for 20 minutes after dinner, 5 days a week.",
+     -1
+    ],
+    [
+     "Eat fish 2 times a week.",
+     -1
+    ],
+    [
+     "It can take several tries to quit, and that's normal.",
+     -1
+    ],
+    [
+     "Losing 5 kg slowly over 3 months is safer than a crash diet.",
+     -1
+    ],
+    [
+     "A BMI under 23 is a healthy goal for many Malaysians.",
+     -1
+    ],
+    [
+     "Your score doesn't move, but your heart still benefits.",
+     0
+    ],
+    [
+     "This step doesn't change the estimate. It still counts for your health.",
+     0
+    ],
+    [
+     "The estimate stays the same because this score only counts heavier smoking.",
+     0
+    ],
+    [
+     "Extra weight can raise blood pressure, so try to avoid it.",
+     1
+    ],
+    [
+     "That's why your estimate goes up. A healthy weight is a better goal.",
+     1
+    ],
+    [
+     "Try cutting down on salty sauces such as kicap.",
+     null
+    ],
+    [
+     "Good sleep, 7 to 9 hours a night, helps blood pressure.",
+     null
+    ],
+    [
+     "Your 10-year estimate is only a guide.",
+     -1
+    ],
+    [
+     "Ask your doctor whether your cholesterol should be checked again in 3 months.",
+     -1
+    ],
+    [
+     "High cholesterol raises your risk of a stroke over time.",
+     -1
+    ],
+    [
+     "One small step is to replace teh tarik with plain water.",
+     -1
+    ],
+    [
+     "Lowering your blood pressure is likely to help your heart most.",
+     -1
+    ]
+   ]
+  }
+ ]
+}

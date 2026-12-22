@@ -6,6 +6,7 @@ import {
   type ChatbotChip,
   type ChatbotMessage,
   type ChatbotWhatIf,
+  type ChatbotWhatIfTurn,
   type ChatbotSource,
   type WhatIfLevers,
   WhatIfLeversRejected,
@@ -114,8 +115,8 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         owner,
         messages
           .filter((message) => message.id !== welcomeMessage.id)
-          .map(({ id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, signedOut }) => ({
-            id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, signedOut,
+          .map(({ id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, urgent }) => ({
+            id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, urgent,
           })),
         serverQuestions,
         whatIfState,
@@ -228,14 +229,15 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         sources: response.sources,
         whatIf: response.what_if,
         whatIfTurn: response.what_if_turn,
-        signedOut: response.signed_out,
+        urgent: response.urgent,
         streaming: false,
         expectCard: false,
       }));
       setServerQuestions(response.suggested_questions);
+      if (response.urgent) setStarterChips([]);
       if (response.what_if) {
         setWhatIfState({ assessmentId: response.what_if.assessment_id, levers: response.what_if.levers });
-      } else if (response.what_if_turn?.status === "no_assessment" || response.signed_out) {
+      } else if (response.what_if_turn?.status === "no_assessment") {
         setWhatIfState(null);
       }
     } catch (caught) {
@@ -412,7 +414,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
           <p className="mt-3 flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-900 ring-1 ring-amber-100">
             <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
-              General guidance only, not a diagnosis. For chest pain, fainting or stroke signs, seek emergency care now.
+              General guidance only, not a diagnosis. For chest pain, fainting or stroke signs, call 999 now.
             </span>
           </p>
         )}
@@ -442,7 +444,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                   onRetry={retry}
                   retryDisabled={isLoading}
                   actions={
-                    onAction && message.id === lastReplyId && message.id !== welcomeMessage.id && !message.streaming && message.tone !== "error"
+                    onAction && message.id === lastReplyId && message.id !== welcomeMessage.id && !message.streaming && message.tone !== "error" && !message.urgent
                       ? replyActions(message.content, pageContext)
                       : []
                   }
@@ -457,6 +459,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                 <WhatIfCard
                   whatIf={message.whatIf}
                   turn={message.whatIfTurn ?? null}
+                  reply={message.content}
                   isLatest={message.id === lastCardId}
                   isCurrent={
                     !(typeof latestAssessmentId === "string" && latestAssessmentId && latestAssessmentId !== message.whatIf.assessment_id)
@@ -477,7 +480,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                 />
               ) : message.whatIfTurn && !message.streaming ? (
                 <WhatIfTurnCard
-                  turn={message.whatIfTurn}
+                  turn={turnWithoutRepeats(message.whatIfTurn, message.content)}
                   isLatest={message.id === lastReplyId}
                   busy={isLoading}
                   pendingChip={pendingChip}
@@ -491,11 +494,6 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                     onAction?.("open_risk_explorer");
                   }}
                 />
-              ) : null}
-              {message.signedOut ? (
-                <p className="pl-1 text-xs leading-5 text-slate-500">
-                  Your session had expired, so this answer doesn't use your own score. Sign in again to try what-if changes.
-                </p>
               ) : null}
             </div>
           ))}
@@ -641,6 +639,11 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
   );
 }
 
+/** The reply usually states the notes already: the card shows only the ones it does not. */
+function turnWithoutRepeats(turn: ChatbotWhatIfTurn, reply: string): ChatbotWhatIfTurn {
+  return { ...turn, explanations: turn.explanations?.filter((line) => !reply.includes(line)) };
+}
+
 function ChatBubble({
   message,
   onRetry,
@@ -677,6 +680,20 @@ function ChatBubble({
             Try again
           </button>
         ) : null}
+      </div>
+    );
+  }
+
+  if (message.urgent) {
+    return (
+      <div
+        role="alert"
+        className="flex max-w-[95%] items-start gap-3 justify-self-start break-words rounded-2xl rounded-tl-sm border-2 border-red-600 bg-red-50 px-4 py-3 text-sm leading-6 text-red-950"
+      >
+        <ShieldAlert aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-red-700" />
+        <div className="min-w-0">
+          <ChatMarkdown text={message.content} />
+        </div>
       </div>
     );
   }

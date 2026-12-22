@@ -121,6 +121,8 @@ SMTP_PASSWORD=your_16_character_app_password
 REMINDER_PROCESSOR_TOKEN=your_internal_processor_token
 ```
 
+`REMINDER_PROCESSOR_TOKEN` is required: without it `process-due` (here and in the Edge Function) answers 503.
+
 `REMINDER_EMAIL_FROM` is optional; with SMTP it defaults to `CardioXAI <SMTP_USER>`.
 
 Test without sending email:

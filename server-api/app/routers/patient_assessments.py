@@ -1,3 +1,9 @@
+"""A patient's own assessments. Identity comes from the bearer token (services/auth.py), as for action plans.
+
+Clients still send `user_id`; it is accepted only when it matches the signed-in user (403 otherwise). `/simulate` needs
+no sign-in: it scores the values it is sent, reads no saved record and stores nothing.
+"""
+
 from fastapi import APIRouter, HTTPException, Query
 
 from app.models import PatientAssessmentRequest, PatientSimulationRequest, PatientSimulationResponse
@@ -11,6 +17,10 @@ router = APIRouter(prefix="/api/patient-assessments", tags=["patient assessments
 SCORING_UNAVAILABLE = {
     "code": "SCORING_UNAVAILABLE",
     "message": "Your risk estimate can't be worked out right now. Please try again in a few minutes.",
+}
+HISTORY_UNAVAILABLE = {
+    "code": "HISTORY_UNAVAILABLE",
+    "message": "Your saved results can't be loaded right now. Please try again in a few minutes.",
 }
 SCENARIO_REJECTED = {
     "code": "INVALID_INPUT",
@@ -40,15 +50,16 @@ async def create_patient_assessment(request: PatientAssessmentRequest, actor: Se
 
 @router.get("/history/{user_id}")
 def list_patient_assessment_history(user_id: str, actor: Session) -> dict:
-    history = storage.patient_assessment_history(actor.own_id(user_id))
-    return {
-        "success": True,
-        "items": [score_card.tag_card_version(item) for item in history],
-    }
+    actor.own_id(user_id)
+    try:
+        items = storage.patient_assessment_history(user_id)
+    except Exception as error:  # a failed read must not look like an empty history
+        raise HTTPException(status_code=503, detail=HISTORY_UNAVAILABLE) from error
+    return {"success": True, "items": [score_card.tag_card_version(item) for item in items]}
 
 
 @router.delete("/{assessment_id}")
-async def delete_patient_assessment(assessment_id: str, actor: Session, user_id: str = Query(...)) -> dict:
+async def delete_patient_assessment(assessment_id: str, actor: Session, user_id: str | None = Query(None)) -> dict:
     deleted = await storage.delete_patient_assessment(assessment_id, actor.own_id(user_id))
     if not deleted:
         raise HTTPException(status_code=404, detail="Assessment not found.")

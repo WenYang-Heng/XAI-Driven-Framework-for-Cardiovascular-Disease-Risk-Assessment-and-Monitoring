@@ -57,6 +57,8 @@ Rule-based (regex and keyword lists), no AI. Output: changes for the 5 levers, p
 - Values outside what the API accepts, or a change that is not possible (start smoking, change age), produce a short clarification with chips instead of a number.
 - Vague wording ("lose some weight") gets clarification chips ("Lose 5 kg", "Reach BMI 25", "Reach BMI 23").
 - Follow-ups ("and if I also quit smoking?") build on the previous what-if: the client sends back the previous `what_if.levers` (lever values only) with the next message; the server re-validates them.
+- What is denied ("I don't quit"), about someone else ("my dad"), about medicine, or not used by the score (LDL, HDL, HbA1c, body fat, vaping) is taken out before numbers are read, and the reply says why (`chatbot_what_if_meaning.py`).
+- "By 10%" or "10 lower" changes the saved reading. Without a saved reading, or when the direction, the number meant or the total is unclear, the chat asks.
 - English only in this phase; a small Malay keyword list is an open question.
 
 ## Response contract
@@ -80,6 +82,8 @@ what_if: {
 Errors: server-ml down → `what_if: null`, and the reply says the estimate can't be worked out right now (no number, no fallback formula). Not signed in or no assessment → a reply that asks the patient to sign in or take the assessment, with a chip.
 
 ## AI prompt
+
+> Changed 2026-12-22 (stage 8, commit 4): the block no longer carries any risk figure. The app writes the number sentence, the AI only explains, and its text is checked and shown in one piece. Clarifications, refusals and unsafe scenarios make no AI call. The example below is the original design.
 
 A short block is added to the single existing call:
 

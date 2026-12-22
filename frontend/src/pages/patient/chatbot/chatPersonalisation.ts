@@ -19,7 +19,8 @@ const lowerFirst = (text: string) => (/^[A-Z]{2}/.test(text) ? text : text.charA
  */
 export function personalisedStarters(context: ChatbotPageContext): string[] {
   const questions: string[] = [];
-  const score = asNumber(context.risk_score) ?? asNumber(context.latest_risk_score);
+  // Only the newest check-in: "my 57% risk score" is not the patient's when an older one is open.
+  const score = context.assessment_status === "past" ? null : asNumber(context.risk_score);
   const topFactors = asList(context.top_factors);
   const changeable = asList(context.modifiable_factors);
   const doctor = asString(context.assigned_doctor);

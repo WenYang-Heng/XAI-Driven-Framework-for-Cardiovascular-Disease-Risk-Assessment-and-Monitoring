@@ -29,13 +29,12 @@ def bp_target_for(diabetes_history: str | None) -> BpTarget:
     """BP target from what the intake knows. Heart, kidney and stroke history are not asked, so the general
     target is used with "your doctor may set a lower one".
 
-    VERIFY: the general target (< 140/90) was not found in the indexed CPG text; check it in the Malaysian
-    Hypertension CPG 2018 PDF (PLAN.md stage 3). The diabetes target is verified (p.62). Age 80+ (< 150/90)
-    is not used until it is verified.
+    Checked in the Malaysian Hypertension CPG 2018 PDF: below 140/90 under age 80 (section 5.1c, p.45), below
+    140/80 with diabetes (p.62). The CPG's below 150/90 from age 80 (p.45) is not applied here.
     """
     if diabetes_history == "yes":
         return BpTarget(140, 80, "below 140/80", "Target for people with diabetes (Malaysian Hypertension CPG 2018, p.62).")
-    return BpTarget(140, 90, "below 140/90", "A common target for most adults. Your doctor may set a lower one.")
+    return BpTarget(140, 90, "below 140/90", "Target for most adults under 80 (Malaysian Hypertension CPG 2018, p.45). Your doctor may set a lower one.")
 
 
 def bmi_for(weight_kg: float | None, height_cm: float | None) -> float | None:
