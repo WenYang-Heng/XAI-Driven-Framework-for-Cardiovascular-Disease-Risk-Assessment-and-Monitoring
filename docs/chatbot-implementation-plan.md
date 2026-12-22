@@ -1,6 +1,6 @@
 # CardioXAI chatbot implementation plan
 
-**Status** — Approved by the owner on 22 December 2026 with the corrections below. Commits 1 to 4 are done. Commit 4a is reviewed. Commit 4b, from that review, is awaiting review and is the safe stopping point. Stop after each commit for review.
+**Status** — Approved by the owner on 22 December 2026 with the corrections below. Commits 1 to 4 are done. Commits 4a and 4b are reviewed and approved. Commit 5 is awaiting review. Stop after each commit for review.
 
 The chatbot should explain a patient's saved cardiovascular assessment, simulate supported changes accurately, recognise potential emergencies and connect patients to their existing care plan. The evaluation should show which answers are correct, where the system fails and what the results can support in the FYP report.
 
@@ -230,6 +230,27 @@ Establish one router for what-if, assessment, action plan, reminder, appointment
 Use the router from Part A. Remove the superseded keyword filter. Handle greetings, acknowledgements, “why?”, “yes please” and requests for examples using the most recent relevant intent. Clarify ambiguous references.
 
 **Acceptance** — Answer BMI and booking questions. Redirect unrelated football and programming questions. Exercise every suggested question on every supported page while preserving emergency precedence, authentication and data availability checks.
+
+**Result (22 December 2026)**
+
+- `chatbot_router.py` sorts every message with fixed rules, the same on every page. It replaces the keyword filter, which refused 13 of the app's own suggested questions and accepted "What was the football result?".
+- **Unrecognised messages go to the AI**, which is told to redirect unrelated questions. Only clearly unrelated requests are refused at once. The first version refused anything it did not recognise, and testing showed that keyword lists do not generalise.
+- **Follow-ups** ("why?", "tell me more") are sent with only the exchange they are about. A question that stands alone is sent with no earlier messages.
+- **Questions about a what-if card** use the changes the app scored. "Why?" and "Which change should I start with?" are answered from the score without the AI. "How do I get there?" asks the AI for practical steps towards healthy goals.
+- **Two questions in one message**: the what-if is scored and the other question is passed to the same AI call. If it cannot be answered, the reply says so.
+- **Mixed changes**: a change that goes the unhealthy way is marked, so it is never advised as a goal.
+- **Requests**: guideline search runs after the reply type is known. Greetings, clarifications, unchanged scores, refusals and score questions make no request. Reminder, appointment and app questions make no embedding request.
+- Fixed on the way: a what-if equal to the saved value (for example normal blood sugar when it is already normal) failed with an error since commit 4b. The app help also still said appointments use demo data.
+
+| Fictional phrasings, first run | Kind recognised | Genuine questions refused | Unrelated ones refused at once |
+|---|---|---|---|
+| Set 2, first rules (44 genuine, 8 unrelated) | 21/44 | Not recorded (these rules refused what they did not recognise) | Not recorded separately |
+| Set 3, wider rules (46 and 8) | 23/46 | Not recorded | Not recorded separately |
+| Set 4, final policy (20 and 10) | 6/20 | 0/20 | 8/10, the other 2 go to the AI |
+
+Set 1 was written together with the rules, so it is not evidence. Quote set 4: no genuine question refused, on 20 phrasings by the same author. How well the real AI redirects unrelated questions has not been checked.
+
+**Left for Commit 6** — "What reminders are due soon?", "When is my next appointment?" and "Which action should I start with?" are routed correctly but still answered from the page, not from saved data.
 
 ### Commit 6 — Saved patient information and minimum data sent out
 

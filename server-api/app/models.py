@@ -842,6 +842,8 @@ class ChatbotWhatIfChange(BaseModel):
     change_text: str = Field(..., description="This change on its own, e.g. '9 percentage points lower'")
     rank: int
     small_crossing: bool = False
+    effect: Literal[-1, 0, 1] = Field(0, description="Which way this change moves the estimate")
+    worse: bool = Field(False, description="The change goes the unhealthy way (e.g. weight gain), whatever the score does")
 
 
 class ChatbotWhatIf(BaseModel):

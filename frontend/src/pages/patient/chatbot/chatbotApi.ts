@@ -40,7 +40,7 @@ export type ChatbotWhatIf = {
   change_text: string;
   change_direction: -1 | 0 | 1;
   natural_frequency: string;
-  changes: { lever: string; label: string; from_value: string; to_value: string; change_text: string; rank: number; small_crossing: boolean }[];
+  changes: { lever: string; label: string; from_value: string; to_value: string; change_text: string; rank: number; small_crossing: boolean; effect?: -1 | 0 | 1; worse?: boolean }[];
   with_your_doctor: string[];
   small_crossings: { lever: string; field: string; label: string; threshold: number; from_value: number; to_value: number }[];
   warnings: WhatIfWarning[];
