@@ -102,7 +102,7 @@ Keep the boundaries intact:
 -   `src/components/ui/`: reuse shared components before creating duplicates.
 -   `src/lib/supabase.ts`: Supabase browser client.
 
-**Mock-data warning:** the patient dashboard and admin monitoring panel currently contain hard-coded/sample UI values. Check the implementation before treating any displayed dashboard values as live database or model measurements.
+**Mock-data warning:** the patient dashboard currently contains hard-coded/sample UI values (the admin panel shows only real data). Check the implementation before treating any displayed dashboard values as live database or model measurements.
 
 Frontend stack: React 19, TypeScript/TSX, Vite, Tailwind CSS v4, `lucide-react`, Recharts, and `@supabase/supabase-js`. The app entry files are JSX. The domain-expert API base URL is defined in `src/pages/domain-expert/constants.ts`; reuse it rather than introducing another base URL.
 
