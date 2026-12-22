@@ -22,6 +22,8 @@ export type StoredChatMessage = {
   urgent?: boolean;
   /** Links into the app that fit the question; none for greetings and unrelated questions. */
   actions?: string[];
+  /** The page a reply was given on: its next questions are only offered there. */
+  page?: string;
 };
 
 /**

@@ -442,6 +442,7 @@ The AI proposes, the app decides (`chatbot_suggestions.py`). Before this, the se
 - A proposal is dropped if it is about medicine, asks the chat to act ("book it for me"), is off topic, holds a number nobody gave, was already asked, or goes against the patient's exercise or food limits.
 - Fixed questions fill up to three, chosen from what was asked and the patient's situation (their changeable factors, plan or no plan, result or no result). They do all the work when the app wrote the reply or the AI is down.
 - None after an emergency, self-harm or urgent blood pressure reply. What-if cards keep their own chips.
+- They are offered only on the page where the reply was given. Any other page, and a new chat, shows that page's own questions first (`guidedQuestions.ts`), without those already asked.
 
 Tested with fake AI only: how good the real proposals are is not measured.
 

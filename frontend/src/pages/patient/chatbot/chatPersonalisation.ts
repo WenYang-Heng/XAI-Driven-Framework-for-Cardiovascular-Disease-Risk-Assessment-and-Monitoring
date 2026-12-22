@@ -5,51 +5,7 @@ export type ChatAction = "book_appointment" | "new_reminder" | "open_action_plan
 
 export type ChatActionChip = { id: ChatAction; label: string };
 
-const asNumber = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
 const asString = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : null);
-const asList = (value: unknown) => (Array.isArray(value) ? value.map(String).filter(Boolean) : []);
-
-/** "Diagnosed high blood pressure" → "diagnosed high blood pressure" (keeps acronyms such as BP). */
-const lowerFirst = (text: string) => (/^[A-Z]{2}/.test(text) ? text : text.charAt(0).toLowerCase() + text.slice(1));
-
-/**
- * Starter questions that use what the current page knows: the risk %, the strongest factor the user can
- * change, and the assigned doctor. Each one is only added when its value is loaded, so a page without data
- * falls back to the general questions in guidedQuestions.ts.
- */
-export function personalisedStarters(context: ChatbotPageContext): string[] {
-  const questions: string[] = [];
-  // Only the newest check-in: "my 57% risk score" is not the patient's when an older one is open.
-  const score = context.assessment_status === "past" ? null : asNumber(context.risk_score);
-  const topFactors = asList(context.top_factors);
-  const changeable = asList(context.modifiable_factors);
-  const doctor = asString(context.assigned_doctor);
-  const category = String(context.risk_category ?? context.latest_risk_category ?? "").toLowerCase();
-  const page = String(context.page ?? "");
-
-  if (score !== null && (page === "assessment_result" || page === "unknown")) {
-    questions.push(`What does my ${Math.round(score)}% risk score mean?`);
-  }
-
-  const driver = changeable[0];
-  if (driver) {
-    const rank = topFactors.indexOf(driver) + 1;
-    questions.push(
-      rank > 0
-        ? `How can I manage ${lowerFirst(driver)}, my #${rank} risk driver?`
-        : `How can I manage ${lowerFirst(driver)}?`,
-    );
-  }
-
-  if (doctor && (page === "action_plan" || category.includes("high"))) {
-    questions.push(`What safe light activities should I ask ${doctor} about?`);
-  }
-  if (doctor && String(context.active_page ?? "") === "appointments") {
-    questions.push(`What should I ask ${doctor} at my next visit?`);
-  }
-
-  return questions;
-}
 
 /** Buttons under the latest reply. The server picks them from the question; one for the page already open is left out. */
 export function replyActions(ids: string[], context: ChatbotPageContext): ChatActionChip[] {

@@ -18,8 +18,8 @@ import { ComparePanel, CompareDock } from "./what-if/WhatIfCompare";
 import { WhatIfSkeleton } from "./what-if/WhatIfSkeleton";
 import { WhatIfTurnCard } from "./what-if/WhatIfTurnCard";
 import { LEVER_NAMES, MAX_PINNED, looksLikeWhatIf, withoutLeverMessage } from "./what-if/whatIfText";
-import { guidedQuestionsForContext } from "./guidedQuestions";
-import { chipLabel, personalisedStarters, replyActions, type ChatAction } from "./chatPersonalisation";
+import { pageKey, pageQuestions } from "./guidedQuestions";
+import { chipLabel, replyActions, type ChatAction } from "./chatPersonalisation";
 
 type ChatbotUiMessage = StoredChatMessage & {
   /** True while the reply is still arriving. */
@@ -46,7 +46,6 @@ const NEAR_BOTTOM_PX = 120;
 const MAX_MESSAGE_CHARS = 500;
 const COUNTER_FROM_CHARS = 350;
 const HISTORY_MESSAGES = 6;
-const VISIBLE_SUGGESTIONS = 6;
 
 const welcomeMessage: ChatbotUiMessage = {
   id: "welcome",
@@ -93,13 +92,16 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
   const pageLabel = PAGE_LABELS[currentPage] ?? PAGE_LABELS[String(pageContext.active_page ?? "")] ?? "Dashboard";
   const hasConversation = messages.some((message) => message.id !== welcomeMessage.id);
   const lastMessage = messages[messages.length - 1];
-  // Before the first message: questions built from this page's data (risk %, top driver, doctor), then the general ones.
-  // After a reply: the server's next questions for it. What-if cards bring their own chips.
-  const guidedQuestions = hasConversation
-    ? lastMessage?.role === "assistant" && !lastMessage.urgent && lastMessage.tone !== "error" && !lastMessage.whatIfTurn
+  const page = pageKey(pageContext);
+  // On the page a reply was given: the server's next questions for it (a what-if card brings its own chips). On any other
+  // page, and before the first message: that page's own questions, without what was already asked.
+  const answeredHere = lastMessage?.role === "assistant" && lastMessage.page === page;
+  const followUps = hasConversation && answeredHere;
+  const guidedQuestions = hasConversation && (lastMessage?.urgent || lastMessage?.tone === "error" || (answeredHere && lastMessage.whatIfTurn))
+    ? []
+    : followUps
       ? serverQuestions
-      : []
-    : uniqueQuestions([...personalisedStarters(pageContext), ...guidedQuestionsForContext(pageContext)]).slice(0, VISIBLE_SUGGESTIONS);
+      : pageQuestions(pageContext, messages.filter((message) => message.role === "user").map((message) => message.content));
   const lastReplyId = [...messages].reverse().find((message) => message.role === "assistant")?.id;
   const lastCardId = [...messages].reverse().find((message) => message.whatIf)?.id;
   const pinnedCards = messages.filter((message) => message.pinned && message.whatIf);
@@ -118,8 +120,8 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         owner,
         messages
           .filter((message) => message.id !== welcomeMessage.id)
-          .map(({ id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, urgent, actions }) => ({
-            id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, urgent, actions,
+          .map(({ id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, urgent, actions, page }) => ({
+            id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, urgent, actions, page,
           })),
         serverQuestions,
         whatIfState,
@@ -185,6 +187,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
       .slice(-HISTORY_MESSAGES)
       .map(({ role, content: text, whatIf }) => ({ role, content: text, what_if_card: Boolean(whatIf) }));
     const replyId = crypto.randomUUID();
+    const askedOn = page;
 
     setMessages((current) => [
       ...current.filter((message) => message.tone !== "error"),
@@ -234,6 +237,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         whatIfTurn: response.what_if_turn,
         urgent: response.urgent,
         actions: response.actions,
+        page: askedOn,
         streaming: false,
         expectCard: false,
       }));
@@ -574,7 +578,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                   className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-cyan-200 bg-white px-3 py-1.5 text-xs font-medium text-cyan-800 transition-colors hover:border-cyan-300 hover:bg-cyan-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200"
                 >
                   {/* The size sits on a span: the global button rule beats Tailwind text classes on the button. Next questions are shown in full. */}
-                  <span className="block text-xs font-medium">{hasConversation ? question : chipLabel(question)}</span>
+                  <span className="block text-xs font-medium">{followUps ? question : chipLabel(question)}</span>
                 </button>
               ))}
             </div>
@@ -778,18 +782,4 @@ function TypingDots() {
 function autoGrow(element: HTMLTextAreaElement) {
   element.style.height = "auto";
   element.style.height = `${Math.min(element.scrollHeight, 120)}px`;
-}
-
-function uniqueQuestions(questions: string[]) {
-  const seen = new Set<string>();
-  return questions.filter((question) => {
-    // "What does my 16% risk score mean?" and "What does my risk score mean?" count as the same question;
-    // the first (personalised) one wins.
-    const key = question.toLowerCase().replace(/\d+(\.\d+)?%\s*/g, "").replace(/\s+/g, " ").trim();
-    if (seen.has(key)) {
-      return false;
-    }
-    seen.add(key);
-    return true;
-  });
 }
