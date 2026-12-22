@@ -12,7 +12,7 @@
 <tr><td>Guideline search</td><td>38 questions: 84.2% to 100%</td><td>Correct passage retrieved, before and after. MRR 0.789 to 0.904</td></tr>
 <tr><td>What-if parser</td><td>48 of 50 on the latest first run</td><td>0 wrong numbers in that set. The 2 misses were not understood, so no number was shown</td></tr>
 <tr><td>Action plans</td><td>11 reserved cases, 0 rule violations</td><td>Repair rate 9.8% against a 5% target: missed</td></tr>
-<tr><td>Automated tests</td><td>1,569 server-api, 36 server-ml</td><td>All passing on 22 December 2026</td></tr>
+<tr><td>Automated tests</td><td>1,629 server-api, 36 server-ml</td><td>All passing on 22 December 2026</td></tr>
 </table>
 <h2>What changed, and why</h2>
 <table>
@@ -69,7 +69,9 @@
 <div class="q">Q: Where did the simulator go?</div>
 <div class="a">It moved into the chat. Users type a question such as "What if I quit smoking?" and see the current and new estimate side by side. They can fine-tune the values and compare up to three scenarios.</div>
 <div class="q">Q: Does the AI calculate the number?</div>
-<div class="a">No. A rule-based parser reads the question and the score card calculates the result. The AI only explains it. If scoring is down, no number is shown.</div>
+<div class="a">No. A rule-based parser reads the question, the score card calculates the result, and the app writes the sentence with the numbers. The AI is not even given them. It only explains, and its text is dropped if it contains a risk figure or contradicts the result.</div>
+<div class="q">Q: Someone who smokes five cigarettes a day quits, and the score does not change. Is that not misleading?</div>
+<div class="a">It would be without an explanation, so the app gives one. The card only counts 10 or more cigarettes a day, because that is the rule the model learned. The app says so, and says that quitting is still one of the best things for the heart. It is a limitation of a simple score card.</div>
 <div class="q">Q: Why does exercise not change the score?</div>
 <div class="a">It is not one of the card's rules. Showing a number would mean inventing one, so the app gives guideline advice instead.</div>
 <div class="q">Q: How accurate is the parser?</div>

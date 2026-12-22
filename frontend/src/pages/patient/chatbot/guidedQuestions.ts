@@ -1,6 +1,11 @@
 import type { ChatbotPageContext } from "./ChatbotContext";
 
 export function guidedQuestionsForContext(context: ChatbotPageContext, lastAssistantReply = "") {
+  // No result (or it could not be loaded): nothing here may refer to a score the patient doesn't have.
+  const status = context.assessment_status;
+  if ((status === "none" || status === "unavailable") && !["action_plan", "reminders", "assessment_form"].includes(context.page)) {
+    return ["How do I take the risk assessment?", "What does the risk assessment ask?", "What is a CVD risk score?", "Can I leave some values unknown?"];
+  }
   const dynamicQuestions = [
     ...questionsFromReply(lastAssistantReply),
     ...questionsFromContext(context),

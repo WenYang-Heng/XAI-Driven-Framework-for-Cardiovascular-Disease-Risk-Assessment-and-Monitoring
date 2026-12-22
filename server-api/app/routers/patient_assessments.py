@@ -18,6 +18,10 @@ SCORING_UNAVAILABLE = {
     "code": "SCORING_UNAVAILABLE",
     "message": "Your risk estimate can't be worked out right now. Please try again in a few minutes.",
 }
+HISTORY_UNAVAILABLE = {
+    "code": "HISTORY_UNAVAILABLE",
+    "message": "Your saved results can't be loaded right now. Please try again in a few minutes.",
+}
 SCENARIO_REJECTED = {
     "code": "INVALID_INPUT",
     "message": "This scenario can't be scored. Please check the values and try again.",
@@ -47,10 +51,11 @@ async def create_patient_assessment(request: PatientAssessmentRequest, actor: Se
 @router.get("/history/{user_id}")
 def list_patient_assessment_history(user_id: str, actor: Session) -> dict:
     actor.own_id(user_id)
-    return {
-        "success": True,
-        "items": [score_card.tag_card_version(item) for item in storage.patient_assessment_history(user_id)],
-    }
+    try:
+        items = storage.patient_assessment_history(user_id)
+    except Exception as error:  # a failed read must not look like an empty history
+        raise HTTPException(status_code=503, detail=HISTORY_UNAVAILABLE) from error
+    return {"success": True, "items": [score_card.tag_card_version(item) for item in items]}
 
 
 @router.delete("/{assessment_id}")

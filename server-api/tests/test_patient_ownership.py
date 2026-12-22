@@ -137,6 +137,16 @@ def test_a_patient_manages_their_own_records(client, records):
     assert client.delete(own).status_code == 200
 
 
+def test_a_failed_read_is_not_an_empty_history(client, monkeypatch):
+    def down(_user_id):
+        raise ConnectionError("database unreachable")
+
+    monkeypatch.setattr(storage, "patient_assessment_history", down)
+    response = client.get(f"/api/patient-assessments/history/{USER}")
+    assert response.status_code == 503 and response.json()["detail"]["code"] == "HISTORY_UNAVAILABLE"
+    assert "database" not in response.text
+
+
 # ---------------------------------------------------------------- scheduled processing
 
 

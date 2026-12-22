@@ -1,12 +1,25 @@
 from typing import Any
 
+from app.services.chatbot_numbers import check_in_date
+
 
 FOLLOW_UP_CONFIRMATIONS = {"yes", "yeah", "yep", "sure", "ok", "okay", "please", "go ahead", "more"}
 
 
+# Nothing here refers to a score the patient doesn't have (or that can't be loaded).
+NO_RESULT_QUESTIONS = [
+    "How do I take the risk assessment?",
+    "What does the risk assessment ask?",
+    "What is a CVD risk score?",
+    "Can I leave some values unknown?",
+]
+
+
 def guided_questions_for_context(page_context: dict[str, Any]) -> list[str]:
     page = page_context.get("page", "unknown")
-    if page == "assessment_result":
+    if page_context.get("assessment_status") in {"none", "unavailable"} and page in {"assessment_result", "dashboard", "unknown"}:
+        questions = NO_RESULT_QUESTIONS
+    elif page == "assessment_result":
         questions = [
             "What does my risk score mean?",
             "Why is my risk category this level?",
@@ -76,6 +89,20 @@ def generate_fallback_reply(
         )
 
     if any(term in lowered for term in ["risk", "score", "category", "result"]):
+        status = page_context.get("assessment_status")
+        if status == "none":
+            return (
+                "You don't have a risk score yet. To get one, take the risk assessment: it asks about your age, blood pressure, "
+                "cholesterol, smoking and weight, and you can choose 'Not sure' for values you don't know."
+            )
+        if status == "unavailable":
+            return "I can't load your saved results right now, so I can't talk about your score. Please try again in a few minutes."
+        if status == "past" and risk_score is not None and risk_category:
+            date = page_context.get("assessment_date")
+            return (
+                f"You are looking at a past check-in{f' from {date}' if date else ''}. It gave an estimate of {risk_score}%, labelled "
+                f"{risk_category}. Your latest check-in may be different, so use that one for decisions about today."
+            )
         if risk_score is not None and risk_category:
             return (
                 f"Your current risk result is an estimate of {risk_score}% and is labelled {risk_category}. "
@@ -125,20 +152,23 @@ def generate_fallback_reply(
 
 
 def what_if_reply(turn: dict[str, Any], card: dict[str, Any] | None) -> str:
-    """Reply for a what-if when the AI is unavailable. Numbers only from the card (which the chat also shows)."""
+    """The app's own part of every what-if reply: all the numbers (only from the card), the reasons and the cautions."""
     parts: list[str] = []
     status = turn.get("status")
     if card is not None:
+        date = check_in_date(card.get("assessed_at"))
+        now = f"{card['baseline_label']} from your check-in on {date}" if date else f"{card['baseline_label']} now"
         if card.get("best_achievable_only"):
             parts.append(
                 f"If every changeable factor on your score were below its cut-off, your estimated 10-year chance of a heart "
-                f"attack or stroke would be about {card['scenario_label']}, compared with {card['baseline_label']} now ({card['change_text'].lower()})."
+                f"attack or stroke would be about {card['scenario_label']}, compared with {now} ({card['change_text'].lower()})."
             )
         else:
             parts.append(
                 f"With these changes, your estimated 10-year chance of a heart attack or stroke would be about "
-                f"{card['scenario_label']}, compared with {card['baseline_label']} now ({card['change_text'].lower()})."
+                f"{card['scenario_label']}, compared with {now} ({card['change_text'].lower()})."
             )
+        parts += card.get("unchanged") or []
         doctor = card.get("with_your_doctor") or []
         notes = card.get("notes") or []
         if card.get("best_achievable_only") and doctor:
@@ -158,9 +188,13 @@ def what_if_reply(turn: dict[str, Any], card: dict[str, Any] | None) -> str:
         if not turn.get("explanations"):
             parts.append("I want to make sure I try the right change. Could you pick one of the options below?")
     elif status == "no_assessment":
-        parts.append("Please take the risk assessment first, so I can try changes on your own estimate.")
+        if not turn.get("explanations"):
+            parts.append("Please take the risk assessment first, so I can try changes on your own estimate.")
     elif status == "unavailable":
-        parts.append("Your risk estimate can't be worked out right now. Please try again in a few minutes.")
+        if "storage_unavailable" in (turn.get("notes") or []):
+            parts.append("I can't load your saved results right now, so I can't try this change. Please try again in a few minutes.")
+        else:
+            parts.append("Your risk estimate can't be worked out right now. Please try again in a few minutes.")
     elif status == "no_change":
         notes = turn.get("notes") or []
         if "already_non_smoker" in notes:
@@ -171,6 +205,23 @@ def what_if_reply(turn: dict[str, Any], card: dict[str, Any] | None) -> str:
     if turn.get("salt_substitute"):
         parts.append("Salt substitutes are not recommended here; cutting down on salt and salty sauces is the safer way to lower blood pressure.")
     return " ".join(parts) or "I can help you try changes to your risk factors. Pick one of the suggestions below."
+
+
+NEXT_STEPS = {
+    "smoking": "A good first step is to pick a quit date and ask a clinic or pharmacy about quitting support, such as mQuit.",
+    "weight": "A good first step is one change you can keep up, such as a smaller portion of rice at dinner.",
+    "blood_pressure": "A good first step is to write down your readings for a week and show them to your doctor.",
+    "cholesterol": "A good first step is to swap one fried meal this week for a steamed or grilled one, and ask when your next cholesterol test is due.",
+    "glucose": "A good first step is to swap one sugary drink a day for water, and ask your doctor when to test again.",
+}
+
+
+def what_if_next_step(card: dict[str, Any]) -> str:
+    """Shown under the numbers when the AI's explanation is missing or was refused. Nothing for an unsafe scenario."""
+    if any(warning.get("severity") == "danger" for warning in card.get("warnings") or []):
+        return ""
+    changes = card.get("changes") or []
+    return NEXT_STEPS.get(changes[0]["lever"], "") if changes else "Pick one change to start with; small steps you can keep up work best."
 
 
 def out_of_scope_reply() -> str:

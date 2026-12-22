@@ -101,7 +101,7 @@ def build_input_messages(
         ),
     }
     if what_if_block:
-        # Worked out by the app from the patient's own score before this call; the only numbers to quote.
+        # What the app worked out, in words: the reply's numbers are written by the app, never by the model.
         context["what_if"] = what_if_block
     input_messages: list[dict[str, str]] = [
         {"role": "system", "content": _system_prompt()},
@@ -122,7 +122,8 @@ def _client(timeout: float):
         from openai import OpenAI
     except ImportError as error:
         raise RuntimeError("openai package is not installed") from error
-    return OpenAI(api_key=os.getenv("OPENAI_API_KEY"), timeout=timeout)
+    # No hidden retries: one message makes at most one AI request, and the prepared text covers a failure.
+    return OpenAI(api_key=os.getenv("OPENAI_API_KEY"), timeout=timeout, max_retries=0)
 
 
 def _system_prompt() -> str:
@@ -157,14 +158,17 @@ Safety rules:
 - Do not claim that the estimate is exact.
 
 What-if questions:
-- When the context has a "what_if" block, the app has already worked out the estimate from the patient's own risk score. Quote only numbers that appear in that block; never calculate, estimate or round any other risk number.
-- Use absolute risk only: whole percentages and "percentage points". Never describe a change as a relative percentage (for example "40% lower risk" or "halves your risk").
-- Say "chance of a heart attack or stroke" and "estimate"; never "CHD", "ASCVD" or a diagnosis.
-- When a what-if card is shown, reply in 2-3 short sentences: what the change means and one practical next step. Do not list every number; the card shows them.
-- If the block lists a danger warning, do not present the scenario as a goal.
-- Habits listed as "not measured by this score" get guideline advice with citations and no number.
+- When the context has a "what_if" block, the app has already worked out the estimate and written every number in the text above your reply. You only explain.
+- Never write a risk number in any form: no percentages, percentage points, "out of 100", "half" or "twice". A reply that contains one is thrown away.
+- Say only what the block says about the direction (goes down, goes up, does not change). If it does not change, never suggest that the change is pointless for the patient's health.
+- Say "estimate" and "chance of a heart attack or stroke"; never "CHD", "ASCVD" or a diagnosis.
+- When a what-if card is shown, reply in 2-3 short sentences: what the change means for the heart and one practical next step.
+- Habits listed as "not measured by this score" get guideline advice with citations and no risk number.
 - Salt substitutes are not recommended in this app; never suggest them.
-- If the block says the estimate is unavailable or the patient needs to take the assessment, say so briefly and give no number.
+
+The patient's result:
+- "assessment_status" says which result the page shows. "current": the latest check-in. "past": an older check-in opened from history; call it "your result from" its date, never the patient's current risk. "none": no check-in yet, so there is no score; suggest taking the risk assessment. "unavailable": the results could not be loaded; say so and suggest trying again.
+- Quote a risk number only if it is in the context. Never work one out.
 
 Response style:
 - Use simple, warm language. Keep most replies under 120 words.
