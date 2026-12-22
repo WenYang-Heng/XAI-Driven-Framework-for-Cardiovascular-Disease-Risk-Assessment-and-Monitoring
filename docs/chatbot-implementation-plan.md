@@ -466,6 +466,11 @@ First part of `chatbot-education-and-simulator-architecture.md` (its 10b). A pat
 - Not done here (its 10c): offering the old changes again after a newer check-in, and typed what-ifs building on changes that are still only in the editor.
 - Checks: `docs/qa/editor_qa.cjs` (23, at 1280 and 375 pixels) and `frontend/tests/what-if-editor.test.mjs`.
 
+### Commit 13a — Review fixes for the editor
+
+- **Follow-ups after "Show in chat":** the server looked for a typed question before a what-if card, so "why?" was not understood, or was answered about an older question. A card is now a subject of its own. "Why did my estimate go down?" straight after a card is about the card; with "since my last check-in" it is not.
+- **While calculating:** the last result was only faded. Now the figure, band, change, reasons and warnings are hidden (also from screen readers) and "Calculating…" is shown; pin, show and ask stay off. Fine-tune on a card had the same fault and is fixed too.
+
 ### Optional — Approved paid evaluation and reporting
 
 **Approval gate** — Stop until the owner explicitly approves the model, estimated cost and RM limit. Use synthetic information only. Count generation, embeddings, retries and failed requests against the budget.

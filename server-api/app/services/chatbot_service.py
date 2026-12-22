@@ -413,6 +413,8 @@ async def _prepare_question(turn: PreparedTurn, recent: list[ChatbotHistoryMessa
     last_reply = next((item.content for item in reversed(recent) if item.role == "assistant"), "")
     question = turn.message
     turn.route = found = route(question, has_subject=subject is not None, asked=last_reply.rstrip().endswith("?"))
+    if subject is not None and subject.kind == "scenario" and recent[-1].what_if_card and _WHY_IT_MOVED.search(normalise(question)):
+        turn.route = found = Route("follow_up", search=True, refers_back=True)  # about the card in view, not earlier check-ins
     _log(f"route intent={found.intent} search={int(found.search)} refers_back={int(found.refers_back)}")
     if found.intent == "out_of_scope":
         turn.in_scope = turn.past_symptom
@@ -663,6 +665,13 @@ def _patient_context(records: Records, found: Route, asked: str) -> dict[str, An
 _YES = re.compile(r"^(?:yes|yeah|yep|yup|ya|sure|ok(?:ay)?|please|go ahead|show me|yes,? (?:please|show me))[\s.!]*$")
 
 
+# "Why did my estimate go down?", but not "... since my last check-in?".
+_WHY_IT_MOVED = re.compile(
+    r"^(?!.*\b(?:since|check-?ins?|last|previous|before)\b)\W*(?:why|how come)\b.*\b(?:risk|estimate|score|number|percentage)\b.*"
+    r"\b(?:go|gone|went|drop(?:ped)?|fall|fell|decreased?|change[d]?|move[d]?|rise|rose|increased?|improved?|stay(?:ed)?)\b"
+)
+
+
 @dataclass
 class Subject:
     """The earlier question a follow-up is about."""
@@ -674,14 +683,16 @@ class Subject:
 
 
 def _find_subject(recent: list[ChatbotHistoryMessage], actor: Actor | None) -> Subject | None:
-    """The latest question that stands on its own: "why?" after "give an example" is still about the question before both."""
+    """The latest question that stands on its own: "why?" after "give an example" is still about the question before both.
+    A what-if card is a subject of its own: one made in the editor answers no message, whatever was asked before it."""
     for index in range(len(recent) - 1, -1, -1):
         item = recent[index]
+        if item.role == "assistant" and item.what_if_card:
+            before = recent[index - 1] if index else None
+            return Subject("scenario", index, before.content if before is not None and before.role == "user" else "")
         if item.role != "user" or is_small_talk(item.content) or is_bare_follow_up(item.content):
             continue
         reply = next((later for later in recent[index + 1 :] if later.role == "assistant"), None)
-        if reply is not None and reply.what_if_card:
-            return Subject("scenario", index, item.content)
         if reply is None or not reply.content or reply.content == OUT_OF_SCOPE_RESPONSE:
             return None
         if chatbot_self_harm.found(item.content) or chatbot_readings.current_high_reading(item.content):

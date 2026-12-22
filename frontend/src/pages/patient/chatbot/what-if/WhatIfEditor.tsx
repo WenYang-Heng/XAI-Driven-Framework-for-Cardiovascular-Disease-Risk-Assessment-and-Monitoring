@@ -8,7 +8,7 @@ import { loadStart, type WhatIfStart } from "./fineTune";
 import { useFineTune } from "./useFineTune";
 import { WarningBanner, isDanger } from "./WarningBanner";
 import { WhatIfTurnCard } from "./WhatIfTurnCard";
-import { LEVER_NAMES, MAX_PINNED, MOVES_IN_STEPS, checkInDate, smallCrossingText } from "./whatIfText";
+import { LEVER_NAMES, MAX_PINNED, MOVES_IN_STEPS, checkInDate, leverTitle, smallCrossingText } from "./whatIfText";
 
 type WhatIfEditorProps = {
   userId?: string;
@@ -128,8 +128,10 @@ function Editor({ start, draft, onDraft, viewingOlder, pinnedCount, onPin, onSho
   const shown = tune.live ?? start.card;
   const changed = Object.keys(levers);
   const danger = isDanger(shown.warnings);
-  // Until the first answer arrives there is no estimate for these changes, and the check-in's own must not stand in for it.
-  const waiting = tune.dirty && !tune.live && !tune.failed;
+  // The last result belongs to other changes: until the new one arrives no figure, band, reason or warning is shown for these.
+  // What was there keeps its space, so the controls don't jump under the finger.
+  const waiting = tune.pending || (tune.dirty && !tune.live && !tune.failed);
+  const whenKnown = waiting ? "invisible" : "";
 
   const keepDraft = useCallback(() => onDraft({ assessmentId, levers }), [assessmentId, levers, onDraft]);
   useEffect(keepDraft, [keepDraft]);
@@ -154,16 +156,14 @@ function Editor({ start, draft, onDraft, viewingOlder, pinnedCount, onPin, onSho
               <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-400" />
               <span className="text-xs text-slate-500">
                 With these changes{" "}
-                <span data-scenario-label className={`text-2xl font-bold tabular-nums text-slate-950 ${tune.pending ? "opacity-50" : ""}`}>
-                  {waiting ? "…" : shown.scenario_label}
-                </span>
+                {waiting ? (
+                  <span className="text-sm font-semibold leading-8 text-slate-700">Calculating…</span>
+                ) : (
+                  <span data-scenario-label className="text-2xl font-bold tabular-nums text-slate-950">{shown.scenario_label}</span>
+                )}
               </span>
-              {waiting ? null : (
-                <>
-                  <RiskPill level={shown.scenario_band} compact />
-                  <span data-change-text className="text-xs font-semibold tabular-nums text-slate-700">{shown.change_text}</span>
-                </>
-              )}
+              <span className={whenKnown}><RiskPill level={shown.scenario_band} compact /></span>
+              <span data-change-text className={`text-xs font-semibold tabular-nums text-slate-700 ${whenKnown}`}>{shown.change_text}</span>
             </>
           ) : (
             <>
@@ -172,7 +172,9 @@ function Editor({ start, draft, onDraft, viewingOlder, pinnedCount, onPin, onSho
             </>
           )}
         </div>
-        {tune.failed ? null : <WarningBanner warnings={shown.warnings} isScenario={changed.length > 0} />}
+        {tune.failed ? null : (
+          <WarningBanner warnings={shown.warnings} isScenario={changed.length > 0} outdated={waiting} />
+        )}
       </div>
       <p className="sr-only" aria-live="polite">
         {tune.live && !tune.pending ? `Updated: ${shown.scenario_label} with these changes, ${shown.scenario_band} risk. ${shown.change_text}.` : ""}
@@ -192,7 +194,7 @@ function Editor({ start, draft, onDraft, viewingOlder, pinnedCount, onPin, onSho
             const name = LEVER_NAMES[lever] ?? lever;
             return (
               <li key={lever} className="inline-flex min-w-0 max-w-full items-center rounded-full bg-cyan-50 pl-3 text-xs font-semibold text-cyan-800">
-                <span className="min-w-0 truncate">{change ? `${change.label}: ${change.to_value}` : `${name[0].toUpperCase()}${name.slice(1)}`}</span>
+                <span className="min-w-0 truncate">{change ? `${change.label}: ${change.to_value}` : leverTitle(lever)}</span>
                 <button
                   type="button"
                   aria-label={`Undo the ${name} change`}
@@ -210,8 +212,8 @@ function Editor({ start, draft, onDraft, viewingOlder, pinnedCount, onPin, onSho
           })}
         </ul>
       ) : null}
-      {tune.live && !tune.pending ? (
-        <div className="grid gap-1.5 px-4 pt-2 text-xs leading-5 text-slate-600">
+      {tune.live ? (
+        <div className={`grid gap-1.5 px-4 pt-2 text-xs leading-5 text-slate-600 ${whenKnown}`}>
           <p>{shown.natural_frequency} with these values would have a heart attack or stroke in the next 10 years.</p>
           {shown.change_direction === 0 ? <p>{MOVES_IN_STEPS}</p> : null}
           {shown.small_crossings.map((crossing) => (

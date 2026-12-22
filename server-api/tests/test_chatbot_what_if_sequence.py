@@ -178,3 +178,58 @@ def test_a_what_if_that_matches_the_check_in_says_so(message, chat, ai):  # noqa
     body = chat.ask(message)
     assert body["what_if"]["changes"] == [] and "already the value in your check-in" in body["reply"]
     assert len(ai) == ("walk" in message)
+
+
+# ---------------------------------------------------------------- a card made in the editor: no message before it (13a)
+
+EDITOR = {"smoking": {"action": "quit"}, "weight": {"kg": 80}}
+
+
+def show_in_chat(chat, levers=EDITOR):
+    """What the browser does for "Show in chat": a card in the conversation that answers no question."""
+    chat.messages.append({"role": "assistant", "content": "Here is the what-if you tried.", "what_if_card": True})
+    chat.levers = levers
+
+
+@pytest.fixture(params=[None, "What is cholesterol?", "When is my next appointment?", "thanks"])
+def edited(request, chat, history):  # noqa: F811
+    history[0] = history_item(weight=82)
+    if request.param:
+        chat.ask(request.param)
+    show_in_chat(chat)
+    return chat
+
+
+@pytest.mark.parametrize("question", ["why?", "Why did it decrease?", "why did my estimate go down?"])
+def test_why_after_the_editor_is_about_its_scenario(question, edited, ai):  # noqa: F811
+    calls = len(ai)
+    reply = edited.ask(question)["reply"]
+    assert QUIT_LOWERS in reply and WEIGHT_CUT_OFF in reply and len(ai) == calls
+
+
+@pytest.mark.parametrize("question", ["Which change helped the most?", "Which change should I start with?"])
+def test_which_change_after_the_editor(question, edited, ai):  # noqa: F811
+    calls = len(ai)
+    assert "start with quitting smoking" in edited.ask(question)["reply"] and len(ai) == calls
+
+
+def test_how_to_get_there_after_the_editor(edited, ai):  # noqa: F811
+    edited.ask("How do I get there?")
+    sent = outgoing(ai[-1])
+    assert "stopping smoking" in sent[-1]["content"] and "healthy weight" in sent[-1]["content"] and "%" not in json.dumps(sent)
+
+
+def test_the_editors_scenario_can_be_changed_by_typing(edited):
+    assert edited.ask("What if I also lose another 2 kg?")["what_if"]["levers"] == {**QUIT, "weight": {"kg": 78.0}}
+    show_in_chat(edited)
+    assert edited.ask("What if I only quit smoking?")["what_if"]["levers"] == QUIT
+
+
+def test_a_question_asked_after_the_editors_card_is_the_subject_again(edited, ai):  # noqa: F811
+    edited.ask("What does high cholesterol do to my arteries?")
+    edited.ask("why?")
+    assert "What does high cholesterol do to my arteries?" in json.dumps(outgoing(ai[-1]))
+
+
+def test_why_the_estimate_changed_since_the_last_check_in_is_not_about_the_card(edited):
+    assert QUIT_LOWERS not in edited.ask("Why did my estimate go down since my last check-in?")["reply"]
