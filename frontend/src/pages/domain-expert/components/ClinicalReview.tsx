@@ -15,7 +15,8 @@ import { formatDate, formatFeatureValue, percent, riskLabel, sortedByMagnitude }
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardHeader } from '../../../components/ui/Card';
-import { ErrorBanner, RiskBandLegend, RiskGauge, SelectField, SourceTag } from './Shared';
+import { ErrorBanner, RiskBandLegend, RiskGauge, SafetyAlerts, SelectField, SourceTag } from './Shared';
+import { riskDisplay } from '../safety';
 import { deriveAgreement, explanationMatches } from '../explanations';
 import { ExplanationComparison } from './ExplanationComparison';
 
@@ -76,6 +77,8 @@ export function ClinicalReview({
   const xai = explanationMatches(assessment.xai, assessment.risk_score) ? assessment.xai : null;
   const drivers = sortedByMagnitude(xai?.shap.contributions).filter((item) => item.value !== 0).slice(0, 6);
   const xaiAgreement = xai ? deriveAgreement(xai) : null;
+  const shown = riskDisplay(assessment.risk_level, assessment.risk_score, assessment.safety);
+  const scoreApplies = shown.source !== "not_applicable";
 
   return (
     <div className="space-y-6">
@@ -88,19 +91,32 @@ export function ClinicalReview({
         </p>
       </div>
 
+      <SafetyAlerts safety={assessment.safety} />
+
+      {scoreApplies ? (
       <div className="grid gap-6 xl:grid-cols-[380px_minmax(0,1fr)]">
-        <Card className="p-6">
-          <RiskGauge riskScore={assessment.risk_score} riskLevel={assessment.risk_level} />
-          <p className="mt-5 text-center text-sm leading-6 text-slate-600">
-            Estimated 10-year CVD risk {percent(assessment.risk_score, 2)} (model prediction)
-          </p>
-          <div className="mt-5"><RiskBandLegend /></div>
-          {agreement?.available ? <ModelCheck agreement={agreement} /> : null}
-        </Card>
+        {shown.source === "guideline" ? (
+          <Card className="p-6">
+            <GuidelineCategory level={shown.level} />
+            <p className="mt-5 rounded-2xl bg-slate-50 p-4 text-sm leading-6 text-slate-600">
+              The model alone estimates a 10-year CVD risk of {percent(assessment.risk_score, 2)}. Do not use this figure to
+              rule out high risk for this patient.
+            </p>
+          </Card>
+        ) : (
+          <Card className="p-6">
+            <RiskGauge riskScore={assessment.risk_score} riskLevel={assessment.risk_level} />
+            <p className="mt-5 text-center text-sm leading-6 text-slate-600">
+              Estimated 10-year CVD risk {percent(assessment.risk_score, 2)} (model prediction)
+            </p>
+            <div className="mt-5"><RiskBandLegend /></div>
+            {agreement?.available ? <ModelCheck agreement={agreement} /> : null}
+          </Card>
+        )}
 
         <Card className="p-6">
           <CardHeader
-            title="What's driving this estimate"
+            title={shown.source === "guideline" ? "What's driving the model estimate" : "What's driving this estimate"}
           />
           {drivers.length ? (
             <ul className="mt-5 space-y-3">
@@ -148,8 +164,16 @@ export function ClinicalReview({
           ) : null}
         </Card>
       </div>
+      ) : (
+        <Card className="p-6">
+          <GuidelineCategory level={shown.level} />
+          <p className="mt-5 text-center text-sm leading-6 text-slate-600">
+            The model's estimate and its explanation are hidden because they do not apply to this patient.
+          </p>
+        </Card>
+      )}
 
-      {xai ? <ExplanationComparison clinicianId={clinicianId} assessment={assessment} patientValues={patientValues} /> : null}
+      {xai && scoreApplies ? <ExplanationComparison clinicianId={clinicianId} assessment={assessment} patientValues={patientValues} /> : null}
 
       <Card className="p-6">
         <CardHeader title="Inputs used" />
@@ -172,11 +196,22 @@ export function ClinicalReview({
         <VerdictForm
           clinicianId={clinicianId}
           resultId={assessment.result_id}
-          modelRisk={assessment.risk_level}
+          modelRisk={scoreApplies ? assessment.risk_level : null}
+          guidelineRisk={shown.source === "model" ? null : shown.level}
           existing={assessment.my_review}
           onSaved={(review) => onAssessmentChange({ ...assessment, my_review: review })}
         />
       )}
+    </div>
+  );
+}
+
+/** Takes the place of the gauge when a guideline rule, not the model, sets the category. */
+function GuidelineCategory({ level }: { level: RiskLevel }) {
+  return (
+    <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
+      <p className="text-3xl font-bold text-red-700">{riskLabel(level)} risk</p>
+      <p className="mt-1 text-sm font-semibold text-red-900">Set by guideline, not by the model</p>
     </div>
   );
 }
@@ -220,16 +255,20 @@ function VerdictForm({
   clinicianId,
   resultId,
   modelRisk,
+  guidelineRisk = null,
   existing,
   onSaved,
 }: {
   clinicianId: string;
   resultId: string;
-  modelRisk: RiskLevel;
+  /** Null when the model's score does not apply to this patient. */
+  modelRisk: RiskLevel | null;
+  /** Set when a guideline rule decides the category instead of the model. */
+  guidelineRisk?: RiskLevel | null;
   existing: Review | null;
   onSaved: (review: Review) => void;
 }) {
-  const [riskLevel, setRiskLevel] = useState<RiskLevel>(existing?.clinician_risk_level ?? modelRisk);
+  const [riskLevel, setRiskLevel] = useState<RiskLevel>(existing?.clinician_risk_level ?? guidelineRisk ?? modelRisk ?? "high");
   const [flagged, setFlagged] = useState<FeatureKey[]>(existing?.flagged_features ?? []);
   const [action, setAction] = useState<ClinicalAction | "">(existing?.clinical_action ?? "");
   const [confidence, setConfidence] = useState(String(existing?.confidence_level ?? ""));
@@ -249,7 +288,7 @@ function VerdictForm({
             <dt className="text-xs font-bold uppercase text-slate-500">Your risk judgement</dt>
             <dd className="mt-1 font-semibold text-slate-900">
               {riskLabel(existing.clinician_risk_level)}
-              {existing.clinician_risk_level && existing.clinician_risk_level !== modelRisk ? " (overrode model)" : ""}
+              {existing.clinician_risk_level && modelRisk && existing.clinician_risk_level !== modelRisk ? " (overrode model)" : ""}
             </dd>
           </div>
           <div>
@@ -312,7 +351,7 @@ function VerdictForm({
           onChange={(value) => setRiskLevel(value as RiskLevel)}
           options={(["low", "moderate", "high"] as RiskLevel[]).map((level) => [
             level,
-            `${riskLabel(level)}${level === modelRisk ? " (agrees with model)" : ""}`,
+            `${riskLabel(level)}${level === guidelineRisk ? " (by guideline)" : level === modelRisk ? " (agrees with model)" : ""}`,
           ])}
         />
         <SelectField

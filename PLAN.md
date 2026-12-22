@@ -3,7 +3,7 @@
 Single running plan for the FYP. Read this at the start of every session ("continue with PLAN.md") and update it at the end.
 Percentages are rough estimates of remaining work, not measurements.
 
-Last updated: 2026-12-21 · Branch: `dev-wy`
+Last updated: 2026-12-22 · Branch: `dev-wy`
 
 ## Overall progress: ~89%
 
@@ -173,8 +173,11 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - Doctor-written plan items (stage 5): only structural and acute-safety checks (non-empty text, known pillar/factor, no exercise at ≥ 180/110). The AI checks guard against AI errors and don't apply to the doctor's own words. Reason codes required for doctor edits/removals (accuracy data), optional for additions; "Looks good" is saved as `reviewed_with_changes` automatically when items changed since the last review. Exercise acknowledgements are explicit checkboxes, never filled in from the patient's answers. "Ask the patient to book a visit" removed from the review UI (2026-12-12, user decision); `please_book_visit` kept in the API and patient display for existing data.
 - Generator improvements (2026-12-12): no fine-tuning (cost ≈ US$50–130, too little reviewed data; report as future work). Improve with deterministic planning, best-of-N with a rule-based scorer, prompt/rule fixes from the eval set and doctor reason codes. AI budget RM 5; set an OpenAI usage limit.
 - Branch migrations squashed into one file after `main`'s; `main`'s migrations left untouched because teammates may have applied them. Deliberate exception to "don't edit applied migrations".
+- Clinician safety rules (2026-12-22): BP ≥ 180/110, diabetes or a previous stroke sets the category to high whatever the model says; after a stroke the score and its explanation are hidden. Worked out when an assessment is read (older ones included, no migration); the stored model output is unchanged.
 
 ## Known issues and blockers
+- Clinician safety rules (`server-api/app/services/clinical_safety.py`) come from a published review of the 2017 Malaysian CPG, marked `VERIFY`: check the criteria against the CPG itself (BP cut-off, diabetes, stroke as established CVD; CKD and LDL > 4.9 mmol/L are not inputs).
+- Clinician result page review (2026-12-22), still open: the four-model "Model check" counts the weak neural network (test AUC 0.64) equally; risk shown to two decimals; SHAP/LIME caution ignores ranking disagreement; no on-screen "not a diagnosis" line; ages outside 32–70 only noted in a bullet.
 - Commit 2 stash (`ACTION_PLAN_V2_ENABLED`, default off): checker moved to `app/services/action_plan_grounding.py` and applied to generation, review/rewrites, swaps and the final plan; slots keep the planned target; BP template says 2 readings (fixes the held-out conflict). Flag off: server-api 931 passed, 8 skipped. Flag on: offline eval 20/20 dev and 11/11 held-out, 0 number violations, both writers (templates only, so AI text is not exercised); tests 924 passed, 7 failed, apparently because stub AI items carry numbers their templates lack (one traced). Still to do: grounded stubs, flag-on variants of those 7, tests for header rejection, swap refusal without a saved goal, slots target kept, 2-readings template. Open question: the final-plan check fails generation instead of falling back to templates.
 - `pytest` with no path fails on an unreadable leftover `server-api/scripts/output/qa-1a33d5e…` folder; run `pytest tests` or delete the folder.
 - Commit 1 offline baseline for both legacy and slots (shared templates). Development passed 20/20, retained 88/88 eligible steps, covered 86.2% of eligible drivers and exceeded the length limit on 33/116 items. Held-out passed 10/11, retained 52/52 steps, covered 72.7% and exceeded the length limit on 12/63 items. No structural goal changes or safety limit failures.
@@ -203,7 +206,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 4. Click through the UI: chatbot, and generate an action plan for the test patient (needs an assessment first; also checks the token auth change).
 5. Stage 2: gate the Reminders page demo email behind a demo setting.
 6. Telegram reminders ("Connect Telegram" link, webhook Edge Function, `telegram` channel), if wanted.
-7. Stage 3 close-out: verify the CPG figures; write the report section.
+7. Stage 3 close-out: verify the CPG figures (also for the clinician safety rules); write the report section.
 8. Stage 3/3b report section (patient vs clinician card boundary, chat what-if, FR-06 evidence in `docs/chatbot-what-if.md`); update the viva prep doc, which still describes the simulator page.
 9. UI polish: patient Action Plan page simplified 2026-12-12 to a calm, minimal look: quiet status row (draft/review text, Safety-checked, ghost Edit preferences / New plan); one primary review button level with the title; "Tailored to" as inline text; doctor notes docked as an inset footer of the header card ("Review note from Dr. …", "Ongoing advice from your doctor"; hidden when there is no note); goal as one muted line (days · N of M done this week · Helps with); Swap/Remove in a ⋯ menu with confirmation; "Sources (N)" toggle; "Remind me to recheck"; lighter top bar. Checked with screenshots (1280px, 390px, clinician review screen) using fictional preview data; not yet seen with real data. Other pages not polished yet.
 
@@ -245,3 +248,4 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-21 (later): Reminder emails switched to Gmail SMTP (project account, app password) in server-api and the Edge Function; Resend removed. Edge Function deployed and sent a real due reminder from Supabase on port 465. Scheduled via Vault + pg_cron every 5 minutes; hands-off check sent a due reminder within a minute.
 - 2026-12-21 (later): Appointment booking flow browser-checked on the live DB with Playwright (15/15: book, reminders, reschedule, clinic cancel, slot conflict, patient cancel). No app code changed.
 - 2026-12-21 (later): Restored the doctor's hours & time-off editor as a Schedule side panel (with clinic details); browser-checked on the live DB, doctor settings restored afterwards.
+- 2026-12-22: Reviewed the clinician result page against ACC CVD Risk Estimator Plus and QRISK3, then added guideline safety rules across the result page, Home, patient and assessment lists. server-api 965 passed, server-ml 57 passed, frontend 23 passed, type check, lint and build pass; browser-checked with made-up patients on in-memory storage (not on the live DB).
