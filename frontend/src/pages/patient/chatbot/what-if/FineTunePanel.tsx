@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Lock, MessageCircleQuestion, Minus, Pin, Plus, RotateCcw } from "lucide-react";
+import { Lock, MessageCircleQuestion, MessageSquarePlus, Minus, Pin, Plus, RotateCcw } from "lucide-react";
 import { BMI_GOAL, CARD_CUT_OFFS, bmiFor, bpTargetFor } from "../../action-plan/targets";
 import {
   CATEGORY_LABELS,
@@ -21,6 +21,8 @@ type FineTunePanelProps = {
   canPin: boolean;
   onPin: () => void;
   onAsk: () => void;
+  /** The editor only: put the result in the conversation. */
+  onShow?: () => void;
 };
 
 const clamp = (value: number, [low, high]: readonly [number, number]) => Math.min(Math.max(value, low), high);
@@ -30,7 +32,7 @@ const round1 = (value: number) => Math.round(value * 10) / 10;
  * Controls for the five changeable score rules that apply to this patient, in a hairline-divided panel inside
  * the card. Each tap only changes the scenario's inputs; the numbers come back from /simulate.
  */
-export function FineTunePanel({ tune, danger, busy, canPin, onPin, onAsk }: FineTunePanelProps) {
+export function FineTunePanel({ tune, danger, busy, canPin, onPin, onAsk, onShow }: FineTunePanelProps) {
   if (tune.loadError) {
     return <p className="border-t border-slate-100 px-4 py-3 text-xs leading-5 text-slate-600">{tune.loadError} You can still ask in the chat.</p>;
   }
@@ -60,6 +62,10 @@ export function FineTunePanel({ tune, danger, busy, canPin, onPin, onAsk }: Fine
   // Cholesterol: stepper when a number is in play, otherwise the categories the patient used.
   const mgdl = typeof levers.cholesterol?.mgdl === "number" ? (levers.cholesterol.mgdl as number) : levers.cholesterol ? null : saved.cholesterol;
   const cholesterolCategory = typeof levers.cholesterol?.category === "string" ? (levers.cholesterol.category as string) : saved.cholesterolCategory;
+  // What the check-in says, shown once a control has moved away from it.
+  const readingWas = saved.systolic === null ? null : `${saved.systolic}${saved.diastolic !== null ? `/${saved.diastolic}` : ""} mmHg`;
+  const cholesterolWas = saved.cholesterol !== null ? `${saved.cholesterol} mg/dL` : CATEGORY_LABELS[saved.cholesterolCategory ?? ""] ?? null;
+
   const glucose = typeof levers.glucose?.category === "string" ? (levers.glucose.category as string) : saved.glucoseCategory;
 
   return (
@@ -77,11 +83,16 @@ export function FineTunePanel({ tune, danger, busy, canPin, onPin, onAsk }: Fine
               label="Smoking"
             />
           </Row>
-        ) : null}
+        ) : (
+          <Row title="Smoking">
+            <p className="text-xs leading-5 text-slate-600">Your check-in says you don't smoke, so there is nothing to change here.</p>
+          </Row>
+        )}
 
         {saved.height && saved.weight !== null && kg !== null ? (
           <Row
             title="Weight"
+            was={levers.weight ? `${saved.weight} kg` : null}
             note={`Goal: BMI below ${BMI_GOAL} (Malaysia). Score milestone: below ${CARD_CUT_OFFS.bmi}.`}
           >
             <Stepper
@@ -112,7 +123,7 @@ export function FineTunePanel({ tune, danger, busy, canPin, onPin, onAsk }: Fine
             />
           </Row>
         ) : (
-          <Row title="Weight group" note="Add your height in a check-in to try exact weights.">
+          <Row title="Weight group" was={levers.weight ? WEIGHT_GROUP_LABELS[saved.weightCategory ?? ""] ?? null : null} note="Add your height in a check-in to try exact weights.">
             <Pills
               options={Object.entries(WEIGHT_GROUP_LABELS).map(([value, label]) => ({ value, label }))}
               value={weightGroup}
@@ -122,7 +133,7 @@ export function FineTunePanel({ tune, danger, busy, canPin, onPin, onAsk }: Fine
           </Row>
         )}
 
-        <Row title="Blood pressure" note={target.source}>
+        <Row title="Blood pressure" was={bp ? readingWas : null} note={target.source}>
           <div className="grid gap-2">
             {systolic !== null ? (
               <Stepper
@@ -172,7 +183,7 @@ export function FineTunePanel({ tune, danger, busy, canPin, onPin, onAsk }: Fine
         </Row>
 
         {mgdl !== null ? (
-          <Row title="Cholesterol" note={`Score milestone: below ${CARD_CUT_OFFS.cholesterol} mg/dL.`}>
+          <Row title="Cholesterol" was={levers.cholesterol ? cholesterolWas : null} note={`Score milestone: below ${CARD_CUT_OFFS.cholesterol} mg/dL.`}>
             <Stepper
               label="cholesterol"
               value={<>{mgdl} mg/dL</>}
@@ -185,7 +196,7 @@ export function FineTunePanel({ tune, danger, busy, canPin, onPin, onAsk }: Fine
             />
           </Row>
         ) : (
-          <Row title="Cholesterol">
+          <Row title="Cholesterol" was={levers.cholesterol ? cholesterolWas : null}>
             <Pills
               options={Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label }))}
               value={cholesterolCategory}
@@ -203,7 +214,7 @@ export function FineTunePanel({ tune, danger, busy, canPin, onPin, onAsk }: Fine
             </p>
           </Row>
         ) : (
-          <Row title="Blood sugar">
+          <Row title="Blood sugar" was={levers.glucose ? CATEGORY_LABELS[saved.glucoseCategory ?? ""] ?? null : null}>
             <Pills
               options={Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label }))}
               value={glucose}
@@ -215,6 +226,17 @@ export function FineTunePanel({ tune, danger, busy, canPin, onPin, onAsk }: Fine
       </div>
 
       <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-4 py-3">
+        {onShow ? (
+          <button
+            type="button"
+            disabled={!hasChanges || !settled || busy}
+            onClick={onShow}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-cyan-200 px-3 text-cyan-800 hover:bg-cyan-50 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <MessageSquarePlus aria-hidden="true" className="h-3.5 w-3.5" />
+            <span className="text-xs font-semibold">Show in chat</span>
+          </button>
+        ) : null}
         <button
           type="button"
           disabled={!hasChanges || !settled || !canPin}
@@ -249,10 +271,13 @@ export function FineTunePanel({ tune, danger, busy, canPin, onPin, onAsk }: Fine
   );
 }
 
-function Row({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+function Row({ title, was, note, children }: { title: string; was?: string | null; note?: string; children: ReactNode }) {
   return (
     <div className="grid min-w-0 gap-2 px-4 py-3">
-      <p className="text-xs font-semibold text-slate-700">{title}</p>
+      <p className="text-xs font-semibold text-slate-700">
+        {title}
+        {was ? <span className="font-normal text-slate-500"> · your check-in: {was}</span> : null}
+      </p>
       {children}
       {note ? <p className="text-[11px] leading-4 text-slate-500">{note}</p> : null}
     </div>

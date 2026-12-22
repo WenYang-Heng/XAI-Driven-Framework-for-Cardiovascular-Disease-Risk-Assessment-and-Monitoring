@@ -10,12 +10,13 @@ export type FineTune = ReturnType<typeof useFineTune>;
  * Live fine-tune state for one card. Taps are debounced; each request carries a sequence number and the
  * previous one is aborted, so a slow early answer can never overwrite a newer tap. While nothing differs
  * from the card's own levers the card's own (server) numbers are shown and no request is made.
+ * `preset`: saved values that are already loaded, and changes made earlier to continue with (the editor). Must not change.
  */
-export function useFineTune(card: ChatbotWhatIf, userId: string | undefined, active: boolean) {
-  const [baseline, setBaseline] = useState<Intake | null>(null);
+export function useFineTune(card: ChatbotWhatIf, userId: string | undefined, active: boolean, preset?: { baseline: Intake; levers: WhatIfLevers }) {
+  const [baseline, setBaseline] = useState<Intake | null>(preset?.baseline ?? null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [initial, setInitial] = useState<WhatIfLevers | null>(null);
-  const [levers, setLevers] = useState<WhatIfLevers | null>(null);
+  const [initial, setInitial] = useState<WhatIfLevers | null>(() => (preset ? absoluteLevers(card.levers, preset.baseline) : null));
+  const [levers, setLevers] = useState<WhatIfLevers | null>(preset?.levers ?? null);
   const [live, setLive] = useState<ChatbotWhatIf | null>(null);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -85,6 +86,11 @@ export function useFineTune(card: ChatbotWhatIf, userId: string | undefined, act
     },
     [baseline, card, initial],
   );
+
+  // Changes made earlier are scored again on opening.
+  useEffect(() => {
+    if (preset && Object.keys(preset.levers).length) run(preset.levers);
+  }, [preset, run]);
 
   const setLever = useCallback(
     (lever: string, spec: Record<string, unknown> | null) => {

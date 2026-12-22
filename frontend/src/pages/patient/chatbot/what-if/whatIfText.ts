@@ -42,3 +42,15 @@ export function looksLikeWhatIf(message: string) {
 }
 
 export const MAX_PINNED = 3;
+
+export const MOVES_IN_STEPS = "This score moves in steps, so a change can leave the number where it was. It can still make a difference to your heart.";
+
+export function smallCrossingText(crossing: { from_value: number; to_value: number; threshold: number }) {
+  return `A small change (${crossing.from_value} → ${crossing.to_value}) crossed the score's cut-off of ${crossing.threshold}, so the estimate jumps. Real risk changes gradually, so this jump overstates the difference.`;
+}
+
+/** "13 Dec 2026". Times without a zone are UTC, as the server stores them. */
+export function checkInDate(value: string) {
+  const date = new Date(/(?:Z|[+-]\d\d:?\d\d)$/.test(value) ? value : `${value}Z`);
+  return Number.isNaN(date.getTime()) ? "saved" : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}

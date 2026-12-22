@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowRight, BookOpen, Bot, MessageCircle, Plus, RotateCcw, Send, ShieldAlert, Square, SquarePen, X } from "lucide-react";
+import { ArrowDown, ArrowRight, BookOpen, Bot, MessageCircle, Plus, RotateCcw, Send, ShieldAlert, SlidersHorizontal, Square, SquarePen, X } from "lucide-react";
 import { useChatbotContext } from "./ChatbotContext";
 import { ChatMarkdown } from "./ChatMarkdown";
 import {
@@ -16,7 +16,9 @@ import { loadConversation, saveConversation, scopedLevers, type StoredChatMessag
 import { WhatIfCard } from "./what-if/WhatIfCard";
 import { ComparePanel, CompareDock } from "./what-if/WhatIfCompare";
 import { WhatIfSkeleton } from "./what-if/WhatIfSkeleton";
+import { WhatIfEditor } from "./what-if/WhatIfEditor";
 import { WhatIfTurnCard } from "./what-if/WhatIfTurnCard";
+import { isDanger } from "./what-if/WarningBanner";
 import { LEVER_NAMES, MAX_PINNED, looksLikeWhatIf, withoutLeverMessage } from "./what-if/whatIfText";
 import { pageKey, pageQuestions } from "./guidedQuestions";
 import { keepScrollInside } from "./keepScrollInside";
@@ -82,6 +84,10 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
   const [showNewResult, setShowNewResult] = useState(false);
   /** What-if chips a page asked to offer when it opened the chat (Risk Explorer "Ask what if…"). */
   const [starterChips, setStarterChips] = useState<ChatbotChip[]>([]);
+  /** The what-if editor (no typing), and the changes made in it so far: they are kept while it is closed. */
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [draft, setDraft] = useState<WhatIfState | null>(null);
+  const tryButtonRef = useRef<HTMLButtonElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -112,6 +118,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
 
   useEffect(() => {
     setIsOpen(false);
+    setEditorOpen(false);
     setInput("");
     setConfirmingReset(false);
   }, [currentPage]);
@@ -163,6 +170,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
   useEffect(() => {
     if (!openRequest) return;
     setIsOpen(true);
+    setEditorOpen(false);
     setStarterChips(openRequest.chips);
     forceScrollRef.current = true;
   }, [openRequest]);
@@ -180,6 +188,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
   const sendMessage = async (content: string, options: SendOptions = {}) => {
     const trimmed = content.trim().slice(0, MAX_MESSAGE_CHARS);
     if (!trimmed || isLoading) return;
+    setEditorOpen(false); // the reply must be in view
     const levers = options.levers !== undefined ? options.levers : scopedLevers(whatIfState, latestAssessmentId);
     const expectCard = Boolean(options.fromChip) || looksLikeWhatIf(trimmed);
 
@@ -318,6 +327,38 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
     setTunedPins((current) => [...current, { id: `tuned-${crypto.randomUUID()}`, whatIf }]);
   };
 
+  const closeEditor = () => {
+    setEditorOpen(false);
+    tryButtonRef.current?.focus();
+  };
+
+  /** The editor's result as a card in the conversation, made here (no request, no AI). Follow-up questions build on it. */
+  const showTuned = (whatIf: ChatbotWhatIf) => {
+    const worthReaching = whatIf.change_direction < 0 && !isDanger(whatIf.warnings);
+    setMessages((current) => [
+      ...current.filter((message) => message.tone !== "error"),
+      {
+        id: crypto.randomUUID(),
+        role: "assistant",
+        content: triedText(whatIf),
+        whatIf,
+        whatIfTurn: {
+          status: "card",
+          assessment_id: whatIf.assessment_id,
+          chips: worthReaching ? [{ label: "How do I get there?", message: "How do I get there?", from_chip: false }] : [],
+          unscored: [],
+          salt_substitute: false,
+          notes: [],
+        },
+        page,
+      },
+    ]);
+    setWhatIfState({ assessmentId: whatIf.assessment_id, levers: whatIf.levers });
+    setStarterChips([]);
+    forceScrollRef.current = true;
+    closeEditor();
+  };
+
   /** One focused message with the exact fine-tuned levers, so the reply coaches towards that scenario. */
   const askTuned = (levers: WhatIfLevers) => void sendMessage("How can I reach this fine-tuned scenario?", { fromChip: true, levers });
 
@@ -344,6 +385,8 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
     setWhatIfState(null);
     setTunedPins([]);
     setCompareOpen(false);
+    setEditorOpen(false);
+    setDraft(null);
     setInput("");
     setConfirmingReset(false);
   };
@@ -396,7 +439,10 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
               type="button"
               aria-label="Close chatbot"
               title="Close"
-              onClick={() => setIsOpen(false)}
+              onClick={() => {
+                setIsOpen(false);
+                setEditorOpen(false);
+              }}
               className="grid h-9 w-9 place-items-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100"
             >
               <X aria-hidden="true" className="h-4 w-4" />
@@ -435,9 +481,11 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
       </header>
 
       <div className="relative flex min-h-0 flex-1 flex-col">
-        {/* Only the thread scrolls; a thin light scrollbar keeps the drawer edge clean. */}
+        {/* Only the thread scrolls; a thin light scrollbar keeps the drawer edge clean. The what-if editor covers it. */}
+        <div className="relative flex min-h-0 flex-1 flex-col">
         <div
           ref={threadRef}
+          inert={editorOpen}
           onScroll={(event) => {
             const element = event.currentTarget;
             nearBottomRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM_PX;
@@ -515,6 +563,27 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
           <div ref={endRef} />
           </div>
         </div>
+        {editorOpen ? (
+          <WhatIfEditor
+            // A new or deleted check-in while it is open: load again and start from the newest one.
+            key={String(latestAssessmentId ?? "")}
+            userId={userId}
+            draft={draft}
+            onDraft={setDraft}
+            viewingOlder={pageContext.assessment_status === "past"}
+            pinnedCount={pinned.length}
+            onPin={pinTuned}
+            onShow={showTuned}
+            onAsk={askTuned}
+            onOpenRiskExplorer={() => {
+              setIsOpen(false);
+              setEditorOpen(false);
+              onAction?.("open_risk_explorer");
+            }}
+            onClose={closeEditor}
+          />
+        ) : null}
+        </div>
 
         {showNewResult || (pinned.length >= 2 && !compareOpen) ? (
           <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 px-4 pt-2">
@@ -543,7 +612,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         ) : null}
 
         <div className="shrink-0 border-t border-slate-100 bg-white px-4 pb-4 pt-3 sm:px-5">
-          {!isLoading && starterChips.length ? (
+          {!isLoading && !editorOpen && starterChips.length ? (
             <div className="mb-2 grid gap-1.5">
               <p className="text-xs font-semibold text-slate-600">Try a what-if on your own score</p>
               <div className="flex flex-wrap gap-2" role="list" aria-label="What-if suggestions">
@@ -561,7 +630,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
               </div>
             </div>
           ) : null}
-          {!isLoading && !starterChips.length && guidedQuestions.length ? (
+          {!isLoading && !editorOpen && !starterChips.length && guidedQuestions.length ? (
             <SuggestionRow questions={guidedQuestions} onAsk={(question) => void sendMessage(question)} />
           ) : null}
 
@@ -571,7 +640,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
               void sendMessage(input);
             }}
           >
-            <div className="flex items-end gap-2 rounded-2xl border border-slate-200 bg-white p-1 pl-3 transition focus-within:border-cyan-300 focus-within:ring-4 focus-within:ring-cyan-50">
+            <div className="rounded-2xl border border-slate-200 bg-white p-1 transition focus-within:border-cyan-300 focus-within:ring-4 focus-within:ring-cyan-50">
               <textarea
                 ref={inputRef}
                 rows={1}
@@ -589,33 +658,54 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                     void sendMessage(input);
                   }
                 }}
-                className="max-h-[120px] min-h-[44px] flex-1 resize-none bg-transparent py-3 text-sm leading-5 text-slate-800 outline-none placeholder:text-slate-400"
+                className="block max-h-[120px] min-h-[44px] w-full resize-none bg-transparent px-3 py-3 text-sm leading-5 text-slate-800 outline-none placeholder:text-slate-400"
               />
-              {isLoading ? (
-                <button
-                  type="button"
-                  aria-label="Stop the reply"
-                  title="Stop the reply"
-                  onClick={() => abortRef.current?.abort()}
-                  className="mb-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-slate-800 text-white transition hover:bg-slate-900"
-                >
-                  <Square className="h-3.5 w-3.5 fill-current" />
-                </button>
-              ) : (
-                <button
-                  type="submit"
-                  aria-label="Send message"
-                  disabled={!input.trim()}
-                  className={`mb-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl transition-colors duration-200 ${
-                    input.trim() ? "bg-cyan-600 text-white hover:bg-cyan-700" : "cursor-not-allowed bg-slate-100 text-slate-400"
-                  }`}
-                >
-                  <Send className="h-4 w-4" />
-                </button>
-              )}
+              <div className="flex items-center justify-between gap-2">
+                {/* Always here, on every page and in every conversation; not next to emergency advice. */}
+                {lastMessage?.urgent ? <span /> : (
+                  <button
+                    ref={tryButtonRef}
+                    type="button"
+                    aria-expanded={editorOpen}
+                    disabled={isLoading}
+                    onClick={() => {
+                      setCompareOpen(false);
+                      setEditorOpen((open) => !open);
+                    }}
+                    className={`inline-flex min-h-[44px] items-center gap-2 rounded-xl px-3 transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100 disabled:opacity-50 ${
+                      editorOpen ? "bg-cyan-100 text-cyan-900" : "bg-cyan-50 text-cyan-800 hover:bg-cyan-100"
+                    }`}
+                  >
+                    <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
+                    <span className="text-sm font-semibold">Try a what-if</span>
+                  </button>
+                )}
+                {isLoading ? (
+                  <button
+                    type="button"
+                    aria-label="Stop the reply"
+                    title="Stop the reply"
+                    onClick={() => abortRef.current?.abort()}
+                    className="mb-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-slate-800 text-white transition hover:bg-slate-900"
+                  >
+                    <Square className="h-3.5 w-3.5 fill-current" />
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    aria-label="Send message"
+                    disabled={!input.trim()}
+                    className={`mb-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl transition-colors duration-200 ${
+                      input.trim() ? "bg-cyan-600 text-white hover:bg-cyan-700" : "cursor-not-allowed bg-slate-100 text-slate-400"
+                    }`}
+                  >
+                    <Send className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
             </div>
             <div className="mt-1.5 flex items-center justify-between px-1 text-[11px] text-slate-500">
-              <span>Enter to send · Shift+Enter for a new line</span>
+              <span className="hidden sm:inline">Enter to send · Shift+Enter for a new line</span>
               {input.length >= COUNTER_FROM_CHARS ? (
                 <span className={input.length >= MAX_MESSAGE_CHARS ? "font-semibold text-amber-700" : ""}>
                   {input.length}/{MAX_MESSAGE_CHARS}
@@ -627,6 +717,12 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
       </div>
     </section>
   );
+}
+
+/** What was tried in the editor and what it did, from the card's own figures. */
+function triedText(whatIf: ChatbotWhatIf) {
+  const changes = whatIf.changes.map((change) => `${change.label.toLowerCase()}: ${change.to_value}`).join("; ");
+  return `Here is the what-if you tried (${changes}). Your estimate is ${whatIf.baseline_label} now and ${whatIf.scenario_label} with ${whatIf.changes.length === 1 ? "this change" : "these changes"}.`;
 }
 
 /** The reply usually states the notes already: the card shows only the ones it does not. */
