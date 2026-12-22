@@ -78,6 +78,24 @@ const post = async (route, body) => { const r = await fetch(`http://${HOST}${rou
     await save({ systolic_bp: 215 });
     text = await ask("What should I do today?");
     check("a very high reading gets urgent guidance only", /215\/92 mmHg/.test(text) && /medical review without delay/.test(text) && !plan.items.some((item) => text.includes(item.title)), text);
+
+    // deleting that check-in: a failure is shown, then everything goes back to the check-in before it
+    await page.reload(); await page.getByLabel("Open Virtual Care Navigator").waitFor(); await page.waitForTimeout(1200);
+    await nav(/^Risk Explorer/);
+    const remove = async () => { await page.getByRole("button", { name: /^Delete check-in from/ }).first().click(); await page.getByRole("button", { name: /^(Yes, delete|Delete|Confirm)$/ }).first().click(); await page.waitForTimeout(700); };
+    const risks = async () => (await page.locator("main").innerText()).match(/(\d+)%\s*\n+(?:Low|Moderate|High) risk/)?.[1];
+    await page.route("**/api/patient-assessments/*", (route) => (route.request().method() === "DELETE" ? route.fulfill({ status: 500, body: "{}" }) : route.fallback()));
+    await remove();
+    check("a failed delete is shown", await page.getByRole("alert").filter({ hasText: "couldn't be deleted" }).count() === 1);
+    await page.unroute("**/api/patient-assessments/*");
+    await remove();
+    check("the page goes back to the check-in before", (await risks()) === String(risk) && await page.getByRole("alert").filter({ hasText: "couldn't be deleted" }).count() === 0, await risks());
+    text = await ask("What is my latest risk?");
+    check("the chat goes back to it too", text.includes(`${risk}%`) && !/215/.test(text), text);
+    text = await ask("Which action should I start with?");
+    check("its saved plan is used again", plan.items.some((item) => text.includes(item.title)), text);
+    await nav(/^Action Plan/); await page.waitForTimeout(800);
+    check("the Action Plan page shows it again", (await page.locator("main").innerText()).includes(plan.items[0].title));
     check("no page errors", errors.length === 0, errors);
   } finally { await browser.close(); }
   console.log(failed ? `${failed} failed` : "all passed"); process.exit(failed ? 1 : 0);

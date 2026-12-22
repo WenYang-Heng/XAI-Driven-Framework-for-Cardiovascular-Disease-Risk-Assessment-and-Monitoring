@@ -792,27 +792,10 @@ def patient_assessment_history(user_id: str) -> list[dict[str, Any]]:
 
 
 async def delete_patient_assessment(assessment_id: str, user_id: str) -> bool:
+    """Delete the patient's own check-in and its answers. False when it is not theirs or does not exist."""
     if database_enabled():
-        rows = _query_database(
-            """
-            select assessment_id
-            from public.assessments
-            where assessment_id = %(assessment_id)s
-              and user_id = %(user_id)s
-            limit 1
-            """,
-            {"assessment_id": assessment_id, "user_id": user_id},
-        )
-        if not rows:
-            return False
-
-        _query_database(
-            """
-            delete from public.assessments_input
-            where assessment_id = %(assessment_id)s
-            """,
-            {"assessment_id": assessment_id},
-        )
+        # One statement, so it all happens or none of it: the schema deletes the answers with their assessment (on delete
+        # cascade) and keeps an action plan made from it, unlinked (on delete set null).
         rows = _query_database(
             """
             delete from public.assessments
