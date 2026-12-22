@@ -555,13 +555,12 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
             <div
               role="list"
               aria-label="Suggested questions"
-              // Starters: one scrollable row; the fade on the right hints that there is more. A vertical mouse wheel
+              // One scrollable row; the fade on the right hints that there is more. A vertical mouse wheel
               // scrolls it sideways, and the browser scrollbar is hidden (touch and trackpad still swipe).
               onWheel={(event) => {
                 if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) event.currentTarget.scrollLeft += event.deltaY;
               }}
-              // After a reply: at most three, in full, on as many lines as they need.
-              className={hasConversation ? "mb-2 flex flex-wrap gap-2" : "-mx-1 mb-2 flex items-center gap-2 overflow-x-auto px-1 pb-2 [mask-image:linear-gradient(to_right,black_85%,transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"}
+              className="-mx-1 mb-2 flex items-center gap-2 overflow-x-auto px-1 pb-2 [mask-image:linear-gradient(to_right,black_85%,transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
               {guidedQuestions.map((question) => (
                 <button
@@ -572,9 +571,10 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                   aria-label={question}
                   onClick={() => sendMessage(question)}
                   // White with a cyan tint so chips read as actions, distinct from the grey assistant bubbles.
-                  className={`cursor-pointer rounded-2xl text-left ${hasConversation ? "" : "shrink-0 whitespace-nowrap"} border border-cyan-200 bg-white px-3 py-1.5 text-xs font-medium text-cyan-800 transition-colors hover:border-cyan-300 hover:bg-cyan-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200`}
+                  className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-cyan-200 bg-white px-3 py-1.5 text-xs font-medium text-cyan-800 transition-colors hover:border-cyan-300 hover:bg-cyan-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200"
                 >
-                  {hasConversation ? question : chipLabel(question)}
+                  {/* The size sits on a span: the global button rule beats Tailwind text classes on the button. Next questions are shown in full. */}
+                  <span className="block text-xs font-medium">{hasConversation ? question : chipLabel(question)}</span>
                 </button>
               ))}
             </div>

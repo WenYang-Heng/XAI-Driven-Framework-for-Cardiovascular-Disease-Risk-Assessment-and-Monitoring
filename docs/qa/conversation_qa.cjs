@@ -55,6 +55,8 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
     await qa("chat/suggests"); text = await ask("why is the walk in my plan?"); names = await offered.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")));
     check("the AI's own next questions are offered, its line is hidden, the medicine one is dropped", names[0] === "What's an easier version?" && !names.some((name) => /tablets/.test(name)) && !/\[\[|\|/.test(text.split("What's an easier")[0]), [names, text]);
     await page.screenshot({ path: path.join(SHOTS, "suggestions.png") });
+    const tops = await offered.evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().top))); const row = drawer.getByRole("list", { name: "Suggested questions" });
+    check("they sit in one row, in full, and the last one can be reached", new Set(tops).size === 1 && (await offered.nth(1).innerText()) === names[1] && await (async () => { await offered.last().scrollIntoViewIfNeeded(); const a = await offered.last().boundingBox(), b = await row.boundingBox(); return a.x + a.width <= b.x + b.width + 1; })(), tops);
     before = (await heard()).replies; await offered.first().click(); await settled(); check("pressing one asks it, still about the plan", (await heard()).replies === before + 1 && !!(await context_()).patient?.saved_actions_most_important_first, (await heard()).input.at(-1)); await qa("chat/good");
     await ask("that one is too hard for me"); check("the next message is still about the plan", !!(await context_()).patient.saved_actions_most_important_first);
     before = (await heard()).replies; text = await ask("Show me my plan");
