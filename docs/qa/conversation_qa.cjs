@@ -63,6 +63,14 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
     check("asking to see it lists it at once, with no request", /most important first/.test(text) && (await heard()).replies === before, text);
     await qa("chat/numbers"); text = await ask("explain my plan"); check("a wrong number brings back the saved plan", /most important first/.test(text) && !/60%/.test(text), text);
     await qa("chat/down"); text = await ask("explain my plan please"); check("with the AI down the saved plan is shown", /most important first/.test(text), text);
+    // ---- scrolling over the chat never moves the page behind it
+    await page.setViewportSize({ width: 1280, height: 600 }); const pageTop = () => page.evaluate(() => window.scrollY); const list = drawer.locator(".overflow-y-auto").first(); const listTop = () => list.evaluate((node) => node.scrollTop);
+    await page.evaluate(() => window.scrollTo(0, 200)); await page.waitForTimeout(200); const start = await pageTop(), moved = [];
+    for (const [name, target] of [["messages", list], ["header", drawer.locator("header")], ["text box", drawer.getByLabel("Message the Virtual Care Navigator")]]) for (const step of [-1500, 1500, 1500, -300, 3000]) { await target.hover({ position: { x: 60, y: 15 }, force: true }); await page.mouse.wheel(0, step); await page.waitForTimeout(150); if (Math.abs((await pageTop()) - start) > 1) moved.push([name, step, await pageTop()]); }
+    check("scrolling in the chat does not scroll the page", start > 100 && moved.length === 0, [start, moved]);
+    await list.hover({ position: { x: 60, y: 15 }, force: true }); await page.mouse.wheel(0, 5000); await page.waitForTimeout(200); const low = await listTop(); await page.mouse.wheel(0, -200); await page.waitForTimeout(250); check("the messages themselves still scroll", low > 0 && (await listTop()) < low, [low, await listTop()]);
+    await page.mouse.move(400, 300); await page.mouse.wheel(0, 200); await page.waitForTimeout(250); check("the page still scrolls outside the chat", (await pageTop()) > start, await pageTop());
+    await page.setViewportSize({ width: 1280, height: 900 });
     await close(); const seen = {};
     for (const name of ["Risk Explorer", "Action Plan", "Reminders", "Appointments"]) { await nav(name); await page.waitForTimeout(500); await open(); seen[name] = (await offered.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")))).slice(0, 2); if (name === "Reminders") await page.screenshot({ path: path.join(SHOTS, "suggestions_reminders.png") }); await close(); }
     check("each page offers its own questions, also in a chat that is under way", Object.values(seen).every((two) => two.length === 2) && new Set(Object.values(seen).flat()).size === 8, seen);

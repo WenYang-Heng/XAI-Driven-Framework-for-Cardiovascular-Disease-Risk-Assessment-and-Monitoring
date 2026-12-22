@@ -19,6 +19,7 @@ import { WhatIfSkeleton } from "./what-if/WhatIfSkeleton";
 import { WhatIfTurnCard } from "./what-if/WhatIfTurnCard";
 import { LEVER_NAMES, MAX_PINNED, looksLikeWhatIf, withoutLeverMessage } from "./what-if/whatIfText";
 import { pageKey, pageQuestions } from "./guidedQuestions";
+import { keepScrollInside } from "./keepScrollInside";
 import { chipLabel, replyActions, type ChatAction } from "./chatPersonalisation";
 
 type ChatbotUiMessage = StoredChatMessage & {
@@ -166,6 +167,9 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
   }, [openRequest]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
+
+  const panelRef = useRef<HTMLElement>(null);
+  useEffect(() => (panelRef.current ? keepScrollInside(panelRef.current) : undefined), [isOpen]);
 
   // Back to a single row once the message is sent (autoGrow sets an inline height while typing).
   useEffect(() => {
@@ -358,6 +362,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
 
   return (
     <section
+      ref={panelRef}
       role="dialog"
       aria-label="Virtual Care Navigator"
       className="fixed inset-y-0 right-0 z-50 flex h-dvh w-full flex-col border-l border-slate-200 bg-white shadow-[-8px_0_24px_rgb(15_23_42/0.08)] sm:max-w-[520px]"
@@ -437,7 +442,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
             nearBottomRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM_PX;
             if (nearBottomRef.current) setShowNewResult(false);
           }}
-          className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white px-4 py-5 [overflow-anchor:none] [scrollbar-color:#cbd5e1_transparent] [scrollbar-width:thin] sm:px-5"
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-white px-4 py-5 [overflow-anchor:none] [scrollbar-color:#cbd5e1_transparent] [scrollbar-width:thin] sm:px-5"
           aria-live="polite"
           aria-busy={isLoading}
         >
@@ -564,7 +569,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
               onWheel={(event) => {
                 if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) event.currentTarget.scrollLeft += event.deltaY;
               }}
-              className="-mx-1 mb-2 flex items-center gap-2 overflow-x-auto px-1 pb-2 [mask-image:linear-gradient(to_right,black_85%,transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              className="-mx-1 mb-2 flex items-center gap-2 overflow-x-auto overscroll-contain px-1 pb-2 [mask-image:linear-gradient(to_right,black_85%,transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
               {guidedQuestions.map((question) => (
                 <button
