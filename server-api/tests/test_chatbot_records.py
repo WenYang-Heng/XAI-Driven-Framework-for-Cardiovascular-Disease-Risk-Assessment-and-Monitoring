@@ -225,6 +225,18 @@ def test_today_uses_the_plans_days_reminders_and_visits(chat, reminders, visits)
     assert not any(text in reply for text in ("Tomorrow only", "Finished", "Someone else"))
 
 
+def test_reminders_that_share_a_time_are_all_listed_in_order(chat, reminders):
+    now = patient_now()
+    noon = now.replace(hour=12, minute=0, second=0, microsecond=0)
+    reminders += [
+        reminder("Late walk", noon + timedelta(hours=8)), reminder("Take BP", noon), reminder("Drink water", noon), reminder("Take BP", noon, repeat_interval="daily"),
+        reminder("Breakfast log", noon - timedelta(hours=4)),
+    ]
+    listed = chat.ask("What should I do today?")["reply"].split("Reminders today:\n")[1].split("\n\n")[0].splitlines()
+    # By time; reminders at the same time keep the order they were saved in.
+    assert listed == ["- 8:00 AM: Breakfast log", "- 12:00 PM: Take BP", "- 12:00 PM: Drink water", "- 12:00 PM: Take BP", "- 8:00 PM: Late walk"]
+
+
 def test_no_plan_explains_how_to_make_one(chat, plan, history):  # noqa: F811
     plan.clear()
     for message in ("Which action should I start with?", "Show me my plan", "Have I completed my goals?"):

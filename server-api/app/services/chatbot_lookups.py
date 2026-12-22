@@ -448,7 +448,7 @@ def _today(records: Records, _page: dict[str, Any], _message: str) -> str:
     else:
         sections.append(_no_plan(records))
     try:
-        due = sorted((moment, item) for item in _scheduled(records) if (moment := records_module.reminder_moments_today(item, now)))
+        due = sorted(((moment, item) for item in _scheduled(records) if (moment := records_module.reminder_moments_today(item, now))), key=lambda pair: pair[0])
         if due:
             sections.append("Reminders today:\n" + "\n".join(f"- {_clock(moment)}: {item['title']}" for moment, item in due))
     except Unavailable:
