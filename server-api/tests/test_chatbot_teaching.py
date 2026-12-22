@@ -5,10 +5,10 @@ import json
 
 import pytest
 
-from app.services import chatbot_rag_service, chatbot_teaching
+from app.services import chatbot_ai_service, chatbot_rag_service, chatbot_teaching
 from app.services.chatbot_router import asks_to_simplify
-from tests.test_chatbot_what_if_endpoint import ai, fake_ml, history, history_item, signed_in  # noqa: F401 (fixtures)
-from tests.test_chatbot_what_if_sequence import Chat, outgoing, show_in_chat
+from tests.test_chatbot_what_if_endpoint import ai, events, fake_ml, history, history_item, signed_in  # noqa: F401 (fixtures)
+from tests.test_chatbot_what_if_sequence import Chat, client, outgoing, show_in_chat
 
 ARTERIES = "What does high cholesterol do to my arteries?"
 
@@ -74,12 +74,82 @@ def test_ldl_is_never_made_from_total_cholesterol(question, chat, ai):  # noqa: 
     assert "I don't have that number" in reply and "236 mg/dL" in reply and "not the same thing" in reply and ai == []
 
 
-@pytest.mark.parametrize("text,bad", [
-    ("Your LDL is normal.", True), ("That means your bad cholesterol level was fine.", True), ("Good news: your LDL cholesterol looks healthy.", True),
-    ("The app cannot tell whether your LDL is high.", False), ("If your LDL is high, plaque can build up.", False), ("Your total cholesterol was 236 mg/dL.", False), ("Your LDL is not known.", False), ("LDL is often called bad cholesterol.", False),
-])
-def test_a_reply_that_states_their_ldl_is_refused(text, bad, chat, ai, monkeypatch):  # noqa: F811
-    assert chatbot_teaching.invents_ldl(text) is bad
+CLAIMS = [
+    "Your LDL is normal.", "Your LDL is high and can damage arteries.", "Your HDL is not high.", "Your HDL isn't low, so that helps.", "Your triglycerides were fine.", "That means your bad cholesterol level was fine.",
+    "Good news: your LDL cholesterol looks healthy.", "Your **LDL** is probably high.", "Your LDL (\"bad\") cholesterol is within the normal range.", "Your LDL’s high.", "Your LDL of 130 needs attention.", "Your LDL: normal.",
+    "Your LDL and HDL are both normal.", "Your total cholesterol and LDL are normal.", "Your cholesterol, including LDL, is normal.", "You have high LDL.", "You have too much bad cholesterol.", "You need to work on your high LDL.",
+    "Even if your total is normal, your LDL is high.", "When plaque builds up, it narrows arteries, and your LDL is high.", "The LDL in your blood is high.", "LDL is high in your case.", "Your LDL-C is raised.", "Your LDL is raising your risk.",
+    "LDL is the kind that builds up. Yours is normal.", "You can't feel it, but your LDL is high.",
+    "You already have a healthy LDL level.", "Your results show high LDL.", "Your LDL and total cholesterol are normal.", "With your LDL being high, plaque can form.", "There is no problem with your LDL.",
+    "Your LDL is not known, but it is probably normal.", "Your LDL matters too. It is high.", "Your LDL cholesterol is not a concern.", "Your check-in shows a normal LDL.", "So your LDL must be high.", "Your cholesterol is normal, so your LDL is too.", "Your LDL probably isn't high.",
+]
+FINE = [
+    "The app cannot tell whether your LDL is high.", "If your LDL is high, plaque can build up.", "When your LDL is high, it can enter the artery wall.", "Your LDL may be high even when the total is normal.", "Your LDL is not known.", "Your LDL isn't measured in the check-in.",
+    "A normal total does not mean your LDL is normal.", "Ask the clinic what your LDL is and what it means.", "Eating less fried food can lower your LDL.", "A blood test can show your LDL and HDL.", "LDL is often called bad cholesterol.", "High LDL can damage your arteries.",
+    "Too much LDL in your blood can build up in the walls.", "Your total cholesterol was 236 mg/dL.", "Your total cholesterol is above normal. It does not show your LDL.", "LDL is bad for your arteries.", "Inside your arteries, LDL is more likely to stick when there is a lot of it.",
+    "If you have high LDL, a doctor can help.", "HDL carries cholesterol away. LDL is the opposite.", "It counts everything together, so it does not show whether your LDL is high.", "Your total cholesterol counts LDL and HDL together. Yours is normal.",
+    "Lowering your LDL is good for your heart.", "Your doctor may want to know your LDL. That is a good question for your next visit.", "To find out whether your LDL is high or low, you need a blood test.", "Ask the clinic about your LDL. It is good to know.", "If your doctor says your LDL is high, ask what to do.", "Your liver makes HDL, which is good for clearing cholesterol.",
+]
+
+
+@pytest.mark.parametrize("text", CLAIMS)
+def test_a_claim_about_their_ldl_is_found(text):
+    assert chatbot_teaching.invents_ldl(text)
+
+
+@pytest.mark.parametrize("text", FINE)
+def test_general_conditional_and_uncertain_statements_are_kept(text):
+    assert not chatbot_teaching.invents_ldl(text)
+
+
+BEGINNING = "Cholesterol travels in the blood. "
+
+
+@pytest.fixture
+def says(monkeypatch):
+    """The fake AI writes this, in pieces of a few letters as the real one does."""
+    def _says(text, size=4):
+        monkeypatch.setattr(chatbot_ai_service, "stream_ai_reply", lambda **_kwargs: iter([text[i : i + size] for i in range(0, len(text), size)]))
+        monkeypatch.setattr(chatbot_ai_service, "generate_ai_reply", lambda **_kwargs: {"reply": text})
+    return _says
+
+
+def on_screen(question):
+    """Every state of the reply a patient sees while it streams, then the final one."""
+    found = events(client.post("/api/chatbot/stream", json={"message": question}).text)
+    shown, states = "", []
+    for name, data in found:
+        shown = shown + data["text"] if name == "delta" else data["reply"]
+        states.append(shown)
+    return states
+
+
+@pytest.mark.parametrize("size", [1, 4, 500])
+@pytest.mark.parametrize("claim", CLAIMS)
+def test_a_claim_is_never_on_screen(claim, size, chat, says):
+    says(f"{BEGINNING}{claim} Eat well.", size)
+    if chat.path == "message":
+        reply = chat.ask("What is cholesterol?")["reply"]
+        assert reply and claim not in reply and not chatbot_teaching.invents_ldl(reply)
+        return
+    states = on_screen("What is cholesterol?")
+    assert not any(chatbot_teaching.invents_ldl(state) for state in states)
+    # Not even its beginning, once it names LDL.
+    last_words = claim.split(". ")[-1]
+    assert not any(last_words.rstrip(".") in state for state in states) and states[-1] and BEGINNING.strip() not in states[-1]
+
+
+@pytest.mark.parametrize("text", FINE)
+def test_what_is_fine_reaches_the_patient_whole(text, chat, says):
+    says(f"{BEGINNING}{text}")
+    assert chat.ask("What is cholesterol?")["reply"].startswith(f"{BEGINNING}{text}")
+    if chat.path == "stream":
+        assert len(on_screen("What is cholesterol?")) > 2  # still arrives in pieces
+
+
+def test_a_claim_at_the_very_end_without_a_full_stop(chat, says):
+    says(f"{BEGINNING}Your LDL is normal")
+    assert not any("Your LDL is" in state for state in on_screen("What is cholesterol?"))
 
 
 # ---------- the conversation goes on ----------
