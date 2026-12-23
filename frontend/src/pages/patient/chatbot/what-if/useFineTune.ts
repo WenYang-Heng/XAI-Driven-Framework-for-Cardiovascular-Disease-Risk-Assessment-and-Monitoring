@@ -101,6 +101,15 @@ export function useFineTune(card: ChatbotWhatIf, userId: string | undefined, act
     [baseline, levers, run],
   );
 
+  /** Other changes in place of these, in one step. */
+  const replace = useCallback(
+    (next: WhatIfLevers) => {
+      setLevers(next);
+      run(next);
+    },
+    [run],
+  );
+
   const reset = useCallback(() => {
     if (!initial) return;
     setLevers(initial);
@@ -123,6 +132,7 @@ export function useFineTune(card: ChatbotWhatIf, userId: string | undefined, act
     /** The tuned result once scored; null while the card's own numbers apply. */
     live: dirty && !failed ? live : null,
     setLever,
+    replace,
     reset,
     retry,
   };

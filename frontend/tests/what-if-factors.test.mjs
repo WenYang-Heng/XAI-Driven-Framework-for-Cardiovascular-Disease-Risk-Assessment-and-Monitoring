@@ -17,6 +17,8 @@ const { FactorControls } = await vite.ssrLoadModule(`${FOLDER}/FactorControls.ts
 const { InlineControls } = await vite.ssrLoadModule(`${FOLDER}/InlineControls.tsx`);
 const { SimulatorActions } = await vite.ssrLoadModule(`${FOLDER}/SimulatorActions.tsx`);
 const { FactorContributions } = await vite.ssrLoadModule(`${FOLDER}/FactorContributions.tsx`);
+const { ScenarioTable } = await vite.ssrLoadModule(`${FOLDER}/ScenarioTable.tsx`);
+const { compareScenarios, scenariosFrom } = await vite.ssrLoadModule(`${FOLDER}/scenarios.ts`);
 const { resultInsight, worthReaching } = await vite.ssrLoadModule(`${FOLDER}/simulationInsights.ts`);
 const { absoluteLevers, liveCard, scenarioFor, withLever } = await vite.ssrLoadModule(`${FOLDER}/fineTune.ts`);
 
@@ -439,4 +441,52 @@ test('a closed row never makes up a value, and says what is with the doctor', ()
   assert.equal(factorSummary('glucose', { ...exact, glucose_category: 'unknown' }, {}).text, 'Not entered');
   assert.deepEqual(factorSummary('glucose', { ...exact, diabetes_history: 'yes' }, {}), { text: 'Managed with your doctor', changed: false, editable: false });
   assert.deepEqual(factorSummary('smoking', { ...exact, smoking_status: 'no' }, {}), { text: "You don't smoke", changed: false, editable: false });
+});
+
+// ---------- Scenario A and B ----------
+
+const quitCard = () => compared(36.1, 24.2, { smoking: 24.2 });
+const loseCard = () => compared(36.1, 36.1, { weight: 36.1 }, { change_text: 'No change on this score', change_direction: 0 });
+
+test('comparing says which estimate is lower, or that they look the same, and never which to choose', () => {
+  assert.equal(compareScenarios(quitCard(), loseCard()), 'Scenario A has the lower estimate: 24% against 36%. Choose what you can keep up, not only the lowest number.');
+  assert.equal(compareScenarios(loseCard(), quitCard()), 'Scenario B has the lower estimate: 24% against 36%. Choose what you can keep up, not only the lowest number.');
+  assert.equal(compareScenarios(quitCard(), compared(36.1, 24.2, { cholesterol: 24.2 })), 'Both scenarios give the same estimate of 24%. They can still differ in what they do for your health.');
+  assert.match(compareScenarios(compared(36.1, 24.4, { smoking: 24.4 }), compared(36.1, 23.6, { cholesterol: 23.6 })), /^Both scenarios give about the same estimate, 24%/); // a difference nobody can see
+});
+
+test('an unsafe or less healthy scenario is named, and never called lower', () => {
+  const unsafe = { ...quitCard(), warnings: [low] };
+  assert.equal(compareScenarios(unsafe, loseCard()), "Scenario A is outside a safe range, so it isn't something to work towards.");
+  assert.equal(compareScenarios(loseCard(), unsafe), "Scenario B is outside a safe range, so it isn't something to work towards.");
+  assert.equal(compareScenarios(unsafe, unsafe), "Both scenarios are outside a safe range, so they aren't something to work towards.");
+  const mixed = preview({ smoking: { action: 'quit' }, cholesterol: { mgdl: 260 } }, 36, 24);
+  assert.match(compareScenarios(mixed, loseCard()), /^Scenario A has the lower estimate.* Scenario A includes a less healthy change\.$/);
+});
+
+test('nothing is compared until both are scored', () => {
+  assert.equal(compareScenarios(quitCard(), null), null);
+  assert.equal(compareScenarios(null, null), null);
+});
+
+test('the table shows now once, then each scenario with its changes, difference and estimate', () => {
+  const html = renderToStaticMarkup(createElement(ScenarioTable, { a: quitCard(), b: loseCard() }));
+  const rows = [...html.matchAll(/<tr[^>]*data-scenario-row[^>]*>(.*?)<\/tr>/g)].map(([, row]) => text(row).trim());
+  assert.deepEqual(rows, ['Now 36%', 'Scenario A Quit smoking 12 percentage points lower 24%', 'Scenario B Weight 82 → 80 kg No change on this score 36%']);
+  assert.match(html, /<caption/);
+  assert.match(text(renderToStaticMarkup(createElement(ScenarioTable, { a: { ...quitCard(), warnings: [low] }, b: loseCard() }))), /Scenario A.*Too low/);
+});
+
+test('comparing from the chat starts with the last two different results of this check-in', () => {
+  const message = (id, levers, more = {}) => ({ id, whatIf: { assessment_id: 'new', levers, best_achievable_only: false, ...more } });
+  const quit = { smoking: { action: 'quit' } }, lose = { weight: { kg: 80 } };
+  const chat = [message('1', quit), { id: 'text' }, message('2', lose)];
+  assert.deepEqual(scenariosFrom(chat, '2', lose), { assessmentId: 'new', a: quit, b: lose, active: 'b' });
+  assert.deepEqual(scenariosFrom(chat, '1', quit), { assessmentId: 'new', a: quit, b: {}, active: 'b' }); // the first one: B is still to be made
+  // The same again, the best possible and another check-in are nothing to compare with.
+  assert.deepEqual(scenariosFrom([message('1', lose), message('2', lose)], '2', lose).b, {});
+  assert.deepEqual(scenariosFrom([message('1', {}, { best_achievable_only: true }), message('2', lose)], '2', lose).b, {});
+  assert.deepEqual(scenariosFrom([message('1', quit, { assessment_id: 'old' }), message('2', lose)], '2', lose).b, {});
+  // An adjusted card is compared as it is shown.
+  assert.deepEqual(scenariosFrom(chat, '2', { weight: { kg: 74 } }).b, { weight: { kg: 74 } });
 });

@@ -8,12 +8,14 @@ type SimulatorActionsProps = {
   /** False while the result belongs to other values, or could not be worked out: nothing can be done with it. */
   settled: boolean;
   busy: boolean;
+  /** "A" or "B" while two scenarios are compared. */
+  name?: string;
   onShow: () => void;
   onAsk: () => void;
 };
 
 /** What can be done with the result in the simulator. An unsafe or less healthy one can be shown, not asked about as a goal. */
-export function SimulatorActions({ card, changed, settled, busy, onShow, onAsk }: SimulatorActionsProps) {
+export function SimulatorActions({ card, changed, settled, busy, name, onShow, onAsk }: SimulatorActionsProps) {
   const ready = changed && settled && !busy;
   const goal = worthReaching(card);
   return (
@@ -24,7 +26,7 @@ export function SimulatorActions({ card, changed, settled, busy, onShow, onAsk }
         onClick={onShow}
         className="min-h-[44px] flex-1 rounded-full bg-cyan-700 px-4 text-white transition hover:bg-cyan-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
       >
-        <span className="text-sm font-semibold">Show in chat</span>
+        <span className="text-sm font-semibold">{name ? `Show ${name} in chat` : "Show in chat"}</span>
       </button>
       <button
         type="button"

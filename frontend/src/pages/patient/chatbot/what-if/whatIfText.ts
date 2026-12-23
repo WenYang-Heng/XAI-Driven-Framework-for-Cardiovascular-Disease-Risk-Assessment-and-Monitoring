@@ -34,8 +34,6 @@ export function looksLikeWhatIf(message: string) {
   return /\bwhat if\b|\bif i\b|\bbest i could\b|\bsuppose\b/i.test(message);
 }
 
-export const MAX_PINNED = 3;
-
 export const HIGH_RISK_CAVEAT = "This estimate may be less accurate at higher risk levels.";
 
 export const HOW_TO_GET_THERE = "How do I get there?";

@@ -92,7 +92,7 @@ const pct = (value) => (value < 0.5 ? "<1%" : `${Math.round(value)}%`);
 
     // The parts behind a tap: one at a time
     const toggle = (name) => card.getByRole("button", { name }); await toggle("Why this changed").click(); const why = await card.innerText();
-    check("why: the reason for the weight, and each change on its own", /For weight, this score only changes/.test(why) && /Weight\s+No change on this score/.test(why) && /Smoking\s+12 percentage points lower/.test(why) && /Your individual risk may differ/.test(why), why);
+    check("why: the reason for the weight, and each change on its own", /For weight, this score only changes/.test(why) && /Weight only\s+No change on this score/.test(why) && /Smoking only\s+12 percentage points lower/.test(why) && /How the score works/.test(why) && /Limits of this estimate/.test(why) && /Your individual risk may differ/.test(why), why);
     await show(card, "open-why");
     await toggle("More").click(); check("opening one part closes the other", (await toggle("Why this changed").getAttribute("aria-expanded")) === "false" && (await toggle("More").getAttribute("aria-expanded")) === "true"); await show(card, "open-more");
     const targets = await card.evaluate((el) => [...el.querySelectorAll("button, select")].map((b) => b.getBoundingClientRect().height)); check("every control is at least 44 px high", targets.every((value) => value >= 43.5), targets);
@@ -107,7 +107,7 @@ const pct = (value) => (value < 0.5 ? "<1%" : `${Math.round(value)}%`);
     await ask("Which change should I start with?");
     const all = await cards.count(), earlier = cards.first();
     check("no question is offered on the card and next to the message box", await drawer.evaluate((el) => { const names = [...el.querySelectorAll("button")].map((b) => b.innerText.trim()).filter((name) => name.endsWith("?")); return new Set(names).size === names.length; }));
-    check("earlier results stay, compact and without live controls", all >= 2 && !/How do I get there|Adjust/.test(await earlier.innerText()) && (await earlier.getByRole("group", { name: "Adjust this what-if" }).count()) === 0 && (await earlier.getByRole("button", { name: /^Pin/ }).count()) === 1, await earlier.innerText());
+    check("earlier results stay, compact and without live controls", all >= 2 && !/How do I get there|Adjust/.test(await earlier.innerText()) && (await earlier.getByRole("group", { name: "Adjust this what-if" }).count()) === 0 && (await earlier.getByRole("button", { name: "Compare" }).count()) === 1, await earlier.innerText());
     check("a long title pushes the line below it down", await cards.last().evaluate((el) => { const title = el.querySelector("h3").getBoundingClientRect(), line = [...el.querySelectorAll("p")].find((p) => /10-year chance/.test(p.textContent)).getBoundingClientRect(); return title.bottom <= line.top + 1; }));
     await shot("several-end"); await show(cards.nth(all - 1), "several");
     await drawer.locator("button").filter({ hasText: "How do I get there?" }).first().click(); await page.waitForTimeout(300); await page.waitForFunction(() => !document.querySelector('[aria-label="Stop the reply"]'));
