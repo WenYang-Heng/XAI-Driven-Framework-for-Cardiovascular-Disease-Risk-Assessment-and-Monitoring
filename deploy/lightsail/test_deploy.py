@@ -53,6 +53,14 @@ class DeploymentChecks(unittest.TestCase):
         self.assertTrue(config)
         self.assertEqual(config - set(deploy.build_files(deploy.ROOT)), set())
 
+    def test_every_api_data_file_is_deployed(self):
+        # The API opens these when it starts: one missing from the allowlist stops the release.
+        app = deploy.ROOT / "server-api/app"
+        ignored = app / "knowledge/index"  # built locally, not in Git
+        data = {path.relative_to(deploy.ROOT) for folder in ("knowledge", "data") for path in (app / folder).rglob("*.json") if ignored not in path.parents}
+        self.assertIn(Path("server-api/app/knowledge/patient_education.json"), data)
+        self.assertEqual(data - {Path(name) for name in deploy.build_files(deploy.ROOT)}, set())
+
     def test_wrong_key_type_is_rejected_before_upload(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
