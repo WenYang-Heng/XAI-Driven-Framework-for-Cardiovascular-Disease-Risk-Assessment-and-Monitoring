@@ -327,3 +327,41 @@ def test_rounding_matches_the_frontend():
     assert describe_change(84.7, 29.8) == ("55 percentage points lower", -1)
     assert describe_change(10.2, 10.4) == ("Less than 1 percentage point higher", 1)
     assert describe_change(12.0, 12.0) == ("No change on this score", 0)
+
+
+# ---------------------------------------------------------------- the blood pressure target without a bottom number
+
+TARGET = "What if I reach my blood pressure target?"
+
+
+@pytest.mark.parametrize("systolic,expected", [(150, 139.0), (120, 120.0), (85, 85.0)])
+def test_the_target_without_a_bottom_number_is_scored_as_it_is(signed_in, history, fake_ml, ai, systolic, expected):
+    history[0] = history_item(systolic_bp=systolic, diastolic_bp=None)
+    sent = []
+    real = simulator.simulate
+
+    async def simulate(request):
+        sent.append(request.scenario)
+        return await real(request)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(simulator, "simulate", simulate)
+        first = ask(TARGET)
+        second = ask("What if I also quit smoking?", what_if_levers=first["what_if"]["levers"], from_chip=False)
+
+    assert first["what_if_turn"]["status"] == second["what_if_turn"]["status"] == "card"
+    assert [(s.systolic_bp, s.diastolic_bp) for s in sent] == [(expected, None)] * 2
+    assert sent[1].smoking_status == "no"
+    # The top number alone never moves this score: no change is claimed, and the reason is given.
+    assert first["what_if"]["change_direction"] == 0 and first["what_if"]["unchanged"]
+    assert second["what_if"]["change_direction"] == -1
+    # Nor is a bottom number shown: a reading with one reads "139/89 mmHg".
+    readings = [change[side] for card in (first["what_if"], second["what_if"]) for change in card["changes"] if change["lever"] == "blood_pressure" for side in ("from_value", "to_value")]
+    assert not [text for text in [*readings, first["reply"], second["reply"]] if re.search(r"\d+/\d+", text)]
+    assert readings == ([] if systolic == expected else ["150 mmHg", "139 mmHg"] * 2)
+
+
+def test_a_target_already_reached_says_nothing_changes(signed_in, history, fake_ml, ai):
+    history[0] = history_item(systolic_bp=120, diastolic_bp=None)
+    body = ask(TARGET)
+    assert body["what_if"]["changes"] == [] and "nothing changes" in body["what_if"]["unchanged"][0]

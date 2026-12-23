@@ -867,7 +867,11 @@ def _apply_blood_pressure(spec: dict[str, Any], baseline: PatientAssessmentReque
     if spec.get("target"):
         target = bp_target_for(baseline.diabetes_history)
         systolic = min(saved_systolic, target.systolic - 1) if saved_systolic else target.systolic - 1
-        diastolic = min(saved_diastolic, target.diastolic - 1) if saved_diastolic else target.diastolic - 1
+        if saved_diastolic:
+            diastolic = min(saved_diastolic, target.diastolic - 1)
+        else:
+            # Only the top number was entered: the bottom one stays unknown. With no reading, the target itself is tried.
+            diastolic = None if saved_systolic else target.diastolic - 1
     else:
         systolic = spec.get("systolic", saved_systolic)
         diastolic = spec.get("diastolic", saved_diastolic)
