@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { ChatbotWhatIf, WhatIfLevers } from "../chatbotApi";
 import { absoluteLevers, liveCard, loadBaseline, sameLevers, scenarioFor, simulate, withLever, type Intake } from "./fineTune";
+import { createPreviewQueue } from "./previewQueue";
 
 const DEBOUNCE_MS = 180;
 
 export type FineTune = ReturnType<typeof useFineTune>;
 
 /**
- * Live fine-tune state for one card. Taps are debounced; each request carries a sequence number and the
- * previous one is aborted, so a slow early answer can never overwrite a newer tap. While nothing differs
+ * Live fine-tune state for one card. Fast taps ask once and the newest answer wins (`previewQueue.ts`). While nothing differs
  * from the card's own levers the card's own (server) numbers are shown and no request is made.
  * `preset`: saved values that are already loaded, and changes made earlier to continue with (the editor). Must not change.
  */
@@ -20,9 +20,22 @@ export function useFineTune(card: ChatbotWhatIf, userId: string | undefined, act
   const [live, setLive] = useState<ChatbotWhatIf | null>(null);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
-  const seqRef = useRef(0);
-  const controllerRef = useRef<AbortController | null>(null);
-  const timerRef = useRef<number | null>(null);
+  const [previews] = useState(() =>
+    createPreviewQueue<ChatbotWhatIf>({
+      delay: DEBOUNCE_MS,
+      onPending: () => setPending(true),
+      onResult: (result) => {
+        setLive(result);
+        setFailed(false);
+        setPending(false);
+      },
+      onFailure: () => {
+        setLive(null);
+        setFailed(true);
+        setPending(false);
+      },
+    }),
+  );
 
   // Load the saved assessment the first time the panel opens.
   useEffect(() => {
@@ -42,49 +55,24 @@ export function useFineTune(card: ChatbotWhatIf, userId: string | undefined, act
     return () => controller.abort();
   }, [active, baseline, userId, card.assessment_id, card.levers]);
 
-  useEffect(
-    () => () => {
-      controllerRef.current?.abort();
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    },
-    [],
-  );
+  useEffect(() => previews.cancel, [previews]);
 
   const dirty = Boolean(levers && initial && !sameLevers(levers, initial));
 
   const run = useCallback(
     (next: WhatIfLevers) => {
       if (!baseline) return;
-      const seq = ++seqRef.current;
-      controllerRef.current?.abort();
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
       if (initial && sameLevers(next, initial)) {
         // Back to the card's own scenario: its numbers are already on screen.
+        previews.cancel();
         setPending(false);
         setFailed(false);
         setLive(null);
         return;
       }
-      setPending(true);
-      timerRef.current = window.setTimeout(() => {
-        const controller = new AbortController();
-        controllerRef.current = controller;
-        simulate(baseline, scenarioFor(baseline, next), controller.signal)
-          .then((result) => {
-            if (seq !== seqRef.current) return;
-            setLive(liveCard(result, card, next, baseline));
-            setFailed(false);
-            setPending(false);
-          })
-          .catch(() => {
-            if (seq !== seqRef.current || controller.signal.aborted) return;
-            setLive(null);
-            setFailed(true);
-            setPending(false);
-          });
-      }, DEBOUNCE_MS);
+      previews.run(async (signal) => liveCard(await simulate(baseline, scenarioFor(baseline, next), signal), card, next, baseline));
     },
-    [baseline, card, initial],
+    [baseline, card, initial, previews],
   );
 
   // Changes made earlier are scored again on opening.

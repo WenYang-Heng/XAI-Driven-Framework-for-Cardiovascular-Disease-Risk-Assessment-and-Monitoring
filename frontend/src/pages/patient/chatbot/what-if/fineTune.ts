@@ -183,13 +183,13 @@ export async function loadBaseline(userId: string, assessmentId: string, signal?
   return assessmentIntake(item, userId);
 }
 
-type SimulationPoint = { risk_percentage: number; risk_category: RiskBand };
+type SimulationPoint = { risk_score: number; risk_percentage: number; risk_category: RiskBand };
 type SimulationResponse = {
   card_version: string | null;
   baseline: SimulationPoint;
   scenario: SimulationPoint;
   best_achievable: SimulationPoint & { with_your_doctor: string[] };
-  changes: { lever: string; label: string; from_value: string; to_value: string; risk_score_alone: number; rank: number; small_crossing: boolean }[];
+  changes: { lever: string; label: string; from_value: string; to_value: string; risk_score_alone: number; points_removed: number; rank: number; small_crossing: boolean }[];
   small_crossings: ChatbotWhatIf["small_crossings"];
   safety_warnings: WhatIfWarning[];
   disclaimer: string;
@@ -207,6 +207,16 @@ export async function simulate(baseline: Intake, scenario: Intake, signal: Abort
 }
 
 /**
+ * A change's own estimate as a percentage. The server sends it as a fraction, but now and combined as percentages already
+ * rounded to one decimal (24.25% arrives as 24.2). The same score must give the same percentage, or a change that does
+ * nothing would look like a small rise.
+ */
+function alonePercentage(score: number, result: SimulationResponse) {
+  const same = [result.baseline, result.scenario].find((point) => point.risk_score === score);
+  return same ? same.risk_percentage : round1(score * 100);
+}
+
+/**
  * The /simulate result in the card's shape (same rules as server-api chatbot_what_if_view.build_card: whole
  * percentages, percentage points from the shown figures, info warnings left out). The high-band caveat follows
  * the projected band only.
@@ -217,6 +227,7 @@ export function liveCard(result: SimulationResponse, card: Pick<ChatbotWhatIf, "
   const best = result.best_achievable;
   const change = describeChange(now, target);
   const saved = savedValues(baseline);
+  const alone = Object.fromEntries(result.changes.map((item) => [item.lever, alonePercentage(item.risk_score_alone, result)]));
   return {
     assessment_id: card.assessment_id,
     card_version: result.card_version,
@@ -241,9 +252,10 @@ export function liveCard(result: SimulationResponse, card: Pick<ChatbotWhatIf, "
         label: item.label,
         from_value: item.from_value,
         to_value: item.to_value,
-        change_text: describeChange(now, item.risk_score_alone * 100).text,
+        change_text: describeChange(now, alone[item.lever]).text,
         rank: item.rank,
         small_crossing: item.small_crossing,
+        effect: item.points_removed > 0 ? -1 : item.points_removed < 0 ? 1 : 0,
       })),
     with_your_doctor: [...best.with_your_doctor],
     small_crossings: [...result.small_crossings],
@@ -252,6 +264,7 @@ export function liveCard(result: SimulationResponse, card: Pick<ChatbotWhatIf, "
     notes: levers.blood_pressure && saved.diastolic !== null && saved.diastolic >= 100 ? ["bp_with_doctor"] : [],
     disclaimer: result.disclaimer,
     assessed_at: card.assessed_at,
+    estimates: { baseline: now, scenario: target, alone },
   };
 }
 
