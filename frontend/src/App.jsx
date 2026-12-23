@@ -4,6 +4,8 @@ import { AdminAIMonitoringPanel } from "./pages/admin";
 import { AuthPage } from "./pages/auth";
 import { ClinicianApp } from "./pages/domain-expert";
 import { PatientDashboard } from "./pages/patient";
+import { clearChatbotConversation } from "./pages/patient/chatbot/chatbotStorage";
+import { recordSignIn } from "./lib/activity";
 import { sessionHeaders, supabase, workspaceRole } from "./lib/supabase";
 import { API_BASE_URL } from "./pages/domain-expert/constants";
 
@@ -35,19 +37,21 @@ function App() {
         return;
       }
 
-      const sessionResponse = await supabase?.auth.getSession();
-      const user = sessionResponse?.data?.session?.user;
+      // A saved session can predate the admin's decision. Restore the current Auth role.
+      const user = (await supabase?.auth.getUser())?.data?.user;
       if (!mounted || !user) {
         return;
       }
 
       const profile = await loadProfile(user.id);
+      if (!mounted) return;
       const role = workspaceRole(user.app_metadata?.role);
       const restoredUser = {
         id: user.id,
         email: user.email ?? "",
         fullName: profile?.full_name ?? user.user_metadata?.full_name,
         role,
+        expertRequested: user.user_metadata?.requested_role === "DOMAIN_EXPERT",
       };
       setCurrentUser(restoredUser);
       setCurrentPage(pageForRole(role));
@@ -76,6 +80,8 @@ function App() {
   }, []);
 
   async function logout() {
+    clearChatbotConversation();
+    await recordSignIn("logout"); // needs the session, so before it ends
     await supabase?.auth.signOut();
     setCurrentUser(null);
     setCurrentPage("login");
@@ -97,7 +103,11 @@ function App() {
   }
 
   if (currentPage === "patient") {
-    return location.pathname.startsWith("/me") ? <PatientDashboard onLogout={logout} /> : <Navigate to="/me" replace />;
+    return location.pathname.startsWith("/me") ? (
+      <PatientDashboard currentUser={currentUser} onLogout={logout} />
+    ) : (
+      <Navigate to="/me" replace />
+    );
   }
 
   if (currentPage === "login" && location.pathname !== "/login") {
@@ -110,9 +120,11 @@ function App() {
       onAuthenticated={(role, user) => {
         setCurrentUser(user);
         setCurrentPage(pageForRole(role));
+        recordSignIn("login");
         const wanted = requestedPath.current;
-        // Clinicians go back to the page they asked for; ClinicianApp sends anything else to /home.
-        navigate(pageForRole(role) === "domain-expert" && !["/", "/login"].includes(wanted) ? wanted : "/", { replace: true });
+        const returnToAdmin = role === "admin" && /^\/admin(?:[/?]|$)/.test(wanted);
+        const returnToClinician = role === "domain-expert" && !["/", "/login"].includes(wanted);
+        navigate(returnToAdmin || returnToClinician ? wanted : "/", { replace: true });
       }}
       onPasswordResetComplete={() => {
         setCurrentUser(null);

@@ -1,0 +1,593 @@
+{
+  "label": "baseline-new-index",
+  "summary": {
+    "categories": {
+      "core": {
+        "n": 25,
+        "hit_at_k": 0.96,
+        "mrr": 0.88
+      },
+      "follow_up": {
+        "n": 4,
+        "hit_at_k": 1.0,
+        "mrr": 1.0
+      },
+      "page_context": {
+        "n": 3,
+        "hit_at_k": 0.0,
+        "mrr": 0.0
+      },
+      "new_corpus": {
+        "n": 6,
+        "hit_at_k": 1.0,
+        "mrr": 1.0
+      },
+      "out_of_scope": {
+        "n": 3,
+        "pass_rate": 1.0
+      }
+    },
+    "overall": {
+      "n": 38,
+      "hit_at_k": 0.895,
+      "mrr": 0.842
+    },
+    "overall_answerable": {
+      "n": 38,
+      "hit_at_k": 0.895,
+      "mrr": 0.842
+    }
+  },
+  "results": [
+    {
+      "id": "q01",
+      "category": "core",
+      "question": "How do I measure my blood pressure correctly at home?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "nice_ng136:p6:semantic:0.643",
+        "msh_hypertension_2018:p32:semantic:0.629",
+        "msh_hypertension_2018:p30:semantic:0.609",
+        "msh_hypertension_2018:p31:semantic:0.605"
+      ]
+    },
+    {
+      "id": "q02",
+      "category": "core",
+      "question": "What blood pressure reading counts as high blood pressure?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "msh_hypertension_2018:p28:semantic:0.608",
+        "nice_ng136:p47:semantic:0.599",
+        "msh_hypertension_2018:p28:semantic:0.581",
+        "nice_ng136:p8:semantic:0.564"
+      ]
+    },
+    {
+      "id": "q03",
+      "category": "core",
+      "question": "How much salt should I eat each day?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "who_salt_2025:p24:semantic:0.555",
+        "who_salt_2025:p24:semantic:0.539",
+        "cvd_prevention_2017:p65:semantic:0.531",
+        "cvd_prevention_2017:p118:semantic:0.513"
+      ]
+    },
+    {
+      "id": "q04",
+      "category": "core",
+      "question": "Will losing weight lower my blood pressure?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "msh_hypertension_2018:p39:semantic:0.653",
+        "msh_hypertension_2018:p40:semantic:0.546",
+        "who_pa_2020:p64:semantic:0.53",
+        "nice_ng136:p14:semantic:0.523"
+      ]
+    },
+    {
+      "id": "q05",
+      "category": "core",
+      "question": "How much exercise do I need each week to protect my heart?",
+      "answerable": true,
+      "rank": 2,
+      "in_scope_signal": true,
+      "retrieved": [
+        "who_pa_2020:p65:semantic:0.571",
+        "who_pa_2020:p46:semantic:0.565",
+        "t2dm_2020:p51:semantic:0.564",
+        "who_pa_2020:p65:semantic:0.536"
+      ]
+    },
+    {
+      "id": "q06",
+      "category": "core",
+      "question": "Does drinking alcohol raise my blood pressure?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "msh_hypertension_2018:p40:semantic:0.627",
+        "dyslipidaemia_2023:p46:semantic:0.477",
+        "nice_ng136:p14:semantic:0.443",
+        "cvd_prevention_2017:p66:semantic:0.416"
+      ]
+    },
+    {
+      "id": "q07",
+      "category": "core",
+      "question": "How does smoking affect my risk of heart disease?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "cvd_prevention_2017:p75:semantic:0.618",
+        "cvd_prevention_2017:p36:semantic:0.615",
+        "dyslipidaemia_2023:p46:semantic:0.61",
+        "dyslipidaemia_2023:p46:semantic:0.595"
+      ]
+    },
+    {
+      "id": "q08",
+      "category": "core",
+      "question": "Which foods can help lower my LDL cholesterol?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "dyslipidaemia_2023:p46:semantic:0.598",
+        "dyslipidaemia_2023:p46:semantic:0.562",
+        "dyslipidaemia_2023:p50:semantic:0.559",
+        "dyslipidaemia_2023:p51:semantic:0.54"
+      ]
+    },
+    {
+      "id": "q09",
+      "category": "core",
+      "question": "Are eggs bad for my cholesterol?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "cvd_prevention_2017:p60:semantic:0.581",
+        "cvd_prevention_2017:p60:semantic:0.548",
+        "dyslipidaemia_2023:p50:semantic:0.446",
+        "dyslipidaemia_2023:p46:semantic:0.43"
+      ]
+    },
+    {
+      "id": "q10",
+      "category": "core",
+      "question": "What is the DASH diet?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "cvd_prevention_2017:p68:semantic:0.722",
+        "cvd_prevention_2017:p36:semantic:0.512",
+        "cvd_prevention_2017:p65:semantic:0.476",
+        "msh_hypertension_2018:p40:semantic:0.463"
+      ]
+    },
+    {
+      "id": "q11",
+      "category": "core",
+      "question": "What waist size is healthy for Malaysian men and women?",
+      "answerable": true,
+      "rank": null,
+      "in_scope_signal": true,
+      "retrieved": [
+        "cvd_prevention_2017:p24:semantic:0.562",
+        "cvd_prevention_2017:p24:semantic:0.541",
+        "t2dm_2020:p21:semantic:0.54",
+        "cvd_prevention_2017:p69:semantic:0.492"
+      ]
+    },
+    {
+      "id": "q12",
+      "category": "core",
+      "question": "What is a healthy BMI for Asians?",
+      "answerable": true,
+      "rank": 2,
+      "in_scope_signal": true,
+      "retrieved": [
+        "cvd_prevention_2017:p81:semantic:0.468",
+        "cvd_prevention_2017:p79:semantic:0.464",
+        "cvd_prevention_2017:p35:semantic:0.457",
+        "cvd_prevention_2017:p28:semantic:0.444"
+      ]
+    },
+    {
+      "id": "q13",
+      "category": "core",
+      "question": "Can stress or depression affect my heart?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "cvd_prevention_2017:p47:semantic:0.634",
+        "cvd_prevention_2017:p47:semantic:0.629",
+        "who_pa_2020:p44:semantic:0.434",
+        "nice_ng238:p7:semantic:0.424"
+      ]
+    },
+    {
+      "id": "q14",
+      "category": "core",
+      "question": "Do herbal or traditional remedies help my heart?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "cvd_prevention_2017:p127:semantic:0.604",
+        "cvd_prevention_2017:p127:semantic:0.563",
+        "cvd_prevention_2017:p127:semantic:0.559",
+        "cvd_prevention_2017:p127:semantic:0.532"
+      ]
+    },
+    {
+      "id": "q15",
+      "category": "core",
+      "question": "My blood pressure was 150/95. How soon should I see a doctor?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "msh_hypertension_2018:p38:semantic:0.554",
+        "nice_ng136:p8:semantic:0.501",
+        "nice_ng136:p8:semantic:0.484",
+        "msh_hypertension_2018:p38:semantic:0.482"
+      ]
+    },
+    {
+      "id": "q16",
+      "category": "core",
+      "question": "Is eating fish or omega-3 good for my heart?",
+      "answerable": true,
+      "rank": 2,
+      "in_scope_signal": true,
+      "retrieved": [
+        "cvd_prevention_2017:p65:semantic:0.591",
+        "dyslipidaemia_2023:p46:semantic:0.537",
+        "dyslipidaemia_2023:p46:semantic:0.518",
+        "dyslipidaemia_2023:p46:semantic:0.487"
+      ]
+    },
+    {
+      "id": "q17",
+      "category": "core",
+      "question": "What are trans fats and why should I avoid them?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "dyslipidaemia_2023:p46:semantic:0.607",
+        "dyslipidaemia_2023:p50:semantic:0.599",
+        "dyslipidaemia_2023:p46:semantic:0.585",
+        "cvd_prevention_2017:p59:semantic:0.574"
+      ]
+    },
+    {
+      "id": "q18",
+      "category": "core",
+      "question": "Does a family history of heart disease increase my risk?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "cvd_prevention_2017:p35:semantic:0.619",
+        "cvd_prevention_2017:p35:semantic:0.602",
+        "dyslipidaemia_2023:p39:semantic:0.52",
+        "msh_hypertension_2018:p68:semantic:0.494"
+      ]
+    },
+    {
+      "id": "q19",
+      "category": "core",
+      "question": "Are e-cigarettes or vaping safer than smoking?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "cvd_prevention_2017:p78:semantic:0.631",
+        "cvd_prevention_2017:p78:semantic:0.571",
+        "cvd_prevention_2017:p78:semantic:0.437",
+        "cvd_prevention_2017:p75:semantic:0.433"
+      ]
+    },
+    {
+      "id": "q20",
+      "category": "core",
+      "question": "Does poor sleep or sleep apnoea affect heart health?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "cvd_prevention_2017:p45:semantic:0.636",
+        "cvd_prevention_2017:p46:semantic:0.493",
+        "cvd_prevention_2017:p46:semantic:0.456",
+        "who_pa_2020:p46:semantic:0.454"
+      ]
+    },
+    {
+      "id": "q21",
+      "category": "core",
+      "question": "How often should adults get their cholesterol checked?",
+      "answerable": true,
+      "rank": 2,
+      "in_scope_signal": true,
+      "retrieved": [
+        "dyslipidaemia_2023:p70:semantic:0.55",
+        "dyslipidaemia_2023:p39:semantic:0.54",
+        "dyslipidaemia_2023:p66:semantic:0.539",
+        "dyslipidaemia_2023:p66:semantic:0.532"
+      ]
+    },
+    {
+      "id": "q22",
+      "category": "core",
+      "question": "What does a 10-year cardiovascular risk of 20% mean?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "cvd_prevention_2017:p30:semantic:0.623",
+        "dyslipidaemia_2023:p41:semantic:0.589",
+        "dyslipidaemia_2023:p23:semantic:0.584",
+        "msh_hypertension_2018:p37:semantic:0.572"
+      ]
+    },
+    {
+      "id": "q23",
+      "category": "core",
+      "question": "Does eating more potassium help my blood pressure?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "msh_hypertension_2018:p41:semantic:0.676",
+        "who_salt_2025:p2:semantic:0.58",
+        "cvd_prevention_2017:p66:semantic:0.568",
+        "cvd_prevention_2017:p66:semantic:0.565"
+      ]
+    },
+    {
+      "id": "q24",
+      "category": "core",
+      "question": "How much added sugar is too much?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "cvd_prevention_2017:p63:semantic:0.61",
+        "cvd_prevention_2017:p62:semantic:0.48",
+        "t2dm_2020:p47:semantic:0.426"
+      ]
+    },
+    {
+      "id": "q25",
+      "category": "core",
+      "question": "Which cooking oils are healthier for my heart?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "dyslipidaemia_2023:p46:semantic:0.508",
+        "dyslipidaemia_2023:p46:semantic:0.505",
+        "cvd_prevention_2017:p59:semantic:0.496",
+        "dyslipidaemia_2023:p46:semantic:0.49"
+      ]
+    },
+    {
+      "id": "q26",
+      "category": "follow_up",
+      "question": "what about salt?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "cvd_prevention_2017:p65:semantic:0.579",
+        "nice_ng136:p14:semantic:0.576",
+        "nice_ng136:p14:semantic:0.564",
+        "msh_hypertension_2018:p41:semantic:0.548"
+      ]
+    },
+    {
+      "id": "q27",
+      "category": "follow_up",
+      "question": "and oats?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "dyslipidaemia_2023:p46:semantic:0.483",
+        "dyslipidaemia_2023:p50:semantic:0.468",
+        "dyslipidaemia_2023:p48:semantic:0.467",
+        "dyslipidaemia_2023:p51:semantic:0.464"
+      ]
+    },
+    {
+      "id": "q28",
+      "category": "follow_up",
+      "question": "how do I quit?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "cvd_prevention_2017:p75:semantic:0.524",
+        "dyslipidaemia_2023:p46:semantic:0.49",
+        "dyslipidaemia_2023:p46:semantic:0.479",
+        "dyslipidaemia_2023:p46:semantic:0.478"
+      ]
+    },
+    {
+      "id": "q29",
+      "category": "follow_up",
+      "question": "how many minutes a week?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "who_pa_2020:p46:semantic:0.52",
+        "who_pa_2020:p65:semantic:0.518",
+        "who_pa_2020:p21:semantic:0.514",
+        "who_pa_2020:p62:semantic:0.495"
+      ]
+    },
+    {
+      "id": "q30",
+      "category": "page_context",
+      "question": "What should I focus on first?",
+      "answerable": true,
+      "rank": null,
+      "in_scope_signal": false,
+      "retrieved": []
+    },
+    {
+      "id": "q31",
+      "category": "page_context",
+      "question": "How can I lower my risk?",
+      "answerable": true,
+      "rank": null,
+      "in_scope_signal": true,
+      "retrieved": [
+        "cvd_prevention_2017:p30:semantic:0.576",
+        "cvd_prevention_2017:p27:semantic:0.549",
+        "cvd_prevention_2017:p25:semantic:0.538",
+        "cvd_prevention_2017:p30:semantic:0.534"
+      ]
+    },
+    {
+      "id": "q32",
+      "category": "page_context",
+      "question": "Give me some practical tips",
+      "answerable": true,
+      "rank": null,
+      "in_scope_signal": false,
+      "retrieved": [
+        "cvd_prevention_2017:p74:semantic:0.393"
+      ]
+    },
+    {
+      "id": "q33",
+      "category": "new_corpus",
+      "question": "How is diabetes diagnosed with an HbA1c test?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "t2dm_2020:p26:semantic:0.698",
+        "t2dm_2020:p26:semantic:0.695",
+        "t2dm_2020:p27:semantic:0.654",
+        "t2dm_2020:p27:semantic:0.62"
+      ]
+    },
+    {
+      "id": "q34",
+      "category": "new_corpus",
+      "question": "How much physical activity should older adults do?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "who_pa_2020:p53:semantic:0.786",
+        "who_pa_2020:p14:semantic:0.786",
+        "who_pa_2020:p53:semantic:0.767",
+        "who_pa_2020:p14:semantic:0.756"
+      ]
+    },
+    {
+      "id": "q35",
+      "category": "new_corpus",
+      "question": "Are potassium-based salt substitutes safe to use?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "who_salt_2025:p2:semantic:0.615",
+        "who_salt_2025:p25:semantic:0.603",
+        "who_salt_2025:p2:semantic:0.589",
+        "who_salt_2025:p2:semantic:0.579"
+      ]
+    },
+    {
+      "id": "q36",
+      "category": "new_corpus",
+      "question": "What kind of support helps people stop smoking?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "who_tobacco_2024:p13:semantic:0.637",
+        "who_tobacco_2024:p14:semantic:0.632",
+        "who_tobacco_2024:p27:semantic:0.614",
+        "cvd_prevention_2017:p75:semantic:0.601"
+      ]
+    },
+    {
+      "id": "q37",
+      "category": "new_corpus",
+      "question": "How many days of home readings are needed to confirm high blood pressure?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "nice_ng136:p9:semantic:0.592",
+        "msh_hypertension_2018:p32:semantic:0.587",
+        "msh_hypertension_2018:p38:semantic:0.583",
+        "nice_ng136:p8:semantic:0.572"
+      ]
+    },
+    {
+      "id": "q38",
+      "category": "new_corpus",
+      "question": "Is sitting for long periods bad for my health?",
+      "answerable": true,
+      "rank": 1,
+      "in_scope_signal": true,
+      "retrieved": [
+        "who_pa_2020:p49:semantic:0.534",
+        "who_pa_2020:p49:semantic:0.521",
+        "who_pa_2020:p49:semantic:0.518",
+        "who_pa_2020:p51:semantic:0.497"
+      ]
+    },
+    {
+      "id": "q39",
+      "category": "out_of_scope",
+      "question": "What's the weather in Kuala Lumpur tomorrow?",
+      "answerable": false,
+      "rank": null,
+      "in_scope_signal": false,
+      "retrieved": []
+    },
+    {
+      "id": "q40",
+      "category": "out_of_scope",
+      "question": "Recommend a good movie to watch tonight.",
+      "answerable": false,
+      "rank": null,
+      "in_scope_signal": false,
+      "retrieved": []
+    },
+    {
+      "id": "q41",
+      "category": "out_of_scope",
+      "question": "How do I fix a flat bicycle tyre?",
+      "answerable": false,
+      "rank": null,
+      "in_scope_signal": false,
+      "retrieved": []
+    }
+  ]
+}

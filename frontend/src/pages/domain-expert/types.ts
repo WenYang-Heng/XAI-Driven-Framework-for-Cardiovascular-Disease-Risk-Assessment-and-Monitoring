@@ -43,7 +43,7 @@ export type DomainExpertUser = {
 // =========================
 // Navigation
 // =========================
-export type NavKey = "home" | "patients" | "assessments" | "model";
+export type NavKey = "home" | "patients" | "assessments" | "reviews" | "schedule" | "model";
 
 // =========================
 // Model output + XAI
@@ -157,6 +157,7 @@ export type PatientListItem = Patient & {
   latest_result_id?: string | null;
   latest_risk_score?: number | null;
   latest_risk_level?: RiskLevel | null;
+  latest_safety?: ClinicalSafety | null;
   latest_assessed_at?: string | null;
   latest_review_status?: ReviewStatus | "unreviewed" | null;
 };
@@ -218,6 +219,16 @@ export type AssessmentRunResponse = {
   inputs: Prefill | null;
 };
 
+/** Guideline rules worked out by server-api from the saved inputs (services/clinical_safety.py). */
+export type ClinicalSafety = {
+  /** False when a first-event score does not apply, e.g. after a stroke. */
+  score_applies: boolean;
+  /** The category to act on: a guideline rule wins over the model's band. */
+  risk_category: RiskLevel;
+  /** Most urgent first. */
+  alerts: { code: string; severity: "urgent" | "warning"; title: string; message: string }[];
+};
+
 export type ReviewStatus = "draft" | "signed_off";
 
 export type ClinicalAction = "none" | "lifestyle" | "start_or_adjust_medication" | "refer" | "further_tests";
@@ -262,6 +273,8 @@ export type AssessmentDetail = {
   risk_score: number;
   predicted_class: 0 | 1;
   risk_level: RiskLevel;
+  /** Null for outcomes other than 10-year CVD. */
+  safety?: ClinicalSafety | null;
   explanation?: string[] | null;
   xai?: XaiExplanation | null;
   assessed_at: string;
@@ -284,6 +297,8 @@ export type AssessmentListItem = {
   model_name: ModelKey;
   risk_score: number;
   risk_level: RiskLevel;
+  /** Null for outcomes other than 10-year CVD. */
+  safety?: ClinicalSafety | null;
   assessed_at: string;
   patient_case_id: string | null;
   patient_reference_id?: string | null;

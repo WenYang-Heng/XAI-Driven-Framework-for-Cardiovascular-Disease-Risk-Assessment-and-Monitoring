@@ -18,8 +18,15 @@ ENV/
 .env
 .env.*
 !.env.example
+/deploy/lightsail/api.env
+/deploy/lightsail/*.pem
+/deploy/lightsail/supabase-ca.crt
+/deploy/lightsail/compose.override.yaml
 
 # FastAPI and local runtime files
+# Action-plan AI response caches (synthetic evaluation runs; ACTION_PLAN_AI_CACHE_DIR)
+eval_cache/
+.ai_cache/
 *.log
 logs/
 tmp/
@@ -50,3 +57,17 @@ build/
 .DS_Store
 Thumbs.db
 
+
+# Chatbot guideline index: built locally from copyrighted CPG PDFs (server-api/scripts/build_guideline_index.py)
+server-api/app/knowledge/index/
+server-api/app/knowledge/guidelines/*.pdf
+# Action-plan evaluation results (scripts/eval_action_plans.py)
+server-api/scripts/output/
+# Curated app data (the generic data/ rule above is for ML datasets)
+!server-api/app/data/
+
+# Supabase CLI local state
+supabase/.temp/
+
+# Browser QA screenshots
+docs/qa/shots/

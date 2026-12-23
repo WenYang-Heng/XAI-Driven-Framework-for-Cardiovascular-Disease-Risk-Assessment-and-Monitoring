@@ -9,6 +9,7 @@ import { Card, CardHeader } from '../../../components/ui/Card';
 import { Button } from '../../../components/ui/Button';
 import { PageHeader } from '../components/Layout';
 import { EmptyState, ErrorBanner, LoadingCard, MetricCard, ReviewStatusBadge, RiskPill } from '../components/Shared';
+import { PlanReviewsCard } from '../reviews/PlanReviewsPage';
 
 type AttentionTab = "review" | "rising" | "follow_ups";
 
@@ -48,12 +49,14 @@ export function HomePage() {
       }
     />
   );
+  // Shown on every state of Home (the plan review queue does not depend on the clinician's assessments).
+  const reviews = <PlanReviewsCard />;
 
   if (error) {
-    return <>{header}<ErrorBanner message={error.message} details={error.details} /></>;
+    return <>{header}{reviews}<ErrorBanner message={error.message} details={error.details} /></>;
   }
   if (!overview) {
-    return <>{header}<LoadingCard label="Loading your overview…" /></>;
+    return <>{header}{reviews}<LoadingCard label="Loading your overview…" /></>;
   }
 
   const { counts } = overview;
@@ -61,6 +64,7 @@ export function HomePage() {
     return (
       <>
         {header}
+        {reviews}
         <EmptyState
           icon={ClipboardList}
           title="No assessments yet"
@@ -82,6 +86,7 @@ export function HomePage() {
   return (
     <>
       {header}
+      {reviews}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <MetricCard
           icon={ClipboardList}
@@ -100,7 +105,7 @@ export function HomePage() {
           icon={AlertTriangle}
           label="High risk this month"
           value={String(counts.high_risk_this_month)}
-          detail="≥ 20%"
+          detail="≥ 20% or by guideline"
           tone={counts.high_risk_this_month ? "red" : "slate"}
         />
       </div>
@@ -140,7 +145,7 @@ export function HomePage() {
                 empty="No rising risk."
                 rows={overview.rising_risk.map((row) => ({
                   row,
-                  detail: `${riskLabel(row.previous_risk_level)} → ${riskLabel(row.risk_level)}`,
+                  detail: `${riskLabel(row.previous_risk_level)} → ${riskLabel(row.safety?.risk_category ?? row.risk_level)}`,
                   badge: (
                     <span className="flex items-center gap-1 text-sm font-bold text-red-600">
                       <TrendingUp className="h-4 w-4" />Rising
@@ -179,7 +184,7 @@ export function HomePage() {
                       <span className="block truncate text-sm font-semibold text-slate-900">{patientName(row)}</span>
                       <span className="block text-xs text-slate-500">{formatDate(row.assessed_at)}</span>
                     </span>
-                    <RiskPill outcome={row.outcome} level={row.risk_level} score={row.risk_score} />
+                    <RiskPill outcome={row.outcome} level={row.risk_level} score={row.risk_score} safety={row.safety} />
                   </Link>
                 </li>
               ))}
@@ -209,7 +214,7 @@ function AttentionList({ rows, empty }: { rows: { row: AssessmentListItem; detai
           </div>
           <div className="flex items-center gap-3">
             {badge}
-            <RiskPill outcome={row.outcome} level={row.risk_level} score={row.risk_score} />
+            <RiskPill outcome={row.outcome} level={row.risk_level} score={row.risk_score} safety={row.safety} />
           </div>
         </Link>
       ))}

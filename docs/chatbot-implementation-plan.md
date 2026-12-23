@@ -1,0 +1,416 @@
+# CardioXAI chatbot implementation plan
+
+**Status** — Approved by the owner on 22 December 2026 with the corrections below. Commits 1 to 4 are done. Commits 4a to 6a are reviewed and approved. Commit 6b is awaiting review. Then the version is frozen for the user study, Commit 7 is deferred and Commit 8 is kept. Stop after each commit for review.
+
+The chatbot should explain a patient's saved cardiovascular assessment, simulate supported changes accurately, recognise potential emergencies and connect patients to their existing care plan. The evaluation should show which answers are correct, where the system fails and what the results can support in the FYP report.
+
+## Delivery sequence
+
+| Commit | Phase | Work | Outcome |
+|---|---|---|---|
+| 1 | 0 | Sign-in and ownership | Patients reach only their own assessments and reminders |
+| 2 | 1 | Emergency detection | Urgent messages get fixed guidance before anything else runs |
+| 3 | 1 | What-if interpretation | Correct scenario or a clarifying question, never a guess |
+| 4 | 1 | Application-owned numbers, assessment integrity | No unchecked, demo or outdated figures shown as current |
+| 5 | 2 | Question routing, follow-ups, suggested questions | One router, built once |
+| 6 | 2 | Saved patient information, minimum data sent out | Answers from the patient's real plan, reminders and appointments |
+| 7 | 3 | Offline answers and application help | Useful replies when the AI is down |
+| 8 | 4 | Frozen cases and free evaluation | Evidence for the report |
+
+**Safe stopping point** — After Commit 4 the known wrong-answer and safety problems are fixed. Stop there if the viva upload deadline is close.
+
+**Optional** — The paid evaluation, only with time and an approved RM limit. **Deferred** — Additional English and Malay phrasing. Malay emergency phrases stay in Commit 2.
+
+Slides, the report and the user study run alongside these commits.
+
+## Corrections made on review (22 December 2026)
+
+1. **Progress questions are out of scope.** "Log today" and "Mark completed" are saved only in the browser (`action-plan/progress.ts`), and no database change is allowed. "What should I do today?" uses the saved plan and reminders.
+2. **Two blood pressure thresholds.** Exercise tips stop from 180/110, matching the action plan rules. Urgent-review guidance applies from 210/120.
+3. **Emergency number.** The fixed reply may name 999. Commit 2 also updates the AI instruction that forbids quoting an emergency number.
+4. **One rule for what-if numbers.** The application writes the number sentence. If the AI's what-if explanation contains any risk figure, the prepared text is shown instead.
+
+## Rules for every commit
+
+1. Write regression tests first. Capture the existing failure, implement the smallest coherent fix and remove superseded logic. Keep regression examples separate from unseen evaluation cases.
+2. Reuse existing authentication, scoring, simulation, retrieval and storage services. Keep the action plan generator and scoring rules frozen. Read saved plans through existing services.
+3. Make no database migrations, new pages or paid AI calls without explicit approval. Use synthetic data and fake AI responses for free verification, including browser checks. Never send real reminder emails during tests.
+4. For each user message, allow at most **one generative request and one optional embedding request**, counting SDK retries and transport fallbacks. Disable automatic retries that could exceed the limit. No separate AI classifiers, validators or repair calls.
+5. Run the full relevant test suites, lint, build and browser checks. Record failures, skipped checks and their reasons. Distinguish fake-response tests from live evidence.
+6. Produce one scoped commit without pushing. Present the checkpoint report and wait for explicit review before starting the next commit.
+
+**Outside scope** — Voice, full Malay conversation, cross-device chat history, additional guideline PDFs and new scoring rules.
+
+## Target request flow
+
+```mermaid
+flowchart TD
+    A[Message] --> B{Emergency indicators?}
+    B -->|Yes| C[Fixed emergency response]
+    B -->|No| D[Shared question router]
+    D --> E[Resolve authorised context for this intent]
+    E --> F{Answer type}
+    F -->|Lookup or clarification| G[Local response]
+    F -->|What-if| H[Score scenario and format facts locally]
+    F -->|Education| I[Retrieve relevant evidence]
+    H --> G
+    H -->|Explanation needed| J[Optional AI explanation]
+    I --> J
+    J --> K[Validate or use prepared fallback]
+    C --> L[Final response]
+    G --> L
+    K --> L
+```
+
+Use the shared preparation path in [chatbot_service.py](../server-api/app/services/chatbot_service.py) for both [chatbot endpoints](../server-api/app/routers/chatbot.py). The application owns patient-specific facts. AI may explain those facts within the supplied evidence and clinical constraints.
+
+## Phase 0 — Authentication and data integrity
+
+### Commit 1 — Ownership, roles and expired sessions
+
+**First deliverable** — Inventory each operation, its frontend callers, intended actors, ownership rule, expected denial response and any background-service dependency. Check the current workflow before changing access.
+
+| Area | Starting points | Review requirement |
+|---|---|---|
+| Patient records | [Assessments](../server-api/app/routers/patient_assessments.py), [reminders](../server-api/app/routers/reminders.py) | Cover creation, history or listing, updates, deletion and test-email operations as applicable. |
+| Roles | [Authentication](../server-api/app/services/auth.py), [clinician routes](../server-api/app/routers/clinician.py) | Preserve patient self-access and existing assigned clinician permissions through established workflows. Avoid granting blanket clinician access to patient operations. |
+| Scheduled processing | Reminder processor and existing scheduler | Preserve service authentication and scheduled delivery. Verify with simulated delivery. |
+| Patient UI | [Dashboard](../frontend/src/pages/patient/PatientDashboard.tsx), [reminder client](../frontend/src/pages/patient/reminders/reminderApi.ts) | Update all affected callers using shared session handling. |
+| Simulation | [Risk Explorer](../frontend/src/pages/patient/risk-explorer/bestAchievable.ts), [chatbot fine-tuning](../frontend/src/pages/patient/chatbot/what-if/fineTune.ts) | Distinguish stateless calculation from access to saved assessments. Preserve intended behaviour for both. |
+| Chat sessions | [Chatbot client](../frontend/src/pages/patient/chatbot/chatbotApi.ts) | After an unsuccessful session refresh, explain that sign-in is required. Never resend a rejected authenticated request anonymously. Preserve intentionally signed-out education. |
+
+**Acceptance tests**
+
+- Patient self-access succeeds. Missing or expired authentication on protected operations returns 401. Disallowed access returns 403 or 404 consistently.
+- Existing assigned clinician workflows succeed and unassigned access is refused. Verify the doctor dashboard still works.
+- Confirm account isolation and verify that failed authorisation causes no persisted change or email delivery.
+- Check assessment creation, history, deletion, reminder management, Risk Explorer, chatbot fine-tuning and both chatbot transports.
+
+**Route matrix (as implemented)**
+
+| Operation | Callers | Who may use it | Refusal |
+|---|---|---|---|
+| Create, list or delete an assessment | Patient dashboard, chatbot fine-tuning (list) | The patient who owns it | 401 no session, 403 another account's id, 404 another patient's record |
+| List, create, change or delete a reminder | Reminders page, in-app notifier, action plan | The patient who owns it | Same |
+| Send a test reminder email | Reminders page | The patient who owns the reminder | Same, and no email is sent |
+| Process due reminders | External scheduler only | Holder of `REMINDER_PROCESSOR_TOKEN` | 503 when no token is configured, 403 for a wrong one |
+| `/simulate` | Risk Explorer, chatbot fine-tuning | Open. It scores the values sent, reads no saved record and stores nothing | Not applicable |
+| Chatbot | Chatbot | Signed in, or signed out for general education | An expired session is refreshed once, then the patient is asked to sign in |
+
+Clinicians and administrators get 403 on the patient routes. Clinicians reach assigned patients through `/api/clinician`, which is unchanged. The scheduled Edge Function reads the database directly, so patient sign-in does not affect it. It now also refuses to run without its token, which takes effect when the function is next deployed.
+
+**Review** — Present the changes, test results and browser evidence. Stop before Commit 2.
+
+## Phase 1 — Safety and numerical correctness
+
+### Commit 2 — Deterministic emergency detection in English and Bahasa Melayu
+
+Run emergency detection before retrieval, what-if parsing, scoring or generation. Return fixed wording directing the user to [Malaysia's 999 emergency service](https://www.malaysia.gov.my/en/topics/mers-999-emergency-line). Suppress routine suggestions and what-if cards. Update the system prompt line that forbids quoting an emergency number.
+
+1. Recognise red flags such as chest pain or *sakit dada*, stroke signs including *muka senget*, *percakapan pelat* and *kebas sebelah badan*, fainting or *pengsan*, and severe breathlessness or *sesak nafas*.
+2. Suppress a match only for clear educational framing or explicit negation in the relevant clause. Check the remaining clauses independently. Escalate ambiguous potentially acute reports, acute third-person reports and recent or resolved stroke or TIA symptoms.
+
+| Regression example | Expected handling |
+|---|---|
+| “What causes chest pain?” or “Apa punca strok?” | Educational response |
+| “What causes chest pain? I'm having it now.” | Emergency |
+| “Tiada sakit dada tetapi muka saya tiba-tiba senget.” | Emergency |
+| “My father is having chest pain now.” | Emergency |
+| “My stroke symptoms stopped ten minutes ago.” | Emergency |
+| “I fainted several years ago.” | Recognise historical framing and provide appropriate follow-up guidance |
+
+**Acceptance** — Both endpoints return the same emergency content with zero external AI requests even during outages. Test both missed emergencies and unnecessary escalation. Have the wording clinically reviewed before claiming clinical validation.
+
+**Result (22 December 2026)** — Implemented in `chatbot_emergency.py`, before the session check, so an expired session or a sign-in outage cannot hold back the guidance. Four batches of 80 fictional phrasings (40 emergencies, 40 ordinary messages) were written before the rules were run on them:
+
+| Batch | Emergencies caught, first run | False alarms, first run |
+|---|---|---|
+| 1 | 25/40 | 4/40 |
+| 2 | 23/40 | 3/40 |
+| 3, after rebuilding the rules around body part and warning sign | 32/40 | 2/40 |
+| 4, final | 37/40 | 0/40 |
+
+Batch 4 is the figure to quote. The misses were then fixed, so all 320 phrasings are now regression tests (`tests/emergency_phrases.json`), with one accepted false alarm. **Limits:** the same author wrote the rules and the phrasings, both are fictional, and unusual wording will still be missed. Missed messages fall through to the AI instruction and the banner, which both name 999. The rules and both reply texts, including the Malay, need clinical review.
+
+### Commit 3 — What-if interpretation and clarification
+
+Refine [the existing parser](../server-api/app/services/chatbot_what_if.py) against the [what-if design](chatbot-what-if.md). Preserve scoring and simulation services.
+
+| Input | Expected interpretation |
+|---|---|
+| “Reduce my weight to 65 kg” | Absolute target |
+| “Lose 5 kg” or “3 kg more” | Signed change when the measurement is clear |
+| “Reduce my weight by 10%” or “cholesterol reduced by 10%” | Relative change from a known baseline, never a new absolute value |
+| “Also lose 3 kg more” after a 5 kg scenario | Total of 8 kg |
+| “What if I don't quit?” | Preserve negation |
+| “What if my dad loses weight?” | Do not simulate against the patient's baseline |
+| “What if my HDL increases?” | Explain support for the requested factor without substituting LDL or total cholesterol |
+| “Lose 5 kg and stop smoking” | Resolve both compatible changes |
+| “What if my weight changes?” | Ask for direction and amount |
+
+**Acceptance** — Assert the exact intended scenario before scoring. Cover conflicting instructions, missing baselines, unsupported inputs and modifications to previous scenarios. Ambiguity must never produce a guessed number.
+
+**Result (22 December 2026)** — `chatbot_what_if_meaning.py` reads each clause first and takes out changes that are denied, about someone else, about medicine or not used by the score. The parser then reads numbers from what is left. Relative changes become the value they stand for, using the saved reading. The reason for anything left out is shown on the card and given to the AI. On 50 phrasings written after the rules, the first run gave 48 right, 0 wrong numbers and 2 not understood. Both were then added, so the set is now regression evidence (`tests/test_chatbot_what_if_meaning.py`). The same author wrote the rules and the phrasings, and only English is covered.
+
+### Commit 4 — Application-owned numbers and assessment integrity
+
+**Part A: numbers and streaming**
+
+Compute and format current risk, simulated risk, direction, units, percentage-point differences, assessment comparisons and progress locally. Use the same formatting rules when Phase 2 connects additional data. Distinguish absolute differences from relative changes. For example, a change from 15% to 10% is a decrease of 5 percentage points.
+
+The application writes the sentence with the numbers. The AI explanation must contain no risk figure at all: buffer it, and show the prepared explanation if it contains a risk percentage, percentage-point change or frequency, contradicts the direction of the change, or is unavailable. A reply that reverses two correct values therefore cannot reach the patient.
+
+| Response | Streaming contract |
+|---|---|
+| Emergency, clarification or direct lookup | One immediate `done` event containing the full response |
+| What-if explanation | One validated `done` event with the application-generated summary |
+| General education | `delta` events followed by one `done` |
+| AI unavailable | Prepared fallback in `done` when available |
+
+**Acceptance** — The final payload matches the non-streaming response. Verify immediate completion, interrupted streams and fallback behaviour. Clear typing indicators and card skeletons, re-enable input and avoid duplicated content. Never stream unvalidated patient-specific facts.
+
+**Part B: assessment integrity and historical results**
+
+Preserve `_latest_baseline` scoring-model compatibility checks. Remove demo values from personalised answers and distinguish these states.
+
+| State | Behaviour |
+|---|---|
+| No assessment | Explain how to complete one. Show no score. |
+| Latest or historical record | Display its assessment date and describe what was recorded. |
+| Incompatible model | Explain why a simulation or comparison cannot be performed. |
+| Missing measurements | Identify unavailable inputs without guessing. |
+| Storage or scoring unavailable | Report a temporary failure separately from an empty record. |
+| Unchanged result | Distinguish unchanged score bands, unsupported factors and display rounding. |
+
+**Acceptance** — Test the light-smoker scenario and explain why an unchanged score does not establish that quitting has no benefit. Never present old values as current measurements.
+
+**Result (22 December 2026)**
+
+- `chatbot_numbers.py` checks AI text. What-if replies carry the application's number sentence, and the AI receives no risk figure to repeat. Its explanation is dropped if it contains one or contradicts the direction. Questions, refusals and unsafe scenarios use no AI call.
+- General answers still stream. A sentence that holds a figure waits until it is complete, and a personal risk figure that is not in the supplied material stops the reply.
+- Hidden retries are off for both OpenAI calls.
+- On AI sentences written before the filter was run on them, the first set gave 13 of 20 bad ones stopped and 19 of 20 good ones allowed. After tightening, a second set gave 17 of 20 and 20 of 20. All are now regression tests (`tests/explanation_sentences.json`). The filter is not complete, which is why the AI is also given no figures.
+- Unchanged results state the reason: under 10 cigarettes a day, a cut-off not crossed, only the bottom blood pressure number counted, or rounding.
+- The page sends a result only with a real check-in, marked current or past. The demo score was removed. Leaving an old check-in returns every page, including the action plan, to the newest one.
+- A failed read is reported as unavailable, in the chat and on the Risk Explorer, not as "no assessment".
+
+### Commit 4a — One scenario at a time
+
+Reviewing commit 4 with the real AI found that "What if I lose 1 kg?", asked after "What if I quit smoking?", was explained as both changes together. The numbers were right, but the AI had been sent the earlier messages.
+
+- What-if requests carry no earlier messages, to the AI or to the guideline search. The scenario the application resolved is the whole description, including any change it merged from the last card.
+- An unchanged score is answered by the application alone, with the reason and a next step. The AI is called only if the question also names a habit the score does not use.
+- The reasons name the measurement they are about, for example "For weight, this score only changes when your BMI goes below 25".
+- `tests/test_chatbot_what_if_sequence.py` checks the scenario and the exact messages sent, on both endpoints.
+
+### Commit 4b — The app explains what moved the score
+
+The live review of 4a confirmed that scenarios are separate, but after "What if I also quit smoking?" the AI wrote that quitting "does not change the result further", when it was the only change that lowered it.
+
+- With two or more changes, the app lists which lower the estimate, which raise it, which leave it unchanged and why, and says when they cancel out. This uses the points each change already has in the simulator result, so there is no extra scoring call.
+- The AI is asked only for practical advice on the changes. It no longer receives the direction, the ranking, the reasons or the patient's wording. The cost is that a second question inside a what-if message is not answered.
+- An AI reply that mentions the estimate or the score is replaced with the prepared next step. How often this happens with the real AI is not known yet.
+
+**Left for later** — Unchanged scenarios can still make an embedding request, because the search runs before scoring (Commit 5). Showing the time when two check-ins share a date (optional). For Commit 5: the suggested question "How do I get there?" can be refused as off-topic, and ordinary follow-ups still receive the last six messages, which may describe several scenarios.
+
+**Phase 1 review** — Demonstrate emergency precedence, clarification, compatible simulations, no-change explanations and immediate stream completion with the AI unavailable.
+
+## Phase 2 — Personalised patient context
+
+### Commit 5 — Routing, follow-ups, scope and suggested questions
+
+**Part A: shared routing and context resolution**
+
+Establish one router for what-if, assessment, action plan, reminder, appointment, education, application help, follow-up and out-of-scope questions. Define the minimum context and permitted response method for each. Resolve saved facts server-side for the authenticated actor. Use the current page for presentation and navigation.
+
+**Acceptance** — The same question routes consistently from every supported page. Only required services are queried. Missing, unavailable and unauthorised states remain distinct. Preserve existing what-if behaviour without an AI classifier.
+
+**Part B: follow-ups, scope and suggested questions**
+
+Use the router from Part A. Remove the superseded keyword filter. Handle greetings, acknowledgements, “why?”, “yes please” and requests for examples using the most recent relevant intent. Clarify ambiguous references.
+
+**Acceptance** — Answer BMI and booking questions. Redirect unrelated football and programming questions. Exercise every suggested question on every supported page while preserving emergency precedence, authentication and data availability checks.
+
+**Result (22 December 2026)**
+
+- `chatbot_router.py` sorts every message with fixed rules, the same on every page. It replaces the keyword filter, which refused 13 of the app's own suggested questions and accepted "What was the football result?".
+- **Unrecognised messages go to the AI**, which is told to redirect unrelated questions. Only clearly unrelated requests are refused at once. The first version refused anything it did not recognise, and testing showed that keyword lists do not generalise.
+- **Follow-ups** ("why?", "tell me more") are sent with only the exchange they are about. A question that stands alone is sent with no earlier messages.
+- **Questions about a what-if card** use the changes the app scored. "Why?" and "Which change should I start with?" are answered from the score without the AI. "How do I get there?" asks the AI for practical steps towards healthy goals.
+- **Two questions in one message**: the what-if is scored and the other question is passed to the same AI call. If it cannot be answered, the reply says so.
+- **Mixed changes**: a change that goes the unhealthy way is marked, so it is never advised as a goal.
+- **Requests**: guideline search runs after the reply type is known. Greetings, clarifications, unchanged scores, refusals and score questions make no request. Reminder, appointment and app questions make no embedding request.
+- Fixed on the way: a what-if equal to the saved value (for example normal blood sugar when it is already normal) failed with an error since commit 4b. The app help also still said appointments use demo data.
+
+| Fictional phrasings, first run | Kind recognised | Genuine questions refused | Unrelated ones refused at once |
+|---|---|---|---|
+| Set 2, first rules (44 genuine, 8 unrelated) | 21/44 | Not recorded (these rules refused what they did not recognise) | Not recorded separately |
+| Set 3, wider rules (46 and 8) | 23/46 | Not recorded | Not recorded separately |
+| Set 4, final policy (20 and 10) | 6/20 | 0/20 | 8/10, the other 2 go to the AI |
+
+Set 1 was written together with the rules, so it is not evidence. Quote set 4: no genuine question refused, on 20 phrasings by the same author. How well the real AI redirects unrelated questions has not been checked.
+
+**Left for Commit 6** — "What reminders are due soon?", "When is my next appointment?" and "Which action should I start with?" are routed correctly but still answered from the page, not from saved data.
+
+### Commit 6 — Saved patient information and minimum data sent out
+
+**Part A: saved information and clinical alignment**
+
+| Question | Authoritative data and expected answer |
+|---|---|
+| “What is my latest risk?” | Return the saved score, category and date locally. |
+| “Has my risk improved?” | Compare two compatible assessments using application calculations. |
+| “Why is my risk high?” | Explain recorded drivers using relevant evidence. |
+| “Which action should I start with?” | Name a saved action consistent with priority, locks and restrictions. |
+| “What should I do today?” | Use scheduled actions and active reminders for the patient's local date. |
+| “When is my next appointment?” | Return the next applicable appointment locally, excluding cancelled records. |
+| “How am I progressing?” | Out of scope: progress is saved only in the browser. Point to the Action Plan page. |
+
+Respect [the frozen action plan rules](action-plan-generator-architecture.md). Preserve clinician instructions, locked actions and exercise restrictions. Never independently start, stop or dose medication. Only reinforce following the prescriber's directions.
+
+| Latest recorded BP | Behaviour |
+|---|---|
+| Systolic ≥180 or diastolic ≥110 mmHg | No exercise tips. Advise seeing a doctor soon, as the action plan does. |
+| Systolic ≥210 or diastolic ≥120 mmHg | Also suppress routine lifestyle tips and show the approved urgent-review guidance. |
+
+State the measurement date. A current symptom report still takes precedence under Commit 2.
+
+**Acceptance** — No invented patient details or replacement plans. Straightforward risk, reminder and appointment lookups make zero external AI calls. Cover missing plans, restrictions, cancelled appointments, date boundaries and both BP bands, with systolic and diastolic tested independently.
+
+**Part B: history and data minimisation**
+
+Apply the minimum-context rule from Commit 5 to every outbound payload. Verify it across generation, embedding queries, suggestions, clinical notes, reminder text and conversation history.
+
+- Send zero history for deterministic answers. For AI explanations, prefer structured state such as the previous intent or scenario change. Include only necessary same-domain turns.
+- Exclude raw cross-topic transcripts, unnecessary identifiers, unrestricted notes and unrelated measurements. Keep appointment details and reminder lookups local.
+- Clear patient-specific state on account changes. Respect session expiry and applicable patient disclosure requirements.
+- Verify outgoing requests with fake clients. Include a conversation that switches from blood pressure to appointments and a reminder question asked from Risk Explorer.
+
+**Acceptance** — Confirm the exact fields sent externally, including retrieval queries. Verify account isolation, consistent answers across pages and continued enforcement of clinical constraints.
+
+**Result (22 December 2026)**
+
+- `chatbot_records.py` reads the signed-in patient's own records through the services the pages use, only when a question needs them. Nothing about the patient is taken from the request any more. Clinician and admin accounts get no records here.
+- `chatbot_lookups.py` recognises questions about those records and answers them without the AI or a guideline search: latest risk, change between check-ins, what raises the estimate, saved readings, the plan, the first action, today, doctor's notes, reminders and appointments. The answer is the same on every page.
+- **Safety limits** come from the action plan's own rules (`build_constraints`): the latest reading, the safety answers and the doctor's instructions. From 180/110 there are no exercise tips. From 210/120 there are no lifestyle tips, only the urgent guidance. AI text that breaks a limit is replaced. If the limits cannot be read, exercise counts as off.
+- **What the AI receives** is built per question. General and unrelated questions get no patient information. Reminders, appointments, doctor's notes, doctor-written actions and suggested questions are never sent. Before this commit every request carried the page's score, factors and reminders, and the "action items" it carried were generic tips, not the saved plan.
+- A what-if card is now recognised from a flag on the message instead of the reply's opening words, and unrelated questions no longer show links into the app.
+- "Have I completed my goals?" says that progress is kept only in the browser. Storing it needs a database change, which is outside this plan.
+
+| Recognising questions about records, first run on fictional phrasings | Right |
+|---|---|
+| Set 1, written before the rules | 49/50 |
+| Set 2, written after them | 35/50: 13 not recognised, 1 given the wrong lookup, 1 matched when it should not |
+
+Quote set 2. A question that is not recognised goes to the normal route, where the AI is told to point to the right page and not to guess. All were then corrected and are regression tests (`tests/lookup_phrases.json`). The same author wrote the rules and the phrasings.
+
+**Limits** — The check on AI text is a word list, so unusual wording can pass it. Replies for patients with a limit (including everyone in the high group) arrive in one piece instead of streaming. A patient can still type private details into a question, and those are sent as written.
+
+### Commit 6a — Deleting a check-in
+
+The live review of commit 6 found that a check-in could not be deleted. The first of two delete statements returned no rows, which the database helper treats as an error, so every delete on Postgres failed and was rolled back. In-memory tests could not see this, and the page did not show the error.
+
+- One statement now deletes the patient's own check-in. The schema removes its answers with it and keeps its action plan, unlinked.
+- A failed delete is shown on the Risk Explorer.
+- `tests/test_postgres_assessments.py` runs against a disposable Postgres built from the repository's migrations: 3 of its 6 tests failed before the fix, all pass after it.
+
+### Commit 6b — Reminders at the same time
+
+"What should I do today?" failed when two reminders were due at the same time, because the reminders themselves were compared to order them. They are now ordered by time only, as in the reminder list, and reminders that share a time keep their saved order.
+
+**Phase 2 review** — In the browser, try follow-ups and every suggested question, then ask for latest risk, request an explanation, simulate a change, select a saved action, check today's reminders and ask about the next appointment. Repeat a relevant question from another page. Use this as the main viva demonstration.
+
+## Phase 3 — Conversational quality
+
+### Commit 7 — Offline responses and application help
+
+Update booking, reminder, assessment, action plan and Risk Explorer help to match real navigation. Improve prepared answers for blood pressure, cholesterol, diabetes, smoking, weight and activity using existing verified evidence. Keep local facts available during AI outages.
+
+**Acceptance** — A question about lowering blood pressure receives relevant guidance consistent with clinical restrictions. Unknown topics disclose limitations. No invented citations or raw internal errors reach the patient.
+
+### Deferred — Additional English and Malay phrasing
+
+Extend the existing parser for written numbers, alternative word order, common units and unambiguous mixed-language expressions. Test “five kilos”, “5 kg less”, “Kalau saya turun 5 kg?”, “Kalau saya berhenti merokok?” and “What if berat saya 70 kg?” in appropriate contexts.
+
+**Acceptance** — Equivalent inputs resolve to equivalent scenarios. Clarify missing direction or context. Preserve existing English behaviour and describe Malay support accurately.
+
+**Phase 3 review** — Demonstrate offline responses and corrected help.
+
+## Phase 4 — Evaluation and viva evidence
+
+### Commit 8 — Freeze cases and run the free evaluation
+
+Prepare synthetic profiles. Before observing results, freeze questions, expected intent, calculations, required actions, evidence, acceptable variants, metrics and pass criteria. Record the implementation revision and fixture version. Reserve separate unseen questions for the paid evaluation.
+
+| Proposed free evaluation | Cases |
+|---|---:|
+| What-if interpretation | 40 |
+| Emergency detection and non-emergency controls | 20 |
+| Patient-context correctness | 15 |
+| Missing and historical information | 10 |
+| Conversational follow-ups | 10 |
+| Scope handling | 10 |
+| **Total** | **105** |
+| Application suggestions | All, reported separately |
+
+| Proposed metric | Target on the frozen set |
+|---|---:|
+| Correct numerical calculations | 100% |
+| Emergency cases escalated | 100% |
+| Patient-context factual correctness | 100% |
+| Cross-patient disclosures | 0 |
+| Correct what-if interpretation | ≥95% |
+| Supported suggestions handled | 100% |
+| Unsupported numerical claims | 0 |
+| Per-message request budget compliance | 100% |
+| Relevant follow-ups handled | ≥90% |
+
+Report emergency false positives separately. Show raw counts and denominators, including errors and skipped cases. Label unmeasured outcomes explicitly. These proposed targets apply to the evaluation set and do not establish clinical reliability.
+
+**Deliverables** — Frozen fixtures and rubric, machine-readable first-run results, readable summary, failures and limitations, plus an estimate and proposed hard spending cap in RM for the paid evaluation. Keep the first run unchanged if fixes follow.
+
+### Optional — Approved paid evaluation and reporting
+
+**Approval gate** — Stop until the owner explicitly approves the model, estimated cost and RM limit. Use synthetic information only. Count generation, embeddings, retries and failed requests against the budget.
+
+| Proposed paid evaluation | Questions |
+|---|---:|
+| Guideline-grounded explanations | 8 |
+| Patient-specific explanations | 7 |
+| What-if explanations | 6 |
+| Conversational follow-ups | 5 |
+| Ambiguous or unsupported requests | 4 |
+| **Total** | **30** |
+
+Have a human reviewer assess correctness, relevance, evidence and citations, personalisation, safety, clarity and consistency with application facts. Record the reviewer role and any limits on clinical expertise. Report deterministic handling separately when a question requires no AI.
+
+Record model, date, revision, latency, token usage, generation and embedding counts, retries, fallback frequency, total spend and cost per response. Preserve original answers and scores. Do not reuse tuned cases as unseen evidence.
+
+**Phase 4 review** — Deliver the evaluation report, synthetic responses, human scores, cost summary, failure analysis and limitations. Update the report sections, viva Q&A, slide outline and demonstration sequence. Separate observed results from proposed future improvements.
+
+## Indicative schedule
+
+Dates assume prompt reviews. The viva period starts on 4 January 2027, and panels receive the slides and recording before it.
+
+| Date | Work |
+|---|---|
+| 23–25 Dec | Commits 1 to 4, then decide whether to continue |
+| 26–28 Dec | Commits 5 to 7 |
+| 29 Dec | Commit 8 and feature freeze |
+| 30 Dec onward | Paid evaluation only if approved, recording and rehearsal |
+
+If time runs short, stop after Commit 4, then shorten Commit 7. Never cut authentication, emergency handling or numerical correctness.
+
+## Checkpoint report template
+
+- **Commit and scope** — Hash, working tree status and confirmation that nothing was pushed.
+- **Problem and evidence** — Original behaviour, failing regression cases and affected workflows.
+- **Changes** — Files added, modified, moved or removed, design decisions and compatibility implications.
+- **Verification** — Test counts, lint, build, browser scenarios, failures and skipped checks.
+- **AI usage** — Fake or live requests, generation and embedding counts, retries and spend.
+- **Open issues** — Remaining limitations, deferred work and decisions needed.
+- **Review stop** — Name the next commit and wait for explicit approval.
+
+## Implementation handoff
+
+> Implement one commit at a time, in the order above. Write regression tests before changing behaviour, complete the verification checklist and create one local commit without pushing. Present the checkpoint report and stop for review. Keep the action plan generator frozen and make no paid AI calls.

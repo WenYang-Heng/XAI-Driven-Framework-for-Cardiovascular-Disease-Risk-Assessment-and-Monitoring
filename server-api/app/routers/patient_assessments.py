@@ -1,0 +1,80 @@
+"""A patient's own assessments. Identity comes from the bearer token (services/auth.py), as for action plans.
+
+Clients still send `user_id`; it is accepted only when it matches the signed-in user (403 otherwise). `/simulate` needs
+no sign-in: it scores the values it is sent, reads no saved record and stores nothing.
+"""
+
+from fastapi import APIRouter, HTTPException, Query
+
+from app.models import PatientAssessmentRequest, PatientSimulationRequest, PatientSimulationResponse
+from app.services import ml_client, score_card, simulation_safety, simulator, storage
+from app.services.auth import Session
+
+
+router = APIRouter(prefix="/api/patient-assessments", tags=["patient assessments"])
+
+# No fallback formula: a number from a different model would not match the Risk Explorer.
+SCORING_UNAVAILABLE = {
+    "code": "SCORING_UNAVAILABLE",
+    "message": "Your risk estimate can't be worked out right now. Please try again in a few minutes.",
+}
+HISTORY_UNAVAILABLE = {
+    "code": "HISTORY_UNAVAILABLE",
+    "message": "Your saved results can't be loaded right now. Please try again in a few minutes.",
+}
+SCENARIO_REJECTED = {
+    "code": "INVALID_INPUT",
+    "message": "This scenario can't be scored. Please check the values and try again.",
+}
+
+
+@router.post("")
+async def create_patient_assessment(request: PatientAssessmentRequest, actor: Session) -> dict:
+    actor.own_id(request.user_id)
+    try:
+        prediction = await ml_client.predict_score_card_patient_risk(request)
+    except Exception as error:
+        await storage.log_failed_prediction(actor.id, error, role="GENERAL_USER")
+        raise HTTPException(status_code=503, detail=SCORING_UNAVAILABLE) from error
+    assessment_id, assessment_input_id = await storage.save_patient_assessment(
+        request.model_dump(),
+        prediction.model_dump(),
+    )
+
+    return {
+        "success": True,
+        "assessment_id": assessment_id,
+        "assessment_input_id": assessment_input_id,
+        "prediction": prediction.model_dump(),
+    }
+
+
+@router.get("/history/{user_id}")
+def list_patient_assessment_history(user_id: str, actor: Session) -> dict:
+    actor.own_id(user_id)
+    try:
+        items = storage.patient_assessment_history(user_id)
+    except Exception as error:  # a failed read must not look like an empty history
+        raise HTTPException(status_code=503, detail=HISTORY_UNAVAILABLE) from error
+    return {"success": True, "items": [score_card.tag_card_version(item) for item in items]}
+
+
+@router.delete("/{assessment_id}")
+async def delete_patient_assessment(assessment_id: str, actor: Session, user_id: str | None = Query(None)) -> dict:
+    deleted = await storage.delete_patient_assessment(assessment_id, actor.own_id(user_id))
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Assessment not found.")
+    return {"success": True}
+
+
+@router.post("/simulate", response_model=PatientSimulationResponse)
+async def simulate_patient_assessment(request: PatientSimulationRequest) -> PatientSimulationResponse:
+    """Score a what-if scenario against the patient's current inputs. Nothing is saved."""
+    try:
+        result = await simulator.simulate(request)
+    except simulator.ScoringRejected as error:
+        raise HTTPException(status_code=422, detail=SCENARIO_REJECTED) from error
+    except simulator.ScoringUnavailable as error:
+        raise HTTPException(status_code=503, detail=SCORING_UNAVAILABLE) from error
+    result.safety_warnings = simulation_safety.assess_scenario(request.baseline, request.scenario, result)
+    return result

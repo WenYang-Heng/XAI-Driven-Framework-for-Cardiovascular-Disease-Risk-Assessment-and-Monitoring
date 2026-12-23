@@ -1,0 +1,129 @@
+# Independent inventory of the quantities vetted templates may show (design §7.2, Commit 3b).
+#
+# Written by hand from the template source (action_plan_fallback_service: GOALS, template text, _fit_exercise),
+# the rules file and the evidence mapping, not generated from the output. test_action_plan_templates_v2 renders
+# every template variant in tests/template_grid.py (flag on) and fails on any action or guideline quantity that is
+# not listed here for its template: a new value, a changed amount or an unclassified unit must be classified first.
+# Patient values (readings, weight, BMI, risk) are checked separately against the patient's own inputs.
+#
+# Keys are "unit value" as action_plan_grounding.claims reads them ("sessions N" is the goal's sessions a week).
+# Each value says where it comes from: guideline = a claim in config/action_plan_evidence.yaml; rules = the rules
+# file; product = an app choice, never presented as a guideline value.
+
+activity:exercise:
+  minute 10: "product: 10-minute walk (GOALS), capped by the session time"
+  minute 5: "product: walk fitted to the doctor's 5-minute cap (_fit_exercise)"
+  weekly_minutes 150: "guideline: physical_activity_150 (reference volume in the reason)"
+  sessions 3: "product: three walks a week (GOALS)"
+  sessions 2: "product: fitted to the doctor's 2-session cap"
+activity_safety:habits:
+  sessions 1: "product: one question at the next visit"
+alcohol:habits:
+  drink 2: "guideline: alcohol_limit (fewer than two drinks a day)"
+  day 7: "product: 'Next 7 days' planning window"
+  sessions 2: "product: two alcohol-free days (Tuesday, Thursday)"
+blood_pressure:diet:
+  meal 1: "product: one lower-salt meal per session (GOALS)"
+  session 3: "product: three meals this week (first step)"
+  sessions 3: "product: Monday, Wednesday, Friday"
+  day 7: "product: 'Next 7 days' planning window"
+blood_pressure:habits:
+  reading 2: "guideline: home_bp_technique (two readings per occasion)"
+  minute 1: "guideline: home_bp_technique (seated 1 minute; readings 1 minute apart)"
+  minute 30: "guideline: home_bp_technique (no smoking or caffeine for 30 minutes)"
+  sessions 2: "product: Monday and Thursday tracking schedule"
+  week 1: "guideline: bp_follow_up_timing (180-209 and/or 110-119)"
+  month 1: "guideline: bp_follow_up_timing (160-179 and/or 100-109)"
+  month 2: "guideline: bp_follow_up_timing (140-159 and/or 90-99)"
+  month 3: "rules: 120-139 band 'within 3 to 6 months' (not cited: AND/OR mismatch, see evidence mapping)"
+  month 6: "rules: 120-139 band 'within 3 to 6 months' (not cited)"
+bp_urgent:habits:
+  sessions 1: "product: one-off visit, no days"
+  week 1: "guideline: bp_follow_up_timing (180-209 and/or 110-119)"
+  month 1: "guideline: bp_follow_up_timing (shown only when the template is built for a lower reading)"
+  month 2: "guideline: bp_follow_up_timing (shown only when the template is built for a lower reading)"
+  month 3: "rules: 120-139 band (template built directly for a lower reading; not cited)"
+  month 6: "rules: 120-139 band (template built directly for a lower reading; not cited)"
+cholesterol:diet:
+  meal 1: "product: one fibre-rich meal per session (GOALS)"
+  sessions 3: "product: Monday, Wednesday, Friday"
+  day 7: "product: 'Next 7 days' planning window"
+fish:diet:
+  serving 2: "guideline: fish_servings (lower end of 2-4 a week)"
+  session 2: "product: two fish meals this week (first step)"
+  sessions 2: "product: Tuesday and Friday"
+general:diet:
+  serving 1: "product: one extra serving of vegetables"
+  session 3: "product: three meals this week (first step)"
+  sessions 3: "product: Monday, Wednesday, Friday"
+general:exercise:
+  minute 10: "product: 10-minute walk after dinner (GOALS), capped by the session time"
+  minute 5: "product: fitted to the doctor's 5-minute cap"
+  sessions 3: "product: three walks a week"
+  sessions 2: "product: fitted to the doctor's 2-session cap"
+general:habits:
+  reading 2: "guideline: home_bp_technique (two readings)"
+  reading 1: "product: one reading this week (prevention first step)"
+  minute 1: "guideline: home_bp_technique (1 minute apart)"
+  minute 5: "product: five minutes to review the plan (last-resort habit)"
+  question 1: "product: one question for the doctor (last-resort habit)"
+  session 1: "product: review the plan once a week (last-resort habit)"
+  sessions 1: "product: one home BP check on Saturday, or one weekly review"
+glucose:diet:
+  drink 1: "product: one drink swap per session (GOALS)"
+  day 14: "product: 'Next 14 days' planning window"
+  sessions 5: "product: weekdays"
+  sessions 3: "product: start small keeps habits to three a week"
+healthy_plate:diet:
+  meal 1: "product: one #QuarterQuarterHalf meal per session"
+  sessions 3: "product: Monday, Wednesday, Friday"
+high_risk:habits:
+  sessions 1: "product: one-off visit"
+  question 2: "product: write down 2-3 questions"
+  question 3: "product: write down 2-3 questions"
+  week 1: "guideline: bp_follow_up_timing (180-209 and/or 110-119)"
+  month 2: "guideline: bp_follow_up_timing (140-159 and/or 90-99)"
+  month 1: "guideline: bp_follow_up_timing (160-179 and/or 100-109)"
+  month 3: "rules: 120-139 band (not cited)"
+  month 6: "rules: 120-139 band (not cited)"
+  week 2: "product: default 'Within the next 2 weeks' when no BP timing applies"
+missing_inputs:habits:
+  sessions 1: "product: get one missing value"
+  day 14: "product: 'Next 14 days' planning window"
+sitting:exercise:
+  minute 30: "rules: lifestyle.sitting.break_every_minutes (a break interval, never capped)"
+  minute 10: "product: light-activity variant, 10-minute easy walk"
+  minute 5: "product: light-activity variant fitted to the doctor's 5-minute cap"
+  sessions 5: "product: weekdays"
+  sessions 3: "product: start small, or the light-activity variant"
+  sessions 2: "product: fitted to the doctor's 2-session cap"
+sleep:habits:
+  hour 7: "rules: lifestyle.sleep.hours_min (claim sleep_duration still 'verify', not cited)"
+  hour 9: "rules: lifestyle.sleep.hours_max (claim sleep_duration still 'verify', not cited)"
+  sessions 5: "product: Sunday to Thursday nights"
+  sessions 3: "product: start small"
+smoking:habits:
+  minute 10: "product: delay a cigarette by 10 minutes (GOALS)"
+  day 7: "product: 'Next 7 days' planning window"
+  sessions 5: "product: weekdays"
+  sessions 3: "product: start small"
+strength:exercise:
+  session 2: "guideline: strength_contraindications / strength_frequency (2 days a week)"
+  sessions 2: "guideline: strength twice a week (Tuesday, Thursday)"
+  sessions 3: "product: none expected; listed for the light-activity variant (3 easy walks)"
+  minute 10: "product: light-activity variant, 10-minute easy walk"
+  minute 5: "product: light-activity variant fitted to the doctor's 5-minute cap"
+stress:habits:
+  minute 5: "rules: lifestyle.stress.minutes_per_day"
+  sessions 5: "product: weekdays"
+  sessions 3: "product: start small"
+weight:diet:
+  sessions 3: "product: half-plate vegetables on Monday, Wednesday, Friday"
+  session 1: "product: weigh yourself once this week (first step)"
+weight:exercise:
+  minute 10: "product: 10-minute walk after a meal (GOALS), capped by the session time"
+  minute 5: "product: fitted to the doctor's 5-minute cap"
+  walk 3: "product: three short walks this week (first step)"
+  floor 2: "product: stairs for one or two floors (example)"
+  sessions 3: "product: three walks a week"
+  sessions 2: "product: fitted to the doctor's 2-session cap"

@@ -1,4 +1,4 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 from app.schemas import (
     GlobalShapRequest,
@@ -13,6 +13,7 @@ from app.schemas import (
     ScoreCardResponse,
 )
 from app.services.risk_model import (
+    ExplanationError,
     all_model_metrics,
     compute_global_shap,
     get_model_metrics,
@@ -28,7 +29,10 @@ router = APIRouter(tags=["prediction"])
 
 @router.post("/predict", response_model=RiskPredictionResponse)
 def predict(request: RiskPredictionRequest) -> RiskPredictionResponse:
-    return predict_risk(request)
+    try:
+        return predict_risk(request)
+    except ExplanationError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
 
 
 @router.post("/predict/scores", response_model=ModelScoresResponse)

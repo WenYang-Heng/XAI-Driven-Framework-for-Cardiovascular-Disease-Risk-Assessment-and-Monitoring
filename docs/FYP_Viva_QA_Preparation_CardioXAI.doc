@@ -1,0 +1,139 @@
+﻿<html><head><meta charset="utf-8"><style>body{font-family:Arial;line-height:1.35}h1{font-size:24px}h2{font-size:18px;margin-top:24px}.q{font-weight:bold;color:#111;margin-top:12px}.a{margin-bottom:10px}table{border-collapse:collapse;width:100%;margin:12px 0}td,th{border:1px solid #444;padding:7px;vertical-align:top}th{background:#eee}</style></head><body>
+<h1>FYP Viva Q&amp;A Preparation - CardioXAI, Subtitle 2</h1>
+<p>Personalised cardiovascular health monitoring for non-domain users. Updated 22 December 2026 for the FYP2 system. Answers are written to be spoken: say the first sentence, then add detail only if asked.</p>
+<h2>Numbers to know</h2>
+<table>
+<tr><th>Topic</th><th>Figure</th><th>What it means</th></tr>
+<tr><td>Data</td><td>3,730 people, 334 events (9.0%)</td><td>Framingham, first heart attack, coronary death or stroke within 10 years</td></tr>
+<tr><td>Patient score card</td><td>8 rules, test AUC 0.735</td><td>746 test patients, 67 events. Published Framingham BMI equation: 0.739 on the same people</td></tr>
+<tr><td>Risk bands</td><td>Under 10%, 10 to under 20%, 20% and above</td><td>Low, moderate, high</td></tr>
+<tr><td>High band</td><td>34% predicted, 24% observed</td><td>The card over-predicts here, and the what-if card says so</td></tr>
+<tr><td>Sensitivity / specificity</td><td>0.30 / 0.91 at the 20% cut-off</td><td>It misses about 7 in 10 later events at this cut-off</td></tr>
+<tr><td>Guideline search</td><td>38 questions: 84.2% to 100%</td><td>Correct passage retrieved, before and after. MRR 0.789 to 0.904</td></tr>
+<tr><td>What-if parser</td><td>48 of 50 on the latest first run</td><td>0 wrong numbers in that set. The 2 misses were not understood, so no number was shown</td></tr>
+<tr><td>Action plans</td><td>11 reserved cases, 0 rule violations</td><td>Repair rate 9.8% against a 5% target: missed</td></tr>
+<tr><td>Automated tests</td><td>2,003 server-api, 36 server-ml</td><td>All passing on 22 December 2026</td></tr>
+</table>
+<h2>What changed, and why</h2>
+<table>
+<tr><th>Before</th><th>Now</th><th>Reason</th></tr>
+<tr><td>UCI and Kaggle data (FYP1)</td><td>Framingham</td><td>It follows people for 10 years, so it supports a 10-year risk estimate</td></tr>
+<tr><td>Simulator page</td><td>What-if questions in the chat</td><td>The page repeated the Risk Explorer and led nowhere. All six FR-06 requirements are still met</td></tr>
+<tr><td>gpt-4.1-mini</td><td>gpt-6-luna</td><td>The old model shuts down on 14 January 2027</td></tr>
+<tr><td>Resend email</td><td>Gmail SMTP</td><td>Same function, using the project mail account</td></tr>
+<tr><td>Mock appointments</td><td>Real database and API</td><td>Closes the panel's comment about the weak link between patient and clinician</td></tr>
+</table>
+<h2>Slides that need updating (deck dated 22 November)</h2>
+<ul>
+<li>Slides 2 and 3: FR-06 is done, not in progress. Test count is no longer 332.</li>
+<li>Slide 4: change FR-06-01 to FR-06-06 to Done, and explain the move into the chat.</li>
+<li>Slide 6: N-04 to N-07 say "Mock data". Appointments now use the real database.</li>
+<li>Slide 7: NFR-05 says the model version is not stored. The score card version is now saved with each assessment. Repeat the 20-record check before claiming it. NFR-06 still needs its Chrome and Firefox runs.</li>
+<li>Slides 8, 11 and 12: replace gpt-4.1-mini with gpt-6-luna, and Resend with Gmail SMTP.</li>
+<li>Slide 13: remove "mock store in browser localStorage".</li>
+<li>Slide 14: replace the score card result (AUC 0.69, 751 patients) with the current card (0.735, 746 patients).</li>
+<li>Slide 15: the follow-up booking is no longer mock data.</li>
+</ul>
+<h2>1. Overview</h2>
+<div class="q">Q: What is your project about?</div>
+<div class="a">It helps ordinary users understand their estimated 10-year risk of a heart attack or stroke, and decide what to do next. It explains the estimate in plain language, then supports the user with an action plan, reminders, a chat assistant and appointments with a doctor.</div>
+<div class="q">Q: What is your main contribution?</div>
+<div class="a">Connecting an explainable risk score to safe, personalised follow-up. The score, the limits on advice and the goals come from rules that can be checked. The language model only writes and explains.</div>
+<div class="q">Q: Calculators such as QRISK already exist. Why build this?</div>
+<div class="a">They mainly give a score. My module shows which factors raised it, which can be changed, what a change would do to the estimate, and what to do next. I do not claim my score is more accurate than theirs.</div>
+<h2>2. Data and risk score</h2>
+<div class="q">Q: Why did you change the dataset?</div>
+<div class="a">The FYP1 data describe whether someone has disease now. Framingham follows people over time, so it can support a 10-year estimate using routine measurements that users may know.</div>
+<div class="q">Q: What was wrong with the outcome label?</div>
+<div class="a">The Kaggle version counted 265 of its 644 positives who had no heart disease event. We rebuilt the outcome from the original event dates: first heart attack, coronary death or stroke within 10 years.</div>
+<div class="q">Q: What is FasterRisk, and why use it for patients?</div>
+<div class="a">It learns a small score card: each rule adds a whole number of points, and the total maps to a risk. The explanation is the calculation itself, so every point can be traced. My card has 8 rules.</div>
+<div class="q">Q: Your AUC is only 0.735. Is that good enough?</div>
+<div class="a">It is moderate discrimination, and close to the published Framingham equation at 0.739 on the same test patients. That is enough for an educational prototype, not for clinical use.</div>
+<div class="q">Q: Why do doctors and patients see different scores?</div>
+<div class="a">The clinician module uses 6 rules and mine uses 8. I added smoking and BMI because patients can act on them. The accuracy difference is not statistically significant. The same person can therefore see two estimates, which is a limitation. Using one card is future work.</div>
+<div class="q">Q: How do you justify the 10% and 20% cut-offs?</div>
+<div class="a">They follow common practice for 10-year risk, and were agreed with our cardiologist. In the test set, the observed event rate rises across the groups: 1.8%, 6.8%, 14.8% and 23.8%.</div>
+<div class="q">Q: Is it valid for Malaysians?</div>
+<div class="a">Not yet. Framingham is a historical, mostly white US cohort. It needs validation and recalibration on local data. The advice does use Malaysian guidelines, but that does not make the score locally valid.</div>
+<div class="q">Q: What if it tells a high-risk person they are low risk?</div>
+<div class="a">That can happen. At the 20% cut-off the card catches about 30% of later events. That is why the app calls it an estimate, never a diagnosis, and a low result should not be taken as an all-clear.</div>
+<h2>3. Explainability</h2>
+<div class="q">Q: Where is the XAI in your module?</div>
+<div class="a">The score card is interpretable by design. Each factor shown to the user is a rule in the card, labelled as changeable or fixed. The clinician module uses SHAP and LIME for the more complex models.</div>
+<div class="q">Q: Why not use SHAP for patients?</div>
+<div class="a">SHAP approximates how a complex model behaves. My card is simple enough to show the exact contribution of each rule, so an approximation is unnecessary.</div>
+<div class="q">Q: Does the explanation prove cause?</div>
+<div class="a">No. It shows what raised the estimate. Changing a factor changes the score, but I cannot promise the same change in a person's real risk.</div>
+<h2>4. What-if questions</h2>
+<div class="q">Q: Where did the simulator go?</div>
+<div class="a">It moved into the chat. Users type a question such as "What if I quit smoking?" and see the current and new estimate side by side. They can fine-tune the values and compare up to three scenarios.</div>
+<div class="q">Q: Does the AI calculate the number?</div>
+<div class="a">No. A rule-based parser reads the question, the score card calculates the result, and the app writes the numbers and says which changes moved the score. The AI is not even given them. It only adds practical advice, and its text is dropped if it gives a risk figure or comments on the score.</div>
+<div class="q">Q: Someone who smokes five cigarettes a day quits, and the score does not change. Is that not misleading?</div>
+<div class="a">It would be without an explanation, so the app gives one. The card only counts 10 or more cigarettes a day, because that is the rule the model learned. The app says so, and says that quitting is still one of the best things for the heart. It is a limitation of a simple score card.</div>
+<div class="q">Q: Why does exercise not change the score?</div>
+<div class="a">It is not one of the card's rules. Showing a number would mean inventing one, so the app gives guideline advice instead.</div>
+<div class="q">Q: How accurate is the parser?</div>
+<div class="a">On 50 new phrasings, 48 were right on the first run and none gave a wrong number. Later testing had found real errors, such as reading "don't quit" as quitting, so I rebuilt that part and tested it again. I wrote the phrasings myself, in English, so this is not proof for every possible question.</div>
+<h2>5. Action plan</h2>
+<div class="q">Q: How is a plan generated?</div>
+<div class="a">Rules choose the actions, goals and limits from the user's risk factors, answers and doctor's instructions. The AI writes the wording. The server then checks each card, and a failing card is rewritten once or replaced with a prepared template.</div>
+<div class="q">Q: How do you keep the advice safe?</div>
+<div class="a">Exercise is turned off at 180/110 or above, medicines and doses are never suggested, and numbers must match the approved goals. A doctor can review, edit and lock items. These checks enforce my rules. They do not prove that a plan is clinically suitable.</div>
+<div class="q">Q: How did you evaluate it?</div>
+<div class="a">I used 20 synthetic cases for development, froze the version, then ran 11 reserved cases once. No saved plan broke a rule. The repair rate was 9.8%, which missed my 5% target.</div>
+<div class="q">Q: You missed your target. Why use it?</div>
+<div class="a">I kept the target and reported the miss. It measures how often the first draft needs repair, and that happens before the user sees anything. The older generator needed repair 78.3% of the time. I recorded the choice as an exception.</div>
+<div class="q">Q: Were those 11 cases unseen?</div>
+<div class="a">Not completely. They were reserved from AI prompt tuning, but had been used earlier to test the rules and templates offline.</div>
+<div class="q">Q: Did a doctor judge the plans?</div>
+<div class="a"><b>[Fill in only what actually happened: what Dr Nor Ashikin reviewed, and when. The evaluation itself used automated checks, not a clinical review.]</b></div>
+<h2>6. Chat assistant</h2>
+<div class="q">Q: How do you reduce hallucination?</div>
+<div class="a">The app searches 1,006 passages from nine guidelines and gives the best matches to the AI. A cited guideline is removed if it was not retrieved. Diagnosis and medication questions are refused, and off-topic ones are refused or redirected. This reduces the risk but does not remove it.</div>
+<div class="q">Q: What if someone reports chest pain in the chat?</div>
+<div class="a">Fixed rules check every message first, in English and Malay, and reply with "call 999". No AI is involved, so it works even if the AI or sign-in is down. On 40 emergency messages it had not seen before, it caught 37, with no false alarms on 40 ordinary ones. I wrote those messages myself, so this is not clinical validation, and it can still miss unusual wording.</div>
+<div class="q">Q: Why combine keyword and embedding search?</div>
+<div class="a">Keywords are good at exact terms and embeddings at meaning. With the larger set of guidelines as well, the correct passage was found for all 38 questions, up from 84.2%. That measures search, not whether every written answer is correct.</div>
+<div class="q">Q: What if Malaysian and foreign guidelines disagree?</div>
+<div class="a">The chat names both. Action plans use Malaysian sources only.</div>
+<div class="q">Q: What happens if OpenAI is down?</div>
+<div class="a">The chat and action plan fall back to prepared text. The risk score does not use OpenAI at all.</div>
+<h2>7. Reminders and appointments</h2>
+<div class="q">Q: Do reminders work when the app is closed?</div>
+<div class="a">Email reminders do: a scheduled job in Supabase sends those that are due. Notifications inside the app need it to be open. The email job is paused between demos to save quota.</div>
+<div class="q">Q: How do you prevent double booking?</div>
+<div class="a">The server checks the slot again when booking, and a database constraint blocks overlapping appointments, even if two people book at the same moment.</div>
+<h2>8. Users and objectives</h2>
+<div class="q">Q: How did you meet objective 3, health literacy and informed decisions?</div>
+<div class="a"><b>[Needs your real results. State the number of participants, SUS score, and correct answers before and after. If the study was not done, say the objective is partially fulfilled and explain why. Automated tests are not evidence of better health literacy.]</b></div>
+<div class="q">Q: What evidence did you collect from users?</div>
+<div class="a">FYP1 surveyed 30 users, and 21 rated their CVD familiarity 1 out of 5. None chose a gauge, so the app uses a coloured risk band. <b>[Add FYP2 user testing here.]</b></div>
+<h2>9. Security, privacy and ethics</h2>
+<div class="q">Q: How is health data protected?</div>
+<div class="a">Users sign in through Supabase. The server checks the session on assessments, action plans, reminders, appointments, the clinician module and admin pages, and patients can open only their own records. Database keys stay on the server, and row-level security is enabled.</div>
+<p>If asked for an exception: the what-if calculator accepts requests without sign-in, because it only scores the numbers it is sent. It reads no saved record and stores nothing.</p>
+<div class="q">Q: Is any health data sent to OpenAI?</div>
+<div class="a">Yes, but only what the question or plan needs, such as a blood pressure reading. Questions about the user's own results, reminders and appointments are answered by the app without the AI. A real deployment would need consent, a data agreement and a review under Malaysian data protection law.</div>
+<div class="q">Q: Can it replace a doctor?</div>
+<div class="a">No. It is an educational prototype. It gives estimates and general guidance, and directs people to a doctor when readings are very high.</div>
+<h2>10. Complexity and process</h2>
+<div class="q">Q: What was technically difficult?</div>
+<div class="a">Keeping the AI inside limits that can be checked. The server fixes the goals first, then checks numbers, medicines, food restrictions and sources in the generated text. Appointments also had to handle time zones and simultaneous bookings.</div>
+<div class="q">Q: Which part is yours, and which is your teammate's?</div>
+<div class="a">I built the patient module: risk explorer, action plan, reminders, care navigator and appointments. Yen Hua Shen built the clinician and admin module. We share the Framingham data and the services. <b>[Check this wording together.]</b></div>
+<div class="q">Q: What would you do differently?</div>
+<div class="a">I would settle the dataset and outcome first, because changing them meant rebuilding the score. I would also test with users earlier.</div>
+<h2>Limitations to admit first</h2>
+<ul>
+<li>The score is not validated for Malaysians, and it over-predicts in the high band.</li>
+<li>It misses about 7 in 10 later events at the 20% cut-off.</li>
+<li>Patients and doctors use different score cards.</li>
+<li>Plans were tested on synthetic patients with automated checks.</li>
+<li>The app does not ask about heart, kidney or stroke history, and does not apply the separate blood pressure target for people aged 80 and above.</li>
+<li>The chat's what-if questions work in English only.</li>
+</ul>
+<h2>One-minute summary</h2>
+<p>My module helps ordinary users understand and act on their cardiovascular risk. It estimates the 10-year chance of a heart attack or stroke using an 8-rule score card trained on Framingham data, so every point can be explained. Users can ask what-if questions in the chat, and the score card, not the AI, calculates the answer. Rules then build an action plan with safe goals, and the AI writes the wording within those limits. Reminders and appointments support follow-up. On 11 reserved test cases, no saved plan broke a safety rule, although 9.8% of cards needed repair against my 5% target. The score still needs validation on Malaysian data, so this is an educational prototype, not a diagnostic tool.</p>
+</body></html>

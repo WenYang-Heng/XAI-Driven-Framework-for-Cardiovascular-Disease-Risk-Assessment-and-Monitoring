@@ -1,196 +1,369 @@
-import { useMemo, useState } from "react";
-import {
-  ArrowLeft,
-  HeartPulse,
-  Info,
-  ListChecks,
-  Plus,
-  TrendingDown,
-} from "lucide-react";
-import type { LucideIcon } from "lucide-react";
-import { Badge } from "../../../components/ui/Badge";
+import { useEffect, useState } from "react";
+import { addDays } from "date-fns";
+import { AlertCircle, ArrowRight, ClipboardList, ListChecks, Loader2, Pill } from "lucide-react";
 import { Button } from "../../../components/ui/Button";
-import { Card, CardHeader } from "../../../components/ui/Card";
-import {
-  buildGuidedPlan,
-  buildPlans,
-  initialGuidedPlan,
-} from "./actionPlanGenerator";
-import { GuidedActionBuilder } from "./GuidedActionBuilder";
-import { ActionPlanSummary as SummaryCard, PlanCard } from "./PlanCard";
-import type { ActionPlanPageProps, GuidedPlanForm, PlanItem, RiskFactor } from "./types";
+import { createReminder, deleteReminder } from "../reminders/reminderApi";
+import { fetchActionPlan, generateActionPlan, removeActionItem, requestReview, swapActionItem } from "./actionPlanApi";
+import { GuidanceCards, relevantGuidance } from "./GuidanceCards";
+import { defaultReminderFor, ItemReminder, remindersFor } from "./ItemReminder";
+import { ActionPlanSkeleton, ActionPlanTable } from "./PlanCard";
+import { PlanHeader } from "./PlanHeader";
+import { isOneOff, readProgress, todayKey, writeProgress, type ProgressLog } from "./progress";
+import { PreferencesQuestionnaire, rememberedPreferences } from "./PreferencesQuestionnaire";
+import type { ActionPlanPageProps, ActionPlanPreferences, GeneratedActionPlan, Goal, PlanItem, PlanReview } from "./types";
 
-type ActionView = "overview" | "create";
+type Message = { tone: "success" | "error"; text: string };
 
-export function ActionPlanPage({ currentCategory, riskFactors }: ActionPlanPageProps) {
-  const [view, setView] = useState<ActionView>("overview");
-  const [customPlans, setCustomPlans] = useState<PlanItem[]>([]);
-  const [guidedForm, setGuidedForm] = useState<GuidedPlanForm>(initialGuidedPlan);
+/** "How to reach your targets" is hidden for now; set to true to show it again. */
+const SHOW_TARGET_GUIDANCE = false;
 
-  const generatedPlans = useMemo(() => buildPlans(riskFactors), [riskFactors]);
-  const guidedPlan = useMemo(() => buildGuidedPlan(guidedForm), [guidedForm]);
-  const plans = useMemo(
-    () => [...customPlans, ...generatedPlans],
-    [customPlans, generatedPlans],
-  );
-  const primaryPlan = plans[0];
+export function ActionPlanPage({ userId, assessmentId, reminders = [], onRemindersChanged, onBookAppointment, guidanceAssessment }: ActionPlanPageProps) {
+  const [plan, setPlan] = useState<GeneratedActionPlan | null>(null);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [isLoadingPlan, setIsLoadingPlan] = useState(false);
+  const [generationError, setGenerationError] = useState<string | null>(null);
+  const [questionnaireOpen, setQuestionnaireOpen] = useState(false);
+  const [busyItemId, setBusyItemId] = useState<string | null>(null);
+  const [message, setMessage] = useState<Message | null>(null);
+  const [progress, setProgress] = useState<ProgressLog>({});
+  const [requestingReview, setRequestingReview] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
 
-  const updateGuidedForm = <Key extends keyof GuidedPlanForm>(
-    key: Key,
-    value: GuidedPlanForm[Key],
-  ) => {
-    setGuidedForm((current) => ({ ...current, [key]: value }));
-  };
+  // Logged progress is per user and plan, kept in this browser (see progress.ts).
+  useEffect(() => {
+    setProgress(userId && plan ? readProgress(userId, plan.action_plan_id) : {});
+  }, [userId, plan?.action_plan_id]);
 
-  const addGuidedPlan = () => {
-    setCustomPlans((current) => [guidedPlan, ...current]);
-    setView("overview");
-  };
-
-  if (view === "create") {
-    return (
-      <section className="grid gap-6">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div className="max-w-3xl">
-            <p className="text-sm font-semibold text-cyan-700">Custom action</p>
-            <h2 className="mt-2 text-3xl font-bold tracking-tight text-slate-950 md:text-4xl">
-              Create a guided action
-            </h2>
-            <p className="mt-4 text-base leading-7 text-slate-600">
-              Use simple coaching questions to generate a realistic action, then add it to the plan list.
-            </p>
-          </div>
-          <Button variant="secondary" onClick={() => setView("overview")}>
-            <ArrowLeft className="h-4 w-4" />
-            Back to plan
-          </Button>
-        </div>
-
-        <div className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
-          <GuidedActionBuilder
-            form={guidedForm}
-            generatedPlan={guidedPlan}
-            updateField={updateGuidedForm}
-            onAddPlan={addGuidedPlan}
-          />
-          <ActionPlanHelp />
-        </div>
-      </section>
-    );
+  /** One-off actions toggle completed; repeating ones toggle "done today". */
+  function toggleProgress(item: PlanItem) {
+    if (!userId || !plan) return;
+    const days = progress[item.id] ?? [];
+    const today = todayKey();
+    const oneOff = item.goal ? isOneOff(item.goal) : true;
+    const next = oneOff
+      ? days.length ? [] : [today]
+      : days.includes(today) ? days.filter((day) => day !== today) : [...days, today];
+    const updated = { ...progress, [item.id]: next };
+    setProgress(updated);
+    writeProgress(userId, plan.action_plan_id, updated);
   }
+
+  useEffect(() => {
+    if (!userId || !assessmentId) {
+      setPlan(null);
+      return;
+    }
+
+    let active = true;
+    setIsLoadingPlan(true);
+    setGenerationError(null);
+
+    fetchActionPlan({ assessmentId, userId })
+      .then((data) => {
+        if (active) setPlan(data?.action_plan ? mapGeneratedActionPlan(data.action_plan) : null);
+      })
+      .catch((error) => {
+        if (active) setGenerationError(error instanceof Error ? error.message : "Unable to load action plan.");
+      })
+      .finally(() => {
+        if (active) setIsLoadingPlan(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [assessmentId, userId]);
+
+  function openQuestionnaire() {
+    if (!userId || !assessmentId) {
+      setGenerationError("Complete and save an assessment before generating an action plan.");
+      return;
+    }
+    setQuestionnaireOpen(true);
+  }
+
+  async function handleGenerate(preferences: ActionPlanPreferences) {
+    if (!userId || !assessmentId) return;
+    setQuestionnaireOpen(false);
+    setIsGenerating(true);
+    setGenerationError(null);
+    setMessage(null);
+    try {
+      const data = await generateActionPlan({ assessmentId, userId, regenerate: plan !== null, preferences });
+      const generated = mapGeneratedActionPlan(data.action_plan);
+      setPlan(generated);
+      if (generated.remindersByDefault) await setDefaultReminders(generated.items, userId);
+    } catch (error) {
+      setGenerationError(error instanceof Error ? error.message : "Unable to generate action plan.");
+    } finally {
+      setIsGenerating(false);
+    }
+  }
+
+  /** "I forget" turns reminders on by default: one per action with a goal, removable from its card. */
+  async function setDefaultReminders(planItems: PlanItem[], user: string) {
+    const results = await Promise.allSettled(
+      planItems.filter((item) => item.goal).map((item) => createReminder(defaultReminderFor(item, user))),
+    );
+    const created = results.filter((result) => result.status === "fulfilled").length;
+    if (created) {
+      onRemindersChanged?.();
+      setMessage({ tone: "success", text: `Reminders set for ${created} ${created === 1 ? "action" : "actions"}, because you chose "I forget". Remove any you don't need.` });
+    }
+  }
+
+  /** Reminders for an action describe its old content, so they go when the action is swapped or removed. */
+  async function dropItemReminders(item: PlanItem) {
+    if (!userId) return 0;
+    const linked = remindersFor(reminders, item.id);
+    await Promise.all(linked.map((reminder) => deleteReminder(reminder.reminder_id, userId)));
+    if (linked.length) onRemindersChanged?.();
+    return linked.length;
+  }
+
+  async function runItemAction(item: PlanItem, action: "swap" | "remove") {
+    if (!userId || !plan) return;
+    setBusyItemId(item.id);
+    setMessage(null);
+    try {
+      const data =
+        action === "swap"
+          ? await swapActionItem(plan.action_plan_id, item.id, userId)
+          : await removeActionItem(plan.action_plan_id, item.id, userId);
+      setPlan(mapGeneratedActionPlan(data.action_plan));
+      const removedReminders = await dropItemReminders(item).catch(() => 0);
+      const reminderNote = removedReminders ? " Reminder removed." : "";
+      setMessage({ tone: "success", text: `${action === "swap" ? "Swapped" : "Removed"}.${reminderNote}` });
+    } catch (error) {
+      setMessage({ tone: "error", text: error instanceof Error ? error.message : "Something went wrong. Please try again." });
+    } finally {
+      setBusyItemId(null);
+    }
+  }
+
+  /** "Ask my doctor to review" (and "Ask for another review"): the response is the plan with its new review state. */
+  async function askForReview() {
+    if (!plan || requestingReview) return;
+    setRequestingReview(true);
+    setReviewError(null);
+    try {
+      const data = await requestReview(plan.action_plan_id);
+      setPlan(mapGeneratedActionPlan(data.action_plan));
+    } catch (error) {
+      setReviewError(error instanceof Error ? error.message : "Unable to ask for a review. Please try again.");
+    } finally {
+      setRequestingReview(false);
+    }
+  }
+
+  const items = plan?.items ?? [];
 
   return (
     <section className="grid gap-6">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div className="max-w-3xl">
-          <p className="text-sm font-semibold text-cyan-700">Lifestyle recommendation module</p>
-          <h2 className="mt-2 text-3xl font-bold tracking-tight text-slate-950 md:text-4xl">
-            Generated action plan
-          </h2>
-          <p className="mt-4 text-base leading-7 text-slate-600">
-            Recommendations are prioritized from the user's risk category and modifiable risk factors, then written as small, measurable actions.
-          </p>
+      {generationError ? (
+        <div role="alert" className="rounded-2xl border border-red-100 bg-red-50 p-4 text-sm leading-6 text-red-700">
+          {generationError}
         </div>
-        <Button onClick={() => setView("create")}>
-          <Plus className="h-4 w-4" />
-          Add custom action
-        </Button>
-      </div>
+      ) : null}
 
-      <div className="grid gap-4 md:grid-cols-3">
-        <PlanMetric icon={HeartPulse} label="Risk category" value={currentCategory.label} tone={currentCategory.tone} />
-        <PlanMetric icon={ListChecks} label="Total actions" value={plans.length.toString()} tone="cyan" />
-        <PlanMetric icon={TrendingDown} label="Focus area" value={primaryPlan.factor} tone="green" />
-      </div>
+      {isGenerating || isLoadingPlan ? (
+        <>
+          <div aria-hidden="true" className="h-48 animate-pulse rounded-[20px] bg-slate-100" />
+          <ActionPlanSkeleton label={isGenerating ? "Generating your action plan" : "Loading your latest action plan"} count={isGenerating ? 3 : 2} />
+        </>
+      ) : plan && items.length ? (
+        <>
+          <PlanHeader
+            plan={plan}
+            busy={busyItemId !== null}
+            onEditAnswers={openQuestionnaire}
+            userId={userId}
+            reminders={reminders}
+            onRemindersChanged={onRemindersChanged}
+            requestingReview={requestingReview}
+            reviewError={reviewError}
+            onRequestReview={() => void askForReview()}
+            onBookVisit={
+              onBookAppointment
+                ? () => onBookAppointment({ reason: "Visit requested by your doctor after reviewing your action plan", suggestBefore: addDays(new Date(), 14) })
+                : undefined
+            }
+          />
 
-      <div className="grid gap-6 xl:grid-cols-[1.35fr_0.75fr]">
-        <Card className="p-6">
-          <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <CardHeader title="Action list" subtitle="Each action includes why, what to do next, and how to measure it." />
-            <Badge tone={currentCategory.tone}>Based on {currentCategory.label}</Badge>
+          {plan.preferences?.takes_prescribed_medicine ? <MedicineReminder /> : null}
+
+          {message ? (
+            <div
+              role={message.tone === "error" ? "alert" : "status"}
+              className={`rounded-2xl border p-3 text-sm leading-6 motion-safe:animate-fade-in ${
+                message.tone === "error" ? "border-red-100 bg-red-50 text-red-700" : "border-emerald-100 bg-emerald-50 text-emerald-800"
+              }`}
+            >
+              {message.text}
+            </div>
+          ) : null}
+
+          <div>
+            <div className="mb-3 flex items-center gap-2">
+              <ListChecks aria-hidden="true" className="h-5 w-5 text-cyan-700" />
+              <h3 className="font-bold tracking-tight text-slate-950">Actions</h3>
+            </div>
+            <ActionPlanTable
+              plans={items}
+              exerciseOff={plan.constraints?.exercise.allowed === false}
+              exerciseOffReason={plan.constraints?.exercise.restricted_reason ?? null}
+              actions={{
+                busyItemId,
+                canRemove: items.length > 1,
+                onSwap: (item) => void runItemAction(item, "swap"),
+                onRemove: (item) => void runItemAction(item, "remove"),
+                renderReminder: (item) =>
+                  userId ? <ItemReminder item={item} userId={userId} reminders={reminders} onChanged={onRemindersChanged} /> : null,
+                progress,
+                onToggleProgress: toggleProgress,
+                onBookAppointment: onBookAppointment
+                  ? (item) => onBookAppointment({ reason: item.title.slice(0, 120), suggestBefore: addDays(new Date(), 7) })
+                  : undefined,
+              }}
+            />
           </div>
+        </>
+      ) : (
+        <EmptyPlan assessmentId={assessmentId} isGenerating={isGenerating} onCreate={openQuestionnaire} />
+      )}
 
-          <div className="grid gap-4">
-            {plans.map((plan, index) => (
-              <PlanCard
-                key={`${plan.title}-${index}`}
-                index={index + 1}
-                plan={plan}
-              />
-            ))}
-          </div>
-        </Card>
+      <p className="flex items-start gap-2 text-xs leading-5 text-slate-600">
+        <AlertCircle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+        Self-management support, not medical advice.
+      </p>
 
-        <div className="grid gap-6">
-          <ActionPlanHelp compact />
-        </div>
-      </div>
+      {/* Habits the score does not measure: guidance only, never a number (moved from the retired simulator). */}
+      {SHOW_TARGET_GUIDANCE ? <GuidanceCards relevant={relevantGuidance(guidanceAssessment)} /> : null}
+
+      {userId ? (
+        <PreferencesQuestionnaire
+          open={questionnaireOpen}
+          userId={userId}
+          initial={rememberedPreferences(userId, plan?.preferences)}
+          regenerating={plan !== null}
+          onClose={() => setQuestionnaireOpen(false)}
+          onSubmit={(preferences) => void handleGenerate(preferences)}
+        />
+      ) : null}
     </section>
   );
 }
 
-export function ActionPlanSummary({ riskFactors }: { riskFactors: RiskFactor[] }) {
-  return <SummaryCard plans={buildPlans(riskFactors)} />;
+function mapGeneratedActionPlan(rawPlan: any): GeneratedActionPlan {
+  return {
+    action_plan_id: rawPlan.action_plan_id,
+    title: rawPlan.title,
+    summary: rawPlan.summary,
+    generated_by: rawPlan.generated_by,
+    ai_model: rawPlan.ai_model,
+    preferences: rawPlan.preferences ?? null,
+    createdAt: rawPlan.created_at ?? new Date().toISOString(),
+    remindersByDefault: rawPlan.reminders_by_default === true,
+    reassessment: rawPlan.reassessment
+      ? {
+          riskCategory: rawPlan.reassessment.risk_category,
+          intervalMonths: Number(rawPlan.reassessment.interval_months),
+          dueDate: rawPlan.reassessment.due_date,
+        }
+      : null,
+    quality: rawPlan.quality ?? null,
+    constraints: rawPlan.constraints ?? null,
+    review: rawPlan.review ? mapReview(rawPlan.review) : null,
+    items: (rawPlan.items ?? []).map(
+      (item: any): PlanItem => ({
+        id: String(item.action_item_id),
+        factorKey: item.factor_key ?? "general",
+        pillar: item.pillar ?? "habits",
+        driver: item.driver ?? null,
+        goal: item.goal ? mapGoal(item.goal) : null,
+        title: item.title,
+        priority: priorityLabel(item.priority),
+        factor: item.factor,
+        timeframe: item.timeframe,
+        reason: item.reason,
+        nextStep: item.next_step,
+        barrier: item.barrier_plan,
+        measure: item.measure,
+        specificExamples: item.specific_examples ?? [],
+        status: item.status,
+        guidelineSources: item.guideline_sources ?? [],
+        templateId: item.template_id ?? null,
+        helpsWith: item.helps_with ?? [],
+        alsoCovers: item.also_covers ?? [],
+        source: item.source === "doctor" || item.source === "template" ? item.source : "ai",
+        locked: item.locked === true,
+      }),
+    ),
+  };
 }
 
-function ActionPlanHelp({ compact = false }: { compact?: boolean }) {
+function mapReview(review: any): PlanReview {
+  return {
+    status: review.status ?? "not_reviewed",
+    modifiedSinceReview: review.modified_since_review === true,
+    requestedAt: review.requested_at ?? null,
+    flags: review.flags ?? [],
+    reviewedAt: review.reviewed_at ?? null,
+    reviewedBy: review.reviewed_by ?? null,
+    noteToPatient: review.note_to_patient ?? null,
+    doctorNote: review.doctor_note ?? null,
+    clearanceSuspended: review.clearance_suspended === true,
+  };
+}
+
+function mapGoal(goal: any): Goal {
+  return {
+    target: goal.target ?? "",
+    sessionsPerWeek: Number(goal.sessions_per_week ?? 1),
+    suggestedDays: goal.suggested_days ?? [],
+  };
+}
+
+function priorityLabel(value: string): PlanItem["priority"] {
+  if (value === "high") return "High Priority";
+  if (value === "medium") return "Medium Priority";
+  return "Supportive";
+}
+
+/**
+ * Shown when the patient said they take prescribed medicine. Fixed, read-only text: plans never include a medicine
+ * action, so this makes clear that the plan is an addition to the treatment, not a replacement.
+ */
+function MedicineReminder() {
   return (
-    <Card className="p-6">
-      <CardHeader
-        title={compact ? "How this plan is generated" : "Plan generator logic"}
-        subtitle="Plain-language design for non-domain users."
-      />
-      <div className="mt-5 grid gap-4">
-        <LogicPoint title="Prioritize" text="High-impact modifiable risk factors appear first." />
-        <LogicPoint title="Make it measurable" text="Each action includes a progress measure the user can track." />
-        {!compact ? (
-          <LogicPoint title="Plan for barriers" text="The builder asks what might get in the way, then suggests a smaller fallback step." />
-        ) : null}
+    <aside aria-labelledby="medicine-reminder-title" className="flex items-start gap-3 rounded-2xl border border-blue-100 bg-blue-50 p-4">
+      <Pill aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-blue-700" />
+      <div className="text-sm leading-6 text-blue-950">
+        <h3 id="medicine-reminder-title" className="font-semibold">Continue your prescribed medication</h3>
+        <p>This plan does not replace it. Talk to your doctor or pharmacist before stopping or changing any medicine.</p>
       </div>
-      <div className="mt-5 rounded-2xl border border-cyan-100 bg-cyan-50 p-4 text-sm leading-6 text-cyan-800">
-        This plan supports self-management and does not replace medical advice or prescribed treatment.
-      </div>
-    </Card>
+    </aside>
   );
 }
 
-function LogicPoint({ title, text }: { title: string; text: string }) {
+/** First visit: a short prompt and the button that opens the questionnaire. */
+function EmptyPlan({ assessmentId, isGenerating, onCreate }: { assessmentId?: string | null; isGenerating: boolean; onCreate: () => void }) {
   return (
-    <article className="rounded-2xl border border-slate-200 bg-white p-4">
-      <h3 className="flex items-center gap-2 font-bold tracking-tight text-slate-900">
-        <Info className="h-4 w-4 text-cyan-700" />
-        {title}
-      </h3>
-      <p className="mt-2 text-sm leading-6 text-slate-600">{text}</p>
-    </article>
-  );
-}
-
-function PlanMetric({
-  icon: Icon,
-  label,
-  value,
-  tone,
-}: {
-  icon: LucideIcon;
-  label: string;
-  value: string;
-  tone: "green" | "amber" | "red" | "cyan";
-}) {
-  const toneClass = {
-    cyan: "bg-cyan-50 text-cyan-700",
-    green: "bg-emerald-50 text-emerald-700",
-    amber: "bg-amber-50 text-amber-700",
-    red: "bg-red-50 text-red-700",
-  }[tone];
-
-  return (
-    <Card className="p-5">
-      <div className={`grid h-11 w-11 place-items-center rounded-2xl ${toneClass}`}>
-        <Icon className="h-5 w-5" />
+    <section aria-labelledby="empty-plan-title" className="rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+      <div className="mx-auto max-w-md px-6 py-10 text-center">
+        <span aria-hidden="true" className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-cyan-50 text-cyan-700">
+          <ClipboardList className="h-6 w-6" />
+        </span>
+        <h3 id="empty-plan-title" className="mt-4 text-lg font-semibold text-slate-900">
+          No action plan yet
+        </h3>
+        <Button onClick={onCreate} disabled={!assessmentId} className="mt-5 px-5">
+          {isGenerating ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : null}
+          <span className="text-sm font-semibold">Create plan</span>
+          <ArrowRight aria-hidden="true" className="h-4 w-4" />
+        </Button>
+        {assessmentId ? null : <p className="mt-3 text-sm text-slate-500">Complete a risk assessment first.</p>}
       </div>
-      <p className="mt-4 text-sm font-semibold text-slate-500">{label}</p>
-      <strong className="mt-1 block text-2xl font-bold tracking-tight text-slate-950">{value}</strong>
-    </Card>
+    </section>
   );
 }

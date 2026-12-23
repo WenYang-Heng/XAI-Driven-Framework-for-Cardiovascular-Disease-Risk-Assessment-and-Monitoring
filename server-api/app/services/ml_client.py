@@ -3,9 +3,18 @@ import os
 from typing import Any, get_args
 
 import httpx
-from fastapi import UploadFile
+from fastapi import HTTPException, UploadFile
 
-from app.models import BatchPredictionResponse, ClinicalModelName, ModelMetricsListResponse, ModelMetricsResponse, PredictionResponse
+from app.models import (
+    BatchPredictionResponse,
+    ClinicalModelName,
+    ModelMetricsListResponse,
+    ModelMetricsResponse,
+    PatientAssessmentPrediction,
+    PatientAssessmentRequest,
+    PredictionResponse,
+)
+from app.services import score_card
 
 
 SERVER_ML_BASE_URL = os.getenv("SERVER_ML_BASE_URL", "http://localhost:8001").rstrip("/")
@@ -32,11 +41,54 @@ async def get_all_model_metrics() -> ModelMetricsListResponse:
     return ModelMetricsListResponse(metrics=list(metrics))
 
 
+async def get_reference_score() -> dict[str, Any]:
+    """The published Framingham score, measured on the same test patients as our models."""
+    async with httpx.AsyncClient(timeout=60) as client:
+        response = await client.get(f"{SERVER_ML_BASE_URL}/models/fasterrisk/score-card")
+        response.raise_for_status()
+        return response.json()["reference"]
+
+
+async def get_fairness(model_name: str) -> dict[str, Any]:
+    async with httpx.AsyncClient(timeout=120) as client:
+        response = await client.get(f"{SERVER_ML_BASE_URL}/monitoring/fairness/{model_name}")
+        response.raise_for_status()
+        return response.json()
+
+
+async def compute_drift(records: list[dict[str, Any]]) -> dict[str, Any]:
+    async with httpx.AsyncClient(timeout=60) as client:
+        response = await client.post(f"{SERVER_ML_BASE_URL}/monitoring/drift", json={"records": records})
+        response.raise_for_status()
+        return response.json()
+
+
 async def predict(payload: dict[str, Any]) -> PredictionResponse:
     async with httpx.AsyncClient(timeout=60) as client:
         response = await client.post(f"{SERVER_ML_BASE_URL}/predict", json=payload)
+        if response.status_code == 503:
+            raise HTTPException(503, "Verified prediction explanations are unavailable. Please retry.")
         response.raise_for_status()
         return PredictionResponse(**response.json())
+
+
+async def predict_score_card_patient_risk(request: PatientAssessmentRequest) -> PatientAssessmentPrediction:
+    """Score a patient assessment with the Framingham FasterRisk card."""
+    payload, missing = score_card.card_inputs(request)
+    async with httpx.AsyncClient(timeout=30) as client:
+        response = await client.post(f"{SERVER_ML_BASE_URL}/framingham/predict", json=payload)
+        response.raise_for_status()
+        card_result = response.json()
+    return score_card.build_prediction(request, card_result, missing)
+
+
+async def score_card_scenarios(scenarios: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Score several named card-input sets in one call (server-ml /framingham/simulate)."""
+    body = {"scenarios": [{"name": name, "inputs": inputs} for name, inputs in scenarios.items()]}
+    async with httpx.AsyncClient(timeout=30) as client:
+        response = await client.post(f"{SERVER_ML_BASE_URL}/framingham/simulate", json=body)
+        response.raise_for_status()
+        return {result["name"]: result for result in response.json()["results"]}
 
 
 async def predict_batch(file: UploadFile, model_name: str) -> BatchPredictionResponse:

@@ -1,0 +1,416 @@
+"""What the chatbot shows and tells the AI about a what-if: the card, the chips and the prompt block.
+
+Numbers come only from the simulator result. Display rules match the frontend (`risk-display`/`RiskHero`):
+whole percentages rounded half up (as JavaScript's Math.round, not Python's round), "<1%" below half a percent,
+changes in percentage points worked out from the shown whole percentages, never relative percentages.
+"""
+
+import math
+from typing import Any
+
+from app.models import (
+    ChatbotChip,
+    ChatbotWhatIf,
+    ChatbotWhatIfChange,
+    ChatbotWhatIfTurn,
+    PatientAssessmentRequest,
+    PatientSimulationResponse,
+    PatientSimulationWarning,
+)
+from app.services import score_card
+from app.services.chatbot_what_if import Chip, parse
+from app.services.patient_targets import BMI_GOAL, CARD_CUT_OFFS, weight_for_bmi
+
+LEVER_LABELS = {
+    "smoking": "Stop smoking",
+    "weight": "Weight",
+    "blood_pressure": "Blood pressure",
+    "cholesterol": "Cholesterol",
+    "glucose": "Blood sugar",
+}
+DOCTOR_LABELS = {"blood_pressure": "stage 2 blood pressure", "glucose": "blood sugar"}
+HABIT_LABELS = {
+    "activity": "physical activity",
+    "salt": "salt",
+    "diet": "eating habits",
+    "alcohol": "alcohol",
+    "sleep": "sleep",
+    "stress": "stress",
+}
+NOTE_TEXT = {
+    "already_non_smoker": "The patient does not smoke, so there is nothing to change for smoking.",
+    "glucose_with_doctor": "The patient has diagnosed diabetes: blood sugar is managed with their doctor, not changed here.",
+    "bp_with_doctor": "The patient's bottom blood pressure number is 100 or more (stage 2): lowering it is done with their doctor.",
+    "older_score": "The patient's latest assessment used an older score; ask them to retake the assessment.",
+}
+
+
+# ---------- numbers ----------
+
+
+def whole(percentage: float) -> int:
+    return math.floor(percentage + 0.5)
+
+
+def percent_label(percentage: float) -> str:
+    return "<1%" if percentage < 0.5 else f"{whole(percentage)}%"
+
+
+def natural_frequency(percentage: float) -> str:
+    return "Fewer than 1 out of 100 people" if percentage < 0.5 else f"About {whole(percentage)} out of 100 people"
+
+
+def describe_change(from_percentage: float, to_percentage: float) -> tuple[str, int]:
+    """Same wording as the frontend's describeChange: whole points from the shown figures."""
+    exact = to_percentage - from_percentage
+    if abs(exact) < 0.05:
+        return "No change on this score", 0
+    direction = -1 if exact < 0 else 1
+    word = "lower" if direction < 0 else "higher"
+    points = whole(to_percentage) - whole(from_percentage)
+    if points == 0:
+        return f"Less than 1 percentage point {word}", direction
+    size = abs(points)
+    return f"{size} percentage {'point' if size == 1 else 'points'} {word}", direction
+
+
+# ---------- card ----------
+
+
+def build_card(
+    result: PatientSimulationResponse,
+    warnings: list[PatientSimulationWarning],
+    levers: dict[str, dict[str, Any]],
+    assessment_id: str,
+    notes: list[str],
+    best_achievable_only: bool,
+    unchanged: list[str] | None = None,
+    assessed_at: str | None = None,
+    worse: set[str] | None = None,
+) -> ChatbotWhatIf:
+    best = result.best_achievable
+    now = result.baseline.risk_percentage
+    if best_achievable_only:
+        target, target_band = best.risk_percentage, best.risk_category
+    else:
+        target, target_band = result.scenario.risk_percentage, result.scenario.risk_category
+    change_text, direction = describe_change(now, target)
+    changes = [] if best_achievable_only else [
+        ChatbotWhatIfChange(
+            lever=change.lever,
+            label=change.label,
+            from_value=change.from_value,
+            to_value=change.to_value,
+            change_text=describe_change(now, change.risk_score_alone * 100)[0],
+            rank=change.rank,
+            small_crossing=change.small_crossing,
+            effect=-1 if change.points_removed > 0 else 1 if change.points_removed < 0 else 0,
+            worse=change.lever in (worse or set()),
+        )
+        for change in sorted(result.changes, key=lambda change: change.rank)
+    ]
+    return ChatbotWhatIf(
+        assessment_id=assessment_id,
+        card_version=result.card_version,
+        levers={} if best_achievable_only else levers,
+        best_achievable_only=best_achievable_only,
+        baseline_percentage=whole(now),
+        scenario_percentage=whole(target),
+        best_percentage=whole(best.risk_percentage),
+        baseline_label=percent_label(now),
+        scenario_label=percent_label(target),
+        best_label=percent_label(best.risk_percentage),
+        baseline_band=result.baseline.risk_category,
+        scenario_band=target_band,
+        best_band=best.risk_category,
+        change_text=change_text,
+        change_direction=direction,
+        natural_frequency=natural_frequency(target),
+        changes=changes,
+        with_your_doctor=list(best.with_your_doctor),
+        small_crossings=[] if best_achievable_only else list(result.small_crossings),
+        warnings=[warning for warning in warnings if warning.severity != "info"],
+        high_band_caveat="high" in {result.baseline.risk_category, target_band},
+        notes=notes,
+        disclaimer=result.disclaimer,
+        moved=moved_text(changes, cancel_out=result.scenario.total_points == result.baseline.total_points) if len(changes) > 1 else [],
+        unchanged=unchanged or [],
+        assessed_at=assessed_at,
+    )
+
+
+# ---------- which changes move the score, and why the others do not ----------
+
+MOVED_NAMES = {
+    "smoking": "quitting smoking",
+    "weight": "the change in weight",
+    "blood_pressure": "the change in your bottom blood pressure number",
+    "cholesterol": "the change in cholesterol",
+    "glucose": "the change in blood sugar",
+}
+
+
+def worse_changes(baseline: PatientAssessmentRequest, scenario: PatientAssessmentRequest) -> set[str]:
+    """The changes that go the unhealthy way. The estimate may still fall when another change helps more."""
+    before, unknown = score_card.card_inputs(baseline)  # an unknown value has a stand-in, so there is nothing to compare with
+    after, _ = score_card.card_inputs(scenario)
+    fields = {"cholesterol": ("totChol", "cholesterol"), "glucose": ("glucose", "glucose"), "blood_pressure": ("diaBP", "diastolic_bp")}
+    worse = {lever for lever, (name, answer) in fields.items() if answer not in unknown and after[name] > before[name]}
+    if (scenario.systolic_bp or 0) > (baseline.systolic_bp or math.inf):
+        worse.add("blood_pressure")
+    if "bmi" not in unknown and after["BMI"] > max(before["BMI"], BMI_GOAL):  # gaining weight from a low one is not a bad thing
+        worse.add("weight")
+    return worse
+
+
+def moved_text(changes: list[ChatbotWhatIfChange], cancel_out: bool = False) -> list[str]:
+    """Which changes lower and which raise the estimate. The score adds up fixed points per factor, so each change's own
+    effect holds in the combined scenario too. The main sentence already covers a single change."""
+    lines = []
+    for verb, names in (
+        ("lower", [MOVED_NAMES[change.lever] for change in changes if change.effect < 0]),
+        ("raise", [MOVED_NAMES[change.lever] for change in changes if change.effect > 0]),
+    ):
+        if names:
+            listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+            lines.append(f"{listed[0].upper()}{listed[1:]} {f'{verb}s' if len(names) == 1 else f'each {verb}'} your estimate.")
+    if len(lines) == 2 and cancel_out:
+        lines.append("Together they cancel out on this score.")
+    return lines
+
+
+STILL_HELPS = {
+    "weight": "Losing weight still helps your blood pressure and your heart.",
+    "blood_pressure": "Lower blood pressure still helps your heart.",
+    "cholesterol": "Lower cholesterol still helps your heart.",
+    "glucose": "Keeping blood sugar in a healthy range still helps your heart.",
+}
+NOT_HARMLESS = "That doesn't make the change harmless: the score is simpler than real life."
+
+
+def unchanged_reasons(
+    result: PatientSimulationResponse, baseline: PatientAssessmentRequest, scenario: PatientAssessmentRequest, best_only: bool
+) -> list[str]:
+    """Why each change that left the score where it was did so. The score has a few fixed cut-offs; health does not."""
+    now = result.baseline.risk_percentage
+    target = result.best_achievable.risk_percentage if best_only else result.scenario.risk_percentage
+    if best_only:
+        same = abs(target - now) < 0.05
+        return ["Every factor you can change is already on the better side of this score's cut-offs, so there is nothing lower to show."] if same else []
+    if not result.changes:
+        return ["That is already the value in your check-in, so nothing changes."]
+    before, _ = score_card.card_inputs(baseline)
+    after, _ = score_card.card_inputs(scenario)
+    reasons = [_unchanged_reason(change.lever, baseline, scenario, before, after) for change in result.changes if change.points_removed == 0]
+    change_text, direction = describe_change(now, target)
+    if direction and change_text.startswith("Less than 1"):
+        reasons.append("The estimate does move a little, but by less than the rounding shows.")
+    return reasons
+
+
+def _unchanged_reason(lever: str, baseline: PatientAssessmentRequest, scenario: PatientAssessmentRequest, before: dict[str, Any], after: dict[str, Any]) -> str:
+    if lever == "smoking":
+        return (
+            "This score only counts smoking 10 or more cigarettes a day, so stopping from fewer doesn't move the number. "
+            "Quitting is still one of the best things you can do for your heart."
+        )
+    field = {"weight": "BMI", "blood_pressure": "diaBP", "cholesterol": "totChol", "glucose": "glucose"}[lever]
+    if lever == "blood_pressure" and baseline.diastolic_bp == scenario.diastolic_bp:
+        worse = (scenario.systolic_bp or 0) > (baseline.systolic_bp or 0)
+        return f"This score only uses the bottom number, so changing the top number doesn't move it. {NOT_HARMLESS if worse else STILL_HELPS[lever]}"
+    low = before[field] < CARD_CUT_OFFS[CUT_OFF_KEYS[lever]]
+    worse = after[field] > before[field]
+    if lever == "weight":
+        limit = f" (under {weight_for_bmi(CARD_CUT_OFFS['bmi'], baseline.height_cm):g} kg at your height)" if baseline.height_cm else ""
+        rule = "Your BMI is already below 25, the only weight cut-off this score uses" if low else f"For weight, this score only changes when your BMI goes below 25{limit}"
+    elif lever == "blood_pressure":
+        rule = "Your bottom number is already below 100, the only blood pressure cut-off this score uses" if low else "For blood pressure readings, this score only changes when the bottom number goes below 100"
+    elif lever == "cholesterol":
+        rule = "Your cholesterol is already below 200 mg/dL, the only cholesterol cut-off this score uses" if low else "For cholesterol, this score only changes when the total goes below 200 mg/dL"
+    else:
+        rule = "Your blood sugar is already below 126 mg/dL, the only blood sugar cut-off this score uses" if low else "For blood sugar, this score only changes when it goes below 126 mg/dL"
+    return f"{rule}, so this doesn't move the number. {NOT_HARMLESS if worse else STILL_HELPS[lever]}"
+
+
+CUT_OFF_KEYS = {"weight": "bmi", "blood_pressure": "diastolic", "cholesterol": "cholesterol", "glucose": "glucose"}
+
+MISSING_NAMES = {
+    "cholesterol": "cholesterol",
+    "diastolic_bp": "the bottom blood pressure number",
+    "bmi": "height or weight",
+    "glucose": "blood sugar",
+    "hypertension_diagnosis": "whether you have been diagnosed with high blood pressure",
+    "cigarettes_per_day": "how many cigarettes a day",
+}
+
+
+def missing_text(baseline: PatientAssessmentRequest) -> str | None:
+    """Answers the score had to treat as "not raising your risk"."""
+    names = [MISSING_NAMES[key] for key in score_card.card_inputs(baseline)[1] if key in MISSING_NAMES]
+    if not names:
+        return None
+    listed = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+    return f"In that check-in, {listed} was not entered. The score counts that as not raising your risk, so your real estimate could be higher."
+
+
+# ---------- chips ----------
+
+
+def chip(item: Chip) -> ChatbotChip:
+    """A what-if chip is sent with from_chip=true; an information question (e.g. about mQuit) is not."""
+    return ChatbotChip(label=item.label, message=item.message, from_chip=parse(item.message) is not None)
+
+
+def score_line_chips(baseline: PatientAssessmentRequest | None) -> list[ChatbotChip]:
+    """One chip per changeable score rule that applies to the patient, then the best achievable."""
+    items: list[Chip] = []
+    if baseline is not None:
+        inputs, _ = score_card.card_inputs(baseline)
+        if inputs["cigsPerDay"] >= CARD_CUT_OFFS["cigarettes"]:
+            items.append(Chip("Quit smoking", "What if I quit smoking?"))
+        if inputs["diaBP"] >= CARD_CUT_OFFS["diastolic"]:
+            items.append(Chip("Bottom BP number below 100 (with your doctor)", "What if my bottom blood pressure number drops below 100?"))
+        if inputs["BMI"] >= CARD_CUT_OFFS["bmi"]:
+            items.append(
+                Chip("Score milestone: BMI below 25", "What if I reach BMI 24.9?")
+                if baseline.height_cm
+                else Chip("Reach a healthy weight", "What if I get to a healthy weight?")
+            )
+        if inputs["totChol"] >= CARD_CUT_OFFS["cholesterol"]:
+            items.append(Chip("Cholesterol below 200 mg/dL", "What if my cholesterol drops below 200?"))
+        if inputs["glucose"] >= CARD_CUT_OFFS["glucose"] and baseline.diabetes_history != "yes":
+            items.append(Chip("Blood sugar out of the diabetes range", "What if my blood sugar is normal?"))
+    items.append(Chip("See the best I could reach", "What's the best I could reach?"))
+    return [chip(item) for item in items]
+
+
+# Stack labels; the message stays the plain what-if (chips merge with the previous scenario via from_chip).
+STACK_LABELS = {
+    "smoking": "+ Quit smoking",
+    "blood_pressure": "+ Bottom BP below 100",
+    "weight": "+ Weight milestone",
+    "cholesterol": "+ Cholesterol below 200",
+    "glucose": "+ Blood sugar normal",
+}
+CHIP_LEVER = {
+    "What if I quit smoking?": "smoking",
+    "What if my bottom blood pressure number drops below 100?": "blood_pressure",
+    "What if I reach BMI 24.9?": "weight",
+    "What if I get to a healthy weight?": "weight",
+    "What if my cholesterol drops below 200?": "cholesterol",
+    "What if my blood sugar is normal?": "glucose",
+}
+
+
+def follow_up_chips(baseline: PatientAssessmentRequest, card: ChatbotWhatIf) -> list[ChatbotChip]:
+    """After a card: stack another changeable rule that is not in the scenario yet, then two questions."""
+    stacked = []
+    for item in score_line_chips(baseline):
+        lever = CHIP_LEVER.get(item.message)
+        if lever and lever not in card.levers and not card.best_achievable_only:
+            stacked.append(ChatbotChip(label=STACK_LABELS[lever], message=item.message, from_chip=True))
+    questions = [
+        ChatbotChip(label="Which change should I start with?", message="Which change should I start with?", from_chip=False),
+        ChatbotChip(label="How do I get there?", message="How do I get there?", from_chip=False),
+    ]
+    best = [] if card.best_achievable_only else [ChatbotChip(label="See the best I could reach", message="What's the best I could reach?", from_chip=True)]
+    return (stacked[:2] + best + questions)[:5]
+
+
+# ---------- AI prompt block ----------
+
+
+def first_step(changes: list[ChatbotWhatIfChange]) -> ChatbotWhatIfChange:
+    """The change to work on first: the biggest effect among the healthy ones."""
+    return next((change for change in changes if not change.worse), changes[0])
+
+
+# ---------- a question about the last scenario ----------
+
+GOALS = {
+    "smoking": "stopping smoking",
+    "weight": "reaching and keeping a healthy weight",
+    "blood_pressure": "reaching a healthy blood pressure",
+    "cholesterol": "lowering cholesterol",
+    "glucose": "keeping blood sugar in a healthy range",
+}
+
+
+def score_line_levers(baseline: PatientAssessmentRequest) -> dict[str, dict[str, Any]]:
+    """Every changeable score rule that applies to the patient, as one scenario (what "the best I could reach" stands for)."""
+    levers: dict[str, dict[str, Any]] = {}
+    for item in score_line_chips(baseline):
+        if item.message in CHIP_LEVER and (parsed := parse(item.message)):
+            levers.update(parsed.levers)
+    return levers
+
+
+def why_text(card: ChatbotWhatIf) -> str:
+    """Which changes moved the estimate and why the others did not, for "why?"."""
+    lines = [*moved_text(card.changes, cancel_out=card.change_direction == 0), *card.unchanged]
+    listed = "\n".join(f"- {line}" for line in lines)
+    return f"This score adds points for a few risk factors, each with a fixed cut-off. Only a change that crosses one moves your estimate.\n\n{listed}".strip()
+
+
+def which_first_text(card: ChatbotWhatIf) -> str:
+    """The change with the biggest effect on its own, for "which change should I start with?"."""
+    helpful = [change for change in card.changes if change.effect < 0]
+    if not helpful:
+        return "None of these changes moves this score, but healthy habits still help your heart. Pick the one that feels easiest to keep up."
+    top = [change for change in helpful if change.change_text == helpful[0].change_text]
+    size = helpful[0].change_text.lower()
+    names = [MOVED_NAMES[change.lever] for change in top]
+    if len(names) == 1:
+        return f"On this score, start with {names[0]}. On its own it makes your estimate {size}."
+    return f"On this score, {', '.join(names[:-1])} and {names[-1]} make the same difference on their own (each {size}), so start with the one that feels easiest to keep up."
+
+
+def advice_request(turn: ChatbotWhatIfTurn, card: ChatbotWhatIf, other_questions: list[str] | None = None) -> str:
+    """What the AI is asked when there is a card. The patient's own words ("what if I also...") ask about the score, which
+    the app has answered, and can point at a scenario the AI does not see."""
+    topics = [f"avoiding a rise in {c.label.lower()}" if c.worse else c.label.lower() for c in card.changes]
+    topics += [HABIT_LABELS[habit] for habit in turn.unscored]
+    request = f"Give me practical advice on: {', '.join(topics) or 'lowering my heart risk'}."
+    return f"{request} Also answer this: {' '.join(other_questions)}" if other_questions else request
+
+
+def prompt_block(turn: ChatbotWhatIfTurn, card: ChatbotWhatIf | None, other_questions: bool = False) -> str:
+    """The what-if facts for the single AI call, in words. With a card the AI only advises: the app has already written the
+    numbers, which way the estimate moves and which changes moved it, so none of that is passed on."""
+    lines: list[str] = []
+    if card is not None:
+        lines.append("WHAT-IF ADVICE (the app has already told the patient the result and which changes move the score):")
+        if card.best_achievable_only:
+            lines.append("- The patient asked about improving every factor they can change.")
+            if card.with_your_doctor:
+                lines.append("- Worked on with their doctor: " + ", ".join(DOCTOR_LABELS.get(item, item) for item in card.with_your_doctor) + ".")
+        elif card.changes:
+            lines.append("- Changes to advise on: " + "; ".join(f"{c.label}: {c.from_value} -> {c.to_value}" + (" (NOT a goal: advise how to avoid it)" if c.worse else "") for c in card.changes))
+            lines.append(f"- One next step for: {first_step(card.changes).label}.")
+        if card.warnings:
+            lines.append("- Safety cautions: " + "; ".join(w.title for w in card.warnings) + ".")
+        lines.append("- Write only about health and habits. Do not mention the estimate or the score, or whether a change counts towards it.")
+        lines.append("- Reply in 2-3 short sentences" + (", then answer the other question in 1-2 more." if other_questions else "."))
+    else:
+        lines.append(f"WHAT-IF STATUS: {turn.status}. Do not quote any risk number or percentage.")
+        lines.append(
+            {
+                "unscored": "- The habits asked about are not measured by the 8-rule score: give brief guideline-based advice with citations, say the score does not include them, and mention the chips for changes that do affect the score.",
+                "clarify": "- The request was unclear or not possible. Ask one short question; the chips below offer clear options.",
+                "no_assessment": "- There is no current assessment to start from. Ask the patient to take (or retake) the risk assessment first.",
+                "unavailable": "- The estimate can't be worked out right now. Say so calmly and suggest trying again in a few minutes.",
+                "no_change": "- Nothing on the score changes; explain why using the notes.",
+            }[turn.status]
+        )
+    if turn.explanations:
+        lines.append("- Left out of the estimate; the chat shows this too, so agree with it and never contradict it: " + " ".join(turn.explanations))
+    if turn.unscored:
+        lines.append("- Not measured by this score: " + ", ".join(HABIT_LABELS[habit] for habit in turn.unscored) + " (guideline advice only, no number).")
+    if turn.salt_substitute:
+        lines.append("- Salt substitutes are not recommended in this app: say so clearly.")
+    for note in turn.notes:
+        if note in NOTE_TEXT:
+            lines.append("- " + NOTE_TEXT[note])
+    if turn.chips and card is None:
+        lines.append("- Chips shown under your reply: " + "; ".join(item.label for item in turn.chips) + ".")
+    return "\n".join(lines)

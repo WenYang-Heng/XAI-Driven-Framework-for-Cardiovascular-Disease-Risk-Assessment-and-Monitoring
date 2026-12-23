@@ -8,7 +8,24 @@ from fastapi.responses import JSONResponse  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 
 from app.services.clinical import NotFoundError
-from app.routers import admin, batch, clinician, health, history, models, patients, predictions, profile  # noqa: E402
+from app.routers import (  # noqa: E402
+    action_plans,
+    activity,
+    admin,
+    appointments,
+    batch,
+    chatbot,
+    clinician,
+    clinician_action_plans,
+    health,
+    history,
+    models,
+    patient_assessments,
+    patients,
+    predictions,
+    profile,
+    reminders,
+)
 
 
 app = FastAPI(
@@ -26,14 +43,21 @@ app.add_middleware(
 )
 
 app.include_router(health.router)
+app.include_router(action_plans.router)
+app.include_router(chatbot.router)
 app.include_router(models.router)
 app.include_router(predictions.router)
 app.include_router(batch.router)
 app.include_router(history.router)
 app.include_router(admin.router)
+app.include_router(activity.router)
 app.include_router(profile.router)
+app.include_router(patient_assessments.router)
 app.include_router(patients.router)
+app.include_router(reminders.router)
 app.include_router(clinician.router)
+app.include_router(clinician_action_plans.router)
+app.include_router(appointments.router)
 
 
 @app.get("/")
