@@ -87,3 +87,11 @@ test('LIME appears only in the technical comparison, with a note on why it diffe
   assert.match(comparison, /a condition the patient does not have/);
   assert.match(comparison, /When they differ, use SHAP/);
 });
+
+test('the technical comparison starts closed, so the main result is what clinicians read', () => {
+  const html = page({ xai: conflictingExplanation() });
+  const [opening] = html.match(/<details[^>]*><summary[^>]*>(?:(?!<\/summary>).)*Technical comparison: SHAP and LIME/) ?? [];
+  assert.ok(opening, 'the comparison is not in a fold');
+  assert.doesNotMatch(opening, /^<details[^>]*\sopen(=|\s|>)/);
+  assert.match(html.slice(html.indexOf(opening)), /<\/summary>.*Rank agreement.*<\/details>/s);
+});

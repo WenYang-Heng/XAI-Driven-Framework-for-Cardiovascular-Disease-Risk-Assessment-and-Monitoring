@@ -28,6 +28,8 @@ https://{$PUBLIC_IP} {
 	}
 
 	handle {
+		# Without this, browsers may show the previous release for hours. They still get a quick "not changed" answer.
+		header Cache-Control no-cache
 		encode zstd gzip
 		root * /srv/site
 		try_files {path} /index.html
