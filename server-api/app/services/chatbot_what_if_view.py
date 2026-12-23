@@ -101,7 +101,8 @@ def build_card(
             label=change.label,
             from_value=change.from_value,
             to_value=change.to_value,
-            change_text=describe_change(now, change.risk_score_alone * 100)[0],
+            # Rounded like now (simulator._percent), or a change that does nothing can look like a small rise.
+            change_text=describe_change(now, round(change.risk_score_alone * 100, 1))[0],
             rank=change.rank,
             small_crossing=change.small_crossing,
             effect=-1 if change.points_removed > 0 else 1 if change.points_removed < 0 else 0,
