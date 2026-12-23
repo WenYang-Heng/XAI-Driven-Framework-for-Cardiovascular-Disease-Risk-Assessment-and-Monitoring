@@ -59,10 +59,23 @@ export function savedValues(baseline: Intake) {
 
 export type Saved = ReturnType<typeof savedValues>;
 
+export const bpSpec = (systolic: number, diastolic: number | null) => (diastolic !== null ? { systolic, diastolic } : { systolic });
+
+/**
+ * A reading brought down to the clinical target; a number already below it stays. When only the top number is known, the
+ * bottom one stays unknown. With no reading at all (or only a category) the target itself is the reading to try.
+ */
+export function bpAtTarget(systolic: number | null, diastolic: number | null, diabetic: boolean) {
+  const target = bpTargetFor(diabetic ? "yes" : "no");
+  if (systolic === null) return bpSpec(target.systolic - 1, target.diastolic - 1);
+  return bpSpec(Math.min(systolic, target.systolic - 1), diastolic === null ? null : Math.min(diastolic, target.diastolic - 1));
+}
+
 /**
  * The card's levers as absolute specs (same rules as server-api to_scenario: "lose 5 kg" from the saved
  * weight, a BMI at the saved height, the BP target capped at the saved reading). A lever that would need a
- * value the patient never entered is dropped, as the server does.
+ * value the patient never entered is dropped, as the server does. One difference: the server's BP target fills in a
+ * bottom number that was not entered; here it stays unknown.
  */
 export function absoluteLevers(cardLevers: WhatIfLevers, baseline: Intake): WhatIfLevers {
   const saved = savedValues(baseline);
@@ -86,15 +99,11 @@ export function absoluteLevers(cardLevers: WhatIfLevers, baseline: Intake): What
   const bp = cardLevers.blood_pressure;
   if (bp) {
     if (bp.target) {
-      const target = bpTargetFor(saved.diabetic ? "yes" : "no");
-      out.blood_pressure = {
-        systolic: saved.systolic !== null ? Math.min(saved.systolic, target.systolic - 1) : target.systolic - 1,
-        diastolic: saved.diastolic !== null ? Math.min(saved.diastolic, target.diastolic - 1) : target.diastolic - 1,
-      };
+      out.blood_pressure = bpAtTarget(saved.systolic, saved.diastolic, saved.diabetic);
     } else {
       const systolic = typeof bp.systolic === "number" ? bp.systolic : saved.systolic;
       const diastolic = typeof bp.diastolic === "number" ? bp.diastolic : saved.diastolic;
-      if (systolic !== null) out.blood_pressure = diastolic !== null ? { systolic, diastolic } : { systolic };
+      if (systolic !== null) out.blood_pressure = bpSpec(systolic, diastolic);
     }
   }
 
