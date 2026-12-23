@@ -13,8 +13,9 @@ after(() => vite.close());
 const FOLDER = '/src/pages/patient/chatbot/what-if';
 const { FACTORS, bpPreset, factorValues, stepFactor } = await vite.ssrLoadModule(`${FOLDER}/factorValues.ts`);
 const { FactorControls } = await vite.ssrLoadModule(`${FOLDER}/FactorControls.tsx`);
-const { resultInsight } = await vite.ssrLoadModule(`${FOLDER}/simulationInsights.ts`);
-const { absoluteLevers, scenarioFor, withLever } = await vite.ssrLoadModule(`${FOLDER}/fineTune.ts`);
+const { FineTunePanel } = await vite.ssrLoadModule(`${FOLDER}/FineTunePanel.tsx`);
+const { resultInsight, worthReaching } = await vite.ssrLoadModule(`${FOLDER}/simulationInsights.ts`);
+const { absoluteLevers, liveCard, scenarioFor, withLever } = await vite.ssrLoadModule(`${FOLDER}/fineTune.ts`);
 
 const exact = {
   age: 62, sex: 'male', height_cm: 170, weight: 82, bp_input_type: 'exact', systolic_bp: 150, diastolic_bp: 92, cholesterol_input_type: 'exact',
@@ -157,7 +158,7 @@ function result(baseline, scenario, alone, effects, more = {}) {
 
 test('one change of two does all the work: says so with the estimate it gives', () => {
   const said = resultInsight(result(36.1, 24.2, { smoking: 24.2, weight: 36.1 }, { smoking: -1, weight: 0 }));
-  assert.equal(said, 'Quitting smoking alone also gives 24%. Adding the change in weight leaves the estimate there.');
+  assert.equal(said, 'Quitting smoking alone gives the same estimate of 24%. Changing your weight as well keeps it there, but can still matter for your health.');
 });
 
 test('a single change needs no extra line, unless the estimate stays where it was', () => {
@@ -169,34 +170,34 @@ test('a single change needs no extra line, unless the estimate stays where it wa
 
 test('nothing moves: says so once, and never that the changes are useless', () => {
   const said = resultInsight(result(36.1, 36.1, { weight: 36.1, cholesterol: 36.1 }, { weight: 0, cholesterol: 0 }));
-  assert.match(said, /None of these changes moves the estimate/);
+  assert.match(said, /Your estimate stays the same with these changes/);
   assert.match(said, /can still make a difference to your heart/);
 });
 
 test('the biggest difference is named only when there is one; equal ones are called equal', () => {
   assert.equal(
     resultInsight(result(45, 15.2, { glucose: 20.1, smoking: 33.2 }, { glucose: -1, smoking: -1 })),
-    'On its own, the change in blood sugar makes the biggest difference: 20%.',
+    'Changing your blood sugar makes the biggest difference. On its own, it brings your estimate to 20%.',
   );
   assert.equal(
     resultInsight(result(36.1, 15.2, { smoking: 24.2, cholesterol: 24.2 }, { smoking: -1, cholesterol: -1 })),
-    'Quitting smoking and the change in cholesterol each give 24% on their own.',
+    'Quitting smoking alone or changing your cholesterol alone gives the same estimate of 24%.',
   );
   // 24.4 and 23.6 both show as 24%: no winner by a difference nobody can see.
-  assert.match(resultInsight(result(36.1, 15.2, { smoking: 23.6, cholesterol: 24.4 }, { smoking: -1, cholesterol: -1 })), /each give 24% on their own/);
+  assert.match(resultInsight(result(36.1, 15.2, { smoking: 23.6, cholesterol: 24.4 }, { smoking: -1, cholesterol: -1 })), /gives the same estimate of 24%/);
   // Two of three share the first place.
   assert.equal(
     resultInsight(result(60, 15.2, { smoking: 40, cholesterol: 40, glucose: 50 }, { smoking: -1, cholesterol: -1, glucose: -1 })),
-    'On their own, quitting smoking and the change in cholesterol make the biggest difference: 40% each.',
+    'Quitting smoking and changing your cholesterol make the biggest difference. Each one alone brings your estimate to 40%.',
   );
 });
 
 test('changes that go against each other are both named, and cancelling out is said', () => {
   const effects = { smoking: -1, cholesterol: 1 };
-  assert.equal(resultInsight(result(24.2, 15.2, { smoking: 10, cholesterol: 36.1 }, effects)), 'Quitting smoking lowers your estimate, but the change in cholesterol raises it.');
+  assert.equal(resultInsight(result(24.2, 15.2, { smoking: 10, cholesterol: 36.1 }, effects)), 'Quitting smoking lowers your estimate, but changing your cholesterol raises it.');
   assert.equal(
     resultInsight(result(24.2, 24.2, { smoking: 15.2, cholesterol: 36.1 }, effects)),
-    'Quitting smoking lowers your estimate, but the change in cholesterol raises it. Together they cancel out on this score.',
+    'Quitting smoking lowers your estimate, but changing your cholesterol raises it. Together they cancel out on this score.',
   );
 });
 
@@ -213,14 +214,110 @@ test('an unsafe scenario, the best achievable and an empty draft get no insight'
   assert.equal(resultInsight(result(36.1, 36.1, {}, {})), null);
 });
 
-test("a chat card without the single estimates uses the server's own sentences, and no figure is made up", () => {
-  const typed = { ...result(36.1, 24.2, { smoking: 0, weight: 0 }, { smoking: -1, weight: 0 }), estimates: undefined, moved: ['Quitting smoking lowers your estimate.'], unchanged: ['Your BMI stays above 25.'] };
+test('a chat card has no single estimates: says which change counts, without a figure', () => {
+  const typed = (effects, more = {}) => ({ ...result(36.1, 24.2, Object.fromEntries(Object.keys(effects).map((factor) => [factor, 0])), effects), estimates: undefined, moved: ['server'], unchanged: [], ...more });
+  assert.equal(resultInsight(typed({ smoking: -1, weight: 0 })), "Quitting smoking accounts for the reduction in this estimate. Changing your weight doesn't change the displayed score, but can still matter for your health.");
+  assert.equal(resultInsight(typed({ smoking: -1, weight: 0, cholesterol: 0 })), "Quitting smoking accounts for the reduction in this estimate. Changing your weight and changing your cholesterol don't change the displayed score, but can still matter for your health.");
+  assert.equal(resultInsight(typed({ smoking: -1, cholesterol: -1 })), 'Quitting smoking and changing your cholesterol each lower your estimate.');
+  assert.equal(resultInsight(typed({ smoking: -1, cholesterol: 1 })), 'Quitting smoking lowers your estimate, but changing your cholesterol raises it.');
+  assert.match(resultInsight(typed({ smoking: -1, cholesterol: 1 }, { change_direction: 0 })), /cancel out/);
+  assert.match(resultInsight(typed({ weight: 0, cholesterol: 0 }, { change_direction: 0, moved: [], unchanged: ['Because.'] })), /^Your estimate stays the same with these changes/);
+});
+
+test('a chat stored before the effects were kept uses its own sentences', () => {
+  const typed = { ...result(36.1, 24.2, { smoking: 0, weight: 0 }, {}), estimates: undefined, moved: ['Quitting smoking lowers your estimate.'], unchanged: ['Your BMI stays above 25.'] };
   assert.equal(resultInsight(typed), 'Quitting smoking lowers your estimate.');
   assert.equal(resultInsight({ ...typed, moved: undefined, unchanged: undefined }), null); // a chat stored before these existed
   assert.equal(resultInsight({ ...typed, moved: [], change_direction: 0 }), 'Your BMI stays above 25.');
 });
 
+test('three changes, and two that only look equal, are worded for what they are', () => {
+  assert.equal(
+    resultInsight(result(60, 15.2, { smoking: 40, cholesterol: 40, glucose: 40 }, { smoking: -1, cholesterol: -1, glucose: -1 })),
+    'Quitting smoking, changing your cholesterol and changing your blood sugar each bring your estimate to 40% on their own.',
+  );
+  assert.equal(
+    resultInsight(result(36.1, 24.2, { smoking: 24.4, weight: 36.1 }, { smoking: -1, weight: 0 })),
+    'Quitting smoking alone gives about the same estimate of 24%. Changing your weight as well keeps it there, but can still matter for your health.',
+  );
+});
+
 test('estimates that do not fit together get no explanation', () => {
   // Only smoking moves the score, but alone it does not give the combined result: say nothing rather than something wrong.
   assert.equal(resultInsight(result(36.1, 20, { smoking: 24.2, weight: 36.1 }, { smoking: -1, weight: 0 })), null);
+});
+
+// ---------- what may be worked towards ----------
+
+const point = (percentage) => ({ risk_score: percentage / 100, risk_percentage: percentage, risk_category: percentage >= 20 ? 'high' : percentage >= 10 ? 'moderate' : 'low' });
+/** A preview scored in the browser: `levers` on `baseline`, from one estimate to another. */
+function preview(levers, now, next, { baseline = exact, warnings = [] } = {}) {
+  const changes = Object.keys(levers).map((lever, index) => ({ lever, label: NAMES[lever], from_value: 'a', to_value: 'b', risk_score_alone: next / 100, points_removed: Math.sign(now - next), rank: index + 1, small_crossing: false }));
+  return liveCard({ card_version: 'v8', baseline: point(now), scenario: point(next), best_achievable: { ...point(9), with_your_doctor: [] }, changes, small_crossings: [], safety_warnings: warnings, disclaimer: 'd' }, { assessment_id: 'a', assessed_at: null }, levers, baseline);
+}
+const low = { code: 'low_bp', lever: 'blood_pressure', severity: 'danger', title: 'Too low', message: 'm' };
+
+test('only a healthier scenario is something to work towards', () => {
+  assert.equal(worthReaching(preview({ smoking: { action: 'quit' } }, 36, 24)), true);
+  assert.equal(worthReaching(preview({ weight: { kg: 80 } }, 36, 36)), true); // healthy, but no cut-off crossed
+  assert.equal(worthReaching(preview({ blood_pressure: { systolic: 150, diastolic: 105 } }, 36, 57)), false);
+  assert.equal(worthReaching(preview({ weight: { kg: 90 } }, 36, 36)), false); // worse, though the score does not see it
+  assert.equal(worthReaching(preview({ smoking: { action: 'quit' }, cholesterol: { mgdl: 260 } }, 36, 24)), false);
+  assert.equal(worthReaching(preview({ blood_pressure: { systolic: 85, diastolic: 50 } }, 36, 36, { warnings: [low] })), false);
+});
+
+test('a change for the worse is told from the saved value, and never guessed when there is none', () => {
+  const worse = (levers, baseline = exact) => preview(levers, 36, 36, { baseline }).changes.map((change) => change.worse);
+  assert.deepEqual(worse({ blood_pressure: { systolic: 160, diastolic: 92 } }), [true]);
+  assert.deepEqual(worse({ blood_pressure: { systolic: 140, diastolic: 92 } }), [false]);
+  assert.deepEqual(worse({ glucose: { category: 'well_above_normal' } }), [true]);
+  assert.deepEqual(worse({ cholesterol: { category: 'normal' } }), [false]); // from 240 mg/dL
+  assert.deepEqual(worse({ cholesterol: { category: 'well_above_normal' } }, category), [true]);
+  assert.deepEqual(worse({ weight: { category: 'obese' } }, category), [true]);
+  assert.deepEqual(worse({ weight: { kg: 60 } }, { ...exact, weight: 50 }), [false]); // up to a healthy weight
+  assert.deepEqual(worse({ cholesterol: { mgdl: 260 } }, { ...exact, cholesterol_input_type: 'unknown', total_cholesterol: undefined }), [false]);
+  assert.deepEqual(worse({ blood_pressure: { systolic: 139, diastolic: 89 } }, { ...exact, bp_input_type: 'unknown', systolic_bp: undefined, diastolic_bp: undefined }), [false]);
+});
+
+test('a number tried on an answer given as a category is judged by the range it falls in', () => {
+  const worse = (lever, spec, saved) => {
+    const card = preview({ [lever]: spec }, 36, 36, { baseline: { ...exact, ...saved } });
+    assert.equal(worthReaching(card), !card.changes[0].worse); // same estimate, no warning: only this decides
+    return card.changes[0].worse;
+  };
+  const asCategory = (cholesterol_category) => ({ cholesterol_input_type: 'category', total_cholesterol: undefined, cholesterol_category });
+  for (const [saved, mgdl, expected] of [
+    ['above_normal', 260, true], ['above_normal', 190, false], ['above_normal', 239, false], ['above_normal', 240, true],
+    ['normal', 220, true], ['normal', 199, false], ['well_above_normal', 220, false], ['well_above_normal', 300, false],
+  ]) assert.equal(worse('cholesterol', { mgdl }, asCategory(saved)), expected, `${saved} -> ${mgdl}`);
+  // Both exact: compared as numbers. An exact one against a category: by range. Unknown: never guessed.
+  assert.equal(worse('cholesterol', { mgdl: 260 }, { total_cholesterol: 240 }), true);
+  assert.equal(worse('cholesterol', { category: 'well_above_normal' }, { total_cholesterol: 220 }), true);
+  assert.equal(worse('cholesterol', { category: 'above_normal' }, { total_cholesterol: 260 }), false);
+  assert.equal(worse('cholesterol', { mgdl: 260 }, { cholesterol_input_type: 'unknown', total_cholesterol: undefined }), false);
+  // Weight group with a known height (170 cm: BMI 25 is 72.3 kg, BMI 30 is 86.7 kg)
+  const group = (weight_category) => ({ weight: undefined, weight_category });
+  for (const [saved, kg, expected] of [['healthy', 80, true], ['healthy', 70, false], ['overweight', 90, true], ['overweight', 80, false], ['obese', 110, false], ['unsure', 110, false]]) {
+    assert.equal(worse('weight', { kg }, group(saved)), expected, `${saved} -> ${kg} kg`);
+  }
+});
+
+test('Fine-tune and the simulator offer coaching by the same rule, and never on an old result', () => {
+  const ask = (card, state = {}) => {
+    const tune = { ready: true, baseline: exact, levers: card.levers, loadError: null, dirty: true, pending: false, failed: false, live: card, setLever() {}, reset() {}, retry() {}, ...state };
+    const html = renderToStaticMarkup(createElement(FineTunePanel, { tune, card, busy: false, canPin: true, onPin() {}, onAsk() {} }));
+    return !/disabled=""[^>]*>(?:(?!<\/button>).)*Ask AI how to reach this/.test(html);
+  };
+  assert.equal(ask(preview({ smoking: { action: 'quit' } }, 36, 24)), true);
+  assert.equal(ask(preview({ weight: { kg: 80 } }, 36, 36)), true);
+  assert.equal(ask(preview({ blood_pressure: { systolic: 150, diastolic: 105 } }, 36, 57)), false);
+  assert.equal(ask(preview({ weight: { kg: 90 } }, 36, 36)), false);
+  assert.equal(ask(preview({ blood_pressure: { systolic: 85, diastolic: 50 } }, 36, 36, { warnings: [low] })), false);
+  for (const state of [{ pending: true }, { failed: true }]) assert.equal(ask(preview({ smoking: { action: 'quit' } }, 36, 24), state), false);
+});
+
+test('the caveat for higher risks stays while either estimate is high, as on the chat cards', () => {
+  const caveat = (now, next) => preview({ smoking: { action: 'quit' } }, now, next).high_band_caveat;
+  assert.deepEqual([caveat(36, 24), caveat(36, 15), caveat(36, 5), caveat(15, 36)], [true, true, true, true]);
+  assert.deepEqual([caveat(15, 9), caveat(9, 5)], [false, false]);
 });

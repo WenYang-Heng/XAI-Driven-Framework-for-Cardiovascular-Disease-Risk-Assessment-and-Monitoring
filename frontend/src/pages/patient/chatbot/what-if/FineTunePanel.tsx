@@ -1,12 +1,14 @@
 import { MessageCircleQuestion, MessageSquarePlus, Pin, RotateCcw } from "lucide-react";
+import type { ChatbotWhatIf } from "../chatbotApi";
 import { FactorControls } from "./FactorControls";
 import { FACTORS } from "./factorValues";
+import { worthReaching } from "./simulationInsights";
 import type { FineTune } from "./useFineTune";
 
 type FineTunePanelProps = {
   tune: FineTune;
-  /** A danger warning is active: the scenario is never offered as a goal. */
-  danger: boolean;
+  /** The result being shown: decides whether it may be offered as a goal. */
+  card: ChatbotWhatIf;
   busy: boolean;
   canPin: boolean;
   onPin: () => void;
@@ -16,7 +18,7 @@ type FineTunePanelProps = {
 };
 
 /** Every control, with what can be done with the result, in a hairline-divided panel inside the card. */
-export function FineTunePanel({ tune, danger, busy, canPin, onPin, onAsk, onShow }: FineTunePanelProps) {
+export function FineTunePanel({ tune, card, busy, canPin, onPin, onAsk, onShow }: FineTunePanelProps) {
   if (tune.loadError) {
     return <p className="border-t border-slate-100 px-4 py-3 text-xs leading-5 text-slate-600">{tune.loadError} You can still ask in the chat.</p>;
   }
@@ -27,6 +29,7 @@ export function FineTunePanel({ tune, danger, busy, canPin, onPin, onAsk, onShow
   const { levers } = tune;
   const hasChanges = Object.keys(levers).length > 0;
   const settled = !tune.pending && !tune.failed;
+  const goal = worthReaching(card);
 
   return (
     <div className="border-t border-slate-100" aria-label="Fine-tune this scenario" role="group">
@@ -58,8 +61,8 @@ export function FineTunePanel({ tune, danger, busy, canPin, onPin, onAsk, onShow
         </button>
         <button
           type="button"
-          disabled={!hasChanges || !settled || danger || busy}
-          title={danger ? "This scenario is outside a safe range, so it isn't a goal to work towards." : undefined}
+          disabled={!hasChanges || !settled || !goal || busy}
+          title={goal ? undefined : "This scenario is unsafe or less healthy, so it isn't a goal to work towards."}
           onClick={onAsk}
           className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-cyan-600 px-3 text-white hover:bg-cyan-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
         >

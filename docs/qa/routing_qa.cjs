@@ -49,6 +49,7 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
     text = await press("How do I get there?"); after = await heard();
     check("'How do I get there?' is about the card's changes", /stopping smoking/.test(after.input.at(-1).content) && /healthy weight/.test(after.input.at(-1).content) && after.input.length === 3 && !refused.test(text), after.input.slice(1));
     await ask("What if I quit smoking and lose 1 kg?"); before = await heard();
+    await drawer.getByRole("article", { name: "What-if result" }).last().getByRole("button", { name: "More" }).click();
     text = await press("Which change should I start with?"); after = await heard();
     check("'Which change should I start with?' is answered from the score", /start with quitting smoking/.test(text) && after.replies === before.replies, text);
     text = await ask("why?");
@@ -56,7 +57,7 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
     await page.screenshot({ path: path.join(SHOTS, "routing_followups.png") });
 
     text = await ask("What if I quit smoking, and will I gain weight?"); after = await heard();
-    check("two questions: one scenario, and the other question is passed on", /Smoking: non-smoker/i.test(text) && !/Body weight:/i.test(text) && /Also answer this: will I gain weight\?/.test(after.input.at(-1).content), [text, after.input.at(-1)]);
+    check("two questions: one scenario, and the other question is passed on", /Quit smoking/.test(text) && !/Weight \d/.test(text) && /Also answer this: will I gain weight\?/.test(after.input.at(-1).content), [text, after.input.at(-1)]);
     await ask("How can I eat less salt?"); await ask("What is BMI?"); after = await heard();
     check("a new topic keeps the conversation, without the what-if's numbers", after.input.at(-1).content === "What is BMI?" && after.input.length > 3 && !/72\.2|percentage point|\d%/.test(JSON.stringify(after.input.slice(2))), after.input.slice(2));
     await ask("tell me more"); after = await heard();
@@ -67,7 +68,7 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
     check("a stated change is asked about, with no request", /Is this what you mean\?/.test(text) && /get your blood pressure to 128\/82/.test(text) && (await heard()).replies === before.replies, text);
     await page.screenshot({ path: path.join(SHOTS, "routing_offer.png") });
     text = await press("Yes, show me");
-    check("the button scores it", /Blood pressure: 128\/82/i.test(text) && /With these changes/.test(text), text);
+    check("the button scores it", /Blood pressure [^\n]*→ 128\/82/.test(text) && /With changes/.test(text), text);
     text = await ask("i stopped taking my bp tablets");
     check("stopping a medicine gets the fixed advice", /contact your doctor or pharmacist soon/.test(text), text);
 

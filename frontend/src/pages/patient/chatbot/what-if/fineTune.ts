@@ -1,6 +1,7 @@
 import { sessionFetch } from "../../../../lib/supabase";
 import { API_BASE_URL } from "../../../domain-expert/constants";
-import { BMI_GOAL, bpTargetFor, weightForBmi } from "../../action-plan/targets";
+import { BMI_GOAL, CARD_CUT_OFFS, bmiFor, bpTargetFor, weightForBmi } from "../../action-plan/targets";
+import { cholesterolCategoryFor } from "../../assessment/assessmentModel";
 import type { AssessmentHistoryItem } from "../../assessment-history/AssessmentHistoryPage";
 import { assessmentIntake } from "../../risk-explorer/bestAchievable";
 import { describeChange, formatPercent, naturalFrequency, type RiskBand } from "../../risk-display";
@@ -224,10 +225,41 @@ function alonePercentage(score: number, result: SimulationResponse) {
   return same ? same.risk_percentage : round1(score * 100);
 }
 
+const CATEGORY_ORDER = ["normal", "above_normal", "well_above_normal"];
+const WEIGHT_ORDER = ["healthy", "overweight", "obese"];
+
+/** The weight group a BMI falls in; 25 is the score's own cut-off. */
+const weightGroupFor = (bmi: number) => (bmi >= 30 ? "obese" : bmi >= CARD_CUT_OFFS.bmi ? "overweight" : "healthy");
+
+/**
+ * Whether a change goes the unhealthy way (server: chatbot_what_if_view.worse_changes). Two numbers are compared as numbers;
+ * a number against an answer given as a category by the range it falls in. False when the saved value is not known.
+ */
+function isWorse(lever: string, spec: Record<string, unknown> | undefined, saved: Saved) {
+  if (!spec) return false;
+  const higher = (next: unknown, now: number | null) => typeof next === "number" && now !== null && next > now;
+  const further = (order: string[], next: unknown, now: string | null) => typeof next === "string" && now !== null && order.includes(now) && order.indexOf(next) > order.indexOf(now);
+
+  if (lever === "blood_pressure") return higher(spec.systolic, saved.systolic) || higher(spec.diastolic, saved.diastolic);
+  if (lever === "glucose") return further(CATEGORY_ORDER, spec.category, saved.glucoseCategory);
+  if (lever === "cholesterol") {
+    if (typeof spec.mgdl === "number" && saved.cholesterol !== null) return spec.mgdl > saved.cholesterol;
+    const next = typeof spec.mgdl === "number" ? cholesterolCategoryFor(spec.mgdl) : spec.category;
+    return further(CATEGORY_ORDER, next, saved.cholesterol !== null ? cholesterolCategoryFor(saved.cholesterol) : saved.cholesterolCategory);
+  }
+  if (lever === "weight") {
+    const bmi = typeof spec.kg === "number" ? bmiFor(spec.kg, saved.height) : null;
+    // Gaining weight from a low one, up to a healthy weight, is not a bad thing.
+    if (saved.weight !== null) return higher(spec.kg, saved.weight) && (bmi ?? Infinity) > BMI_GOAL;
+    if (bmi !== null) return further(WEIGHT_ORDER, weightGroupFor(bmi), saved.weightCategory);
+    return !saved.height && further(WEIGHT_ORDER, spec.category, saved.weightCategory);
+  }
+  return false;
+}
+
 /**
  * The /simulate result in the card's shape (same rules as server-api chatbot_what_if_view.build_card: whole
- * percentages, percentage points from the shown figures, info warnings left out). The high-band caveat follows
- * the projected band only.
+ * percentages, percentage points from the shown figures, info warnings left out, the caveat when either estimate is high).
  */
 export function liveCard(result: SimulationResponse, card: Pick<ChatbotWhatIf, "assessment_id" | "assessed_at">, levers: WhatIfLevers, baseline: Intake): ChatbotWhatIf {
   const now = result.baseline.risk_percentage;
@@ -263,12 +295,13 @@ export function liveCard(result: SimulationResponse, card: Pick<ChatbotWhatIf, "
         change_text: describeChange(now, alone[item.lever]).text,
         rank: item.rank,
         small_crossing: item.small_crossing,
+        worse: isWorse(item.lever, levers[item.lever], saved),
         effect: item.points_removed > 0 ? -1 : item.points_removed < 0 ? 1 : 0,
       })),
     with_your_doctor: [...best.with_your_doctor],
     small_crossings: [...result.small_crossings],
     warnings: result.safety_warnings.filter((warning) => warning.severity !== "info"),
-    high_band_caveat: result.scenario.risk_category === "high",
+    high_band_caveat: [result.baseline, result.scenario].some((point) => point.risk_category === "high"),
     notes: levers.blood_pressure && saved.diastolic !== null && saved.diastolic >= 100 ? ["bp_with_doctor"] : [],
     disclaimer: result.disclaimer,
     assessed_at: card.assessed_at,

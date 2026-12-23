@@ -1,4 +1,4 @@
-// Fine-tune + 100-people grid QA. In-memory server-api on 8010 (browser 8000 is routed there), real server-ml.
+// Fine-tune and the comparison bars. In-memory server-api on 8010 (browser 8000 is routed there), real server-ml.
 const path = require("path"); const fs = require("fs");
 const { chromium } = require(path.join(process.env.USERPROFILE, "AppData/Local/npm-cache/_npx/420ff84f11983ee5/node_modules/playwright"));
 const { jsonHeaders } = require("./session.cjs");
@@ -57,15 +57,12 @@ const cards = (drawer) => drawer.getByRole("article", { name: "What-if result" }
 // Settled: spinner hidden and no debounce pending (aria-busy false on the hero).
 const settle = async (card) => { await card.page().waitForTimeout(260); await card.locator('[aria-busy="true"]').waitFor({ state: "detached", timeout: 15000 }).catch(() => {}); await card.page().waitForTimeout(150); };
 const hero = (card) => card.locator("[data-scenario-label]").innerText();
-async function gridCounts(card) {
-  const toggle = card.getByRole("button", { name: "View 100-people grid" });
-  if (await toggle.count()) await toggle.click();
-  return card.locator("[data-people-grid]").evaluate((el) => {
-    const counts = { event: 0, added: 0, reduced: 0, none: 0 };
-    for (const dot of el.children) counts[dot.dataset.kind] += 1;
-    return { ...counts, total: el.children.length, label: el.getAttribute("aria-label") };
-  });
-}
+/** The bars as drawn, as a percentage of their track, and the tone. */
+const bars = (card) => card.locator("[data-tone]").evaluate((el) => {
+  const share = (name) => { const bar = el.querySelector(`[data-bar="${name}"]`); return bar ? (bar.getBoundingClientRect().width / bar.parentElement.getBoundingClientRect().width) * 100 : null; };
+  return { now: share("now"), next: share("next"), tone: el.dataset.tone };
+});
+const drawn = (b, now, next) => Math.abs(b.now - now) < 0.6 && Math.abs(b.next - next) < 0.6;
 const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 (async () => {
@@ -102,11 +99,11 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     const text1 = await card.innerText();
     const expectedChange = (() => { const w = Math.round(expected1.scenario.risk_percentage) - Math.round(expected1.baseline.risk_percentage); return Math.abs(w); })();
     check("A", "delta in percentage points matches server figures", new RegExp(`${expectedChange} percentage points? lower`).test(text1), text1.slice(0, 200));
-    check("A", "chips synced: Cholesterol 190 mg/dL lever chip", /Cholesterol level: 190 mg\/dL/.test(text1), text1.slice(0, 200));
-    const g1 = await gridCounts(card);
+    check("A", "the title follows the change: cholesterol 240 → 190 mg/dL", /Quit smoking · Cholesterol 240 → 190 mg\/dL/.test(text1), text1.slice(0, 200));
+    const g1 = await bars(card);
     const nowP = Math.round(expected1.baseline.risk_percentage), newP = Math.round(expected1.scenario.risk_percentage);
-    check("A", "10x10 grid counts match (filled = new, rings = reduced, rest grey)", g1.total === 100 && g1.event === newP && g1.reduced === nowP - newP && g1.none === 100 - nowP, JSON.stringify(g1));
-    check("A", "grid aria-label in plain words", /may have a heart attack or stroke/.test(g1.label) && /fewer than before/.test(g1.label), g1.label);
+    check("A", "both bars are the server's figures out of 100", drawn(g1, nowP, newP) && g1.tone === "lower", JSON.stringify(g1));
+    check("A", "nothing of the Risk Explorer on the card", !/High risk|out of 100|100-people|Where to start/.test(text1), text1.slice(0, 300));
 
     // Race: an earlier request answered late must not overwrite a newer tap.
     let delayed = false;
@@ -144,11 +141,10 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     const first = card.locator(":scope > div").first();
     check("A", "BP stepped to 85/50", /Top 85/.test(unsafeText) && /Bottom 50 mmHg/.test(unsafeText), unsafeText.slice(0, 400));
     check("A", "unsafe: danger banner is the card's first block (role=alert)", (await first.getAttribute("role")) === "alert" && /Below a safe blood pressure range/.test(await first.innerText()));
-    check("A", "unsafe: neutral change pill (never green)", !(await card.locator("[data-change-text]").getAttribute("class")).includes("emerald"));
+    check("A", "unsafe: the difference is neutral (never green)", (await bars(card)).tone === "neutral" && !(await card.locator("[data-change-text]").getAttribute("class")).includes("emerald"));
     check("A", "unsafe: 'Ask AI how to reach this' disabled", await card.getByRole("button", { name: "Ask AI how to reach this" }).isDisabled());
     check("A", "unsafe: no '+' stacking chips", (await card.getByRole("button", { name: /^\+/ }).count()) === 0);
-    const g2 = await gridCounts(card);
-    check("A", "unsafe: grid shows no 'risk reduced' rings", g2.reduced === 0 && g2.total === 100, JSON.stringify(g2));
+    check("A", "unsafe: no 'How do I get there?'", (await card.getByRole("button", { name: "How do I get there?" }).count()) === 0);
     await page.screenshot({ path: path.join(SHOTS, "ft_1440_unsafe.png") });
 
     // Reset restores the original levers and numbers.
@@ -162,7 +158,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await card.getByRole("button", { name: "Lower weight by 2 kg" }).click();
     await settle(card);
     const down = await card.innerText();
-    check("A", "server-ml down: inline 'Can't be worked out right now' + Try again, no scenario %", /Can't be worked out right now/.test(down) && (await card.locator("[data-scenario-label]").count()) === 0 && (await card.locator("[data-natural-frequency]").count()) === 0, down.slice(0, 300));
+    check("A", "server-ml down: inline 'Can't be worked out right now' + Try again, no scenario %", /Can't be worked out right now/.test(down) && (await card.locator("[data-scenario-label]").count()) === 0 && (await card.locator('[data-bar="next"]').count()) === 0, down.slice(0, 300));
     await page.unroute("**/patient-assessments/simulate");
     await card.getByRole("button", { name: "Try again" }).click();
     await settle(card);
@@ -206,19 +202,15 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await settle(card);
     const expected = await simulateDirect(B, { ...B, smoking_status: "no", cigarettes_per_day: undefined, weight_category: "healthy" });
     check("B", "weight group pill updates the estimate via /simulate", (await hero(card)) === pct(expected.scenario.risk_percentage) && net.chat.length === chatBefore, `${await hero(card)} vs ${expected.scenario.risk_percentage}`);
-    const g = await gridCounts(card);
-    check("B", "grid: 100 dots", g.total === 100, JSON.stringify(g));
-    check("B", "high-band caveat only when projected band is High", await (async () => {
-      const d = card.locator("details").filter({ hasText: "Details & safety notes" }); await d.locator("summary").click();
-      const t = await d.innerText(); return /tends to overestimate/.test(t) === (expected.scenario.risk_category === "high");
-    })());
+    check("B", "bars match the server's figures", drawn(await bars(card), Math.round(expected.baseline.risk_percentage), Math.round(expected.scenario.risk_percentage)), JSON.stringify(await bars(card)));
+    check("B", "high-band caveat in view, and only when either estimate is High", /less accurate at higher risk levels/.test(await card.innerText()) === [expected.baseline, expected.scenario].some((point) => point.risk_category === "high"));
     const cardOverflow = await card.evaluate((el) => el.scrollWidth - el.clientWidth);
-    const inside = await card.evaluate((el) => [...el.querySelectorAll("button, li, [data-people-grid]")].every((n) => n.getBoundingClientRect().right <= el.getBoundingClientRect().right + 0.5));
+    const inside = await card.evaluate((el) => [...el.querySelectorAll("button, li, [data-bar], [data-change-text]")].every((n) => n.getBoundingClientRect().right <= el.getBoundingClientRect().right + 0.5));
     check("B", "375 px: no sideways scroll, everything inside the card", cardOverflow <= 0 && (await overflow(page)) <= 0 && inside, `${cardOverflow} / ${await overflow(page)} / ${inside}`);
     const small = await card.evaluate((el) => [...el.querySelectorAll('[role="group"] button, [data-stepper] button')].filter((b) => b.getBoundingClientRect().height < 44).length);
     check("B", "375 px: control touch targets >= 44 px", small === 0, small);
-    await card.locator("[data-people-grid]").scrollIntoViewIfNeeded();
-    await page.screenshot({ path: path.join(SHOTS, "ft_375_grid.png") });
+    await card.locator("[data-tone]").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: path.join(SHOTS, "ft_375_bars.png") });
     await card.getByRole("group", { name: "Fine-tune this scenario" }).scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(SHOTS, "ft_375_panel.png") });
     check("B", "no console errors / unexpected 4xx-5xx", log.length === 0, log.join(" | "));
