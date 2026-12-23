@@ -52,11 +52,11 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
     await reload();
     await qa("chat/numbers");
     let text = await ask("What if I quit smoking?");
-    check("AI text with invented numbers is replaced", !/3%, which|60%/.test(text) && /With these changes/.test(text) && /quit date/.test(text), text);
+    check("AI text with invented numbers is replaced", !/3%, which|60%/.test(text) && /With changes/.test(text) && /quit date/.test(text), text);
     await qa("chat/reversed"); text = await ask("What if I quit smoking?");
     check("AI text that reverses the result is replaced", !/be careful/.test(text) && /percentage points lower/.test(text), text);
     await qa("chat/good"); text = await ask("What if I quit smoking?");
-    check("a good explanation is shown under the app's numbers", /With these changes.*With|With these changes/s.test(text) && /blood vessels/.test(text) && /Now \(check-in \d+ \w+ \d{4}\)/i.test(text), text);
+    check("a good explanation is shown under the app's numbers", /With changes[\s\S]*blood vessels/.test(text) && /check-in \d+ \w+ \d{4}/.test(text) && text.split("10-year chance").length === 2, text);
 
     // one what-if after another: the AI hears about the new scenario only, or every change when they are combined
     const heard = async () => (await (await qa("last-chat")).json()).input.slice(1).map((item) => item.content);
@@ -64,10 +64,12 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
     await ask("What if I lose 12 kg?"); let input = await heard();
     check("a new what-if is sent without the last one", input.length === 2 && /Body weight/.test(tried(input[0])) && !/Smoking/.test(tried(input[0])), input);
     text = await ask("What if I also quit smoking?"); input = await heard();
-    check("the app says that both changes move the score", /What moves your score/.test(text) && /Quitting smoking and the change in weight each lower your estimate/.test(text), text);
+    check("the app says that both changes move the score", /Quitting smoking and changing your weight each lower your estimate/.test(text), text);
     check("a combined what-if is sent with both changes", input.length === 2 && /Body weight/.test(tried(input[0])) && /Smoking/.test(tried(input[0])), input);
     await ask("What if I lose 1 kg?"); text = await ask("What if I also quit smoking?");
-    check("the app credits smoking, not the 1 kg", text.split("Quitting smoking lowers your estimate.").length === 2 && text.split("For weight, this score only changes").length === 2 && await drawer.locator("li").filter({ hasText: "Quitting smoking lowers your estimate." }).count() === 1, text);
+    check("the app credits smoking, not the 1 kg", /Quitting smoking accounts for the reduction in this estimate\. Changing your weight doesn't change the displayed score/.test(text), text);
+    await cards.last().getByRole("button", { name: "Why this changed" }).click(); text = await cards.last().innerText();
+    check("why the 1 kg does not count is one tap away, once", text.split("For weight, this score only changes").length === 2 && text.split("Quitting smoking lowers your estimate.").length === 2, text);
     await page.screenshot({ path: path.join(SHOTS, "numbers_combined.png") });
     await qa("chat/down");
     text = await ask("What if I lose 2 kg?");

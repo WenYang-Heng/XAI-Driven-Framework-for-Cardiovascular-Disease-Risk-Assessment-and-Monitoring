@@ -1,6 +1,8 @@
 import { OctagonAlert, TriangleAlert } from "lucide-react";
 import type { WhatIfWarning } from "../chatbotApi";
 
+const NOT_A_TARGET = "not a target to aim for";
+
 export const isDanger = (warnings: WhatIfWarning[]) => warnings.some((warning) => warning.severity === "danger");
 
 /** Safety warnings for a scenario, most serious first. Never hidden in a drawer. `isScenario` is false for the saved values themselves.
@@ -23,7 +25,7 @@ export function WarningBanner({ warnings, isScenario = true, outdated = false }:
           </span>
         </p>
       ))}
-      {danger && isScenario ? <p className="text-xs font-semibold">This is not a target to aim for.</p> : null}
+      {danger && isScenario && !sorted.some((warning) => warning.message.includes(NOT_A_TARGET)) ? <p className="text-xs font-semibold">This is {NOT_A_TARGET}.</p> : null}
     </div>
   );
 }

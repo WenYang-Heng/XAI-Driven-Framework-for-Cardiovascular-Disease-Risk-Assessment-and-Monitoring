@@ -18,8 +18,9 @@ import { ComparePanel, CompareDock } from "./what-if/WhatIfCompare";
 import { WhatIfSkeleton } from "./what-if/WhatIfSkeleton";
 import { WhatIfEditor } from "./what-if/WhatIfEditor";
 import { WhatIfTurnCard } from "./what-if/WhatIfTurnCard";
-import { isDanger } from "./what-if/WarningBanner";
-import { LEVER_NAMES, MAX_PINNED, looksLikeWhatIf, withoutLeverMessage } from "./what-if/whatIfText";
+import { adviceText, triedText } from "./what-if/replyText";
+import { worthReaching } from "./what-if/simulationInsights";
+import { HOW_TO_GET_THERE, LEVER_NAMES, MAX_PINNED, looksLikeWhatIf, withoutLeverMessage } from "./what-if/whatIfText";
 import { pageKey, pageQuestions } from "./guidedQuestions";
 import { keepScrollInside } from "./keepScrollInside";
 import { replyActions, type ChatAction } from "./chatPersonalisation";
@@ -106,13 +107,15 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
   // page, and before the first message: that page's own questions, without what was already asked.
   const answeredHere = lastMessage?.role === "assistant" && lastMessage.page === page;
   const followUps = hasConversation && answeredHere;
+  const lastCardMessage = [...messages].reverse().find((message) => message.whatIf);
+  const lastCardId = lastCardMessage?.id;
+  const lastCard = lastCardMessage?.whatIf;
   const guidedQuestions = hasConversation && (lastMessage?.urgent || lastMessage?.tone === "error" || (answeredHere && lastMessage.whatIfTurn))
     ? []
     : followUps
-      ? serverQuestions
+      ? serverQuestions.filter((question) => question !== HOW_TO_GET_THERE || !lastCard || worthReaching(lastCard))
       : pageQuestions(pageContext, messages.filter((message) => message.role === "user").map((message) => message.content));
   const lastReplyId = [...messages].reverse().find((message) => message.role === "assistant")?.id;
-  const lastCardId = [...messages].reverse().find((message) => message.whatIf)?.id;
   const pinnedCards = messages.filter((message) => message.pinned && message.whatIf);
   const pinned = [...pinnedCards.map((message) => ({ id: message.id, whatIf: message.whatIf! })), ...tunedPins];
   const showTypingDots = isLoading && !messages.some((message) => message.streaming && message.content);
@@ -335,7 +338,6 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
 
   /** The editor's result as a card in the conversation, made here (no request, no AI). Follow-up questions build on it. */
   const showTuned = (whatIf: ChatbotWhatIf) => {
-    const worthReaching = whatIf.change_direction < 0 && !isDanger(whatIf.warnings);
     setMessages((current) => [
       ...current.filter((message) => message.tone !== "error"),
       {
@@ -346,7 +348,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         whatIfTurn: {
           status: "card",
           assessment_id: whatIf.assessment_id,
-          chips: worthReaching ? [{ label: "How do I get there?", message: "How do I get there?", from_chip: false }] : [],
+          chips: worthReaching(whatIf) ? [{ label: HOW_TO_GET_THERE, message: HOW_TO_GET_THERE, from_chip: false }] : [],
           unscored: [],
           salt_substitute: false,
           notes: [],
@@ -499,30 +501,32 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
           {/* mt-auto anchors the conversation to the bottom (next to the composer) while it is short; once it
               overflows the margin collapses, so older messages stay scrollable. */}
           <div className="mt-auto grid gap-3">
-          {messages.map((message) => (
+          {messages.map((message) => {
+            const bubble = message.streaming && !message.content ? null : (
+              <ChatBubble
+                message={message}
+                text={message.whatIf ? adviceText(message.content, message.whatIf) : message.content}
+                onRetry={retry}
+                retryDisabled={isLoading}
+                actions={
+                  onAction && message.id === lastReplyId && message.id !== welcomeMessage.id && !message.streaming && message.tone !== "error" && !message.urgent
+                    ? replyActions(message.actions ?? [], pageContext)
+                    : []
+                }
+                onAction={(action) => {
+                  setIsOpen(false);
+                  onAction?.(action);
+                }}
+              />
+            );
+            return (
             <div key={message.id} className="grid min-w-0 gap-2">
-              {message.streaming && !message.content ? null : (
-                <ChatBubble
-                  message={message}
-                  onRetry={retry}
-                  retryDisabled={isLoading}
-                  actions={
-                    onAction && message.id === lastReplyId && message.id !== welcomeMessage.id && !message.streaming && message.tone !== "error" && !message.urgent
-                      ? replyActions(message.actions ?? [], pageContext)
-                      : []
-                  }
-                  onAction={(action) => {
-                    setIsOpen(false);
-                    onAction?.(action);
-                  }}
-                />
-              )}
+              {message.whatIf ? null : bubble}
               {message.streaming && message.expectCard ? <WhatIfSkeleton /> : null}
               {message.whatIf ? (
                 <WhatIfCard
                   whatIf={message.whatIf}
-                  turn={message.whatIfTurn ?? null}
-                  reply={message.content}
+                  turn={message.whatIfTurn ? withoutSuggested(message.whatIfTurn, guidedQuestions) : null}
                   isLatest={message.id === lastCardId}
                   isCurrent={
                     !(typeof latestAssessmentId === "string" && latestAssessmentId && latestAssessmentId !== message.whatIf.assessment_id)
@@ -533,7 +537,6 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                   busy={isLoading}
                   pendingChip={pendingChip}
                   onChip={sendChip}
-                  onAsk={(question) => void sendMessage(question, { levers: null })}
                   onRemoveLever={(lever) => removeLever(message.id, lever)}
                   onReset={() => resetScenario(message.id)}
                   onTogglePin={() => togglePin(message.id)}
@@ -558,8 +561,11 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                   }}
                 />
               ) : null}
+              {/* A result comes first: the text under it only adds to what the card says. */}
+              {message.whatIf ? bubble : null}
             </div>
-          ))}
+            );
+          })}
           {!hasConversation && !starterChips.length ? (
             <StartCards
               context={pageContext}
@@ -730,10 +736,9 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
   );
 }
 
-/** What was tried in the editor and what it did, from the card's own figures. */
-function triedText(whatIf: ChatbotWhatIf) {
-  const changes = whatIf.changes.map((change) => `${change.label.toLowerCase()}: ${change.to_value}`).join("; ");
-  return `Here is the what-if you tried (${changes}). Your estimate is ${whatIf.baseline_label} now and ${whatIf.scenario_label} with ${whatIf.changes.length === 1 ? "this change" : "these changes"}.`;
+/** A question already offered next to the message box is not offered on the card as well. */
+function withoutSuggested(turn: ChatbotWhatIfTurn, suggested: string[]): ChatbotWhatIfTurn {
+  return { ...turn, chips: turn.chips.filter((chip) => !suggested.includes(chip.message)) };
 }
 
 /** The reply usually states the notes already: the card shows only the ones it does not. */
@@ -743,12 +748,15 @@ function turnWithoutRepeats(turn: ChatbotWhatIfTurn, reply: string): ChatbotWhat
 
 function ChatBubble({
   message,
+  text,
   onRetry,
   retryDisabled,
   actions,
   onAction,
 }: {
   message: ChatbotUiMessage;
+  /** What to show of the reply; empty when a card already says all of it. */
+  text: string;
   onRetry: (question: string) => void;
   retryDisabled: boolean;
   actions: { id: ChatAction; label: string }[];
@@ -795,12 +803,15 @@ function ChatBubble({
     );
   }
 
+  if (!text && !message.streaming && !message.sources?.length && !actions.length) return null;
   return (
     <div className="grid min-w-0 max-w-[90%] grid-cols-[minmax(0,1fr)] gap-2 justify-self-start">
-      <div className="break-words rounded-2xl rounded-tl-sm border border-slate-200/80 bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-800 shadow-none">
-        <ChatMarkdown text={message.content} />
-        {message.streaming ? <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-cyan-500 align-middle" aria-hidden="true" /> : null}
-      </div>
+      {text || message.streaming ? (
+        <div className="break-words rounded-2xl rounded-tl-sm border border-slate-200/80 bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-800 shadow-none">
+          <ChatMarkdown text={text} />
+          {message.streaming ? <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-cyan-500 align-middle" aria-hidden="true" /> : null}
+        </div>
+      ) : null}
       {message.sources?.length ? <SourceChips sources={message.sources} /> : null}
       {actions.length ? (
         <div className="flex flex-wrap gap-2 pl-1">

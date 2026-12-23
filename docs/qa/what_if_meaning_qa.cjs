@@ -38,16 +38,16 @@ async function run(browser, width) {
   await ask("What if my cholesterol is reduced by 10%?");
   check(`${width}: 10% lower becomes 216 mg/dL`, /216 mg\/dL/.test(await cards.last().innerText()), await cards.last().innerText());
   await ask("What if I quit smoking and my HDL goes up to 60?");
-  check(`${width}: says once that HDL was left out`, (await drawer.innerText()).split("my HDL goes up to 60?").pop().split(/not HDL/).length === 2 && /non-smoker/.test(await cards.last().innerText()));
+  check(`${width}: says once that HDL was left out`, (await drawer.innerText()).split("my HDL goes up to 60?").pop().split(/not HDL/).length === 2 && /Quit smoking/.test(await cards.last().innerText()));
   await page.screenshot({ path: path.join(SHOTS, `meaning_card_${width}.png`) });
   await ask("What if I lose 5 kg?"); await ask("also lose 3 kg");
   const before = await cards.count();
   await last().getByRole("button", { name: /Lose 8 kg in total/ }).click(); await settled();
   check(`${width}: "also lose 3 kg" asks, and the answer gives 74 kg`, (await cards.count()) === before + 1 && /74 kg/.test(await cards.last().innerText()), await cards.last().innerText());
   await ask("What if I also quit smoking?");
-  await cards.last().getByRole("button", { name: /Remove the smoking change/ }).click(); await settled();
+  await cards.last().getByRole("button", { name: "More" }).click(); await cards.last().getByRole("button", { name: /Remove the smoking change/ }).click(); await settled();
   const text = await cards.last().innerText();
-  check(`${width}: removing a change from the card still works`, /74 kg/.test(text) && !/non-smoker/.test(text), text);
+  check(`${width}: removing a change from the card still works`, /74 kg/.test(text) && !/Quit smoking/.test(text), text);
   check(`${width}: no sideways scroll or page errors`, errors.length === 0 && (await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)), errors);
   await context.close();
 }

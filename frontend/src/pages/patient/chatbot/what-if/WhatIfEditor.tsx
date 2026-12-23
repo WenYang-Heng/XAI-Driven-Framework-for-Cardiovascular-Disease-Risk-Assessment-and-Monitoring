@@ -6,7 +6,7 @@ import type { WhatIfState } from "../chatbotStorage";
 import { FineTunePanel } from "./FineTunePanel";
 import { loadStart, type WhatIfStart } from "./fineTune";
 import { useFineTune } from "./useFineTune";
-import { WarningBanner, isDanger } from "./WarningBanner";
+import { WarningBanner } from "./WarningBanner";
 import { WhatIfTurnCard } from "./WhatIfTurnCard";
 import { LEVER_NAMES, MAX_PINNED, MOVES_IN_STEPS, checkInDate, leverTitle, smallCrossingText } from "./whatIfText";
 
@@ -127,7 +127,6 @@ function Editor({ start, draft, onDraft, viewingOlder, pinnedCount, onPin, onSho
   const { levers } = tune;
   const shown = tune.live ?? start.card;
   const changed = Object.keys(levers);
-  const danger = isDanger(shown.warnings);
   // The last result belongs to other changes: until the new one arrives no figure, band, reason or warning is shown for these.
   // What was there keeps its space, so the controls don't jump under the finger.
   const waiting = tune.pending || (tune.dirty && !tune.live && !tune.failed);
@@ -225,7 +224,7 @@ function Editor({ start, draft, onDraft, viewingOlder, pinnedCount, onPin, onSho
       <div className="mt-3">
         <FineTunePanel
           tune={tune}
-          danger={danger}
+          card={shown}
           busy={false}
           canPin={pinnedCount < MAX_PINNED}
           onPin={() => tune.live && onPin(tune.live)}

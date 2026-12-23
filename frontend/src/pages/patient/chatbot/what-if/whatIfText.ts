@@ -1,4 +1,5 @@
 /** Patient-facing wording for what-if cards (labels only; numbers always come from the server's card). */
+import type { ChatbotWhatIf } from "../chatbotApi";
 
 export const LEVER_NAMES: Record<string, string> = {
   smoking: "smoking",
@@ -23,15 +24,6 @@ export const HABIT_NAMES: Record<string, string> = {
   stress: "Stress",
 };
 
-/** "Where to start" rows ask the assistant how to get there (an information question, answered with guidelines). */
-export const HOW_TO_REACH: Record<string, string> = {
-  smoking: "How do I quit smoking? Can mQuit help?",
-  weight: "How do I lose weight safely?",
-  blood_pressure: "How do I lower my blood pressure?",
-  cholesterol: "How do I lower my cholesterol?",
-  glucose: "How do I keep my blood sugar in a healthy range?",
-};
-
 export const DOCTOR_NAMES: Record<string, string> = {
   blood_pressure: "stage 2 blood pressure",
   glucose: "blood sugar",
@@ -49,6 +41,8 @@ export function looksLikeWhatIf(message: string) {
 
 export const MAX_PINNED = 3;
 
+export const HOW_TO_GET_THERE = "How do I get there?";
+
 export const MOVES_IN_STEPS = "This score moves in steps, so a change can leave the number where it was. It can still make a difference to your heart.";
 
 export function smallCrossingText(crossing: { from_value: number; to_value: number; threshold: number }) {
@@ -59,4 +53,25 @@ export function smallCrossingText(crossing: { from_value: number; to_value: numb
 export function checkInDate(value: string) {
   const date = new Date(/(?:Z|[+-]\d\d:?\d\d)$/.test(value) ? value : `${value}Z`);
   return Number.isNaN(date.getTime()) ? "saved" : date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+/** "82 kg", "80 kg" -> "82 → 80 kg": the unit once. */
+function fromTo(from: string, to: string) {
+  const unit = / \S+$/.exec(to)?.[0];
+  return `${unit && /^\d/.test(from) && from.endsWith(unit) ? from.slice(0, -unit.length) : from} → ${to}`;
+}
+
+/** What was tried, with its values: "Quit smoking · Weight 82 → 80 kg". */
+export function scenarioTitle(card: ChatbotWhatIf) {
+  if (card.best_achievable_only) return "Every factor you can change";
+  if (!card.changes.length) return "Same values as your check-in";
+  return card.changes.map((change) => (change.lever === "smoking" ? "Quit smoking" : `${leverTitle(change.lever)} ${fromTo(change.from_value, change.to_value)}`)).join(" · ");
+}
+
+/** What is only reached with a doctor, or null. */
+export function doctorNote(card: ChatbotWhatIf) {
+  if (card.best_achievable_only) {
+    return card.with_your_doctor.length ? `Reaching this includes ${card.with_your_doctor.map((item) => DOCTOR_NAMES[item] ?? item).join(" and ")} targets worked on with your doctor.` : null;
+  }
+  return card.notes.includes("bp_with_doctor") ? "A bottom blood pressure number of 100 or more is lowered with your doctor, usually with treatment." : null;
 }
