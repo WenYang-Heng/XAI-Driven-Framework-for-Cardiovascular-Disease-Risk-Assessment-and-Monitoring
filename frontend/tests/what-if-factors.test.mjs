@@ -1,0 +1,226 @@
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createServer } from 'vite';
+
+const vite = await createServer({
+  configFile: false,
+  server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+  optimizeDeps: { noDiscovery: true },
+});
+after(() => vite.close());
+const FOLDER = '/src/pages/patient/chatbot/what-if';
+const { FACTORS, bpPreset, factorValues, stepFactor } = await vite.ssrLoadModule(`${FOLDER}/factorValues.ts`);
+const { FactorControls } = await vite.ssrLoadModule(`${FOLDER}/FactorControls.tsx`);
+const { resultInsight } = await vite.ssrLoadModule(`${FOLDER}/simulationInsights.ts`);
+const { absoluteLevers, scenarioFor, withLever } = await vite.ssrLoadModule(`${FOLDER}/fineTune.ts`);
+
+const exact = {
+  age: 62, sex: 'male', height_cm: 170, weight: 82, bp_input_type: 'exact', systolic_bp: 150, diastolic_bp: 92, cholesterol_input_type: 'exact',
+  total_cholesterol: 240, glucose_category: 'normal', diabetes_history: 'no', smoking_status: 'yes', cigarettes_per_day: '10_or_more',
+};
+const category = {
+  ...exact, height_cm: undefined, weight: undefined, weight_category: 'overweight', diastolic_bp: undefined,
+  cholesterol_input_type: 'category', total_cholesterol: undefined, cholesterol_category: 'above_normal',
+};
+const controls = (factors, baseline = exact, levers = {}) =>
+  renderToStaticMarkup(createElement(FactorControls, { factors, baseline, levers, setLever: () => {} }));
+const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+
+// ---------- the controls ----------
+
+test('the view decides which factors are shown, and in which order', () => {
+  assert.deepEqual(FACTORS, ['smoking', 'weight', 'blood_pressure', 'cholesterol', 'glucose']);
+  const two = text(controls(['weight', 'smoking']));
+  assert.ok(two.indexOf('Weight') < two.indexOf('Smoking'));
+  assert.doesNotMatch(two, /Blood pressure|Cholesterol|Blood sugar/);
+  const all = text(controls(FACTORS));
+  for (const name of ['Smoking', 'Weight', 'Blood pressure', 'Cholesterol', 'Blood sugar']) assert.match(all, new RegExp(name));
+});
+
+test('category answers get category controls, and nothing missing is filled in', () => {
+  const shown = text(controls(FACTORS, category));
+  assert.match(shown, /Weight group/);
+  assert.match(shown, /Bottom number not entered/);
+  assert.match(shown, /Above normal/);
+  assert.doesNotMatch(shown, / kg|mg\/dL|Bottom \d+ mmHg/);
+  const values = factorValues(category, {});
+  assert.deepEqual([values.kg, values.bmi, values.diastolic, values.mgdl], [null, null, null, null]);
+  for (const control of ['weight', 'diastolic', 'cholesterol']) assert.equal(stepFactor(category, {}, control, -1), null);
+});
+
+test('diabetes keeps blood sugar with the doctor; a non-smoker has nothing to quit', () => {
+  assert.match(text(controls(['glucose'], { ...exact, diabetes_history: 'yes' })), /Managed with your doctor/);
+  assert.doesNotMatch(controls(['glucose'], { ...exact, diabetes_history: 'yes' }), /<button/);
+  assert.doesNotMatch(controls(['smoking'], { ...exact, smoking_status: 'no' }), /<button/);
+});
+
+// ---------- one tap ----------
+
+test('a tap moves one step from the value in play, and back to the saved value is no change', () => {
+  const step = (levers, control, sign) => {
+    const next = stepFactor(exact, levers, control, sign);
+    return withLever(levers, next.factor, next.spec, exact);
+  };
+  let levers = step({}, 'weight', -1);
+  assert.deepEqual(levers, { weight: { kg: 80 } });
+  levers = step(levers, 'weight', -1);
+  assert.deepEqual(levers, { weight: { kg: 78 } });
+  levers = step(levers, 'cholesterol', 1);
+  assert.deepEqual(levers, { weight: { kg: 78 }, cholesterol: { mgdl: 250 } });
+  assert.deepEqual(step(step(levers, 'weight', 1), 'weight', 1), { cholesterol: { mgdl: 250 } });
+  assert.equal(exact.weight, 82);
+});
+
+test('blood pressure keeps the number that was not touched, and a missing one stays missing', () => {
+  assert.deepEqual(stepFactor(exact, {}, 'systolic', -1), { factor: 'blood_pressure', spec: { systolic: 145, diastolic: 92 } });
+  assert.deepEqual(stepFactor(exact, {}, 'diastolic', -1), { factor: 'blood_pressure', spec: { systolic: 150, diastolic: 87 } });
+  const { factor, spec } = stepFactor(category, {}, 'systolic', -1);
+  assert.deepEqual(spec, { systolic: 145 });
+  assert.equal('diastolic_bp' in scenarioFor(category, { [factor]: spec }), false);
+});
+
+test('no step leaves the range the chat accepts, or puts the bottom number above the top one', () => {
+  const low = { ...exact, weight: 31, systolic_bp: 74, diastolic_bp: 72, total_cholesterol: 85 };
+  const high = { ...exact, weight: 249, systolic_bp: 258, diastolic_bp: 138, total_cholesterol: 495 };
+  for (const control of ['weight', 'systolic', 'cholesterol']) {
+    assert.equal(stepFactor(low, {}, control, -1), null, control);
+    assert.equal(stepFactor(high, {}, control, 1), null, control);
+  }
+  assert.equal(stepFactor(low, {}, 'diastolic', 1), null);
+  assert.equal(stepFactor(high, {}, 'diastolic', 1), null);
+  assert.equal(stepFactor({ ...exact, systolic_bp: 95, diastolic_bp: 91 }, {}, 'systolic', -1), null);
+});
+
+test('a blood pressure target never raises a reading', () => {
+  assert.deepEqual(bpPreset(exact, {}, 'target'), { systolic: 139, diastolic: 89 });
+  assert.deepEqual(bpPreset({ ...exact, systolic_bp: 120, diastolic_bp: 92 }, {}, 'target'), { systolic: 120, diastolic: 89 });
+  assert.deepEqual(bpPreset({ ...exact, diastolic_bp: 104 }, {}, 'below_100'), { systolic: 150, diastolic: 99 });
+});
+
+// The preset button, and a chat card about "my blood pressure target" opened for adjusting: the same rule.
+const targetFor = (baseline) => [bpPreset(baseline, {}, 'target'), absoluteLevers({ blood_pressure: { target: true } }, baseline).blood_pressure];
+
+test('a target never makes up a bottom number that was not entered', () => {
+  for (const [systolic, expected] of [[150, 139], [120, 120], [85, 85]]) {
+    const baseline = { ...exact, systolic_bp: systolic, diastolic_bp: undefined };
+    for (const spec of targetFor(baseline)) {
+      assert.deepEqual(spec, { systolic: expected }, `${systolic}/not entered`);
+      assert.equal('diastolic_bp' in scenarioFor(baseline, { blood_pressure: spec }), false);
+    }
+  }
+  // The same when only a top number is being tried on an answer given as a category.
+  const asCategory = { ...exact, bp_input_type: 'category', bp_category: 'above_normal', systolic_bp: undefined, diastolic_bp: undefined };
+  assert.deepEqual(bpPreset(asCategory, { blood_pressure: { systolic: 150 } }, 'target'), { systolic: 139 });
+});
+
+test('a target is always a possible reading, and never above the one entered', () => {
+  for (const diabetes_history of ['no', 'yes']) {
+    for (let systolic = 70; systolic <= 260; systolic += 1) {
+      for (const diastolic of [undefined, 40, 60, systolic - 1]) {
+        if (diastolic !== undefined && (diastolic < 40 || diastolic > 140 || diastolic >= systolic)) continue;
+        for (const spec of targetFor({ ...exact, diabetes_history, systolic_bp: systolic, diastolic_bp: diastolic })) {
+          assert.ok(spec.systolic <= systolic, `${systolic}/${diastolic}`);
+          assert.equal(spec.diastolic === undefined, diastolic === undefined);
+          if (diastolic !== undefined) assert.ok(spec.diastolic < spec.systolic && spec.diastolic <= diastolic, `${systolic}/${diastolic}`);
+        }
+      }
+    }
+  }
+});
+
+test('with no reading at all, or only a category, the target itself is the reading to try', () => {
+  const none = { ...exact, systolic_bp: undefined, diastolic_bp: undefined };
+  for (const baseline of [{ ...none, bp_input_type: 'category', bp_category: 'above_normal' }, { ...none, bp_input_type: 'unknown' }]) {
+    for (const spec of targetFor(baseline)) assert.deepEqual(spec, { systolic: 139, diastolic: 89 });
+    for (const spec of targetFor({ ...baseline, diabetes_history: 'yes' })) assert.deepEqual(spec, { systolic: 139, diastolic: 79 });
+  }
+});
+
+test('diabetes has its own target', () => {
+  for (const spec of targetFor({ ...exact, diabetes_history: 'yes' })) assert.deepEqual(spec, { systolic: 139, diastolic: 79 });
+});
+
+// ---------- what a result says ----------
+
+const NAMES = { smoking: 'Smoking', weight: 'Body weight', cholesterol: 'Cholesterol level', blood_pressure: 'Blood pressure', glucose: 'Blood glucose' };
+/** A result scored in the browser. `alone` is each change's own estimate; `effects` which way the score moved. */
+function result(baseline, scenario, alone, effects, more = {}) {
+  return {
+    levers: Object.fromEntries(Object.keys(alone).map((factor) => [factor, {}])), best_achievable_only: false, warnings: [], change_direction: Math.sign(scenario - baseline),
+    baseline_label: `${Math.round(baseline)}%`, scenario_label: `${Math.round(scenario)}%`,
+    changes: Object.keys(alone).map((lever, index) => ({ lever, label: NAMES[lever], rank: index + 1, effect: effects[lever] })),
+    estimates: { baseline, scenario, alone }, ...more,
+  };
+}
+
+test('one change of two does all the work: says so with the estimate it gives', () => {
+  const said = resultInsight(result(36.1, 24.2, { smoking: 24.2, weight: 36.1 }, { smoking: -1, weight: 0 }));
+  assert.equal(said, 'Quitting smoking alone also gives 24%. Adding the change in weight leaves the estimate there.');
+});
+
+test('a single change needs no extra line, unless the estimate stays where it was', () => {
+  assert.equal(resultInsight(result(36.1, 24.2, { smoking: 24.2 }, { smoking: -1 })), null);
+  assert.match(resultInsight(result(36.1, 36.1, { weight: 36.1 }, { weight: 0 })), /moves in steps/);
+  // The server knows the reason for this patient: that is used instead.
+  assert.equal(resultInsight(result(36.1, 36.1, { weight: 36.1 }, { weight: 0 }, { unchanged: ['Your BMI stays above 25.'] })), 'Your BMI stays above 25.');
+});
+
+test('nothing moves: says so once, and never that the changes are useless', () => {
+  const said = resultInsight(result(36.1, 36.1, { weight: 36.1, cholesterol: 36.1 }, { weight: 0, cholesterol: 0 }));
+  assert.match(said, /None of these changes moves the estimate/);
+  assert.match(said, /can still make a difference to your heart/);
+});
+
+test('the biggest difference is named only when there is one; equal ones are called equal', () => {
+  assert.equal(
+    resultInsight(result(45, 15.2, { glucose: 20.1, smoking: 33.2 }, { glucose: -1, smoking: -1 })),
+    'On its own, the change in blood sugar makes the biggest difference: 20%.',
+  );
+  assert.equal(
+    resultInsight(result(36.1, 15.2, { smoking: 24.2, cholesterol: 24.2 }, { smoking: -1, cholesterol: -1 })),
+    'Quitting smoking and the change in cholesterol each give 24% on their own.',
+  );
+  // 24.4 and 23.6 both show as 24%: no winner by a difference nobody can see.
+  assert.match(resultInsight(result(36.1, 15.2, { smoking: 23.6, cholesterol: 24.4 }, { smoking: -1, cholesterol: -1 })), /each give 24% on their own/);
+  // Two of three share the first place.
+  assert.equal(
+    resultInsight(result(60, 15.2, { smoking: 40, cholesterol: 40, glucose: 50 }, { smoking: -1, cholesterol: -1, glucose: -1 })),
+    'On their own, quitting smoking and the change in cholesterol make the biggest difference: 40% each.',
+  );
+});
+
+test('changes that go against each other are both named, and cancelling out is said', () => {
+  const effects = { smoking: -1, cholesterol: 1 };
+  assert.equal(resultInsight(result(24.2, 15.2, { smoking: 10, cholesterol: 36.1 }, effects)), 'Quitting smoking lowers your estimate, but the change in cholesterol raises it.');
+  assert.equal(
+    resultInsight(result(24.2, 24.2, { smoking: 15.2, cholesterol: 36.1 }, effects)),
+    'Quitting smoking lowers your estimate, but the change in cholesterol raises it. Together they cancel out on this score.',
+  );
+});
+
+test('changes for the worse are never presented as progress', () => {
+  const said = resultInsight(result(15.2, 36.1, { cholesterol: 24.2, weight: 24.2 }, { cholesterol: 1, weight: 1 }));
+  assert.equal(said, 'Each of these changes raises your estimate.');
+});
+
+test('an unsafe scenario, the best achievable and an empty draft get no insight', () => {
+  const danger = [{ code: 'low_bp', lever: 'blood_pressure', severity: 'danger', title: 'Too low', message: 'm' }];
+  const figures = [36.1, 24.2, { smoking: 24.2, weight: 36.1 }, { smoking: -1, weight: 0 }];
+  assert.equal(resultInsight(result(...figures, { warnings: danger })), null);
+  assert.equal(resultInsight(result(...figures, { best_achievable_only: true })), null);
+  assert.equal(resultInsight(result(36.1, 36.1, {}, {})), null);
+});
+
+test("a chat card without the single estimates uses the server's own sentences, and no figure is made up", () => {
+  const typed = { ...result(36.1, 24.2, { smoking: 0, weight: 0 }, { smoking: -1, weight: 0 }), estimates: undefined, moved: ['Quitting smoking lowers your estimate.'], unchanged: ['Your BMI stays above 25.'] };
+  assert.equal(resultInsight(typed), 'Quitting smoking lowers your estimate.');
+  assert.equal(resultInsight({ ...typed, moved: undefined, unchanged: undefined }), null); // a chat stored before these existed
+  assert.equal(resultInsight({ ...typed, moved: [], change_direction: 0 }), 'Your BMI stays above 25.');
+});
+
+test('estimates that do not fit together get no explanation', () => {
+  // Only smoking moves the score, but alone it does not give the combined result: say nothing rather than something wrong.
+  assert.equal(resultInsight(result(36.1, 20, { smoking: 24.2, weight: 36.1 }, { smoking: -1, weight: 0 })), null);
+});

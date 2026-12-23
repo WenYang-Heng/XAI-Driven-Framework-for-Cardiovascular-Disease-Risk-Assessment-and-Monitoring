@@ -1,0 +1,64 @@
+import { bmiFor, CARD_CUT_OFFS } from "../../action-plan/targets";
+import type { WhatIfLevers } from "../chatbotApi";
+import { CHOLESTEROL_STEP, DIASTOLIC_STEP, RANGES, SYSTOLIC_STEP, WEIGHT_STEP_KG, bpAtTarget, bpSpec, savedValues, type Intake } from "./fineTune";
+
+/** The factors of the score a patient can change, in the order the controls are shown. */
+export const FACTORS = ["smoking", "weight", "blood_pressure", "cholesterol", "glucose"] as const;
+export type Factor = (typeof FACTORS)[number];
+
+/** Controls that move one step per tap. */
+export type SteppedControl = "weight" | "systolic" | "diastolic" | "cholesterol";
+export type FactorChange = { factor: Factor; spec: Record<string, unknown> };
+
+const round1 = (value: number) => Math.round(value * 10) / 10;
+const numberOr = <T,>(value: unknown, otherwise: T) => (typeof value === "number" ? value : otherwise);
+const textOr = <T,>(value: unknown, otherwise: T) => (typeof value === "string" ? value : otherwise);
+
+/** The value in play for each control: the change being tried, else the check-in's. Null when the patient never entered it. */
+export function factorValues(baseline: Intake, levers: WhatIfLevers) {
+  const saved = savedValues(baseline);
+  const { weight, blood_pressure: bp, cholesterol, glucose } = levers;
+  const kg = numberOr(weight?.kg, saved.weight);
+  return {
+    kg,
+    bmi: kg !== null ? bmiFor(kg, saved.height) : null,
+    weightGroup: textOr(weight?.category, saved.weightCategory),
+    systolic: numberOr(bp?.systolic, saved.systolic),
+    // A change without a bottom number has none: the saved one is not put back in.
+    diastolic: bp ? numberOr(bp.diastolic, null) : saved.diastolic,
+    mgdl: numberOr(cholesterol?.mgdl, cholesterol ? null : saved.cholesterol),
+    cholesterolCategory: textOr(cholesterol?.category, saved.cholesterolCategory),
+    glucose: textOr(glucose?.category, saved.glucoseCategory),
+  };
+}
+
+const inside = (value: number, [low, high]: readonly [number, number]) => value >= low && value <= high;
+
+/** One tap on "−" or "+". Null when the value is unknown, or the step would leave the range the chat accepts. */
+export function stepFactor(baseline: Intake, levers: WhatIfLevers, control: SteppedControl, sign: 1 | -1): FactorChange | null {
+  const { kg, systolic, diastolic, mgdl } = factorValues(baseline, levers);
+  if (control === "weight") {
+    const next = kg === null ? null : kg + sign * WEIGHT_STEP_KG;
+    return next !== null && inside(next, RANGES.weight) ? { factor: "weight", spec: { kg: round1(next) } } : null;
+  }
+  if (control === "cholesterol") {
+    const next = mgdl === null ? null : mgdl + sign * CHOLESTEROL_STEP;
+    return next !== null && inside(next, RANGES.cholesterol) ? { factor: "cholesterol", spec: { mgdl: next } } : null;
+  }
+  if (systolic === null || (control === "diastolic" && diastolic === null)) return null;
+  const top = control === "systolic" ? systolic + sign * SYSTOLIC_STEP : systolic;
+  const bottom = control === "diastolic" && diastolic !== null ? diastolic + sign * DIASTOLIC_STEP : diastolic;
+  const inRange = control === "systolic" ? inside(top, RANGES.systolic) : inside(bottom!, RANGES.diastolic);
+  // The two numbers may not cross; only the direction that brings them together is stopped.
+  const crosses = bottom !== null && top <= bottom && (control === "systolic" ? sign < 0 : sign > 0);
+  return inRange && !crosses ? { factor: "blood_pressure", spec: bpSpec(top, bottom) } : null;
+}
+
+/** The clinical target, or the bottom number just under the score's cut-off. Never higher than the value in play. */
+export function bpPreset(baseline: Intake, levers: WhatIfLevers, preset: "target" | "below_100"): Record<string, unknown> | null {
+  const { systolic, diastolic } = factorValues(baseline, levers);
+  if (preset === "below_100") {
+    return systolic !== null && diastolic !== null ? bpSpec(systolic, Math.min(diastolic, CARD_CUT_OFFS.diastolic - 1)) : null;
+  }
+  return bpAtTarget(systolic, diastolic, savedValues(baseline).diabetic);
+}
