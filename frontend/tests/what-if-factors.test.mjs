@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { after, test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -299,6 +300,16 @@ test('a number tried on an answer given as a category is judged by the range it 
   const group = (weight_category) => ({ weight: undefined, weight_category });
   for (const [saved, kg, expected] of [['healthy', 80, true], ['healthy', 70, false], ['overweight', 90, true], ['overweight', 80, false], ['obese', 110, false], ['unsure', 110, false]]) {
     assert.equal(worse('weight', { kg }, group(saved)), expected, `${saved} -> ${kg} kg`);
+  }
+});
+
+test('the controls and the chat call the same changes worse (one table for both)', () => {
+  const { patient, cases } = JSON.parse(readFileSync(new URL('../../server-api/tests/worse_cases.json', import.meta.url), 'utf8'));
+  assert.ok(cases.length > 30);
+  for (const { lever, saved, change, worse } of cases) {
+    const baseline = { ...patient, ...saved };
+    const card = preview(absoluteLevers({ [lever]: change }, baseline), 36, 36, { baseline });
+    assert.equal(card.changes[0].worse, worse, `${lever} ${JSON.stringify(saved)} -> ${JSON.stringify(change)}`);
   }
 });
 

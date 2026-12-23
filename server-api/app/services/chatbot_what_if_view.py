@@ -19,7 +19,7 @@ from app.models import (
 )
 from app.services import score_card
 from app.services.chatbot_what_if import Chip, parse
-from app.services.patient_targets import BMI_GOAL, CARD_CUT_OFFS, weight_for_bmi
+from app.services.patient_targets import BMI_GOAL, CARD_CUT_OFFS, bmi_for, weight_for_bmi
 
 LEVER_LABELS = {
     "smoking": "Stop smoking",
@@ -151,17 +151,62 @@ MOVED_NAMES = {
 }
 
 
+CATEGORY_ORDER = ("normal", "above_normal", "well_above_normal")
+WEIGHT_ORDER = ("healthy", "overweight", "obese")
+
+
+def _cholesterol_category(total: float) -> str:
+    """The ranges of the check-in form (score_card)."""
+    return "well_above_normal" if total >= 240 else "above_normal" if total >= 200 else "normal"
+
+
+def _weight_group(bmi: float) -> str:
+    return "obese" if bmi >= 30 else "overweight" if bmi >= CARD_CUT_OFFS["bmi"] else "healthy"
+
+
+def _by_range(order: tuple[str, ...], before: str | None, after: str | None) -> int | None:
+    """Two answers compared by range. Within one range the direction is not known."""
+    if before not in order or after not in order or before == after:
+        return None
+    return 1 if order.index(after) > order.index(before) else -1
+
+
+def health_direction(lever: str, baseline: PatientAssessmentRequest, scenario: PatientAssessmentRequest) -> int | None:
+    """-1 for the better, 1 for the worse, None when what the patient entered does not tell. Only their own answers count: two
+    numbers as numbers, a category by its range. The values the score puts in for a category or a missing answer
+    (score_card.card_inputs) are not measurements. Same rule as the frontend's isWorse (fineTune.ts); tests/worse_cases.json."""
+    if lever == "smoking":
+        return -1
+    if lever == "glucose":
+        return _by_range(CATEGORY_ORDER, baseline.glucose_category, scenario.glucose_category)
+    if lever == "cholesterol":
+        exact = [item.total_cholesterol if item.cholesterol_input_type == "exact" else None for item in (baseline, scenario)]
+        if None not in exact:
+            return (exact[1] > exact[0]) - (exact[1] < exact[0]) or None
+        ranges = [
+            _cholesterol_category(number) if number is not None else item.cholesterol_category if item.cholesterol_input_type == "category" else None
+            for number, item in zip(exact, (baseline, scenario))
+        ]
+        return _by_range(CATEGORY_ORDER, *ranges)
+    if lever == "weight":
+        before, after = [bmi_for(item.weight, item.height_cm) for item in (baseline, scenario)]  # not rounded, as in the frontend; the score rounds its own
+        if before is not None and after is not None:
+            # Below the goal, less is not better, and gaining up to it is not a bad thing.
+            return 1 if after > max(before, BMI_GOAL) else -1 if after < before and before > BMI_GOAL else None
+        groups = [_weight_group(bmi) if bmi is not None else item.weight_category for bmi, item in ((before, baseline), (after, scenario))]
+        return _by_range(WEIGHT_ORDER, *groups)
+    if baseline.bp_input_type != "exact":
+        return None
+    pairs = [(baseline.systolic_bp, scenario.systolic_bp), (baseline.diastolic_bp, scenario.diastolic_bp)]
+    known = [(before, after) for before, after in pairs if before is not None and after is not None]
+    if any(after > before for before, after in known):
+        return 1
+    return -1 if any(after < before for before, after in known) else None
+
+
 def worse_changes(baseline: PatientAssessmentRequest, scenario: PatientAssessmentRequest) -> set[str]:
     """The changes that go the unhealthy way. The estimate may still fall when another change helps more."""
-    before, unknown = score_card.card_inputs(baseline)  # an unknown value has a stand-in, so there is nothing to compare with
-    after, _ = score_card.card_inputs(scenario)
-    fields = {"cholesterol": ("totChol", "cholesterol"), "glucose": ("glucose", "glucose"), "blood_pressure": ("diaBP", "diastolic_bp")}
-    worse = {lever for lever, (name, answer) in fields.items() if answer not in unknown and after[name] > before[name]}
-    if (scenario.systolic_bp or 0) > (baseline.systolic_bp or math.inf):
-        worse.add("blood_pressure")
-    if "bmi" not in unknown and after["BMI"] > max(before["BMI"], BMI_GOAL):  # gaining weight from a low one is not a bad thing
-        worse.add("weight")
-    return worse
+    return {lever for lever in LEVER_LABELS if health_direction(lever, baseline, scenario) == 1}
 
 
 def moved_text(changes: list[ChatbotWhatIfChange], cancel_out: bool = False) -> list[str]:
@@ -187,6 +232,8 @@ STILL_HELPS = {
     "glucose": "Keeping blood sugar in a healthy range still helps your heart.",
 }
 NOT_HARMLESS = "That doesn't make the change harmless: the score is simpler than real life."
+# What was entered does not tell whether the change is for the better.
+CAN_MATTER = "It can still matter for your health."
 
 
 def unchanged_reasons(
@@ -201,26 +248,28 @@ def unchanged_reasons(
     if not result.changes:
         return ["That is already the value in your check-in, so nothing changes."]
     before, _ = score_card.card_inputs(baseline)
-    after, _ = score_card.card_inputs(scenario)
-    reasons = [_unchanged_reason(change.lever, baseline, scenario, before, after) for change in result.changes if change.points_removed == 0]
+    reasons = [_unchanged_reason(change.lever, baseline, scenario, before) for change in result.changes if change.points_removed == 0]
     change_text, direction = describe_change(now, target)
     if direction and change_text.startswith("Less than 1"):
         reasons.append("The estimate does move a little, but by less than the rounding shows.")
     return reasons
 
 
-def _unchanged_reason(lever: str, baseline: PatientAssessmentRequest, scenario: PatientAssessmentRequest, before: dict[str, Any], after: dict[str, Any]) -> str:
+def _unchanged_reason(lever: str, baseline: PatientAssessmentRequest, scenario: PatientAssessmentRequest, before: dict[str, Any]) -> str:
     if lever == "smoking":
         return (
             "This score only counts smoking 10 or more cigarettes a day, so stopping from fewer doesn't move the number. "
             "Quitting is still one of the best things you can do for your heart."
         )
-    field = {"weight": "BMI", "blood_pressure": "diaBP", "cholesterol": "totChol", "glucose": "glucose"}[lever]
+    direction = health_direction(lever, baseline, scenario)
+    health = NOT_HARMLESS if direction == 1 else STILL_HELPS[lever] if direction == -1 else CAN_MATTER
     if lever == "blood_pressure" and baseline.diastolic_bp == scenario.diastolic_bp:
-        worse = (scenario.systolic_bp or 0) > (baseline.systolic_bp or 0)
-        return f"This score only uses the bottom number, so changing the top number doesn't move it. {NOT_HARMLESS if worse else STILL_HELPS[lever]}"
+        return f"This score only uses the bottom number, so changing the top number doesn't move it. {health}"
+    if not _entered(lever, baseline):
+        # "Yours is already below the cut-off" would be about a value we don't have.
+        return f"This score only counts {COUNTED[lever]}, so this doesn't move the number. {health}"
+    field = {"weight": "BMI", "blood_pressure": "diaBP", "cholesterol": "totChol", "glucose": "glucose"}[lever]
     low = before[field] < CARD_CUT_OFFS[CUT_OFF_KEYS[lever]]
-    worse = after[field] > before[field]
     if lever == "weight":
         limit = f" (under {weight_for_bmi(CARD_CUT_OFFS['bmi'], baseline.height_cm):g} kg at your height)" if baseline.height_cm else ""
         rule = "Your BMI is already below 25, the only weight cut-off this score uses" if low else f"For weight, this score only changes when your BMI goes below 25{limit}"
@@ -230,7 +279,24 @@ def _unchanged_reason(lever: str, baseline: PatientAssessmentRequest, scenario: 
         rule = "Your cholesterol is already below 200 mg/dL, the only cholesterol cut-off this score uses" if low else "For cholesterol, this score only changes when the total goes below 200 mg/dL"
     else:
         rule = "Your blood sugar is already below 126 mg/dL, the only blood sugar cut-off this score uses" if low else "For blood sugar, this score only changes when it goes below 126 mg/dL"
-    return f"{rule}, so this doesn't move the number. {NOT_HARMLESS if worse else STILL_HELPS[lever]}"
+    return f"{rule}, so this doesn't move the number. {health}"
+
+
+COUNTED = {
+    "weight": "a BMI of 25 or more",
+    "blood_pressure": "a bottom number of 100 or more",
+    "cholesterol": "a total cholesterol of 200 mg/dL or more",
+    "glucose": "a blood sugar of 126 mg/dL or more",
+}
+
+
+def _entered(lever: str, baseline: PatientAssessmentRequest) -> bool:
+    """Whether the check-in tells which side of the score's cut-off the patient is on."""
+    if lever == "blood_pressure":
+        return baseline.bp_input_type == "exact" and baseline.diastolic_bp is not None
+    if lever == "cholesterol":
+        return baseline.cholesterol_input_type != "unknown"
+    return baseline.glucose_category != "unknown" if lever == "glucose" else score_card.body_mass_index(baseline) is not None
 
 
 CUT_OFF_KEYS = {"weight": "bmi", "blood_pressure": "diastolic", "cholesterol": "cholesterol", "glucose": "glucose"}
