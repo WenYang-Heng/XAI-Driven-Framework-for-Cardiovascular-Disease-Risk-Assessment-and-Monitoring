@@ -8,6 +8,15 @@ if [[ "$ID" != ubuntu ]]; then
   exit 1
 fi
 
+# auto_deploy.py already holds this lock when it calls setup.sh.
+if [[ -z "${CARDIOXAI_RELEASE_LOCKED:-}" ]]; then
+  exec 9>>"$HOME/cardioxai/release.lock"
+  if ! flock -n 9; then
+    echo 'Another release is running. Try again when it has finished.' >&2
+    exit 1
+  fi
+fi
+
 if ! command -v docker >/dev/null; then
   # Wait for initial package setup on a newly launched Lightsail instance.
   if command -v cloud-init >/dev/null; then

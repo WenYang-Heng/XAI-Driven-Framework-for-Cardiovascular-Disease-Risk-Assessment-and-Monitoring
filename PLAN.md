@@ -3,7 +3,7 @@
 Single running plan for the FYP. Read this at the start of every session ("continue with PLAN.md") and update it at the end.
 Percentages are rough estimates of remaining work, not measurements.
 
-Last updated: 2026-12-23 (night, handover) · Branch: `dev-wy`
+Last updated: 2026-12-24 · Branch: `dev-wy`
 
 ## Overall progress: ~92%
 
@@ -191,10 +191,11 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 ### 9. Admin monitoring (FR-04-01..06)
 - [x] Assessment activity, model performance, fairness, data drift, activity log (with sign-ins and failed runs) and report (print/PDF, CSV); all sample numbers removed
 - [x] Tests in all three layers, plus real Postgres; browser check with data, too little data, model service down, phone width and print layout
-- [ ] Merge, release, then check as a real admin on the live site
+- [ ] Merge, release, then check as a real admin on the live site (PR #4 merged into `dev-wy` 2026-12-22, tests passed; release after Thursday's UAT)
+- [ ] Automatic releases: script and tests written on `feature/auto-deploy`; merge it, install the timer switched off, merge `dev-wy` into `main` and switch it on after the UAT
 
 ## Decisions
-- Requirements (2026-12-22): FYP2 adds 15 functional requirements (56 in total) and one new module, Appointment Management (FR-09). The other additions go into the FYP1 modules. Source: `docs/FYP2_Progress_Tracker.xlsx`; Wen Yang to confirm FR-05..09.
+- Requirements (2026-12-22): FYP2 adds 15 functional requirements (56 in total) and one new module, Appointment Management (FR-09). The other additions go into the FYP1 modules. Source: `docs/FYP2_Progress_Tracker.xlsx`; Wen Yang to confirm FR-05..09. The full FR/NFR list and a blank UAT checklist (70 lines, every FR covered) are in the shared-review Google Doc "CardioXAI: New Functional Requirements for Review".
 - Admin monitoring: clinician and patient assessments are never added together (different models); fairness and performance come from the study data because live patients have no known outcomes; no drift verdict under 100 assessments.
 - Chatbot: when Malaysian and other guidelines disagree, name both. No extra LLM calls per message. Action plans use Malaysian sources only.
 - Clinician side follows `main`'s Framingham model and routed `ClinicianApp`; patient side keeps its separate patient model until the simulator redesign (stage 3).
@@ -217,10 +218,15 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - Generator improvements (2026-12-12): no fine-tuning (cost ≈ US$50–130, too little reviewed data; report as future work). Improve with deterministic planning, best-of-N with a rule-based scorer, prompt/rule fixes from the eval set and doctor reason codes. AI budget RM 5; set an OpenAI usage limit.
 - Branch migrations squashed into one file after `main`'s; `main`'s migrations left untouched because teammates may have applied them. Deliberate exception to "don't edit applied migrations".
 - Clinician safety rules (2026-12-22): BP ≥ 180/110, diabetes or a previous stroke sets the category to high whatever the model says; after a stroke the score and its explanation are hidden. Worked out when an assessment is read (older ones included, no migration); the stored model output is unchanged.
+- Automatic releases (2026-12-22): a timer on the server releases tested commits on `main` and puts the previous version back if one fails. No server key goes to GitHub. Database migrations stay manual. Guide: `deploy/lightsail/README.md`.
+- Model choice (2026-12-23): logistic regression stays the default because it is simplest, well calibrated and readable, **not because it is more accurate**. Over 50 splits the retrained neural network (0.778), logistic regression (0.777) and random forest (0.773) are level; XGBoost is 0.765. Details in `server-ml/README.md`.
+- SHAP is the clinician explanation; LIME appears only in the technical comparison, with a note on why it differs (2026-12-23). LIME ranks absent, uncommon conditions such as diabetes too high for this use. API and stored records still hold both.
 
 ## Known issues and blockers
+- **Migration not applied yet:** `20261223040500_retrain_neural_network.sql` (new network metrics and global SHAP chart). Apply it with the release that contains the retrained network, not before.
+- **XGBoost figures differ by machine:** test AUC 0.753 and sensitivity 31% on this Windows machine, 0.759 and 34% in `server-ml/README.md` and migration 012. A fresh retrain here equals the saved file, so it is not the merge; probably the random sampling differs between systems (not confirmed). Quote the README figures and name the source; the other three models match.
 - Clinician safety rules (`server-api/app/services/clinical_safety.py`) come from a published review of the 2017 Malaysian CPG, marked `VERIFY`: check the criteria against the CPG itself (BP cut-off, diabetes, stroke as established CVD; CKD and LDL > 4.9 mmol/L are not inputs).
-- Clinician result page review (2026-12-22), still open: the four-model "Model check" counts the weak neural network (test AUC 0.64) equally; SHAP/LIME caution ignores ranking disagreement; ages outside 32–70 only noted in a bullet.
+- Clinician result page review (2026-12-22), still open: ages outside 32–70 only noted in a bullet. Fixed 2026-12-23: the weak neural network in the "Model check" was retrained, and the SHAP/LIME caution was removed (it compared direction only, and a LIME disagreement says nothing about SHAP).
 - **AI model shutdown, handled (checked 2026-12-22 on OpenAI's deprecations page):** `gpt-4.1-mini` and `gpt-4.1-mini-2025-04-14` shut down 2027-01-14 (recommended replacement `gpt-6-luna`). Action plans, the chatbot and the evaluation judge moved to Luna in 7c-7e. `gpt-5-mini` was already shut down on 2026-12-11. `gpt-6-luna`: USD 0.10 / 0.01 / 0.50 per 1M (input / cached / output), efforts none to max (no `minimal`), no dated snapshot; code default and the local `server-api/.env` both use Luna (2026-12-22); any other deployment must change `.env` before 2027-01-14.
 - Flag-off bugs found in 3b (fixed only behind the flag): the sitting card's "every 30 minutes" is clamped to the session-minute cap (e.g. every 10 minutes for a 5-10 min time band); the activity-safety card cites Table 3-E; the missing-values step's "run" trips the no-exercise check; the weight reason promises ~1 mmHg per kg. The sleep target and the missing-values citation are unverified (not cited under V2). The test suite now takes ~25 s (the template grid).
 - Commit 6 limits: tested on fake AI answers only, so how often real suggestions pass is unknown (Commit 7). The goal, limited-item, schedule and privacy checks are word-based: they may reject good steps (long "swap X with Y for Z" sentences) or miss unusual wording. "New plan" can return the same steps when every suggestion fails or repeats. A New plan after changed answers finds guideline excerpts by keywords only and gets no AI repair, so more of its items may be templates.
@@ -247,7 +253,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - `index.css` has an unlayered `button { font: inherit }` that overrides Tailwind text/weight classes on buttons app-wide; new chat components put typography on inner spans. Not changed globally (would restyle clinician views).
 - Chatbot fallback (used only when OpenAI is unavailable) answered "How can I lower my blood pressure?" with text about the check-in questions; no sources shown.
 - Action plan "Tailor your plan" dialog looked clipped on the left at step 5 (1440px wide); not yet confirmed by hand.
-- **NFR-02 revised 2026-12-22 (supervisor still to confirm):** default model AUC ≥ 0.70 and average predicted risk within 2 points of the observed rate, met at 0.744 and 9.6% against 9.0% on 746 test patients. The first targets (0.85 / 0.80 / 0.75, set for the UCI data) are not met: sensitivity is 36% at the 20% cut-off. The neural network misses both new targets.
+- **NFR-02 revised 2026-12-22 (supervisor still to confirm):** default model AUC ≥ 0.70 and average predicted risk within 2 points of the observed rate, met at 0.744 and 9.6% against 9.0% on 746 test patients. The first targets (0.85 / 0.80 / 0.75, set for the UCI data) are not met: sensitivity is 36% at the 20% cut-off. The neural network missed both new targets until it was retrained on 2026-12-23 (AUC 0.741, average risk 9.8%); all four clinical models now meet them.
 - **Fairness:** at the 20% line, logistic regression finds 24% of events in women against 43% in men, and 13% under 50 against 56% from 60. Its risk estimates match what happened in every group. Ethnicity is not in the data, so Malaysian groups cannot be checked.
 - Data drift gives no verdict until 100 clinician assessments in the chosen period. Wrong-password attempts are only in Supabase's Auth logs.
 - In-app reminder notifications only work while the app is open in a tab (no service worker / web push). Changes made on another device appear only after the patient returns to the tab or reloads.
@@ -258,10 +264,10 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 
 **Handover, 2026-12-23 (night).** The Lifestyle Simulator is finished and frozen. `dev-wy` is pushed (`de09835`) and GitHub's whole run passed, release images included. The viva period starts 2027-01-04, so evidence, report and slides come before features.
 
-**Asked and not answered yet:** merge `main` into `dev-wy` on this computer and run the tests, no push until the owner has seen the result.
+**2026-12-24:** `main` merged into `dev-wy` on this computer and tested (session log). Restart server-ml before using the Model page: a process started earlier keeps the old neural network in memory.
 
 **Next, in order**
-1. **Merge `main` into `dev-wy`** (after the owner's yes). `main` has 4 commits: automatic releases, and `63fa441`, which retrains the neural network and keeps LIME to the technical comparison. Check the Model page figures and every number quoted in the report and viva Q&A again.
+1. **Push `dev-wy`** (needs a yes), then check GitHub's run: the automatic release tests run only there (they need Linux).
 2. **Tag `user-study-v1.1`** and push the tag (needs a yes). Add OpenAI to `docs/user-study/participant-sheet.md` first: chats, estimate and plan details are sent; not doctor notes, reminders or appointments.
 3. **Reminder bug:** "New plan" leaves the old plan's action reminders active, and "I forget" creates reminders without asking. Proposed: ask first, and remove the old plan's own reminders.
 4. **NFR evidence:** NFR-04 and NFR-05 (20 assessments; check unique id, time and card version), NFR-06 (10 runs each in Chrome and Firefox; Chrome is not installed on this machine). NFR-03 needs a SUS score from real users.
@@ -423,3 +429,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-23 (end): Handover written; live check tools kept in `docs/qa/`. 15a awaits review; tag and push asked, not answered. Nothing pushed.
 - 2026-12-23 (later): What-if redesigned after the owner's review: each change's own estimate kept, shared controls, one short result card, coaching only towards healthier scenarios, target no longer makes up a bottom blood pressure number (commits 1 to 3a.1). 3b (controls on the card) and 4 (full-panel Lifestyle Simulator) committed; 5 (Scenario A and B, pinning removed) approved and committed. Simulator features frozen. No paid calls. Not pushed.
 - 2026-12-23 (night): Simulator finished (Scenario A and B, pinning removed) and frozen. `dev-wy` pushed. GitHub's image check failed because `patient_education.json` was not in the release allowlist (since commit 15); fixed with a test (`de09835`), whole run passed. server-api 3836 passed, frontend 135, browser checks 580. No paid calls.
+- 2026-12-22 (later): Automatic release script written on `feature/auto-deploy`. 22 deployment tests pass on the Mac; 2 need Linux or Docker and first run on GitHub. Not installed on the server.
+- 2026-12-23: Compared the models over 50 splits, retrained the neural network (settings chosen on the training split only) and limited LIME to the technical comparison. server-ml 76 passed, server-api 2064 passed, frontend 41 passed; type check, lint and build pass; result page checked in a browser with a made-up patient. Migration written and checked with `EXPLAIN` only.
+- 2026-12-23 (later): Pull request #5 opened into `main`. Its Docker rehearsal failed because the test started containers with `up --build`, which Compose 2.38 labels with the old image; `setup.sh` does not do this. The test now follows `setup.sh`, and the undo checks which images are running before it says the previous version is back.
+- 2026-12-24: Merged `main` (automatic releases, retrained neural network, LIME only in the technical comparison); only this file conflicted. server-ml 76 passed, server-api 3836 passed in both flag modes, frontend 136; type check, lint and build clean; 12 of 13 deployment tests (the known Windows-only failure). Retrained network reproduced here (AUC 0.741, average risk 9.8%). `docs/report-sections-fyp2.md` and the viva Q&A quote no neural network figures. Result page not opened in a browser here. No paid calls, no live database writes. Not pushed.

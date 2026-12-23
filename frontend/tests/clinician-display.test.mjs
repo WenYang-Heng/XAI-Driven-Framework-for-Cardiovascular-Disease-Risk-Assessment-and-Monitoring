@@ -14,6 +14,7 @@ after(() => vite.close());
 const { formatFeatureValue, riskPercent } = await vite.ssrLoadModule('/src/pages/domain-expert/utils.ts');
 const { ClinicalReview } = await vite.ssrLoadModule('/src/pages/domain-expert/components/ClinicalReview.tsx');
 const { INPUT_LABELS } = await vite.ssrLoadModule('/src/pages/domain-expert/reviews/reviewLabels.ts');
+const { featureMeta } = await vite.ssrLoadModule('/src/pages/domain-expert/constants.ts');
 
 test('risk is shown as a whole percentage', () => {
   assert.equal(riskPercent(0.326), '33%');
@@ -66,4 +67,23 @@ test('every result says on screen that it is not a diagnosis', () => {
   assert.match(page(), notice);
   assert.match(page({ safety: { score_applies: false, risk_category: 'high', alerts: [] } }), notice);
   assert.match(page({ outcome: 'cleveland_disease', safety: null }), /not a diagnosis/);
+});
+
+function conflictingExplanation() {
+  const rows = (values) => Object.keys(featureMeta).map((feature) => ({ feature, value: values[feature] ?? 0 }));
+  return {
+    shap: { base_value: 0.1, final_value: 0.326, contributions: rows({ age: 0.15, sex: 0.1, sys_bp: -0.024 }) },
+    lime: { contributions: rows({ age: -0.1, sex: -0.1, sys_bp: 0.1, diabetes: -0.2 }) },
+    summary: [],
+  };
+}
+
+test('LIME appears only in the technical comparison, with a note on why it differs', () => {
+  const [result, comparison] = page({ xai: conflictingExplanation() }).split('Technical comparison: SHAP and LIME');
+  // The drivers come from SHAP, which adds up to the estimate, so a LIME conflict is no reason to doubt them.
+  assert.match(result, /about 15\.0 percentage points/);
+  assert.doesNotMatch(result, /LIME/);
+  assert.match(comparison, /LIME asks a different question/);
+  assert.match(comparison, /a condition the patient does not have/);
+  assert.match(comparison, /When they differ, use SHAP/);
 });

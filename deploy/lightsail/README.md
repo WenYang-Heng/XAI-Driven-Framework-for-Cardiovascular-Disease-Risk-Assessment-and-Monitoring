@@ -53,9 +53,39 @@ python3 deploy/lightsail/deploy.py "$IP" --key "$KEY" --github-branch "$BRANCH"
 
 The first command checks GitHub and prepares a package without contacting AWS. The second command repeats the checks, uploads that verified revision and runs the live health checks. A failed, pending or missing run stops the release before SSH. A pull request check or a manual workflow run alone cannot approve a release. Re-run the failed push job from the Actions tab after resolving a transient failure.
 
-**Deployment is manual.** GitHub tests changes automatically. A person with the private key starts each release from an allowed IP address. The checked code comes from a temporary clone, so local edits stay off the server. The command without `--github-branch` sends the local working copy and skips GitHub checks. Use it for initial setup or a deliberate local deployment.
+**This command is a manual release.** GitHub tests changes automatically. A person with the private key starts the release from an allowed IP address. To release without a command, set up [automatic releases](#automatic-releases). The checked code comes from a temporary clone, so local edits stay off the server. The command without `--github-branch` sends the local working copy and skips GitHub checks. Use it for initial setup or a deliberate local deployment.
 
 The first build can take tens of minutes while it computes the charts on 300 examples per model. Keep Docker's build cache on the instance to reuse these results for frontend changes. The instance continues to incur its normal AWS charges during CI and between demos.
+
+## Automatic releases
+
+A timer on the server can release for you. Every 5 minutes it looks at `main`. If there is a new commit and its push run passed, the server downloads it, builds it with [setup.sh](setup.sh) and checks scoring, the login page and the API. If any of this fails, the previous containers come back. GitHub needs no key and no port has to be opened.
+
+**Merging into `main` is the release.** Keep daily work on `dev-wy`. Apply any new Supabase migration before merging, because the timer does not touch the database.
+
+Install once after a normal release, from the project folder on your Mac. This leaves the timer off:
+
+```bash
+ssh -i "$KEY" "ubuntu@$IP" 'mkdir -p ~/cardioxai/auto'
+scp -i "$KEY" deploy/lightsail/{auto_deploy.py,deploy.py,cardioxai-auto-deploy.service,cardioxai-auto-deploy.timer} "ubuntu@$IP:cardioxai/auto/"
+ssh -i "$KEY" "ubuntu@$IP" 'sudo cp ~/cardioxai/auto/cardioxai-auto-deploy.* /etc/systemd/system/ && sudo systemctl daemon-reload && python3 ~/cardioxai/auto/auto_deploy.py --dry-run'
+```
+
+Run the rest on the server:
+
+| To | Command |
+| --- | --- |
+| Turn it on | `sudo systemctl enable --now cardioxai-auto-deploy.timer` |
+| Turn it off, for example before a user test | `sudo systemctl disable --now cardioxai-auto-deploy.timer` |
+| See what happened | `journalctl -u cardioxai-auto-deploy -n 40` |
+| See the last live and failed commits | `cat ~/cardioxai/auto-deploy.json` |
+| Try a failed commit again | `python3 ~/cardioxai/auto/auto_deploy.py --retry` |
+
+- Turning it off does not stop a release that has already started.
+- A failed commit is not repeated. Push a fix, or use `--retry` if the cause was temporary.
+- Nobody is notified of a failure. If the site has not changed about 15 minutes after the tests pass, check the log. A build that recalculates the charts takes longer.
+- If the server restarts during a release, nothing is undone. Check the site and release by hand.
+- The scripts in `~/cardioxai/auto` do not update themselves. Run the `scp` line again after changing them.
 
 ## 3. Connect sign-in and check the demo
 

@@ -132,10 +132,13 @@ def release_source(branch):
         yield source
 
 
-def verify_https(address):
+def verify_https(address, *, local=False):
     url = f"https://{address}"
     print("Checking HTTPS, the login page and the API...", flush=True)
     curl = ["curl", "-q", "-fsS", "--max-time", "6"]
+    if local:
+        # On the server itself, skip the firewall but still check the real certificate.
+        curl += ["--connect-to", f"{address}:443:127.0.0.1:443"]
     for _ in range(45):
         response = subprocess.run([*curl, url + "/api/health"], capture_output=True)
         if response.returncode == 0:

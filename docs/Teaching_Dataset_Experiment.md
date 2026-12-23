@@ -99,7 +99,7 @@ Every band stays inside its own range in both groups. The high band rests on 69 
 
 - The card has no smoking rule. A 7-rule card adds "smokes 10+ cigarettes a day" (+1) and an 8-rule card also adds "BMI 25 or higher"; cross-validated AUC is 0.755 and 0.757, the same as 6 rules within noise. `CARD_SIZE` in `score_card.py` sets this.
 - At the 20% cut-off the card flags 9% of the check group and catches 24% of those who went on to have an event. At 10% it catches 73%.
-- The neural network got worse and is unstable across folds. It needs retuning or dropping.
+- The neural network got worse and is unstable across folds. It needs retuning or dropping. *Retuned 2026-12-23: test AUC 0.741, cross-validation 0.784 ± 0.007 (see `server-ml/README.md`).*
 
 **What changed in `server-ml`**
 

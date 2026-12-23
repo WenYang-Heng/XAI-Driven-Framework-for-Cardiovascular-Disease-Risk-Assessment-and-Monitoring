@@ -147,8 +147,12 @@ Current results (test split, threshold 0.20):
 | `logistic_regression` | 0.744 | 0.079 | 0.36 | 0.89 | 0.783 ± 0.006 |
 | `random_forest` | 0.749 | 0.076 | 0.27 | 0.92 | 0.772 ± 0.010 |
 | `xgboost` | 0.759 | 0.077 | 0.34 | 0.89 | 0.761 ± 0.014 |
-| `neural_network` | 0.645 | 0.086 | 0.43 | 0.80 | 0.656 ± 0.063 |
+| `neural_network` | 0.741 | 0.077 | 0.37 | 0.89 | 0.784 ± 0.007 |
 | `fasterrisk` | 0.722 | 0.080 | 0.24 | 0.92 | 0.748 ± 0.030 |
+
+**Neural network settings (2026-12-23).** The first version (32 and 16 units, `alpha=0.01`, early stopping) stopped after about 20 rounds, before its risk estimates were calibrated: AUC 0.645, and average risk 13.6% against 9.0% observed. Sixteen settings were compared by 5-fold cross-validation repeated 3 times on the training split only, using log loss. The best, now in use, is one layer of 16 units with `alpha=3` and no early stopping. On the test split its average risk is 9.8%. `MODEL_SETTINGS_REVISION` in `risk_model.py` makes the service retrain an older saved network without touching the other models.
+
+**Why logistic regression is the default.** Accuracy does not separate the models. Over 50 random 80/20 splits, mean AUC is 0.778 for the neural network, 0.777 for logistic regression, 0.773 for random forest and 0.765 for XGBoost, and each varies by about 0.025 between splits. The network's settings were chosen on data that overlaps those splits, so its figure may be slightly high. Logistic regression is preferred because it is the simplest, its average risk matches the observed rate, and its weights can be read directly.
 
 The published Framingham General CVD score (BMI model) reaches 0.739 on the same test split. Only about 9% of people have an event, so few patients reach the 20% cut-off and sensitivity there is low; at a 10% cut-off the score card's sensitivity is 0.73 and specificity 0.63. The much higher AUCs seen on the UCI Cleveland dataset come from diagnostic inputs (angiography, stress tests), not from better risk prediction.
 
@@ -163,7 +167,7 @@ The **SHAP baseline plus the signed contributions** reconstructs the model's pre
 
 Each assessment gets fresh explainers. The trained models and a fixed sample of 100 complete rows are shared. Kernel SHAP estimates contributions by sampling combinations of inputs. Using seed 42 for an individual prediction makes repeated explanations comparable with the same model and inputs. For a global chart, each sampled row has a separate, repeatable seed. SHAP 0.46 uses NumPy's shared random state, so the service protects it for one row at a time and restores it even when a calculation fails. Disabling L1 feature selection preserves smaller contributions. A previous stroke excludes a record from the first-event training data, so the stroke input is constant in this reference sample.
 
-**LIME** fits a local approximation using the same reference sample, a fresh random generator seeded with 42, and categorical treatment for binary inputs. LIME weights describe the local approximation. They should not be summed with the SHAP baseline. The comparison table counts direction only when both absolute values are at least 0.005. This is a display convention.
+**LIME** fits a local approximation using the same reference sample, a fresh random generator seeded with 42, and categorical treatment for binary inputs. LIME weights describe the local approximation. They should not be summed with the SHAP baseline. LIME measures how the estimate responds when an input is not the patient's value, while SHAP compares the patient with the reference group. LIME can therefore rank an absent, uncommon condition highly: for logistic regression in a check of 200 test patients it put diabetes in the top five for all 195 who did not have it, and it shared about 3 of the top 5 factors with the model's own weights. The clinician pages use SHAP for the main result and show LIME only in the technical comparison. The comparison table counts direction only when both absolute values are at least 0.005. This is a display convention.
 
 The service checks all 14 weights from each method and verifies the SHAP total against the score. If verification fails, `/predict` returns HTTP 503. Batch requests mark just the affected row as failed. Run `python -m pytest tests/test_xai.py` to check these safeguards, including concurrent assessments.
 
