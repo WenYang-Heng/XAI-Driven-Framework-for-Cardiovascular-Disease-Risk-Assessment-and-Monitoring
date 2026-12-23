@@ -12,10 +12,11 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const FOLDER = '/src/pages/patient/chatbot/what-if';
-const { FACTORS, bpPreset, factorValues, stepFactor } = await vite.ssrLoadModule(`${FOLDER}/factorValues.ts`);
+const { FACTORS, bpPreset, factorSummary, factorValues, stepFactor } = await vite.ssrLoadModule(`${FOLDER}/factorValues.ts`);
 const { FactorControls } = await vite.ssrLoadModule(`${FOLDER}/FactorControls.tsx`);
 const { InlineControls } = await vite.ssrLoadModule(`${FOLDER}/InlineControls.tsx`);
-const { FineTunePanel } = await vite.ssrLoadModule(`${FOLDER}/FineTunePanel.tsx`);
+const { SimulatorActions } = await vite.ssrLoadModule(`${FOLDER}/SimulatorActions.tsx`);
+const { FactorContributions } = await vite.ssrLoadModule(`${FOLDER}/FactorContributions.tsx`);
 const { resultInsight, worthReaching } = await vite.ssrLoadModule(`${FOLDER}/simulationInsights.ts`);
 const { absoluteLevers, liveCard, scenarioFor, withLever } = await vite.ssrLoadModule(`${FOLDER}/fineTune.ts`);
 
@@ -354,22 +355,88 @@ test('the controls and the chat call the same changes worse (one table for both)
   }
 });
 
-test('Fine-tune and the simulator offer coaching by the same rule, and never on an old result', () => {
-  const ask = (card, state = {}) => {
-    const tune = { ready: true, baseline: exact, levers: card.levers, loadError: null, dirty: true, pending: false, failed: false, live: card, setLever() {}, reset() {}, retry() {}, ...state };
-    const html = renderToStaticMarkup(createElement(FineTunePanel, { tune, card, busy: false, canPin: true, onPin() {}, onAsk() {} }));
-    return !/disabled=""[^>]*>(?:(?!<\/button>).)*Ask AI how to reach this/.test(html);
-  };
+test('the simulator offers coaching by the same rule, and nothing on an old result', () => {
+  const html = (card, state = {}) => renderToStaticMarkup(createElement(SimulatorActions, { card, changed: card.changes.length > 0, settled: true, busy: false, onShow() {}, onAsk() {}, ...state }));
+  const on = (markup, name) => !new RegExp(`disabled=""[^>]*>(?:(?!</button>).)*${name}`).test(markup);
+  const ask = (card, state) => on(html(card, state), 'How do I get there');
   assert.equal(ask(preview({ smoking: { action: 'quit' } }, 36, 24)), true);
   assert.equal(ask(preview({ weight: { kg: 80 } }, 36, 36)), true);
   assert.equal(ask(preview({ blood_pressure: { systolic: 150, diastolic: 105 } }, 36, 57)), false);
   assert.equal(ask(preview({ weight: { kg: 90 } }, 36, 36)), false);
   assert.equal(ask(preview({ blood_pressure: { systolic: 85, diastolic: 50 } }, 36, 36, { warnings: [low] })), false);
-  for (const state of [{ pending: true }, { failed: true }]) assert.equal(ask(preview({ smoking: { action: 'quit' } }, 36, 24), state), false);
+  assert.equal(on(html(preview({ blood_pressure: { systolic: 85, diastolic: 50 } }, 36, 36, { warnings: [low] })), 'Show in chat'), true); // looking at it is fine
+  for (const state of [{ settled: false }, { changed: false }]) {
+    assert.equal(ask(preview({ smoking: { action: 'quit' } }, 36, 24), state), false);
+    assert.equal(on(html(preview({ smoking: { action: 'quit' } }, 36, 24), state), 'Show in chat'), false);
+  }
 });
 
 test('the caveat for higher risks stays while either estimate is high, as on the chat cards', () => {
   const caveat = (now, next) => preview({ smoking: { action: 'quit' } }, now, next).high_band_caveat;
   assert.deepEqual([caveat(36, 24), caveat(36, 15), caveat(36, 5), caveat(15, 36)], [true, true, true, true]);
   assert.deepEqual([caveat(15, 9), caveat(9, 5)], [false, false]);
+});
+
+// ---------- each change on its own ----------
+
+const TITLES = { smoking: ['smoker (10 or more a day)', 'non-smoker'], weight: ['82 kg', '80 kg'], cholesterol: ['240 mg/dL', '190 mg/dL'] };
+/** A result with an estimate for each change. */
+function compared(now, next, alone, more = {}) {
+  const changes = Object.keys(alone).map((lever, index) => ({ lever, label: NAMES[lever], from_value: TITLES[lever][0], to_value: TITLES[lever][1], change_text: '', rank: index + 1, small_crossing: false, effect: Math.sign(alone[lever] - now) }));
+  return { ...result(now, next, alone, {}), changes, change_text: `${Math.abs(Math.round(next) - Math.round(now))} percentage points ${next < now ? 'lower' : 'higher'}`, ...more };
+}
+const rows = (card) => [...renderToStaticMarkup(createElement(FactorContributions, { card })).matchAll(/<tr[^>]*data-row[^>]*>(.*?)<\/tr>/g)].map(([, row]) => text(row).trim());
+
+test('two changes: now, each on its own and both, with the difference from now', () => {
+  assert.deepEqual(rows(compared(36.1, 24.2, { smoking: 24.2, weight: 36.1 })), [
+    'Now 36%',
+    'Quit smoking only 12 percentage points lower 24%',
+    'Weight 82 → 80 kg only No change on this score 36%',
+    'Both changes 12 percentage points lower 24%',
+  ]);
+});
+
+test('three changes, a rise, and a change smaller than a point are told as they are', () => {
+  const three = rows(compared(36.1, 15.2, { smoking: 24.2, weight: 36.1, cholesterol: 24.2 }));
+  assert.equal(three.length, 5);
+  assert.match(three[4], /^All 3 changes 21 percentage points lower 15%$/);
+  assert.match(rows(compared(24.2, 36.1, { cholesterol: 36.1, weight: 24.4 }))[1], /12 percentage points higher 36%/);
+  assert.match(rows(compared(24.2, 36.1, { cholesterol: 36.1, weight: 24.4 }))[2], /Less than 1 percentage point higher 24%/);
+});
+
+test('the parts are never added up, and one change needs no table', () => {
+  assert.match(rows(compared(60, 30, { smoking: 40, cholesterol: 40 }))[3], /30%$/); // the score's own combined figure
+  assert.deepEqual(rows(compared(36.1, 24.2, { smoking: 24.2 })), []);
+  assert.deepEqual(rows({ ...compared(36.1, 24.2, { smoking: 24.2, weight: 36.1 }), estimates: undefined }), []); // a chat card has no single estimates
+});
+
+test('the comparison is a real table, its bars are decoration, and an unsafe one is not green', () => {
+  const html = renderToStaticMarkup(createElement(FactorContributions, { card: compared(36.1, 24.2, { smoking: 24.2, weight: 36.1 }) }));
+  assert.match(html, /<caption/);
+  assert.equal(html.split('scope="row"').length - 1, 4);
+  assert.equal(html.split('data-contribution').length - 1, html.split(/aria-hidden="true"[^>]*><span data-contribution/).length - 1);
+  assert.match(html, /emerald/);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(FactorContributions, { card: compared(36.1, 24.2, { smoking: 24.2, weight: 36.1 }, { warnings: [low] }) })), /emerald/);
+});
+
+// ---------- a closed row in the simulator ----------
+
+test('a closed row shows the saved value, and the change when there is one', () => {
+  const row = (factor, levers = {}, baseline = exact) => factorSummary(factor, baseline, levers);
+  assert.deepEqual(row('smoking'), { text: 'Smoker', changed: false, editable: true });
+  assert.deepEqual(row('smoking', { smoking: { action: 'quit' } }), { text: 'Smoker → quit', changed: true, editable: true });
+  assert.deepEqual(row('weight', { weight: { kg: 78 } }), { text: '82 → 78 kg', changed: true, editable: true });
+  assert.deepEqual(row('blood_pressure', { blood_pressure: { systolic: 139, diastolic: 89 } }), { text: '150/92 → 139/89 mmHg', changed: true, editable: true });
+  assert.deepEqual(row('cholesterol'), { text: '240 mg/dL', changed: false, editable: true });
+  assert.deepEqual(row('glucose', { glucose: { category: 'above_normal' } }), { text: 'Normal → above normal', changed: true, editable: true });
+});
+
+test('a closed row never makes up a value, and says what is with the doctor', () => {
+  assert.equal(factorSummary('blood_pressure', category, {}).text, '150 mmHg, bottom number not entered');
+  assert.equal(factorSummary('weight', category, {}).text, 'Overweight');
+  assert.equal(factorSummary('weight', { ...exact, weight: undefined }, {}).text, 'Not entered');
+  assert.equal(factorSummary('weight', { ...exact, weight: undefined }, { weight: { category: 'healthy' } }).text, 'Not entered → healthy weight');
+  assert.equal(factorSummary('glucose', { ...exact, glucose_category: 'unknown' }, {}).text, 'Not entered');
+  assert.deepEqual(factorSummary('glucose', { ...exact, diabetes_history: 'yes' }, {}), { text: 'Managed with your doctor', changed: false, editable: false });
+  assert.deepEqual(factorSummary('smoking', { ...exact, smoking_status: 'no' }, {}), { text: "You don't smoke", changed: false, editable: false });
 });

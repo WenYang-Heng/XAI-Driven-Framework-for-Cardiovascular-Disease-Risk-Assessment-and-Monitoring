@@ -16,7 +16,7 @@ import { loadConversation, saveConversation, scopedLevers, type StoredChatMessag
 import { WhatIfCard } from "./what-if/WhatIfCard";
 import { ComparePanel, CompareDock } from "./what-if/WhatIfCompare";
 import { WhatIfSkeleton } from "./what-if/WhatIfSkeleton";
-import { WhatIfEditor } from "./what-if/WhatIfEditor";
+import { LifestyleSimulator } from "./what-if/LifestyleSimulator";
 import { WhatIfTurnCard } from "./what-if/WhatIfTurnCard";
 import { adviceText, triedText } from "./what-if/replyText";
 import { sameLevers } from "./what-if/fineTune";
@@ -85,13 +85,15 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
   const [pendingChip, setPendingChip] = useState<string | null>(null);
   /** Fine-tuned results pinned for Compare; they share the 3-pin limit with pinned cards. */
   const [tunedPins, setTunedPins] = useState<TunedPin[]>(() => stored?.tunedPins ?? []);
-  const [compareOpen, setCompareOpen] = useState(false);
+  /** One at a time: the conversation, the simulator over all of it, or the pinned results. */
+  const [view, setView] = useState<"chat" | "simulator" | "compare">("chat");
   const [showNewResult, setShowNewResult] = useState(false);
   /** What-if chips a page asked to offer when it opened the chat (Risk Explorer "Ask what if…"). */
   const [starterChips, setStarterChips] = useState<ChatbotChip[]>([]);
-  /** The what-if editor (no typing), and the changes made in it so far: they are kept while it is closed. */
-  const [editorOpen, setEditorOpen] = useState(false);
+  /** The changes made in the simulator so far: they are kept while it is closed. */
   const [draft, setDraft] = useState<WhatIfState | null>(null);
+  /** What opened the simulator, for the keyboard on the way back. */
+  const openedFromRef = useRef<HTMLElement | null>(null);
   const tryButtonRef = useRef<HTMLButtonElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
@@ -125,7 +127,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
 
   useEffect(() => {
     setIsOpen(false);
-    setEditorOpen(false);
+    setView("chat");
     setInput("");
     setConfirmingReset(false);
   }, [currentPage]);
@@ -177,7 +179,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
   useEffect(() => {
     if (!openRequest) return;
     setIsOpen(true);
-    setEditorOpen(false);
+    setView("chat");
     setStarterChips(openRequest.chips);
     forceScrollRef.current = true;
   }, [openRequest]);
@@ -195,7 +197,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
   const sendMessage = async (content: string, options: SendOptions = {}) => {
     const trimmed = content.trim().slice(0, MAX_MESSAGE_CHARS);
     if (!trimmed || isLoading) return;
-    setEditorOpen(false); // the reply must be in view
+    setView("chat"); // the reply must be in view
     const levers = options.levers !== undefined ? options.levers : scopedLevers(whatIfState, latestAssessmentId);
     const expectCard = Boolean(options.fromChip) || looksLikeWhatIf(trimmed);
 
@@ -310,10 +312,14 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
     setWhatIfState((current) => (!current || sameLevers(current.levers, levers) ? current : { assessmentId: original.assessment_id, levers }));
   }, []);
 
-  const openEditor = (assessmentId: string, levers: WhatIfLevers) => {
+  const openSimulator = () => {
+    openedFromRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setView("simulator");
+  };
+
+  const simulateFrom = (assessmentId: string, levers: WhatIfLevers) => {
     setDraft({ assessmentId, levers });
-    setCompareOpen(false);
-    setEditorOpen(true);
+    openSimulator();
   };
 
   const resetScenario = (messageId: string) => {
@@ -339,12 +345,17 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
     setTunedPins((current) => [...current, { id: `tuned-${crypto.randomUUID()}`, whatIf }]);
   };
 
-  const closeEditor = () => {
-    setEditorOpen(false);
-    tryButtonRef.current?.focus();
-  };
+  // Back from the simulator: the conversation is as it was, and so is the keyboard.
+  const lastViewRef = useRef(view);
+  useEffect(() => {
+    if (lastViewRef.current === "simulator" && view === "chat") {
+      const from = openedFromRef.current;
+      (from?.isConnected && !from.hasAttribute("disabled") ? from : tryButtonRef.current)?.focus({ preventScroll: true });
+    }
+    lastViewRef.current = view;
+  }, [view]);
 
-  /** The editor's result as a card in the conversation, made here (no request, no AI). Follow-up questions build on it. */
+  /** The simulator's result as a card in the conversation, made here (no request, no AI). Follow-up questions build on it. */
   const showTuned = (whatIf: ChatbotWhatIf) => {
     setMessages((current) => [
       ...current.filter((message) => message.tone !== "error"),
@@ -367,11 +378,12 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
     setWhatIfState({ assessmentId: whatIf.assessment_id, levers: whatIf.levers });
     setStarterChips([]);
     forceScrollRef.current = true;
-    closeEditor();
+    openedFromRef.current = null;
+    setView("chat");
   };
 
-  /** One focused message with the exact fine-tuned levers, so the reply coaches towards that scenario. */
-  const askTuned = (levers: WhatIfLevers) => void sendMessage("How can I reach this fine-tuned scenario?", { fromChip: true, levers });
+  /** One focused message with the exact levers, so the reply coaches towards that scenario. */
+  const askTuned = (levers: WhatIfLevers) => void sendMessage("How can I get there with these changes?", { fromChip: true, levers });
 
   /** The user question a reply answered, to send again from a "Try again" button. */
   const questionBefore = (messageId: string) => {
@@ -395,8 +407,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
     setServerQuestions([]);
     setWhatIfState(null);
     setTunedPins([]);
-    setCompareOpen(false);
-    setEditorOpen(false);
+    setView("chat");
     setDraft(null);
     setInput("");
     setConfirmingReset(false);
@@ -422,6 +433,8 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
       aria-label="Virtual Care Navigator"
       className="fixed inset-y-0 right-0 z-50 flex h-dvh w-full flex-col border-l border-slate-200 bg-white shadow-[-8px_0_24px_rgb(15_23_42/0.08)] sm:max-w-[520px]"
     >
+      {/* Behind the simulator the conversation keeps its place, but can't be seen or reached. */}
+      <div inert={view === "simulator"} className={`contents ${view === "simulator" ? "invisible" : ""}`}>
       <header className="shrink-0 border-b border-slate-100 bg-white px-5 pb-3 pt-4">
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
@@ -452,7 +465,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
               title="Close"
               onClick={() => {
                 setIsOpen(false);
-                setEditorOpen(false);
+                setView("chat");
               }}
               className="grid h-9 w-9 place-items-center rounded-full text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100"
             >
@@ -496,8 +509,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         <div className="relative flex min-h-0 flex-1 flex-col">
         <div
           ref={threadRef}
-          data-chat-thread
-          inert={editorOpen}
+          data-steady-scroll
           onScroll={(event) => {
             const element = event.currentTarget;
             nearBottomRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM_PX;
@@ -552,7 +564,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                   onPinTuned={pinTuned}
                   resume={message.id === lastCardId && whatIfState?.assessmentId === message.whatIf.assessment_id ? whatIfState.levers : undefined}
                   onAdjust={adjustCard}
-                  onOpenEditor={(levers) => openEditor(message.whatIf!.assessment_id, levers)}
+                  onOpenSimulator={(levers) => simulateFrom(message.whatIf!.assessment_id, levers)}
                   howOffered={guidedQuestions.includes(HOW_TO_GET_THERE)}
                 />
               ) : message.whatIfTurn && !message.streaming ? (
@@ -581,39 +593,16 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
             <StartCards
               context={pageContext}
               onAsk={(question) => void sendMessage(question)}
-              onWhatIf={() => {
-                setCompareOpen(false);
-                setEditorOpen(true);
-              }}
+              onWhatIf={openSimulator}
             />
           ) : null}
           {showTypingDots ? <TypingDots /> : null}
           <div ref={endRef} />
           </div>
         </div>
-        {editorOpen ? (
-          <WhatIfEditor
-            // A new or deleted check-in while it is open: load again and start from the newest one.
-            key={String(latestAssessmentId ?? "")}
-            userId={userId}
-            draft={draft}
-            onDraft={setDraft}
-            viewingOlder={pageContext.assessment_status === "past"}
-            pinnedCount={pinned.length}
-            onPin={pinTuned}
-            onShow={showTuned}
-            onAsk={askTuned}
-            onOpenRiskExplorer={() => {
-              setIsOpen(false);
-              setEditorOpen(false);
-              onAction?.("open_risk_explorer");
-            }}
-            onClose={closeEditor}
-          />
-        ) : null}
         </div>
 
-        {showNewResult || (pinned.length >= 2 && !compareOpen) ? (
+        {showNewResult || (pinned.length >= 2 && view !== "compare") ? (
           <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 px-4 pt-2">
             {showNewResult ? (
               <button
@@ -628,19 +617,19 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                 <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
               </button>
             ) : null}
-            {pinned.length >= 2 && !compareOpen ? <CompareDock count={pinned.length} onOpen={() => setCompareOpen(true)} /> : null}
+            {pinned.length >= 2 && view !== "compare" ? <CompareDock count={pinned.length} onOpen={() => setView("compare")} /> : null}
           </div>
         ) : null}
-        {compareOpen && pinned.length >= 2 ? (
+        {view === "compare" && pinned.length >= 2 ? (
           <ComparePanel
             pinned={pinned}
-            onClose={() => setCompareOpen(false)}
+            onClose={() => setView("chat")}
             onUnpin={(id) => togglePin(id)}
           />
         ) : null}
 
         <div className="shrink-0 border-t border-slate-100 bg-white px-4 pb-4 pt-3 sm:px-5">
-          {!isLoading && !editorOpen && starterChips.length ? (
+          {!isLoading && starterChips.length ? (
             <div className="mb-2 grid gap-1.5">
               <p className="text-xs font-semibold text-slate-600">Try a what-if on your own score</p>
               <div className="flex flex-wrap gap-2" role="list" aria-label="What-if suggestions">
@@ -658,7 +647,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
               </div>
             </div>
           ) : null}
-          {!isLoading && !editorOpen && !starterChips.length && guidedQuestions.length ? (
+          {!isLoading && !starterChips.length && guidedQuestions.length ? (
             <SuggestionRow questions={guidedQuestions} onAsk={(question) => void sendMessage(question)} />
           ) : null}
 
@@ -694,15 +683,9 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                   <button
                     ref={tryButtonRef}
                     type="button"
-                    aria-expanded={editorOpen}
                     disabled={isLoading}
-                    onClick={() => {
-                      setCompareOpen(false);
-                      setEditorOpen((open) => !open);
-                    }}
-                    className={`inline-flex min-h-[44px] items-center gap-2 rounded-xl px-3 transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100 disabled:opacity-50 ${
-                      editorOpen ? "bg-cyan-100 text-cyan-900" : "bg-cyan-50 text-cyan-800 hover:bg-cyan-100"
-                    }`}
+                    onClick={openSimulator}
+                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-cyan-50 px-3 text-cyan-800 transition-colors hover:bg-cyan-100 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100 disabled:opacity-50"
                   >
                     <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
                     <span className="text-sm font-semibold">Try a what-if</span>
@@ -743,6 +726,26 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
           </form>
         </div>
       </div>
+      </div>
+      {view === "simulator" ? (
+        <LifestyleSimulator
+          // A new or deleted check-in while it is open: load again and start from the newest one.
+          key={String(latestAssessmentId ?? "")}
+          userId={userId}
+          draft={draft}
+          onDraft={setDraft}
+          viewingOlder={pageContext.assessment_status === "past"}
+          busy={isLoading}
+          onShow={showTuned}
+          onAsk={askTuned}
+          onOpenRiskExplorer={() => {
+            setIsOpen(false);
+            setView("chat");
+            onAction?.("open_risk_explorer");
+          }}
+          onBack={() => setView("chat")}
+        />
+      ) : null}
     </section>
   );
 }

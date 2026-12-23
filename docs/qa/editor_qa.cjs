@@ -1,4 +1,4 @@
-// The what-if editor: no typing, no AI, one tap from any page; its result can be shown in the chat and built on.
+// The Lifestyle Simulator: the whole chat panel, no typing and no AI; what each change does by itself, back to the chat as it was.
 // Needs: a FRESH docs/qa/qa_server.py on 8010 or QA_PORT (in memory, fake AI), server-ml on 8001, vite on 5173. WIDTH=375 for a phone.
 const path = require("path"); const fs = require("fs");
 const { chromium } = require(path.join(process.env.USERPROFILE, "AppData/Local/npm-cache/_npx/420ff84f11983ee5/node_modules/playwright"));
@@ -28,101 +28,109 @@ const pct = (value) => `${Math.round(value)}%`;
     await page.fill('input[type="email"]', PATIENT); await page.locator('input[type="password"]').first().fill(password);
     const loaded = page.waitForResponse((r) => /patient-assessments\/history/.test(r.url()));
     await page.locator('button[type="submit"]').click(); await loaded; await page.waitForTimeout(400);
-    const drawer = page.getByRole("dialog", { name: "Virtual Care Navigator" }), editor = drawer.getByRole("region", { name: "Try a what-if" });
+    const drawer = page.getByRole("dialog", { name: "Virtual Care Navigator" }), sim = drawer.getByRole("region", { name: "Lifestyle Simulator" });
     const tryIt = drawer.getByRole("button", { name: "Try a what-if", exact: true }), box = drawer.getByLabel("Message the Virtual Care Navigator");
+    const cards = drawer.getByRole("article", { name: "What-if result" });
     const open = async () => { if (!(await drawer.isVisible())) await page.getByLabel("Open Virtual Care Navigator").click(); await drawer.waitFor(); };
-    const settled = async () => { await page.waitForTimeout(300); await page.waitForFunction(() => !document.querySelector('[aria-label="Stop the reply"]')); };
-    const scored = async () => { await page.waitForTimeout(300); await editor.locator('[aria-busy="false"]').first().waitFor(); };
-    const press = async (name) => { await editor.getByRole("button", { name }).click(); await scored(); };
-    const figure = () => editor.locator("[data-scenario-label]").innerText();
+    const settled = async () => { await page.waitForTimeout(300); await page.waitForFunction(() => !document.querySelector('[aria-label="Stop the reply"]')); await page.waitForTimeout(150); };
+    const scored = async () => { await page.waitForTimeout(300); await sim.locator('[aria-busy="false"]').first().waitFor(); };
+    const button = (name) => sim.getByRole("button", { name, exact: typeof name === "string" });
+    const press = async (name) => { await button(name).click(); await scored(); };
+    const row = (name) => sim.getByRole("listitem").filter({ hasText: new RegExp(`^${name}`) }).getByRole("button").first();
+    const expand = async (name) => { if ((await row(name).getAttribute("aria-expanded")) !== "true") await row(name).click(); };
+    const figure = () => sim.locator("[data-scenario-label]").innerText(), shot = (name) => page.screenshot({ path: path.join(SHOTS, `sim_${WIDTH}_${name}.png`) });
     const ask = async (text) => { await box.fill(text); await drawer.getByLabel("Send message").click(); await settled(); };
+    const simulated = []; page.on("request", (r) => { if (/patient-assessments\/simulate/.test(r.url())) simulated.push(JSON.parse(r.postData())); });
+    const simulate = (scenario) => api("patient-assessments/simulate", { baseline: BASE, scenario: { ...BASE, ...scenario } });
+    const table = async () => (await sim.locator("tr[data-row]").allInnerTexts()).map((line) => line.replace(/\s+/g, " ").trim());
+    const QUIT = { smoking_status: "no", cigarettes_per_day: undefined };
 
     // No check-in yet
     await open(); await tryIt.click();
-    await editor.getByText("Take your risk assessment first").waitFor();
-    check("no check-in: says so, offers the assessment, shows no number", (await editor.getByRole("button", { name: "Open Risk Explorer" }).count()) === 1 && !/\d%/.test(await editor.innerText()), await editor.innerText());
+    await sim.getByText("Take your risk assessment first").waitFor();
+    check("no check-in: says so, offers the assessment, shows no number", (await button("Open Risk Explorer").count()) === 1 && !/\d%/.test(await sim.innerText()), await sim.innerText());
 
-    // One tap from an open chat
+    // One tap from a chat with a history and a half-typed message
     await api("patient-assessments", BASE); await page.reload(); await page.waitForTimeout(1500); await open();
-    const size = await tryIt.boundingBox();
-    check("the button is in view and big enough", size.height >= 44 && size.y + size.height <= page.viewportSize().height, size);
-    await box.fill("half a question"); await tryIt.click(); await editor.getByText("Blood sugar").first().waitFor();
-    let text = await editor.innerText();
-    check("all five controls after one tap, with the check-in date", ["Smoking", "Weight", "Blood pressure", "Cholesterol", "Blood sugar"].every((name) => text.includes(name)) && /check-in of \d+ \w+ 20\d\d/.test(text), text);
-    check("nothing is changed yet", /Change something below/.test(text) && (await editor.locator("[data-scenario-label]").count()) === 0 && (await editor.getByRole("button", { name: "Show in chat" }).isDisabled()));
-    await page.screenshot({ path: path.join(SHOTS, `editor_${WIDTH}_start.png`) });
+    await qa("chat/good"); await ask("What is cholesterol?"); await ask("Why does smoking harm the heart?"); await ask("What foods help the heart?");
+    const thread = drawer.locator("[data-steady-scroll]").first(); await thread.evaluate((el) => { el.scrollTop = 40; }); await page.waitForTimeout(150);
+    const place = await thread.evaluate((el) => el.scrollTop); await box.fill("half a question"); chats.length = 0; await tryIt.click(); await row("Blood sugar").waitFor(); await scored();
+    let text = await sim.innerText();
+    check("every factor in one line with the saved value, and the check-in date", ["Smoking", "Weight", "Blood pressure", "Cholesterol", "Blood sugar"].every((name) => text.includes(name)) && /82 kg/.test(text) && /150\/92 mmHg/.test(text) && /240 mg\/dL/.test(text) && /check-in \d+ \w+ 20\d\d/.test(text), text);
+    check("it takes the whole panel: no message box, no chat header, no conversation", !(await box.isVisible()) && !(await drawer.getByLabel("New chat").isVisible()) && !(await drawer.getByText("half a question").isVisible()) && await sim.evaluate((el) => { const a = el.getBoundingClientRect(), b = el.parentElement.getBoundingClientRect(); return Math.abs(a.width - b.width) <= 2 && Math.abs(a.height - b.height) <= 2; }));
+    check("nothing is changed yet", /Change something below/.test(text) && (await sim.locator("[data-scenario-label]").count()) === 0 && (await button("Show in chat").isDisabled()) && (await button("Reset").isDisabled()));
+    const reach = new Set(); for (let i = 0; i < 24; i += 1) { await page.keyboard.press("Tab"); reach.add(await page.evaluate(() => { const el = document.activeElement; return el === document.body ? "page" : el.closest('[aria-label="Lifestyle Simulator"]') ? "simulator" : el.closest('[aria-label="Virtual Care Navigator"]') ? "chat" : "page"; })); }
+    check("the keyboard never lands in the hidden chat", !reach.has("chat"), [...reach]);
+    await shot("start");
 
-    // Same figures as the simulator
-    await press("Quit"); await press("Lower weight by 2 kg");
-    let expected = await api("patient-assessments/simulate", { baseline: BASE, scenario: { ...BASE, smoking_status: "no", cigarettes_per_day: undefined, weight: 80 } });
-    text = await editor.innerText();
-    check("the estimate is the simulator's", (await figure()) === pct(expected.scenario.risk_percentage) && text.includes(pct(expected.baseline.risk_percentage)), [await figure(), expected.scenario]);
-    check("the check-in's value stays in view", /your check-in: 82 kg/.test(text), text);
-    await page.screenshot({ path: path.join(SHOTS, `editor_${WIDTH}_changed.png`) });
+    // One change, then two: figures and table from one request each
+    await expand("Smoking"); await press("Quit"); let expected = await simulate(QUIT);
+    check("one change: the simulator's figure, and no table", (await figure()) === pct(expected.scenario.risk_percentage) && (await table()).length === 0, await sim.innerText());
+    await expand("Weight"); check("one row is open at a time", (await row("Smoking").getAttribute("aria-expanded")) === "false" && (await row("Weight").getAttribute("aria-expanded")) === "true");
+    const requests = simulated.length; await press("Lower weight by 2 kg"); expected = await simulate({ ...QUIT, weight: 80 }); let rows = await table();
+    const alone = Object.fromEntries(expected.changes.map((change) => [change.lever, pct(change.risk_score_alone * 100)]));
+    check("two changes: now, each alone and both, as the score returned them", rows.length === 4 && rows[0] === `Now ${pct(expected.baseline.risk_percentage)}` && rows[1].startsWith("Quit smoking only") && rows[1].endsWith(alone.smoking) && /^Weight 82 → 80 kg only No change on this score/.test(rows[2]) && rows[2].endsWith(alone.weight) && rows[3].startsWith("Both changes") && rows[3].endsWith(pct(expected.scenario.risk_percentage)), rows);
+    check("one request filled the whole table", simulated.length === requests + 1, simulated.length - requests);
+    text = await sim.innerText(); check("and it says which change counts, and that the other can still matter", /Quitting smoking alone gives the same estimate of 24%\./.test(text) && /can still matter for your health/.test(text) && /82 → 80 kg/.test(text), text);
+    await shot("two"); await sim.locator("table").scrollIntoViewIfNeeded(); await shot("table");
+    await expand("Cholesterol"); for (let i = 0; i < 5; i += 1) await press("Lower cholesterol by 10 mg/dL"); rows = await table(); expected = await simulate({ ...QUIT, weight: 80, total_cholesterol: 190 });
+    check("three changes: all of them, and the combined figure is the score's, not a sum", rows.length === 5 && rows[4].startsWith("All 3 changes") && rows[4].endsWith(pct(expected.scenario.risk_percentage)) && (await figure()) === pct(expected.scenario.risk_percentage), rows);
+    check("no sideways scrolling, and every control is at least 44 px high", await sim.evaluate((el) => el.scrollWidth <= el.clientWidth && [...el.querySelectorAll("[data-steady-scroll]")].every((n) => n.scrollWidth <= n.clientWidth) && [...el.querySelectorAll("button")].every((b) => b.getBoundingClientRect().height >= 43.5)));
+    await press("Undo the cholesterol change"); check("undo takes back one change only", (await table()).length === 4 && /240 mg\/dL/.test(await sim.innerText()) && (await button("Undo the smoking change").count()) === 1);
+
     // A slow answer: the last result must not stand in for the new changes
     let release; const slow = () => page.route("**/patient-assessments/simulate", async (route) => { await new Promise((r) => { release = r; }); await route.continue(); });
-    const seen = async (root) => (await root.innerText()).replace(/your check-in[^\n]*/g, "");
-    const old = await figure(); await slow(); await editor.getByRole("button", { name: "Lower cholesterol by 10 mg/dL" }).click(); await page.waitForTimeout(500);
-    text = await seen(editor);
-    check("while calculating: says so, keeps now, hides the last result", /Calculating/.test(text) && text.includes(pct(expected.baseline.risk_percentage)) && !text.includes(old) && !/percentage points|No change|out of 100 people|\bHigh\b|\bModerate\b/.test(text), text);
-    check("while calculating: pin, show and ask are off", (await Promise.all(["Pin scenario", "Show in chat", "Ask AI how to reach this"].map((name) => editor.getByRole("button", { name }).isDisabled()))).every(Boolean));
-    await page.screenshot({ path: path.join(SHOTS, `editor_${WIDTH}_calculating.png`) });
-    release(); await editor.locator("[data-scenario-label]").waitFor(); check("then the new result shows", !/Calculating/.test(await editor.innerText())); await page.unroute("**/patient-assessments/simulate");
-    await press("Undo the cholesterol change");
-    await press("Undo the weight change");
-    check("undo takes back one change only", !/your check-in: 82 kg/.test(await editor.innerText()) && (await editor.getByRole("button", { name: "Undo the smoking change" }).count()) === 1);
-    check("no sideways scrolling", await editor.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    const old = await figure(); await slow(); await expand("Cholesterol"); await button("Lower cholesterol by 10 mg/dL").click(); await page.waitForTimeout(500); text = await sim.innerText();
+    check("while calculating: says so, and shows nothing of the last result", /Calculating/.test(text) && !text.includes(old) && !/percentage points|only No change|Quitting smoking alone/.test(text), text);
+    check("while calculating: nothing can be done with it", (await button("Show in chat").isDisabled()) && (await button("How do I get there?").isDisabled()));
+    release(); await sim.locator("[data-scenario-label]").waitFor(); await page.unroute("**/patient-assessments/simulate"); await press("Undo the cholesterol change");
 
-    // Closing keeps both drafts, and focus comes back
-    await page.keyboard.press("Escape"); await editor.waitFor({ state: "detached" });
-    check("Escape closes it; focus is back on the button; the typed text is still there", (await tryIt.evaluate((el) => el === document.activeElement)) && (await box.inputValue()) === "half a question");
-    const before = await tryIt.click().then(scored).then(figure);
-    check("opening again continues where it was", /\d%/.test(before) && (await editor.getByRole("button", { name: "Undo the smoking change" }).count()) === 1, before);
+    // Back: the conversation as it was; forward: the changes as they were
+    await button(/^Back/).click(); await sim.waitFor({ state: "detached" });
+    check("Back: focus, typed text and place in the conversation are kept", (await tryIt.evaluate((el) => el === document.activeElement)) && (await box.inputValue()) === "half a question" && Math.abs((await thread.evaluate((el) => el.scrollTop)) - place) <= 1, [place, await thread.evaluate((el) => el.scrollTop)]);
+    check("Back adds nothing to the chat, and no AI was asked", (await cards.count()) === 0 && chats.length === 0, chats);
+    await tryIt.click(); await sim.locator("[data-scenario-label]").waitFor(); check("opening again continues where it was", (await table()).length === 4);
+    await page.keyboard.press("Escape"); await sim.waitFor({ state: "detached" }); check("Escape goes back too", await tryIt.evaluate((el) => el === document.activeElement)); await tryIt.click(); await sim.locator("[data-scenario-label]").waitFor();
 
-    // Unsafe values
-    for (let i = 0; i < 7; i += 1) await editor.getByRole("button", { name: "Raise the top number by 5" }).click(); await scored();
-    text = await editor.innerText();
-    check("unsafe values: warned about at the top, never a goal", /not a target to aim for/.test(text) && (await editor.getByRole("button", { name: "Ask AI how to reach this" }).isDisabled()), text.slice(0, 500));
-    await page.screenshot({ path: path.join(SHOTS, `editor_${WIDTH}_unsafe.png`) });
-    await slow(); await editor.getByRole("button", { name: "Lower the top number by 5" }).click(); await page.waitForTimeout(500);
-    check("while calculating: the last warning is hidden", !/not a target to aim for/.test(await editor.innerText())); release(); await scored(); await page.unroute("**/patient-assessments/simulate");
+    // Unsafe values, and the controls stay under the finger
+    await press("Reset"); check("Reset: the check-in again", /Change something below/.test(await sim.innerText()) && (await button(/^Undo the/).count()) === 0);
+    await expand("Blood pressure"); const down = button("Lower the top number by 5"), at = () => down.evaluate((el) => Math.round(el.getBoundingClientRect().top)), tops = [await at()];
+    for (let i = 0; i < 11; i += 1) await down.click(); await scored(); tops.push(await at()); text = await sim.innerText();
+    check("the top number stops above the bottom one", /→ 95\/92/.test(text) && (await down.isDisabled()), text.slice(0, 400));
+    for (let i = 0; i < 8; i += 1) await button("Lower the bottom number by 5").click(); for (let i = 0; i < 2; i += 1) await down.click(); await scored(); tops.push(await at()); text = await sim.innerText();
+    check("unsafe values: warned about, named next to the controls, never a goal, neutral", /not a target to aim for/.test(text) && (await button(/^Warning: Below a safe blood pressure range/).count()) === 1 && (await button("How do I get there?").isDisabled()) && (await sim.locator("[data-tone]").getAttribute("data-tone")) === "neutral", text.slice(0, 700));
+    check("the warning is on screen without scrolling", await button(/^Warning: Below/).evaluate((el) => { const box = el.getBoundingClientRect(), hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2); return el.contains(hit); }));
+    check("the controls stay in place when the warning appears", Math.max(...tops) - Math.min(...tops) <= 2, tops); await shot("unsafe");
+    await button(/^Warning: Below/).click(); await page.waitForTimeout(500); check("the note leads to the full warning", await sim.getByText(/count as low blood pressure/).evaluate((el) => { const a = el.getBoundingClientRect(), b = el.closest("[data-steady-scroll]").getBoundingClientRect(); return a.top >= b.top - 1 && a.bottom <= b.bottom + 1; }));
     await press("Undo the blood pressure change");
 
     // Scoring outage
     await page.route("**/patient-assessments/simulate", (route) => route.fulfill({ status: 503, body: "{}" }));
-    await editor.getByRole("button", { name: "Lower cholesterol by 10 mg/dL" }).click(); await editor.getByText("Can't be worked out right now").waitFor();
-    check("scoring down: no number for the change, changes kept", (await editor.locator("[data-scenario-label]").count()) === 0 && /230 mg\/dL/.test(await editor.innerText()));
-    await page.unroute("**/patient-assessments/simulate"); await press("Try again"); await press("Undo the cholesterol change");
+    await expand("Cholesterol"); await button("Lower cholesterol by 10 mg/dL").click(); await sim.getByText("Can't be worked out right now", { exact: true }).waitFor();
+    check("scoring down: no number for the change, changes kept", (await sim.locator("[data-scenario-label]").count()) === 0 && /240 → 230 mg\/dL/.test(await sim.innerText()) && (await button("Show in chat").isDisabled()));
+    await page.unroute("**/patient-assessments/simulate"); await press("Try again"); await press("Reset");
 
-    // Pin, show in chat, build on it
-    await press("Pin scenario"); check("pinning says so", /1 of 3 pinned/.test(await editor.innerText()));
-    check("no chat request so far: no AI in the editor", chats.length === 0, chats);
-    const shown = await figure(); await editor.getByRole("button", { name: "Show in chat" }).click(); await editor.waitFor({ state: "detached" });
-    const card = drawer.getByRole("article", { name: "What-if result" }).last();
-    check("the result is in the chat with the same figure, still without a request", (await card.locator("[data-scenario-label]").innerText()) === shown && chats.length === 0, await card.innerText());
-    await page.screenshot({ path: path.join(SHOTS, `editor_${WIDTH}_in_chat.png`) });
-    await qa("chat/good"); await ask("why?");
-    const last = (await drawer.innerText()).split("why?").pop();
-    check("'why?' as the first message explains what was tried", /Quitting smoking lowers your estimate/.test(last) && !/not sure what/.test(last), last);
-    await ask("What if I also get my cholesterol to 190?");
-    expected = await api("patient-assessments/simulate", { baseline: BASE, scenario: { ...BASE, smoking_status: "no", cigarettes_per_day: undefined, total_cholesterol: 190 } });
-    check("a typed 'also' builds on it", (await card.locator("[data-scenario-label]").innerText()) === pct(expected.scenario.risk_percentage), await card.innerText());
-    await tryIt.click(); await scored(); await editor.getByRole("button", { name: "Ask AI how to reach this" }).click(); await settled();
-    check("asking the AI sends exactly these changes, and shows the reply", !(await editor.isVisible()) && JSON.stringify(chats.at(-1).what_if_levers) === '{"smoking":{"action":"quit"}}', chats.at(-1));
-
-    await ask("What if I quit smoking and lose 2 kg?"); await card.getByRole("button", { name: "Lower weight by 2 kg" }).waitFor();
-    await slow(); await card.getByRole("button", { name: "Lower weight by 2 kg" }).click(); await page.waitForTimeout(500); text = await seen(card);
-    check("the controls on a card also hide the last result while calculating", /Calculating/.test(text) && (await card.locator("[data-scenario-label]").count()) === 0 && !/percentage points|out of 100 people/.test(text), text);
-    release(); await card.locator("[data-scenario-label]").waitFor(); await page.unroute("**/patient-assessments/simulate");
+    // Show in chat, build on it
+    await expand("Smoking"); await press("Quit"); const shown = await figure(); await button("Show in chat").click(); await sim.waitFor({ state: "detached" });
+    const card = cards.last(); check("Show in chat adds the result once, with the same figure and no request", (await cards.count()) === 1 && (await card.locator("[data-scenario-label]").innerText()) === shown && chats.length === 0, await card.innerText());
+    await shot("in_chat"); await ask("why?");
+    const last = (await drawer.innerText()).split("why?").pop(); check("'why?' explains what was tried", /Quitting smoking lowers your estimate/.test(last) && !/not sure what/.test(last), last);
+    await ask("What if I also get my cholesterol to 190?"); expected = await simulate({ ...QUIT, total_cholesterol: 190 });
+    check("a typed 'also' builds on it", (await cards.last().locator("[data-scenario-label]").innerText()) === pct(expected.scenario.risk_percentage), await cards.last().innerText());
+    await ask("What if I also lose 2 kg?"); const adjust = cards.last().getByRole("button", { name: "Adjust these changes" }); await adjust.click(); await sim.locator("[data-scenario-label]").waitFor();
+    check("opened from a result: its three changes, and the first of them open", (await table()).length === 5 && (await button(/^Undo the/).count()) === 3 && (await row("Smoking").getAttribute("aria-expanded")) === "true");
+    await button(/^Back/).click(); check("and back to the button that opened it", await adjust.evaluate((el) => el === document.activeElement)); await adjust.click(); await sim.locator("[data-scenario-label]").waitFor();
+    await button("How do I get there?").click(); await settled();
+    check("asking the AI sends exactly these changes, and shows the reply", !(await sim.isVisible()) && JSON.stringify(Object.keys(chats.at(-1).what_if_levers).sort()) === '["cholesterol","smoking","weight"]' && chats.at(-1).what_if_levers.cholesterol.mgdl === 190 && !/fine-tuned/.test(await drawer.innerText()), chats.at(-1));
 
     // Emergency, newer check-in, nothing saved
     await ask("I have crushing chest pain right now"); check("no what-if button next to emergency advice", (await tryIt.count()) === 0);
     check("nothing was saved", (await history()).items.length === 1 && (await history()).items[0].weight === 82);
     await drawer.getByLabel("New chat").click(); await drawer.getByRole("button", { name: "Start new chat" }).click();
-    await tryIt.click(); await editor.getByText("Change something below").waitFor(); check("a new chat clears the changes", true);
-    await press("Quit"); await editor.getByLabel("Close the what-if").click();
-    await api("patient-assessments", { ...BASE, smoking_status: "no", cigarettes_per_day: undefined, weight: 90 }); await tryIt.click(); await editor.getByText("newer check-in").waitFor(); text = await editor.innerText();
-    check("a newer check-in: starts from it, clears the old changes and says so", /90 kg/.test(text) && /says you don't smoke/.test(text) && (await editor.locator("[data-scenario-label]").count()) === 0, text);
+    await tryIt.click(); await sim.getByText("Change something below").waitFor(); check("a new chat clears the changes", (await button(/^Undo the/).count()) === 0);
+    await expand("Smoking"); await press("Quit"); await button(/^Back/).click();
+    await api("patient-assessments", { ...BASE, smoking_status: "no", cigarettes_per_day: undefined, weight: 90 }); await tryIt.click(); await sim.getByText("newer check-in").waitFor(); text = await sim.innerText();
+    check("a newer check-in: starts from it, clears the old changes and says so", /90 kg/.test(text) && /You don't smoke/.test(text) && (await sim.locator("[data-scenario-label]").count()) === 0, text);
     check("no page errors", errors.length === 0, errors);
   } catch (error) { failed += 1; console.log("STOPPED", error.message.slice(0, 900)); } finally { await browser.close(); }
   console.log(failed ? `${failed} FAILED` : "ALL PASSED"); process.exit(failed ? 1 : 0);

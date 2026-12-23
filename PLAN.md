@@ -3,7 +3,7 @@
 Single running plan for the FYP. Read this at the start of every session ("continue with PLAN.md") and update it at the end.
 Percentages are rough estimates of remaining work, not measurements.
 
-Last updated: 2026-12-23 · Branch: `dev-wy`
+Last updated: 2026-12-23 (evening) · Branch: `dev-wy`
 
 ## Overall progress: ~90%
 
@@ -256,6 +256,22 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 
 ## Next actions
 
+**Now (2026-12-23, later). This replaces "no new chatbot features" below: the owner reopened the what-if only.**
+
+| Simulator commit | State |
+|---|---|
+| 1 `0d4af70`, `0e968b0`; 2 `c4aa8c2`; 2b `afae6ac`; 3a `431c840`; 3a.1 `28a4063` | Approved and committed locally, not pushed |
+| 3b compact controls on the result card | Built and tested, **uncommitted, waiting for the owner's review** |
+| 4 full-panel simulator with the automatic comparison of each change (`LifestyleSimulator.tsx`, `FactorContributions.tsx`) | Built and tested on top of 3b, **uncommitted, waiting for review** |
+| 5 Scenario A and B, pinning removed, polish, full regression, keyboard check | Then freeze simulator features |
+
+- Plan: `docs/chatbot-lifestyle-simulator-implementation-plan.md` (owner's, not committed), shortened by the owner: no dedicated presets, no third scenario, no duplicating. Report that presets are only partly covered, by the suggestion buttons.
+- One review round per commit. Only wrong numbers, safety, data or broken functions block.
+- Clinician session: the owner decided no kit is needed (2026-12-23); features come first.
+- `isWorse` (browser) and `health_direction` (server) share `server-api/tests/worse_cases.json`: change both together.
+- `npm test` fails on six clinician tests when the folder is opened as `c:\`; it passes as `C:\` (React is loaded twice).
+
+
 **Handover, 2026-12-23. The chatbot features are done; no new ones before the viva.** What is left is the owner's review of 15a, the freeze and the clinician's reading. The viva period starts 2027-01-04.
 
 **Goal of the chatbot (owner):** teach heart disease to people who know little about it, talk about the patient's own factors, and suggest questions that lead them on (understand it, does it apply to me, what can I do).
@@ -418,3 +434,4 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-23: Commit 15 (citations borne out by their source; explaining sources). server-api 3763 passed in both flag modes, frontend 55; all chat browser scripts pass. No paid calls. Not pushed.
 - 2026-12-23: 15 approved. Second live check (approved, limit RM 0.05): RM 0.017. It showed a fault in 15, fixed in 15a. server-api 3766 passed in both flag modes; five chat browser scripts pass. Not pushed.
 - 2026-12-23 (end): Handover written; live check tools kept in `docs/qa/`. 15a awaits review; tag and push asked, not answered. Nothing pushed.
+- 2026-12-23 (later): What-if redesigned after the owner's review: each change's own estimate kept, shared controls, one short result card, coaching only towards healthier scenarios, target no longer makes up a bottom blood pressure number (commits 1 to 3a.1). 3b (controls on the card) and 4 (full-panel Lifestyle Simulator) wait for review. server-api 3836 passed, frontend 128, all chat browser scripts pass. No paid calls. Not pushed.

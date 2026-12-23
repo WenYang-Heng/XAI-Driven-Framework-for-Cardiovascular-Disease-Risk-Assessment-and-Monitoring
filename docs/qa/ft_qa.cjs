@@ -150,10 +150,10 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
 
     // Three changes: the full editor, with every change
     check("A", "three changes: no controls on the card, a way to the editor", (await inline(newest).count()) === 0 && (await newest.getByRole("button", { name: "Adjust these changes" }).count()) === 1);
-    const sent = net.chat.length; await newest.getByRole("button", { name: "Adjust these changes" }).click();
-    const editor = drawer.getByRole("region", { name: "Try a what-if" }); await editor.locator("[data-scenario-label]").waitFor(); text = await editor.innerText();
-    check("A", "the editor opens with all three, scored the same, without a message", (await editor.locator("[data-scenario-label]").innerText()) === (await hero(newest)) && /80 kg/.test(text) && /190 mg\/dL/.test(text) && (await editor.getByRole("button", { name: /^Undo the/ }).count()) === 3 && net.chat.length === sent, text.slice(0, 400));
-    await editor.getByLabel("Close the what-if").click();
+    const sent = net.chat.length, combined = await hero(newest); await newest.getByRole("button", { name: "Adjust these changes" }).click();
+    const editor = drawer.getByRole("region", { name: "Lifestyle Simulator" }); await editor.locator("[data-scenario-label]").waitFor(); text = await editor.innerText();
+    check("A", "the simulator opens with all three, scored the same, without a message", (await editor.locator("[data-scenario-label]").innerText()) === combined && /80 kg/.test(text) && /190 mg\/dL/.test(text) && (await editor.getByRole("button", { name: /^Undo the/ }).count()) === 3 && net.chat.length === sent, text.slice(0, 400));
+    await editor.getByRole("button", { name: /^Back/ }).click();
 
     // Unsafe
     await ask(page, drawer, "What if my blood pressure is 120/80?"); card = cards(drawer).last(); await inline(card).getByText("120", { exact: true }).waitFor();
@@ -188,10 +188,10 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     check("B", "375 px: every control is at least 44 px high", small.length === 0, JSON.stringify(small));
     await page.screenshot({ path: path.join(SHOTS, "ft_375_panel.png") });
     await press(card, "More"); await press(card, "Change other factors");
-    const editor = drawer.getByRole("region", { name: "Try a what-if" }); await editor.getByText("Blood sugar").first().waitFor(); const panel = await editor.innerText();
-    check("B", "the editor keeps the notes: light smoker, blood sugar and stage 2 with the doctor", /only counts 10 or more a day/.test(panel) && /Managed with your doctor/.test(panel) && /Target below 140\/80 \(with your doctor\)/.test(panel) && /Bottom below 100 \(with your doctor\)/.test(panel), panel);
+    const editor = drawer.getByRole("region", { name: "Lifestyle Simulator" }); await editor.getByText("Blood sugar").first().waitFor(); let panel = ""; for (const name of ["Smoking", "Blood pressure"]) { const row = editor.getByRole("listitem").filter({ hasText: new RegExp(`^${name}`) }).getByRole("button").first(); if ((await row.getAttribute("aria-expanded")) !== "true") await row.click(); panel += await editor.innerText(); }
+    check("B", "the simulator keeps the notes: light smoker, blood sugar and stage 2 with the doctor", /only counts 10 or more a day/.test(panel) && /Managed with your doctor/.test(panel) && /Target below 140\/80 \(with your doctor\)/.test(panel) && /Bottom below 100 \(with your doctor\)/.test(panel), panel);
     check("B", "and the changes made on the card", (await editor.getByRole("button", { name: /^Undo the/ }).count()) === 2);
-    await editor.getByLabel("Close the what-if").click();
+    await editor.getByRole("button", { name: /^Back/ }).click();
     await ask(page, drawer, "What if my blood pressure is 139/79 and I quit smoking?"); card = cards(drawer).last(); await inline(card).getByText("139", { exact: true }).waitFor();
     check("B", "375 px: blood pressure and smoking fit", (await inside()) && (await overflow(page)) <= 0, await card.innerText());
     await page.screenshot({ path: path.join(SHOTS, "ft_375_bars.png") });

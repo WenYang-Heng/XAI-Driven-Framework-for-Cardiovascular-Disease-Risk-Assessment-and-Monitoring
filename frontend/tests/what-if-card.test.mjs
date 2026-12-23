@@ -42,7 +42,7 @@ const turn = { status: 'card', assessment_id: 'a-1', chips, unscored: [], salt_s
 const noop = () => {};
 const html = (whatIf = base, props = {}) => renderToStaticMarkup(createElement(WhatIfCard, {
   whatIf, turn, isLatest: true, isCurrent: true, cleared: false, pinned: false, canPin: true, busy: false, pendingChip: null,
-  onChip: noop, onReset: noop, onTogglePin: noop, onPinTuned: noop, onAdjust: noop, onOpenEditor: noop, ...props,
+  onChip: noop, onReset: noop, onTogglePin: noop, onPinTuned: noop, onAdjust: noop, onOpenSimulator: noop, ...props,
 }));
 const text = (markup) => markup.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim();
 const count = (whole, part) => whole.split(part).length - 1;

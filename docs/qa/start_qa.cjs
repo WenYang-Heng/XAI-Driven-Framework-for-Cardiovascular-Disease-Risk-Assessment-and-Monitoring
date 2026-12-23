@@ -56,9 +56,9 @@ const check = (name, ok, detail = "") => { if (!ok) failed += 1; console.log(`${
 
     await fresh(); await card(/Understand my results/).click(); await results.getByRole("button", { name: "What is my latest risk?" }).click(); await settled(); text = await drawer.innerText();
     check("my results: the app answers from the saved check-in", /\d+%/.test(text.split("What is my latest risk?").pop()), text);
-    await fresh(); const before = chats.length; await card(/Try a what-if/).click(); await drawer.getByRole("region", { name: "Try a what-if" }).getByText("Blood sugar").first().waitFor();
-    check("a what-if opens the editor at once, with no request", chats.length === before);
-    await drawer.getByLabel("Close the what-if").click(); await box.fill("What is cholesterol?"); await drawer.getByLabel("Send message").click(); await settled();
+    await fresh(); const before = chats.length; await card(/Try a what-if/).click(); await drawer.getByRole("region", { name: "Lifestyle Simulator" }).getByText("Blood sugar").first().waitFor();
+    check("a what-if opens the simulator at once, with no request", chats.length === before);
+    await drawer.getByRole("button", { name: /^Back/ }).click(); await box.fill("What is cholesterol?"); await drawer.getByLabel("Send message").click(); await settled();
     check("typing works from the start as well", chats.at(-1) === "What is cholesterol?" && (await start.count()) === 0);
 
     // Sources: a citation that is not borne out is taken out, and a page for the public opens from its chip
