@@ -149,3 +149,17 @@ def test_previous_outcome_model_cannot_be_explained_as_current(tmp_path, monkeyp
     artifact["model_version"] = f"framingham-chd10-{name}"
     risk.joblib.dump(artifact, path)
     assert risk._load_model_artifact(name) is None
+
+
+def test_network_saved_with_the_old_settings_is_retrained(tmp_path, monkeypatch):
+    monkeypatch.setattr(risk, "MODEL_ARTIFACT_DIR", tmp_path)
+    for name in ("neural_network", "logistic_regression"):
+        risk._save_model_artifact(name, "current")
+        assert risk._load_model_artifact(name) == "current"
+        path = risk._model_artifact_path(name)
+        artifact = risk.joblib.load(path)
+        artifact["training_strategy"] = "framingham-cvd10-complete-rows-v4"
+        risk.joblib.dump(artifact, path)
+    assert risk._load_model_artifact("neural_network") is None
+    # The other models did not change, so their saved files stay valid.
+    assert risk._load_model_artifact("logistic_regression") == "current"

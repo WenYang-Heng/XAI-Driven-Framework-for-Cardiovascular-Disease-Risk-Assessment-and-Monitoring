@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, ArrowDown, ArrowUp, CalendarClock, CheckCircle2, Lock, Scale } from 'lucide-react';
+import { ArrowDown, ArrowUp, CalendarClock, CheckCircle2, Lock, Scale } from 'lucide-react';
 import type {
   AssessmentDetail,
   ClinicalAction,
@@ -17,7 +17,7 @@ import { Button } from '../../../components/ui/Button';
 import { Card, CardHeader } from '../../../components/ui/Card';
 import { ErrorBanner, RiskBandLegend, RiskGauge, SafetyAlerts, SelectField, SourceTag } from './Shared';
 import { riskDisplay } from '../safety';
-import { deriveAgreement, explanationMatches } from '../explanations';
+import { explanationMatches } from '../explanations';
 import { ExplanationComparison } from './ExplanationComparison';
 
 export function ClinicalReview({
@@ -77,7 +77,6 @@ export function ClinicalReview({
 
   const xai = explanationMatches(assessment.xai, assessment.risk_score) ? assessment.xai : null;
   const drivers = sortedByMagnitude(xai?.shap.contributions).filter((item) => item.value !== 0).slice(0, 6);
-  const xaiAgreement = xai ? deriveAgreement(xai) : null;
   const shown = riskDisplay(assessment.risk_level, assessment.risk_score, assessment.safety);
   const scoreApplies = shown.source !== "not_applicable";
 
@@ -157,12 +156,6 @@ export function ClinicalReview({
             <ul className="mt-5 space-y-2 rounded-2xl bg-slate-50 p-4 text-sm leading-6 text-slate-700">
               {assessment.explanation.map((line) => <li key={line}>• {withLabUnits(line)}</li>)}
             </ul>
-          ) : null}
-          {xaiAgreement && xaiAgreement.level === "Low" ? (
-            <p className="mt-4 flex items-start gap-2 text-sm text-amber-700">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-              SHAP and LIME disagree on many drivers for this patient. Treat the explanation with caution.
-            </p>
           ) : null}
         </Card>
       </div>
