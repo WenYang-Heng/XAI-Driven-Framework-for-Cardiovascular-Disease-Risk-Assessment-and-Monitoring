@@ -97,17 +97,20 @@ Rules added to the system prompt: quote only numbers from the block; no relative
 
 ## Chat UI
 
-- **What-if card** under the assistant's text: now → with changes (whole %, band pills), change line, natural frequency, best achievable, ranked changes, inline warnings and small-crossing notes, and the disclaimer line. Reuses `RiskPill`, `formatPercent`, `describeChange` and `naturalFrequency` (moved from the simulator to a shared module).
+- **What-if card** (`what-if/WhatIfCard.tsx`, redesigned 2026-12-23): what was tried, the estimate now and with the changes as bars out of 100%, the difference in percentage points and one reason, then a small control for each of one or two changes. Warnings and the note on higher risks are always in view; **Why** and **More** open on request. The reply under it leaves out what the card says (`replyText.ts`). **How do I get there?** is only offered for a healthier, safe scenario.
 - **Chips** from the patient's own score: one per changeable rule that applies ("What if I quit smoking?", "What if my bottom BP number dropped below 100?"), plus "What's the best I could reach?". After a card: "Also stop smoking?", "Which change should I start with?", "How do I get there?".
 - Later phase: "Add to my plan" on a card sends the targets to the action plan.
 
-### The editor (no typing, 2026-12-22)
+### The Lifestyle Simulator (2026-12-23, replaces the editor and pinning)
 
-- **Try a what-if** sits in the message box on every patient page and in every conversation (`what-if/WhatIfEditor.tsx`). It is hidden next to emergency advice and disabled while a reply is arriving.
-- It opens over the conversation with all five controls at the values of the newest check-in, whose date is shown. It reuses the Fine-tune controls, so there is one set of rules for limits, steps and wording. Smoking says why there is nothing to change for a non-smoker.
-- Every change is scored by `/simulate`. No chat message, no AI and nothing saved. Undo per change, reset, pin (shared with Compare), **Show in chat** (adds the result as a card that typed follow-ups build on) and **Ask AI how to reach this** (one message).
-- Changes are kept while it is closed, but not after a reload, a new chat or a newer check-in; the last one is explained.
-- Signed out, no check-in, a check-in from another version of the score, and scoring down each say so and show no number.
+- **Try a what-if** in the message box opens it on every patient page (`what-if/LifestyleSimulator.tsx`). It fills the chat panel; the conversation, the typed text and the keyboard position are as they were on the way back. Hidden next to emergency advice.
+- One line per factor with the saved and the tried value; tap to change it, undo each one, Reset. The controls stay under the finger, and a warning is always on screen.
+- Two or more changes: a table with each change by itself and all together, from the same scoring answer (`FactorContributions.tsx`). The single effects are never added up.
+- **Compare another scenario** makes Scenario B from the check-in. Each scenario has its own changes and result, so editing one can't change the other, and switching asks nothing. **Compare** on a card opens it with the last two different results of the chat. It says which estimate is lower, never which one to choose, and names an unsafe one instead.
+- Every change is scored by `/simulate`: no chat message, no AI, nothing saved. **Show in chat** adds the chosen scenario as a card that follow-up questions build on.
+- Kept while closed, not after a reload, a new chat or a newer check-in (which is explained). Signed out, no check-in, an older score and scoring down each say so and show no number.
+- Left out by the owner's decision: ready-made presets (only the suggestion buttons), a third scenario, duplicating a scenario.
+- `isWorse` (`fineTune.ts`) and `health_direction` (server) decide together what is worse; both are tested on `server-api/tests/worse_cases.json`.
 
 ## Moves and removals
 
@@ -136,11 +139,11 @@ Rules added to the system prompt: quote only numbers from the block; no relative
 | ID | Priority | Requirement | Where | Evidence |
 |---|---|---|---|---|
 | FR-06-01 | Must | Create a what-if scenario by changing modifiable factors | Chat parser (5 changeable rules), chips, stacking, removable changes | Parser eval 98% exact, 0 wrong numbers; QA groups 1, 3, 4, 5 |
-| FR-06-02 | Must | Compare several lifestyle scenarios | In-chat Pin & Compare (up to 3 pinned, Now + A/B/C panel) | QA group 1 (fits at 375 px) |
-| FR-06-03 | Should | Warn about unrealistic or unsafe changes | Danger/caution banner at the top of the card (unsafe scenarios get no "+" changes and a neutral change pill); Details & safety notes drawer | Endpoint tests; QA group 4 |
+| FR-06-02 | Must | Compare several lifestyle scenarios | Lifestyle Simulator: Scenario A and B next to the estimate now, from the simulator or from two results in the chat; each change by itself in one table | `what-if-factors` tests; `docs/qa/editor_qa.cjs` at 1280 and 375 px |
+| FR-06-03 | Should | Warn about unrealistic or unsafe changes | Danger/caution banner at the top of the card (unsafe scenarios get no "+" changes and a neutral change pill); its title also next to the controls | Endpoint tests; QA group 4 |
 | FR-06-04 | Must | Estimate the projected risk for a scenario | server-api `simulator.py` on the 8-rule FasterRisk card; no fallback (server-ml down → retry card, no number) | Simulator + endpoint tests; QA group 5 (outage) |
-| FR-06-05 | Must | Show current vs projected risk side by side | `WhatIfCard` hero (Now → With these changes, percentage points, natural frequency) and Now/New/Best track; Risk Explorer best achievable | Endpoint tests; QA groups 1, 2 (Risk Explorer parity) |
-| FR-06-06 | Should | Show which change lowers the risk the most | "Where to start" drawer (ranked; a row asks the assistant how to get there) | Simulator ranking tests; QA group 4 |
+| FR-06-05 | Must | Show current vs projected risk side by side | `WhatIfCard`: bars for now and with the changes, percentage points; Risk Explorer best achievable | Endpoint tests; QA groups 1, 2 (Risk Explorer parity) |
+| FR-06-06 | Should | Show which change lowers the risk the most | Reason on the card, "What each change does" in the simulator | Simulator ranking tests; QA group 4 |
 
 ## Evaluation (phase 5, 2026-12-13)
 
@@ -152,5 +155,4 @@ Rules added to the system prompt: quote only numbers from the block; no relative
 ## Open questions
 
 - Malay phrasing in the parser (keyword list, or English only for the prototype)?
-- Keep a simple "Compare" by letting the patient pin two cards in the chat, or drop it?
 - Should "Add to my plan" be in this stage or wait for the action-plan generator default (stage 5)?

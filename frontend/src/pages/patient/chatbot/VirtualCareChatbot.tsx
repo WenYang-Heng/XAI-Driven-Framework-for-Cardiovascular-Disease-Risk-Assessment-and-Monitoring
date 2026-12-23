@@ -12,16 +12,16 @@ import {
   WhatIfLeversRejected,
   streamChatbotMessage,
 } from "./chatbotApi";
-import { loadConversation, saveConversation, scopedLevers, type StoredChatMessage, type TunedPin, type WhatIfState } from "./chatbotStorage";
+import { loadConversation, saveConversation, scopedLevers, type StoredChatMessage, type WhatIfState } from "./chatbotStorage";
 import { WhatIfCard } from "./what-if/WhatIfCard";
-import { ComparePanel, CompareDock } from "./what-if/WhatIfCompare";
+import { scenariosFrom, type SimulatorDraft } from "./what-if/scenarios";
 import { WhatIfSkeleton } from "./what-if/WhatIfSkeleton";
 import { LifestyleSimulator } from "./what-if/LifestyleSimulator";
 import { WhatIfTurnCard } from "./what-if/WhatIfTurnCard";
 import { adviceText, triedText } from "./what-if/replyText";
 import { sameLevers } from "./what-if/fineTune";
 import { worthReaching } from "./what-if/simulationInsights";
-import { HOW_TO_GET_THERE, MAX_PINNED, looksLikeWhatIf } from "./what-if/whatIfText";
+import { HOW_TO_GET_THERE, looksLikeWhatIf } from "./what-if/whatIfText";
 import { pageKey, pageQuestions } from "./guidedQuestions";
 import { keepScrollInside } from "./keepScrollInside";
 import { replyActions, type ChatAction } from "./chatPersonalisation";
@@ -83,15 +83,13 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
   /** What the latest card shows after adjusting it; null while that is worked out. */
   const [shownCard, setShownCard] = useState<{ original: ChatbotWhatIf; card: ChatbotWhatIf | null } | null>(null);
   const [pendingChip, setPendingChip] = useState<string | null>(null);
-  /** Fine-tuned results pinned for Compare; they share the 3-pin limit with pinned cards. */
-  const [tunedPins, setTunedPins] = useState<TunedPin[]>(() => stored?.tunedPins ?? []);
-  /** One at a time: the conversation, the simulator over all of it, or the pinned results. */
-  const [view, setView] = useState<"chat" | "simulator" | "compare">("chat");
+  /** One at a time: the conversation, or the simulator over all of it. */
+  const [view, setView] = useState<"chat" | "simulator">("chat");
   const [showNewResult, setShowNewResult] = useState(false);
   /** What-if chips a page asked to offer when it opened the chat (Risk Explorer "Ask what if…"). */
   const [starterChips, setStarterChips] = useState<ChatbotChip[]>([]);
   /** The changes made in the simulator so far: they are kept while it is closed. */
-  const [draft, setDraft] = useState<WhatIfState | null>(null);
+  const [draft, setDraft] = useState<SimulatorDraft | null>(null);
   /** What opened the simulator, for the keyboard on the way back. */
   const openedFromRef = useRef<HTMLElement | null>(null);
   const tryButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -121,8 +119,6 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
       ? serverQuestions.filter((question) => question !== HOW_TO_GET_THERE || !lastCard || worthReaching(lastCard))
       : pageQuestions(pageContext, messages.filter((message) => message.role === "user").map((message) => message.content));
   const lastReplyId = [...messages].reverse().find((message) => message.role === "assistant")?.id;
-  const pinnedCards = messages.filter((message) => message.pinned && message.whatIf);
-  const pinned = [...pinnedCards.map((message) => ({ id: message.id, whatIf: message.whatIf! })), ...tunedPins];
   const showTypingDots = isLoading && !messages.some((message) => message.streaming && message.content);
 
   useEffect(() => {
@@ -138,15 +134,14 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         owner,
         messages
           .filter((message) => message.id !== welcomeMessage.id)
-          .map(({ id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, urgent, actions, page }) => ({
-            id, role, content, tone, sources, whatIf, whatIfTurn, pinned: isPinned, urgent, actions, page,
+          .map(({ id, role, content, tone, sources, whatIf, whatIfTurn, urgent, actions, page }) => ({
+            id, role, content, tone, sources, whatIf, whatIfTurn, urgent, actions, page,
           })),
         serverQuestions,
         whatIfState,
-        tunedPins,
       );
     }
-  }, [messages, owner, serverQuestions, whatIfState, tunedPins]);
+  }, [messages, owner, serverQuestions, whatIfState]);
 
   // A new assessment (Risk Explorer retake) makes the stored scenario stale: follow-ups start fresh.
   useEffect(() => {
@@ -317,32 +312,14 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
     setView("simulator");
   };
 
-  const simulateFrom = (assessmentId: string, levers: WhatIfLevers) => {
-    setDraft({ assessmentId, levers });
+  const simulateFrom = (start: SimulatorDraft) => {
+    setDraft(start);
     openSimulator();
   };
 
   const resetScenario = (messageId: string) => {
     setWhatIfState(null);
     setMessages((current) => current.map((message) => (message.id === messageId ? { ...message, cleared: true } : message)));
-  };
-
-  const togglePin = (messageId: string) => {
-    if (tunedPins.some((pin) => pin.id === messageId)) {
-      setTunedPins((current) => current.filter((pin) => pin.id !== messageId));
-      return;
-    }
-    setMessages((current) => {
-      const count = current.filter((message) => message.pinned).length + tunedPins.length;
-      return current.map((message) =>
-        message.id === messageId ? { ...message, pinned: message.pinned ? false : count < MAX_PINNED } : message,
-      );
-    });
-  };
-
-  const pinTuned = (whatIf: ChatbotWhatIf) => {
-    if (pinned.length >= MAX_PINNED) return;
-    setTunedPins((current) => [...current, { id: `tuned-${crypto.randomUUID()}`, whatIf }]);
   };
 
   // Back from the simulator: the conversation is as it was, and so is the keyboard.
@@ -406,7 +383,6 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
     setMessages([welcomeMessage]);
     setServerQuestions([]);
     setWhatIfState(null);
-    setTunedPins([]);
     setView("chat");
     setDraft(null);
     setInput("");
@@ -553,18 +529,15 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                     !(typeof latestAssessmentId === "string" && latestAssessmentId && latestAssessmentId !== message.whatIf.assessment_id)
                   }
                   cleared={Boolean(message.cleared) || !whatIfState}
-                  pinned={Boolean(message.pinned)}
-                  canPin={pinned.length < MAX_PINNED}
                   busy={isLoading}
                   pendingChip={pendingChip}
                   onChip={sendChip}
                   onReset={() => resetScenario(message.id)}
-                  onTogglePin={() => togglePin(message.id)}
+                  onCompare={(levers) => simulateFrom(scenariosFrom(messages, message.id, levers))}
                   userId={userId}
-                  onPinTuned={pinTuned}
                   resume={message.id === lastCardId && whatIfState?.assessmentId === message.whatIf.assessment_id ? whatIfState.levers : undefined}
                   onAdjust={adjustCard}
-                  onOpenSimulator={(levers) => simulateFrom(message.whatIf!.assessment_id, levers)}
+                  onOpenSimulator={(levers) => simulateFrom({ assessmentId: message.whatIf!.assessment_id, a: levers, b: null, active: "a" })}
                   howOffered={guidedQuestions.includes(HOW_TO_GET_THERE)}
                 />
               ) : message.whatIfTurn && !message.streaming ? (
@@ -602,30 +575,20 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         </div>
         </div>
 
-        {showNewResult || (pinned.length >= 2 && view !== "compare") ? (
-          <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 px-4 pt-2">
-            {showNewResult ? (
-              <button
-                type="button"
-                onClick={() => {
-                  endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
-                  setShowNewResult(false);
-                }}
-                className="mb-2 inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-cyan-600 px-4 text-xs font-semibold text-white shadow-md hover:bg-cyan-700"
-              >
-                <span className="text-xs font-semibold">New result</span>
-                <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
-              </button>
-            ) : null}
-            {pinned.length >= 2 && view !== "compare" ? <CompareDock count={pinned.length} onOpen={() => setView("compare")} /> : null}
+        {showNewResult ? (
+          <div className="flex shrink-0 justify-center px-4 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                endRef.current?.scrollIntoView({ block: "end", behavior: "smooth" });
+                setShowNewResult(false);
+              }}
+              className="mb-2 inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-cyan-600 px-4 text-xs font-semibold text-white shadow-md hover:bg-cyan-700"
+            >
+              <span className="text-xs font-semibold">New result</span>
+              <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
           </div>
-        ) : null}
-        {view === "compare" && pinned.length >= 2 ? (
-          <ComparePanel
-            pinned={pinned}
-            onClose={() => setView("chat")}
-            onUnpin={(id) => togglePin(id)}
-          />
         ) : null}
 
         <div className="shrink-0 border-t border-slate-100 bg-white px-4 pb-4 pt-3 sm:px-5">

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, Info, Loader2, Pin, PinOff, Plus, RotateCcw, X } from "lucide-react";
+import { ChevronDown, Columns2, Info, Loader2, Plus, RotateCcw, X } from "lucide-react";
 import type { ChatbotChip, ChatbotWhatIf, ChatbotWhatIfTurn, WhatIfLevers } from "../chatbotApi";
 import { InlineControls } from "./InlineControls";
 import { FACTORS, cardFactors } from "./factorValues";
@@ -15,21 +15,18 @@ import { HABIT_NAMES, HIGH_RISK_CAVEAT, HOW_TO_GET_THERE, LEVER_NAMES, checkInDa
 type WhatIfCardProps = {
   whatIf: ChatbotWhatIf;
   turn: ChatbotWhatIfTurn | null;
-  /** Only the latest card can stack, remove or reset changes; older cards keep Pin. */
+  /** Only the latest card can be adjusted; older ones keep Compare. */
   isLatest: boolean;
   /** False when the card was scored on an assessment that is no longer the latest. */
   isCurrent: boolean;
   cleared: boolean;
-  pinned: boolean;
-  canPin: boolean;
   busy: boolean;
   pendingChip: string | null;
   onChip: (chip: ChatbotChip) => void;
   /** Leave this scenario: the next what-if starts from the current values. */
   onReset: () => void;
-  onTogglePin: () => void;
-  /** Pin an adjusted result (it has no message of its own). */
-  onPinTuned: (whatIf: ChatbotWhatIf) => void;
+  /** Compare what the card shows with another scenario. */
+  onCompare: (levers: WhatIfLevers) => void;
   /** Signed-in patient, to load the saved values the controls start from. */
   userId?: string;
   /** Changes made on this card before the chat was closed. */
@@ -48,10 +45,9 @@ type WhatIfCardProps = {
  * Every number is the server's (whole percentages, percentage points); nothing is calculated here.
  */
 export function WhatIfCard(props: WhatIfCardProps) {
-  const { turn, isLatest, isCurrent, cleared, pinned, canPin, busy, pendingChip } = props;
+  const { turn, isLatest, isCurrent, cleared, busy, pendingChip } = props;
   const interactive = isLatest && isCurrent && !cleared;
   const [open, setOpen] = useState<"why" | "more" | null>(null);
-  const [pinnedLevers, setPinnedLevers] = useState<WhatIfLevers | null>(null);
   const partId = useId();
   const articleRef = useRef<HTMLElement>(null);
   // Only the latest card can be adjusted; older ones show the figures they were given.
@@ -76,7 +72,8 @@ export function WhatIfCard(props: WhatIfCardProps) {
   const inView = [insight, ...(ignoredButWorse && !danger ? reasons : []), doctorNote(whatIf), ...whatIf.small_crossings.map(smallCrossingText)].filter(
     (line, index, lines): line is string => Boolean(line) && lines.indexOf(line) === index,
   );
-  const why = [...(whatIf.moved ?? []), ...reasons].filter((line) => !insight?.includes(line) && !inView.includes(line));
+  // With several changes the list below already says which ones move it.
+  const why = [...(whatIf.changes.length > 1 ? [] : whatIf.moved ?? []), ...reasons].filter((line) => !insight?.includes(line) && !inView.includes(line));
   const unscored = turn?.unscored ?? [];
 
   const goal = worthReaching(whatIf);
@@ -89,8 +86,7 @@ export function WhatIfCard(props: WhatIfCardProps) {
   const chips = turn?.chips ?? [];
   const how = goal && whatIf.changes.length + Number(whatIf.best_achievable_only) > 0 && !props.howOffered;
   const more = chips.filter((chip) => chip.message !== HOW_TO_GET_THERE && (chip.from_chip ? !danger : goal && whatIf.changes.length !== 1));
-  const levers = tune.ready ? tune.levers : props.whatIf.levers;
-  const pinnedNow = adjusted ? Boolean(pinnedLevers && sameLevers(pinnedLevers, tune.levers)) : pinned;
+  const levers = adjusted ? tune.levers : props.whatIf.levers;
   const toggle = (part: typeof open) => () => setOpen((current) => (current === part ? null : part));
 
   return (
@@ -109,24 +105,17 @@ export function WhatIfCard(props: WhatIfCardProps) {
               </span>
             ))}
           </h3>
-          {/* Pins what is shown: the card's own result, or the adjusted one. */}
-          <button
-            type="button"
-            aria-pressed={pinnedNow}
-            disabled={!known || (adjusted ? pinnedNow || !canPin : !pinned && !canPin)}
-            title={pinnedNow ? (adjusted ? "Pinned" : "Unpin") : canPin ? "Pin to compare" : "You can pin up to 3 results"}
-            onClick={() => {
-              if (!adjusted) props.onTogglePin();
-              else if (tune.live) {
-                props.onPinTuned(tune.live);
-                setPinnedLevers(tune.levers);
-              }
-            }}
-            className={`-mb-3 -mr-2 -mt-3 inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-full px-3 transition ${pinnedNow ? "bg-cyan-600 text-white" : "text-slate-600 hover:bg-slate-100 disabled:opacity-40"}`}
-          >
-            {pinnedNow && !adjusted ? <PinOff aria-hidden="true" className="h-3.5 w-3.5" /> : <Pin aria-hidden="true" className="h-3.5 w-3.5" />}
-            <span className="text-xs font-semibold">{pinnedNow ? "Pinned" : "Pin"}</span>
-          </button>
+          {isCurrent && Object.keys(levers).length ? (
+            <button
+              type="button"
+              disabled={busy || !known}
+              onClick={() => props.onCompare(levers)}
+              className="-mb-3 -mr-2 -mt-3 inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-full px-2 text-cyan-800 transition hover:bg-cyan-50 disabled:opacity-40"
+            >
+              <Columns2 aria-hidden="true" className="hidden h-3.5 w-3.5 sm:block" />
+              <span className="text-xs font-semibold">Compare</span>
+            </button>
+          ) : null}
         </div>
         <p className="text-xs leading-5 text-slate-500">
           Estimated 10-year chance of a heart attack or stroke{checkIn ? ` (check-in ${checkInDate(checkIn)})` : ""}
@@ -136,12 +125,14 @@ export function WhatIfCard(props: WhatIfCardProps) {
         <div aria-busy={pending}>
           <RiskComparison
             now={{ percentage: whatIf.baseline_percentage, label: whatIf.baseline_label }}
-            next={known ? { percentage: whatIf.scenario_percentage, label: whatIf.scenario_label } : null}
-            nextName={whatIf.best_achievable_only ? "Best possible" : "With changes"}
-            status={failed ? "Can't be worked out right now" : "Calculating…"}
-            changeText={whatIf.change_text}
-            direction={whatIf.change_direction}
-            neutral={danger}
+            scenarios={[{
+              name: whatIf.best_achievable_only ? "Best possible" : "With changes",
+              estimate: known ? { percentage: whatIf.scenario_percentage, label: whatIf.scenario_label } : null,
+              status: failed ? "Can't be worked out right now" : "Calculating…",
+              changeText: whatIf.change_text,
+              direction: whatIf.change_direction,
+              neutral: danger,
+            }]}
           />
         </div>
         {failed ? (
@@ -249,38 +240,39 @@ export function WhatIfCard(props: WhatIfCardProps) {
       </div>
 
       {open === "why" && known ? (
-        <ul id={`${partId}-why`} className="grid gap-2 border-t border-slate-100 bg-slate-50 px-4 py-3 text-xs leading-5 text-slate-700">
-          {why.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-          {whatIf.changes.length > 1 ? (
-            <li>
-              On its own, each change makes this difference:
-              <ul className="mt-1 grid gap-0.5">
-                {whatIf.changes.map((change) => (
-                  <li key={change.lever} className="flex justify-between gap-3">
-                    <span>{leverTitle(change.lever)}</span>
-                    <span className="text-right font-semibold tabular-nums">{change.change_text}</span>
-                  </li>
-                ))}
-              </ul>
-            </li>
+        <div id={`${partId}-why`} className="grid gap-3 border-t border-slate-100 bg-slate-50 px-4 py-3 text-xs leading-5 text-slate-700">
+          {why.length || whatIf.changes.length > 1 ? (
+            <Reasons title="What each change does">
+              {whatIf.changes.length > 1
+                ? whatIf.changes.map((change) => (
+                    <li key={change.lever} className="flex justify-between gap-3">
+                      <span>{leverTitle(change.lever)} only</span>
+                      <span className="text-right font-semibold tabular-nums">{change.change_text}</span>
+                    </li>
+                  ))
+                : null}
+              {why.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+              {whatIf.notes.includes("glucose_with_doctor") ? <li>With diagnosed diabetes, blood sugar is managed with your doctor.</li> : null}
+            </Reasons>
           ) : null}
-          <li>The score adds points for a few risk factors, each with a fixed cut-off. Only a change that crosses a cut-off moves it.</li>
-          {whatIf.notes.includes("glucose_with_doctor") ? <li>With diagnosed diabetes, blood sugar is managed with your doctor.</li> : null}
-          {!whatIf.best_achievable_only ? (
+          <Reasons title="How the score works">
             <li>
-              If every factor you can change were below its cut-off, your estimate would be <span className="font-semibold tabular-nums">{whatIf.best_label}</span>.
+              It adds points for a few risk factors, each with a fixed cut-off. Only a change that crosses a cut-off moves it.
+              {!whatIf.best_achievable_only ? <> With every factor you can change below its cut-off, your estimate would be <span className="font-semibold tabular-nums">{whatIf.best_label}</span>.</> : null}
             </li>
-          ) : null}
-          {whatIf.high_band_caveat ? (
-            <li>
-              In the high-risk group used to test this score, the average predicted risk was about 34%, while about 24% had a heart attack or
-              stroke. Your individual risk may differ.
-            </li>
-          ) : null}
-          <li>{whatIf.disclaimer} Talk to a healthcare professional before changing any treatment.</li>
-        </ul>
+          </Reasons>
+          <Reasons title="Limits of this estimate">
+            {whatIf.high_band_caveat ? (
+              <li>
+                In the high-risk group used to test this score, the average predicted risk was about 34%, while about 24% had a heart attack or
+                stroke. Your individual risk may differ.
+              </li>
+            ) : null}
+            <li>{whatIf.disclaimer} Talk to a healthcare professional before changing any treatment.</li>
+          </Reasons>
+        </div>
       ) : null}
 
       {open === "more" && interactive ? (
@@ -325,6 +317,15 @@ function Toggle({ open, controls, onClick, children }: { open: boolean; controls
         <ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 text-slate-400 motion-safe:transition ${open ? "rotate-180" : ""}`} />
       </span>
     </button>
+  );
+}
+
+function Reasons({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h4 className="font-bold text-slate-900">{title}</h4>
+      <ul className="grid gap-1">{children}</ul>
+    </section>
   );
 }
 

@@ -16,8 +16,6 @@ export type StoredChatMessage = {
   sources?: ChatbotSource[];
   whatIf?: ChatbotWhatIf | null;
   whatIfTurn?: ChatbotWhatIfTurn | null;
-  /** Pinned what-if card, for Compare (at most 3 in a conversation). */
-  pinned?: boolean;
   /** Emergency guidance (999): no suggestions or actions under it. */
   urgent?: boolean;
   /** Links into the app that fit the question; none for greetings and unrelated questions. */
@@ -32,15 +30,11 @@ export type StoredChatMessage = {
  */
 export type WhatIfState = { assessmentId: string; levers: WhatIfLevers };
 
-/** A fine-tuned result pinned for Compare (it has no chat message of its own). */
-export type TunedPin = { id: string; whatIf: ChatbotWhatIf };
-
 type StoredConversation = {
   owner: string;
   messages: StoredChatMessage[];
   suggestedQuestions: string[];
   whatIfState?: WhatIfState | null;
-  tunedPins?: TunedPin[];
 };
 
 export function loadConversation(owner: string): StoredConversation | null {
@@ -57,7 +51,6 @@ export function loadConversation(owner: string): StoredConversation | null {
         parsed.whatIfState && typeof parsed.whatIfState.assessmentId === "string" && parsed.whatIfState.levers
           ? parsed.whatIfState
           : null,
-      tunedPins: Array.isArray(parsed.tunedPins) ? parsed.tunedPins.filter((pin) => pin && typeof pin.id === "string" && pin.whatIf) : [],
     };
   } catch {
     return null;
@@ -69,7 +62,6 @@ export function saveConversation(
   messages: StoredChatMessage[],
   suggestedQuestions: string[],
   whatIfState: WhatIfState | null = null,
-  tunedPins: TunedPin[] = [],
 ) {
   try {
     const conversation: StoredConversation = {
@@ -77,7 +69,6 @@ export function saveConversation(
       messages: messages.slice(-MAX_STORED_MESSAGES),
       suggestedQuestions,
       whatIfState,
-      tunedPins,
     };
     window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(conversation));
   } catch {

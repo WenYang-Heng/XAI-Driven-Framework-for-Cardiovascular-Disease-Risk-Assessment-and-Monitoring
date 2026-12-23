@@ -41,8 +41,8 @@ const chips = [
 const turn = { status: 'card', assessment_id: 'a-1', chips, unscored: [], salt_substitute: false, notes: [] };
 const noop = () => {};
 const html = (whatIf = base, props = {}) => renderToStaticMarkup(createElement(WhatIfCard, {
-  whatIf, turn, isLatest: true, isCurrent: true, cleared: false, pinned: false, canPin: true, busy: false, pendingChip: null,
-  onChip: noop, onReset: noop, onTogglePin: noop, onPinTuned: noop, onAdjust: noop, onOpenSimulator: noop, ...props,
+  whatIf, turn, isLatest: true, isCurrent: true, cleared: false, busy: false, pendingChip: null,
+  onChip: noop, onReset: noop, onCompare: noop, onAdjust: noop, onOpenSimulator: noop, ...props,
 }));
 const text = (markup) => markup.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim();
 const count = (whole, part) => whole.split(part).length - 1;
@@ -74,7 +74,7 @@ test('one main action; the other suggestions wait behind "More"', () => {
   const shown = text(html());
   assert.equal(count(shown, 'How do I get there?'), 1);
   assert.doesNotMatch(shown, /Cholesterol below 200|Which change should I start with|Start over|Reset|Fine-tune/);
-  for (const name of ['Why', 'More', 'Pin']) assert.match(shown, new RegExp(name));
+  for (const name of ['Why', 'More', 'Compare']) assert.match(shown, new RegExp(name));
 });
 
 test('an earlier result keeps its figures and has no live controls', () => {
@@ -83,8 +83,15 @@ test('an earlier result keeps its figures and has no live controls', () => {
     assert.match(shown, /36%.*24%.*12 percentage points lower/);
     assert.doesNotMatch(shown, /How do I get there|More\b|Adjust/);
     assert.doesNotMatch(html(base, props), /data-inline-controls/);
-    assert.match(shown, /Pin/);
   }
+});
+
+test('any result on the newest check-in can be compared; one from an older check-in, or without changes, cannot', () => {
+  assert.match(text(html(base, { isLatest: false })), /Compare/);
+  assert.match(text(html(base, { cleared: true })), /Compare/);
+  assert.doesNotMatch(text(html(base, { isCurrent: false })), /Compare/);
+  assert.doesNotMatch(text(html({ ...base, best_achievable_only: true, levers: {}, changes: [] })), /Compare/);
+  assert.doesNotMatch(html(), /\bPin/);
 });
 
 // ---------- adjusting on the card ----------
@@ -161,9 +168,9 @@ test('unchanged and increased estimates read as what they are', () => {
   assert.doesNotMatch(text(more), /How do I get there/);
 });
 
-const bars = (now, next, direction = Math.sign(next - now)) => renderToStaticMarkup(createElement(RiskComparison, {
-  now: { percentage: now, label: `${now}%` }, next: { percentage: next, label: `${next}%` }, nextName: 'With changes', changeText: 'c', direction, neutral: false,
-}));
+const scenario = (percentage, more = {}) => ({ name: 'With changes', estimate: percentage === null ? null : { percentage, label: `${percentage}%` }, changeText: 'c', direction: 0, neutral: false, ...more });
+const comparison = (now, scenarios, active = 0) => renderToStaticMarkup(createElement(RiskComparison, { now: { percentage: now, label: `${now}%` }, scenarios, active }));
+const bars = (now, next, direction = Math.sign(next - now)) => comparison(now, [scenario(next, { direction })]);
 const widths = (markup) => [...markup.matchAll(/data-bar="(\w+)"[^>]*style="width:([\d.]+)%/g)].map(([, name, width]) => [name, Number(width)]);
 
 test('bars are the percentage itself, so the same estimate is always the same length', () => {
@@ -188,10 +195,19 @@ test('each estimate is one plain bar', () => {
 });
 
 test('without a new estimate no second figure, bar or difference is left over', () => {
-  const waiting = renderToStaticMarkup(createElement(RiskComparison, { now: { percentage: 36, label: '36%' }, next: null, nextName: 'With changes', status: 'Calculating…' }));
+  const waiting = comparison(36, [scenario(null, { status: 'Calculating…' })]);
   assert.match(text(waiting), /36%.*Calculating…/);
   assert.deepEqual(widths(waiting).map(([name]) => name), ['now']);
   assert.doesNotMatch(waiting, /data-scenario-label|data-change-text/);
+});
+
+test('two scenarios share one estimate now; the difference shown is of the one being edited', () => {
+  const two = [scenario(24, { name: 'Scenario A', direction: -1, changeText: '12 points lower' }), scenario(57, { name: 'Scenario B', direction: 1, changeText: '21 points higher' })];
+  assert.deepEqual(widths(comparison(36, two)), [['now', 36], ['next', 24], ['next', 57]]);
+  assert.match(text(comparison(36, two, 0)), /Now 36%.*Scenario A.*24%.*Scenario B.*57%.*12 points lower$/);
+  assert.match(text(comparison(36, two, 1)), /21 points higher$/);
+  assert.match(comparison(36, two, 0), /data-tone="lower"/);
+  assert.match(comparison(36, two, 1), /data-tone="higher"/);
 });
 
 // ---------- the title ----------

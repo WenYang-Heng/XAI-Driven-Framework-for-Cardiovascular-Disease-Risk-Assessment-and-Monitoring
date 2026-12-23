@@ -83,8 +83,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     const original = await hero(card), chatBefore = net.chat.length;
     let text = await inline(card).innerText();
     check("A", "only this result's two controls, without heading, goals or notes", /Smoking/.test(text) && /Cholesterol/.test(text) && !/Weight|Blood pressure|Blood sugar|Goal|milestone|check-in/.test(text) && !/Fine-tune/.test(await card.innerText()), text);
-    const headerPin = card.getByRole("button", { name: /^Pin(ned)?$/ });
-    await headerPin.click(); // the card's own result
+    const compare = card.getByRole("button", { name: "Compare", exact: true });
 
     const minus = card.getByRole("button", { name: "Lower cholesterol by 10 mg/dL" }), simBefore = net.simulate.length;
     for (let i = 0; i < 4; i += 1) await minus.click({ delay: 0 });
@@ -104,19 +103,18 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     });
     await minus.click(); await page.waitForTimeout(260); // 180 in flight (delayed)
     text = await card.innerText();
-    check("A", "while calculating: no old figure, and pin and the main question are off", /Calculating/.test(text) && (await card.locator("[data-scenario-label]").count()) === 0 && !/percentage points/.test(text) && (await headerPin.isDisabled()) && ((await how(card).count()) === 0 || (await how(card).isDisabled())), text);
+    check("A", "while calculating: no old figure, and comparing and the main question are off", /Calculating/.test(text) && (await card.locator("[data-scenario-label]").count()) === 0 && !/percentage points/.test(text) && (await compare.isDisabled()) && ((await how(card).count()) === 0 || (await how(card).isDisabled())), text);
     await minus.click(); await settle(card); await page.waitForTimeout(1600);
     const [ok170, seen170] = await matches(card, { ...QUIT, total_cholesterol: 170 });
     check("A", "a late answer for an older tap is ignored (170 mg/dL)", ok170 && /170 mg\/dL/.test(await card.innerText()), seen170);
     await page.unroute("**/patient-assessments/simulate");
 
-    // Pin what is shown
-    const tunedLabel = await hero(card);
-    await headerPin.click(); check("A", "the adjusted result can be pinned once", /Pinned/.test(await headerPin.innerText()) && (await headerPin.isDisabled()));
-    await drawer.getByRole("button", { name: /Compare \(2\)/ }).click();
-    const cmp = await page.locator('section[aria-label="Compare pinned results"]').innerText();
-    check("A", "both results are in Compare, without a message", /Scenario A/i.test(cmp) && /Scenario B/i.test(cmp) && cmp.includes(tunedLabel) && /170 mg\/dL/.test(cmp) && net.chat.length === chatBefore, cmp.slice(0, 300));
-    await page.screenshot({ path: path.join(SHOTS, "ft_1440_compare.png") }); await page.getByRole("button", { name: "Close compare" }).click();
+    // Compare what is shown, with a new scenario
+    const tunedLabel = await hero(card), sim = drawer.getByRole("region", { name: "Lifestyle Simulator" });
+    await compare.click(); await sim.locator("tr[data-scenario-row]").nth(1).getByText(tunedLabel).waitFor(); const cmp = await sim.locator("tr[data-scenario-row]").allInnerTexts();
+    check("A", "Compare: the adjusted result is Scenario A, and B is still to be made", /Quit smoking · Cholesterol 240 → 170 mg\/dL/.test(cmp[1]) && /Nothing changed yet/.test(cmp[2]) && (await sim.getByRole("button", { name: "Scenario B", exact: true }).getAttribute("aria-pressed")) === "true" && net.chat.length === chatBefore, JSON.stringify(cmp));
+    await page.screenshot({ path: path.join(SHOTS, "ft_1440_compare.png") }); await sim.getByRole("button", { name: /^Back/ }).click();
+    check("A", "back on the card, as it was", (await hero(card)) === tunedLabel && (await compare.evaluate((el) => el === document.activeElement)));
 
     // Taken back, tried again, everything back, Reset
     await press(card, "Keep"); const [okKeep, seenKeep] = await matches(card, { total_cholesterol: 170 });
@@ -146,7 +144,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await ask(page, drawer, "What if I also lose 2 kg?");
     const newest = cards(drawer).last(); await settle(newest);
     check("A", "'also' builds on the adjusted values", (await matches(newest, { ...QUIT, total_cholesterol: 190, weight: 80 }))[0] && /190 mg\/dL/.test(await newest.innerText()) && /82 → 80 kg/.test(await newest.innerText()), await newest.innerText());
-    check("A", "the earlier card has no controls left", (await inline(cards(drawer).first()).count()) === 0 && (await cards(drawer).first().getByRole("button", { name: /^Pin/ }).count()) === 1);
+    check("A", "the earlier card has no controls left", (await inline(cards(drawer).first()).count()) === 0 && (await cards(drawer).first().getByRole("button", { name: "Compare" }).count()) === 1);
 
     // Three changes: the full editor, with every change
     check("A", "three changes: no controls on the card, a way to the editor", (await inline(newest).count()) === 0 && (await newest.getByRole("button", { name: "Adjust these changes" }).count()) === 1);

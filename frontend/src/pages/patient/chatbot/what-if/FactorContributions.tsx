@@ -7,7 +7,7 @@ import { changeTitle } from "./whatIfText";
  * Two or more changes: the estimate now, with each change by itself, and with all of them. All from one scoring answer; the
  * single effects are never added up. Not for the chat's own cards, which have no estimate per change.
  */
-export function FactorContributions({ card }: { card: ChatbotWhatIf }) {
+export function FactorContributions({ card, scenario }: { card: ChatbotWhatIf; scenario?: string }) {
   const { estimates, changes } = card;
   if (!estimates || changes.length < 2) return null;
   const neutral = isDanger(card.warnings);
@@ -19,7 +19,7 @@ export function FactorContributions({ card }: { card: ChatbotWhatIf }) {
 
   return (
     <table className="w-full border-collapse text-left">
-      <caption className="pb-1 text-left text-sm font-bold text-slate-900">What each change does</caption>
+      <caption className="pb-1 text-left text-sm font-bold text-slate-900">What each change does{scenario ? ` in Scenario ${scenario}` : ""}</caption>
       <thead className="sr-only">
         <tr>
           <th scope="col">Scenario and difference from now</th>
