@@ -57,6 +57,9 @@ export type ChatbotWhatIf = {
   moved?: string[];
   /** When the check-in behind "now" was made (ISO). */
   assessed_at?: string | null;
+  /** Percentages to one decimal, for comparing results; show them with `formatPercent`. `alone` is each change by itself.
+   * Only on results scored in the browser: the chat's own cards describe each change in words. */
+  estimates?: { baseline: number; scenario: number; alone: Record<string, number> };
 };
 
 export type WhatIfStatus = "card" | "unscored" | "clarify" | "no_assessment" | "unavailable" | "no_change";
