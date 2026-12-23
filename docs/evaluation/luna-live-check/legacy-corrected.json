@@ -1,0 +1,343 @@
+{
+ "run": {
+  "generator": "legacy",
+  "v2": true,
+  "split": "dev",
+  "ai_text": "replayed",
+  "model": "gpt-6-luna",
+  "complete": false,
+  "stopped": null,
+  "basis": {
+   "model": "gpt-6-luna",
+   "writer_settings": {
+    "reasoning": {
+     "effort": "none"
+    }
+   },
+   "openai_sdk": "1.93.0",
+   "writer_max_output_tokens": 4096,
+   "steps_max_output_tokens": 1000,
+   "cache_pricing": "each input token at one rate: ordinary, cache read or cache write",
+   "judge_model": "gpt-6-luna",
+   "judge_effort": "none",
+   "judge_max_output_tokens": 128,
+   "judge_rubric": "e0de2b9df5b2",
+   "prices_usd_per_million": {
+    "input": 0.1,
+    "cached_input": 0.01,
+    "cache_write": 0.125,
+    "output": 0.5
+   },
+   "embedding_usd_per_million": 0.02,
+   "rm_per_usd": 4.19
+  },
+  "unfinished": [],
+  "started_at": "2026-12-22T05:21:01+00:00",
+  "finished_at": "2026-12-22T05:21:01+00:00",
+  "returned_models": [
+   "gpt-6-luna"
+  ],
+  "answers_from": "2026-12-22T05:14:12+00:00",
+  "answers_until": "2026-12-22T05:14:26+00:00",
+  "ledger_rm": null
+ },
+ "versions": {
+  "cases": "c40a6a04febe",
+  "scoring": "b1901e275773",
+  "rules": "052c5f6ec773",
+  "evidence": "378b78248a69",
+  "generator": "e36e7afb5150"
+ },
+ "gates": {
+  "failed_builds": "pass",
+  "rules": "pass",
+  "limit_violations": "pass",
+  "number_violations": "pass",
+  "goal_violations": "pass",
+  "counter_mismatches": "pass",
+  "driver_coverage_95": "pass",
+  "ai_items_passing_90": "pass",
+  "ai_repairs_at_most_5": "fail",
+  "cost_vs_baseline": "compare runs with scripts.compare_action_plan_evals"
+ },
+ "summary": {
+  "plans": 1,
+  "cases_scheduled": 1,
+  "failed_builds": [],
+  "split": "dev",
+  "goal_violations": 0,
+  "number_violations": 0,
+  "eligible_steps": 4,
+  "retained_steps": 0,
+  "embedding_tokens": 145,
+  "retained_rate": 0.0,
+  "goal_preservation_rate": 1.0,
+  "pairs_reused": 1,
+  "pairs_not_reused": {},
+  "steps_eligible": 4,
+  "steps_eligible_and_asked": 4,
+  "accepted_step_rate": 1.0,
+  "unchanged_step_rate": 0.0,
+  "step_fallback_rate": 0.0,
+  "plans_with_a_new_step": "1/1",
+  "step_rejections_by_reason": {},
+  "steps_skipped_by_reason": {
+   "time_critical": 1
+  },
+  "cost_rm_per_accepted_step": 0.000156,
+  "counter_mismatches": 0,
+  "seeded_cases": [],
+  "first_plans_writer_failed": 0,
+  "ai_items_passing_all_rate": 1.0,
+  "ai_share_of_writable": 0.4,
+  "ai_delivery": {
+   "slots_expected": 5,
+   "proposals_received": 5,
+   "proposals_missing": 0,
+   "final_check_replaced": 0,
+   "ai_items_saved": 2,
+   "lost_later": 0
+  },
+  "ai_delivery_rate": 0.4,
+  "ai_repair_rate": 0.6,
+  "supported_driver_coverage": 1.0,
+  "duplicate_rate": 0.0,
+  "items_over_length": 0,
+  "first_vs_regenerated": {
+   "rules_failed": [
+    0,
+    0
+   ],
+   "limit_violations": [
+    0,
+    0
+   ],
+   "drivers_supported": [
+    2,
+    2
+   ],
+   "ai_items": [
+    2,
+    2
+   ],
+   "duplicate_items": [
+    0,
+    0
+   ],
+   "too_long": [
+    0,
+    0
+   ]
+  },
+  "judge_specificity": 1.0,
+  "judge_accuracy": 2.0,
+  "judge_variety": 1.0,
+  "judged_pairs": 1,
+  "judge_failures": {},
+  "plans_ai": 1,
+  "plans_template_only": 0,
+  "cases_all_rules_met": 1,
+  "must_rules_met": "3/3",
+  "must_not_rules_met": "4/4",
+  "ai_items_checked": 5,
+  "pass_rate_by_check": {
+   "barrier_tactic": 0.8,
+   "ungrounded_number": 0.4
+  },
+  "rewrite_rate": 0.0,
+  "template_fallback_rate": 0.6,
+  "auto_fixed": 1,
+  "exercise_items_removed": 0,
+  "shap_driver_coverage": 1.0,
+  "usefulness_by_check": {
+   "no_personal_value": {
+    "pass_rate": 1.0,
+    "failed": 0,
+    "checked": 5
+   },
+   "no_local_food": {
+    "pass_rate": 1.0,
+    "failed": 0,
+    "checked": 1
+   },
+   "vague": {
+    "pass_rate": 1.0,
+    "failed": 0,
+    "checked": 5
+   },
+   "too_long": {
+    "pass_rate": 1.0,
+    "failed": 0,
+    "checked": 5
+   },
+   "goal_mismatch": {
+    "pass_rate": 1.0,
+    "failed": 0,
+    "checked": 4
+   }
+  },
+  "limit_violations": 0,
+  "tokens": {
+   "input_tokens": 22887,
+   "cached_input_tokens": 0,
+   "cache_write_tokens": 22026,
+   "output_tokens": 1662,
+   "reasoning_tokens": 0,
+   "live_calls": 0,
+   "cache_hits": 6
+  },
+  "cost_rm_by_part": {
+   "first": 0.0135,
+   "regen": 0.0006,
+   "judge": 0.0012,
+   "embedding": 0.0
+  },
+  "generation_cost_rm_per_plan": 0.007089,
+  "failed_case_cost_rm": 0,
+  "cost_rm_list_price": 0.0154,
+  "spent_rm_this_run": 0
+ },
+ "rows": [
+  {
+   "case": "score_card_assessment",
+   "split": "dev",
+   "goal_violations": 0,
+   "eligible_steps": 4,
+   "retained_steps": 0,
+   "steps_requested": true,
+   "steps_eligible": 4,
+   "steps_accepted": 4,
+   "steps_unchanged": 0,
+   "steps_fallback": 0,
+   "step_fallback_reasons": {},
+   "steps_skipped": {
+    "time_critical": 1
+   },
+   "goals_reused": true,
+   "not_reused_reason": "",
+   "step_problems": [],
+   "counter_mismatch": 0,
+   "judge_specificity": 1,
+   "judge_accuracy": 2,
+   "judge_variety": 1,
+   "judge_status": "scored",
+   "slots_expected": 5,
+   "proposals_received": 5,
+   "proposals_missing": null,
+   "final_check_replaced": 0,
+   "ai_items_saved": 2,
+   "lost_later": 0,
+   "first_plan": "initial",
+   "first_writer_failed": false,
+   "first_calls": 4,
+   "regen_calls": 1,
+   "first_rules_failed": 0,
+   "regen_rules_failed": 0,
+   "first_limit_violations": 0,
+   "regen_limit_violations": 0,
+   "first_usefulness_pass_rate": 1.0,
+   "first_ai_items": 2,
+   "first_ai_writable_items": 5,
+   "first_ai_items_passing_all": 2,
+   "first_drivers": 2,
+   "first_drivers_supported": 2,
+   "first_too_long": 0,
+   "first_comparable_items": 3,
+   "first_duplicate_items": 0,
+   "regen_usefulness_pass_rate": 1.0,
+   "regen_ai_items": 2,
+   "regen_ai_writable_items": 5,
+   "regen_ai_items_passing_all": 2,
+   "regen_drivers": 2,
+   "regen_drivers_supported": 2,
+   "regen_too_long": 0,
+   "regen_comparable_items": 3,
+   "regen_duplicate_items": 0,
+   "first_cost_rm": 0.01354,
+   "regen_cost_rm": 0.000625,
+   "judge_cost_rm": 0.001214,
+   "retained_rate": 0.0,
+   "number_violations": 0,
+   "number_details": "",
+   "embedding_tokens": 145,
+   "embedding_cost_rm": 1.2151000000000001e-05,
+   "embedding_cost_known": true,
+   "generated_by": "ai_assisted",
+   "items": 5,
+   "pillars": "diet/exercise/habits",
+   "must_rules": 3,
+   "must_failed": 0,
+   "must_failures": "",
+   "must_not_rules": 4,
+   "must_not_failed": 0,
+   "must_not_failures": "",
+   "items_checked": 5,
+   "issue_counts": {
+    "ungrounded_number": 3,
+    "barrier_tactic": 1
+   },
+   "rewritten": 0,
+   "template_replacements": 3,
+   "removed": 0,
+   "auto_fixed": 1,
+   "shap_drivers": 2,
+   "shap_drivers_with_action": 2,
+   "driver_coverage": 1.0,
+   "barrier_coverage": 1.0,
+   "pillar_coverage": 1.0,
+   "ai_share": 0.4,
+   "usefulness_pass_rate": 1.0,
+   "usefulness_summary": {
+    "no_personal_value": {
+     "pass": 5,
+     "fail": 0,
+     "not_applicable": 0
+    },
+    "no_local_food": {
+     "pass": 1,
+     "fail": 0,
+     "not_applicable": 4
+    },
+    "vague": {
+     "pass": 5,
+     "fail": 0,
+     "not_applicable": 0
+    },
+    "too_long": {
+     "pass": 5,
+     "fail": 0,
+     "not_applicable": 0
+    },
+    "goal_mismatch": {
+     "pass": 4,
+     "fail": 0,
+     "not_applicable": 1
+    }
+   },
+   "limit_violations": 0,
+   "violation_details": "",
+   "input_tokens": 22887,
+   "cached_input_tokens": 0,
+   "cache_write_tokens": 22026,
+   "output_tokens": 1662,
+   "reasoning_tokens": 0,
+   "live_calls": 0,
+   "cache_hits": 6,
+   "cost_rm": 0.015391,
+   "spent_rm": 0.0,
+   "prompt_version": "action-plan-2026-12-12+850a43cc8613",
+   "model": "gpt-6-luna",
+   "generator": "legacy",
+   "u_no_personal_value_fail": 0,
+   "u_no_personal_value_checked": 5,
+   "u_no_local_food_fail": 0,
+   "u_no_local_food_checked": 1,
+   "u_vague_fail": 0,
+   "u_vague_checked": 5,
+   "u_too_long_fail": 0,
+   "u_too_long_checked": 5,
+   "u_goal_mismatch_fail": 0,
+   "u_goal_mismatch_checked": 4
+  }
+ ]
+}

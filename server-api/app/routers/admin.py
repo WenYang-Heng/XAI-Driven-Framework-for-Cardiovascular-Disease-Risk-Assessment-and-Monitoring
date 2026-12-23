@@ -1,31 +1,42 @@
-import httpx
+from typing import Literal
+
 from fastapi import APIRouter, HTTPException, Query
 
-from app.models import ActivityLogResponse, AdminMonitoringResponse, AdminSummaryResponse, DefaultModelRequest
+from app.models import ActivityLogResponse, ClinicalModelName, DefaultModelRequest, MonitoringReportRequest
+from app.services import clinical, monitoring
 from app.services.auth import Admin
-from app.services import clinical, ml_client, storage
 
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
-
-@router.get("/summary", response_model=AdminSummaryResponse)
-def get_admin_summary(actor: Admin) -> dict:
-    return {"success": True, "summary": storage.admin_summary()}
+Days = Query(30, ge=1, le=365, description="Days to include, counting today")
 
 
-@router.get("/monitoring", response_model=AdminMonitoringResponse)
-async def get_admin_monitoring(actor: Admin) -> dict:
-    model_metrics = None
+async def _or_503(section):
     try:
-        metrics_response = await ml_client.get_all_model_metrics()
-        model_metrics = [metric.model_dump(mode="json") for metric in metrics_response.metrics]
-        for metric in model_metrics:
-            await storage.save_model_metric_snapshot(metric)
-    except httpx.HTTPError:
-        model_metrics = None
+        return {"success": True, **await section}
+    except monitoring.Unavailable as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
 
-    return {"success": True, "dashboard": storage.admin_monitoring_dashboard(model_metrics)}
+
+@router.get("/overview")
+def get_overview(actor: Admin, days: int = Days) -> dict:
+    return {"success": True, **monitoring.overview(days)}
+
+
+@router.get("/performance")
+async def get_performance(actor: Admin) -> dict:
+    return await _or_503(monitoring.performance())
+
+
+@router.get("/fairness")
+async def get_fairness(actor: Admin, model_name: ClinicalModelName | None = None) -> dict:
+    return await _or_503(monitoring.fairness(model_name))
+
+
+@router.get("/drift")
+async def get_drift(actor: Admin, days: int = Days) -> dict:
+    return await _or_503(monitoring.drift(days))
 
 
 @router.get("/activity-logs", response_model=ActivityLogResponse)
@@ -34,9 +45,17 @@ def get_activity_logs(
     page: int = Query(1, ge=1),
     page_size: int = Query(10, ge=1, le=100),
     search: str = Query("", max_length=100),
-    sort_order: str = Query("desc", pattern="^(asc|desc)$"),
+    sort_order: Literal["asc", "desc"] = "desc",
+    category: Literal["sign_in", "assessment", "patient", "plan", "batch", "admin", "other"] | None = None,
+    status: Literal["success", "failed"] | None = None,
+    days: int | None = Query(None, ge=1, le=365),
 ) -> dict:
-    return {"success": True, **storage.activity_logs(page, page_size, search, sort_order)}
+    return {"success": True, **monitoring.activity_logs(page, page_size, search, sort_order, category, status, days)}
+
+
+@router.post("/reports")
+async def create_report(request: MonitoringReportRequest, actor: Admin) -> dict:
+    return {"success": True, **await monitoring.report(request.days, actor.id)}
 
 
 @router.get("/models")

@@ -12,6 +12,7 @@ from typing import Any, get_args
 from uuid import uuid4
 
 import httpx
+from fastapi import HTTPException
 
 from app.features import (
     FEATURE_COLUMNS,
@@ -25,7 +26,7 @@ from app.features import (
     validate_features,
 )
 from app.models import ClinicalModelName
-from app.services import ml_client, storage
+from app.services import clinical_safety, ml_client, storage
 from app.services.database import database_enabled, get_connection, visit_transaction
 
 
@@ -253,6 +254,12 @@ def _save_patient_changes(patient: dict[str, Any], changes: dict[str, Any]) -> N
         patient.update(changes)
 
 
+def _with_latest_safety(row: dict[str, Any]) -> dict[str, Any]:
+    features = row.pop("latest_input_features", None)
+    level = row.get("latest_risk_level")
+    return {**row, "latest_safety": clinical_safety.assess(features, level) if level else None}
+
+
 def list_patients(clinician_id: str, query: str | None = None, archived: bool = False) -> list[dict[str, Any]]:
     case_status = "archived" if archived else "active"
     if database_enabled():
@@ -261,19 +268,20 @@ def list_patients(clinician_id: str, query: str | None = None, archived: bool = 
         if query:
             search = "and (pc.patient_reference_id ilike %(query)s or pc.display_name ilike %(query)s)"
             params["query"] = f"%{query.strip()}%"
-        return storage._query_database(
+        rows = storage._query_database(
             f"""
             select
               pc.*,
               latest.result_id as latest_result_id,
               latest.risk_score as latest_risk_score,
               latest.risk_level as latest_risk_level,
+              latest.input_features as latest_input_features,
               latest.created_at as latest_assessed_at,
               latest.review_status as latest_review_status
             from public.patient_cases pc
             left join lateral (
               select
-                pr.result_id, pr.risk_score, pr.risk_level, pr.created_at,
+                pr.result_id, pr.risk_score, pr.risk_level, pr.created_at, req.input_features,
                 coalesce(
                   (select def.review_status from public.domain_expert_feedback def
                    where def.result_id = pr.result_id order by def.created_at desc limit 1),
@@ -293,6 +301,7 @@ def list_patients(clinician_id: str, query: str | None = None, archived: bool = 
             """,
             params,
         )
+        return [_with_latest_safety(row) for row in rows]
 
     patients = [
         case
@@ -311,16 +320,17 @@ def list_patients(clinician_id: str, query: str | None = None, archived: bool = 
     rows = []
     for patient in patients:
         latest = next((row for row in _memory_assessments(patient["patient_case_id"]) if not row["entered_in_error_at"] and row["outcome"] == "cvd_10y"), None)
-        rows.append(
+        rows.append(_with_latest_safety(
             {
                 **patient,
+                "latest_input_features": latest["input_features"] if latest else None,
                 "latest_result_id": latest["result_id"] if latest else None,
                 "latest_risk_score": latest["risk_score"] if latest else None,
                 "latest_risk_level": latest["risk_level"] if latest else None,
                 "latest_assessed_at": latest["assessed_at"] if latest else None,
                 "latest_review_status": latest["review_status"] if latest else None,
             }
-        )
+        ))
     return sorted(rows, key=lambda row: row["latest_assessed_at"] or row.get("updated_at") or "", reverse=True)
 
 
@@ -512,7 +522,7 @@ async def run_assessment(patient_case_id: str, payload: dict[str, Any]) -> dict[
 
     features = coerce_features(values)
     model_name = payload.get("model_name") or default_model_name()
-    prediction = (await ml_client.predict({**features, "model_name": model_name})).model_dump(mode="json")
+    prediction = await _predict(clinician_id, {**features, "model_name": model_name})
     agreement = await _model_agreement(features, model_name)
 
     input_sources = {
@@ -564,6 +574,14 @@ async def run_assessment(patient_case_id: str, payload: dict[str, Any]) -> dict[
             else:
                 _visit_receipts[tuple(key.values())] = receipt
         return response
+
+
+async def _predict(clinician_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return (await ml_client.predict(payload)).model_dump(mode="json")
+    except (httpx.HTTPError, HTTPException) as error:
+        await storage.log_failed_prediction(clinician_id, error)
+        raise
 
 
 async def _model_agreement(features: dict[str, Any], model_name: str) -> dict[str, Any]:
@@ -627,7 +645,7 @@ def get_assessment(result_id: str, clinician_id: str | None = None) -> dict[str,
     patient = get_patient(assessment["patient_case_id"], clinician_id) if assessment.get("patient_case_id") else None
     reviews = storage.feedback_for_result(result_id)
     own_review = next((review for review in reviews if review.get("expert_id") == clinician_id), None) if clinician_id else None
-    return {**assessment, "patient": patient, "reviews": reviews, "my_review": own_review}
+    return {**_with_safety(assessment), "patient": patient, "reviews": reviews, "my_review": own_review}
 
 
 # =========================
@@ -642,7 +660,7 @@ async def run_quick_assessment(payload: dict[str, Any]) -> dict[str, Any]:
 
     features = coerce_features(payload["features"])
     model_name = default_model_name()
-    prediction = (await ml_client.predict({**features, "model_name": model_name})).model_dump(mode="json")
+    prediction = await _predict(clinician_id, {**features, "model_name": model_name})
     agreement = await _model_agreement(features, model_name)
     entered = {"source": "clinician", "recorded_at": storage._now(), "stale": False}
     request_id, result_id, _, _ = await storage.save_prediction(
@@ -790,10 +808,28 @@ _ASSESSMENT_LIST_COLUMNS = """
 """
 
 
+def _with_safety(row: dict[str, Any]) -> dict[str, Any]:
+    """Add the guideline rules to an assessment row. They cover the 10-year CVD score only."""
+    applies = row.get("outcome") == "cvd_10y"
+    return {**row, "safety": clinical_safety.assess(row.get("input_features"), row["risk_level"]) if applies else None}
+
+
+def _risk_category(row: dict[str, Any]) -> str:
+    """The category to act on: a guideline rule wins over the model's band."""
+    return row["safety"]["risk_category"] if row.get("safety") else row["risk_level"]
+
+
+def _review_priority(row: dict[str, Any]) -> int:
+    """Order for review lists: urgent findings, then high risk, then the rest."""
+    if row.get("safety") and any(alert["severity"] == "urgent" for alert in row["safety"]["alerts"]):
+        return 0
+    return 1 if _risk_category(row) == "high" else 2
+
+
 def patient_timeline(patient_case_id: str, clinician_id: str | None = None) -> list[dict[str, Any]]:
     get_patient(patient_case_id, clinician_id)
     if database_enabled():
-        return storage._query_database(
+        rows = storage._query_database(
             f"""
             select {_ASSESSMENT_LIST_COLUMNS}
             from public.prediction_requests req
@@ -809,7 +845,9 @@ def patient_timeline(patient_case_id: str, clinician_id: str | None = None) -> l
             """,
             {"id": patient_case_id},
         )
-    return _memory_assessments(patient_case_id)
+    else:
+        rows = _memory_assessments(patient_case_id)
+    return [_with_safety(row) for row in rows]
 
 
 def worklist(clinician_id: str) -> dict[str, Any]:
@@ -831,7 +869,7 @@ def worklist(clinician_id: str) -> dict[str, Any]:
         """
         params = {"clinician_id": clinician_id}
         needs_review = storage._query_database(
-            base + " and def.feedback_id is null order by pr.risk_score desc, pr.created_at desc limit 50", params
+            base + " and def.feedback_id is null order by pr.risk_score desc, pr.created_at desc", params
         )
         drafts = storage._query_database(
             base + " and def.review_status = 'draft' order by def.updated_at desc limit 50", params
@@ -857,10 +895,13 @@ def worklist(clinician_id: str) -> dict[str, Any]:
             reverse=True,
         )[:10]
 
+    drafts, signed_off = [_with_safety(row) for row in drafts], [_with_safety(row) for row in signed_off]
+    # Sorted before the list is cut, so a high-risk patient with a low model score is never left out.
+    needs_review = sorted(map(_with_safety, needs_review), key=_review_priority)[:50]
     return {
         "counts": {
             "needs_review": len(needs_review),
-            "high_risk_unreviewed": sum(1 for row in needs_review if row["risk_level"] == "high"),
+            "high_risk_unreviewed": sum(1 for row in needs_review if _risk_category(row) == "high"),
             "drafts": len(drafts),
         },
         "needs_review": needs_review,
@@ -947,13 +988,16 @@ FOLLOW_UP_WINDOW_DAYS = 14  # follow-ups due within two weeks are shown on the o
 
 def _clinician_assessments(clinician_id: str, filters: dict | None = None, limit: int | None = None, offset: int = 0) -> list[dict[str, Any]]:
     """Return matching history in stable order. Overview needs the full population."""
-    filters = filters or {}
+    filters = dict(filters or {})
+    risk_level = filters.pop("risk_level", None)
+    if risk_level:
+        # The category depends on the safety rules, so filter here first and cut the page afterwards.
+        rows = [row for row in _clinician_assessments(clinician_id, filters) if _risk_category(row) == risk_level]
+        return rows[offset:offset + limit] if limit is not None else rows[offset:]
     clauses = []
     params = {"clinician_id": clinician_id, "limit": limit, "offset": offset, **filters}
     if filters.get("status"):
         clauses.append("coalesce(def.review_status, 'unreviewed') = %(status)s")
-    if filters.get("risk_level"):
-        clauses.append("pr.risk_level = %(risk_level)s")
     if filters.get("patient_case_id"):
         clauses.append("req.patient_case_id = %(patient_case_id)s")
     if filters.get("unlinked"):
@@ -964,7 +1008,7 @@ def _clinician_assessments(clinician_id: str, filters: dict | None = None, limit
                         or strpos(lower(req.visit_label), %(query)s) > 0)""")
     conditions = "".join(" and " + clause for clause in clauses)
     if database_enabled():
-        return storage._query_database(
+        rows = storage._query_database(
             f"""
             select {_ASSESSMENT_LIST_COLUMNS}
             from public.prediction_results pr
@@ -983,19 +1027,18 @@ def _clinician_assessments(clinician_id: str, filters: dict | None = None, limit
             """,
             params,
         )
+        return [_with_safety(row) for row in rows]
     rows = [
         row
         for row in _memory_assessment_rows(clinician_id)
         if _owns_assessment(row, clinician_id)
     ]
     rows.sort(key=lambda row: (row["assessed_at"], row["result_id"]), reverse=True)
-    status, risk_level = filters.get("status"), filters.get("risk_level")
+    status = filters.get("status")
     patient_case_id, unlinked, query = filters.get("patient_case_id"), filters.get("unlinked"), filters.get("query")
 
     if status:
         rows = [row for row in rows if row["review_status"] == status]
-    if risk_level:
-        rows = [row for row in rows if row["risk_level"] == risk_level]
     if patient_case_id:
         rows = [row for row in rows if row.get("patient_case_id") == patient_case_id]
     if unlinked:
@@ -1007,6 +1050,7 @@ def _clinician_assessments(clinician_id: str, filters: dict | None = None, limit
             for row in rows
             if any(needle in (row.get(field) or "").lower() for field in ("display_name", "patient_reference_id", "visit_label"))
         ]
+    rows = [_with_safety(row) for row in rows]
     return rows[offset:offset + limit] if limit is not None else rows[offset:]
 
 
@@ -1050,11 +1094,12 @@ def overview(clinician_id: str, today: date | None = None) -> dict[str, Any]:
         if len(visits) < 2:
             continue
         latest, previous = visits[0], visits[1]
-        change = float(latest["risk_score"]) - float(previous["risk_score"])
-        moved_up_a_band = RISK_BAND_ORDER[latest["risk_level"]] > RISK_BAND_ORDER[previous["risk_level"]]
+        comparable = latest["safety"]["score_applies"] and previous["safety"]["score_applies"]
+        change = float(latest["risk_score"]) - float(previous["risk_score"]) if comparable else 0.0
+        moved_up_a_band = RISK_BAND_ORDER[_risk_category(latest)] > RISK_BAND_ORDER[_risk_category(previous)]
         if moved_up_a_band or change >= RISING_RISK_CHANGE:
             rising_risk.append(
-                {**latest, "previous_risk_score": previous["risk_score"], "previous_risk_level": previous["risk_level"], "change": round(change, 4)}
+                {**latest, "previous_risk_score": previous["risk_score"], "previous_risk_level": _risk_category(previous), "change": round(change, 4)}
             )
 
     follow_ups = []
@@ -1068,17 +1113,17 @@ def overview(clinician_id: str, today: date | None = None) -> dict[str, Any]:
         if days_until <= FOLLOW_UP_WINDOW_DAYS:
             follow_ups.append({**latest, "days_until": days_until, "overdue": days_until < 0})
 
-    risk_mix = Counter(visits[0]["risk_level"] for visits in by_patient.values() if visits[0]["outcome"] == "cvd_10y")
+    risk_mix = Counter(_risk_category(visits[0]) for visits in by_patient.values() if visits[0]["outcome"] == "cvd_10y")
     return {
         "counts": {
             "assessments_this_month": len(this_month),
             "assessments_last_month": len(last_month),
             "active_patients": len(list_patients(clinician_id)),
             "awaiting_sign_off": len(awaiting),
-            "high_risk_this_month": sum(1 for row in this_month if row["outcome"] == "cvd_10y" and row["risk_level"] == "high"),
+            "high_risk_this_month": sum(1 for row in this_month if row["outcome"] == "cvd_10y" and _risk_category(row) == "high"),
             "without_patient": sum(1 for row in rows if not row.get("patient_case_id")),
         },
-        "needs_review": sorted(awaiting, key=lambda row: (row["review_status"] == "draft", -float(row["risk_score"])))[:8],
+        "needs_review": sorted(awaiting, key=lambda row: (row["review_status"] == "draft", _review_priority(row), -float(row["risk_score"])))[:8],
         "rising_risk": sorted(rising_risk, key=lambda row: -row["change"]),
         "follow_ups": sorted(follow_ups, key=lambda row: row["days_until"]),
         "risk_mix": {level: risk_mix.get(level, 0) for level in RISK_BAND_ORDER},

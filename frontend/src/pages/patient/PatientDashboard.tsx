@@ -1,40 +1,42 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   ArrowRight,
   Bell,
-  Check,
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
+  CalendarDays,
   ClipboardList,
-  Gauge,
   HeartPulse,
-  Info,
   LogOut,
-  MessageCircle,
-  Save,
-  ShieldCheck,
-  TrendingDown,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Card, CardHeader } from "../../components/ui/Card";
-import { ReminderSummary, RemindersPage } from "./reminders/RemindersPage";
-import { SimulatorPage } from "./simulator/SimulatorPage";
+import { API_BASE_URL } from "../domain-expert/constants";
+import { ExpertApplicationNotice } from "./ExpertApplicationNotice";
+import { ActionPlanPage } from "./action-plan/ActionPlanPage";
+import { AppointmentsPage } from "./appointments/AppointmentsPage";
+import type { FollowUpRequest } from "./appointments/components/BookingWizard";
+import { sessionFetch } from "../../lib/supabase";
+import { getMyDoctor } from "../../lib/appointments/appointmentsService";
+import type { ChatAction } from "./chatbot/chatPersonalisation";
+import { AssessmentHistoryPage, type AssessmentHistoryItem, type PatientExplanation, type XaiTopFactor } from "./assessment-history/AssessmentHistoryPage";
+import type { AssessmentForm } from "./assessment/assessmentModel";
+import { RiskAssessment as PatientRiskAssessment } from "./assessment/RiskAssessment";
+import { ChatbotContextProvider, useChatbotContext, type ChatbotPageContext } from "./chatbot/ChatbotContext";
+import { VirtualCareChatbot } from "./chatbot/VirtualCareChatbot";
+import { RemindersPage } from "./reminders/RemindersPage";
+import { ReminderNotifier } from "./reminders/ReminderNotifier";
+import { fetchReminders, type ReminderRecord } from "./reminders/reminderApi";
 
 type PatientTab =
-  | "dashboard"
   | "assessment"
   | "risk"
   | "action"
-  | "simulator"
   | "reminders"
+  | "appointments"
   | "navigator";
 
 type StatusTone = "green" | "amber" | "red";
-type BadgeTone = "green" | "amber" | "red" | "slate" | "cyan" | "purple";
 
 type RiskCategory = {
   label: string;
@@ -53,290 +55,781 @@ type RiskFactor = {
   impact: string;
   description: string;
   action: string;
+  importance?: number;
+  method?: string;
+  supportingMethod?: string;
+  consistencyNote?: string;
+  direction?: "increased_risk" | "decreased_risk";
 };
 
-type ActionPlanItem = {
-  title: string;
-  priority: string;
-  factor: string;
-  reason: string;
+type PatientPrediction = {
+  risk_score: number;
+  risk_level: "low" | "moderate" | "high";
+  confidence_level: "low" | "medium" | "high";
+  prediction_method: string;
+  estimated_inputs: {
+    systolic_bp?: number | null;
+    total_cholesterol?: number | null;
+  };
+  missing_inputs: string[];
+  explanation: PatientExplanation;
 };
 
-type AssessmentForm = {
-  age: number;
-  sex: "female" | "male";
-  systolicBp: number;
-  cholesterol: number;
-  glucose: "normal" | "borderline" | "high";
-  smoking: "no" | "former" | "yes";
-  activity: "low" | "medium" | "high";
-  familyHistory: "no" | "yes" | "unsure";
-  symptoms: "none" | "mild" | "urgent";
-};
-
-type AssessmentStep = {
-  id: string;
-  title: string;
-  description: string;
+type CurrentUser = {
+  id?: string;
+  fullName?: string;
+  email?: string;
+  expertRequested?: boolean;
 };
 
 const navItems: NavItem[] = [
-  { id: "dashboard", label: "Dashboard", icon: Gauge },
-  { id: "assessment", label: "Risk Assessment", icon: ClipboardList },
   { id: "risk", label: "Risk Explorer", icon: HeartPulse },
   { id: "action", label: "Action Plan", icon: ClipboardList },
-  { id: "simulator", label: "What-If Simulator", icon: TrendingDown },
   { id: "reminders", label: "Reminders", icon: Bell },
-  { id: "navigator", label: "Care Navigator", icon: MessageCircle },
+  { id: "appointments", label: "Appointments", icon: CalendarDays },
 ];
 
-const riskFactors: RiskFactor[] = [
-  {
-    name: "High Blood Pressure",
-    type: "Modifiable",
-    impact: "High impact",
-    description:
-      "Blood pressure is one of your strongest risk contributors. Improving it may help lower your estimated CVD risk.",
-    action: "Reduce salt intake and monitor blood pressure regularly.",
-  },
-  {
-    name: "Low Physical Activity",
-    type: "Modifiable",
-    impact: "Medium impact",
-    description:
-      "Low activity level can affect weight, heart health, and blood circulation over time.",
-    action: "Start with achievable walking or light exercise goals.",
-  },
-  {
-    name: "Age Group",
-    type: "Non-modifiable",
-    impact: "Medium impact",
-    description:
-      "Age is considered because cardiovascular risk usually increases over time.",
-    action: "Focus on modifiable factors such as activity, smoking, blood pressure, and monitoring.",
-  },
-];
-
-const actionPlans: ActionPlanItem[] = [
-  {
-    title: "Reduce daily salt intake",
-    priority: "High Priority",
-    factor: "High Blood Pressure",
-    reason:
-      "Recommended because blood pressure is one of your top modifiable risk factors.",
-  },
-  {
-    title: "Walk 30 minutes, 5 days per week",
-    priority: "High Priority",
-    factor: "Low Physical Activity",
-    reason:
-      "Recommended to improve activity level gradually without setting an unrealistic target.",
-  },
-  {
-    title: "Replace sugary drinks with water",
-    priority: "Medium Priority",
-    factor: "Weight and lifestyle habit",
-    reason:
-      "Recommended to support healthier daily habits and long-term risk management.",
-  },
-];
-
-const assessmentSteps: AssessmentStep[] = [
-  {
-    id: "basics",
-    title: "About you",
-    description: "Basic details help the model understand your general risk context.",
-  },
-  {
-    id: "numbers",
-    title: "Health numbers",
-    description: "Enter the latest values you know. Helpful ranges are shown beside each field.",
-  },
-  {
-    id: "habits",
-    title: "Daily habits",
-    description: "Simple lifestyle questions help explain which risk factors may be improved.",
-  },
-  {
-    id: "review",
-    title: "Review",
-    description: "Check your answers before generating your estimated risk result.",
-  },
-];
-
-const initialAssessment: AssessmentForm = {
-  age: 45,
-  sex: "female",
-  systolicBp: 132,
-  cholesterol: 210,
-  glucose: "normal",
-  smoking: "no",
-  activity: "medium",
-  familyHistory: "unsure",
-  symptoms: "none",
-};
-
-function riskCategory(score: number): RiskCategory {
-  if (score < 10) return { label: "Low Risk", tone: "green" };
-  if (score < 20) return { label: "Moderate Risk", tone: "amber" };
-  return { label: "High Risk", tone: "red" };
+/** The model decides the band (the FasterRisk score and the older models use different cut-offs). */
+function categoryFromLevel(level: "low" | "moderate" | "high"): RiskCategory {
+  if (level === "high") return { label: "High Risk", tone: "red" };
+  if (level === "moderate") return { label: "Moderate Risk", tone: "amber" };
+  return { label: "Low Risk", tone: "green" };
 }
 
-function calculateDemoRisk(form: AssessmentForm) {
-  let score = 4;
-  score += Math.max(0, (form.age - 35) * 0.28);
-  score += form.sex === "male" ? 1.8 : 0.8;
-  score += Math.max(0, (form.systolicBp - 115) * 0.13);
-  score += Math.max(0, (form.cholesterol - 180) * 0.035);
-  score += form.glucose === "high" ? 3.3 : form.glucose === "borderline" ? 1.4 : 0;
-  score += form.smoking === "yes" ? 4.4 : form.smoking === "former" ? 1.2 : 0;
-  score += form.activity === "low" ? 3.2 : form.activity === "medium" ? 1.1 : 0;
-  score += form.familyHistory === "yes" ? 2.2 : form.familyHistory === "unsure" ? 0.8 : 0;
-  score += form.symptoms === "urgent" ? 5 : form.symptoms === "mild" ? 1.5 : 0;
+/** Factors of a saved check-in; none without one. */
+function buildSavedRiskFactors(explanation: PatientExplanation | undefined): RiskFactor[] {
+  if (explanation && !Array.isArray(explanation) && explanation.xai?.top_factors?.length) {
+    const increasedRiskFactors = explanation.xai.top_factors.filter((factor) => factor.direction === "increased_risk");
+    const displayFactors = increasedRiskFactors.length ? increasedRiskFactors : explanation.xai.top_factors;
 
-  return Math.min(38, Math.max(5, Math.round(score * 10) / 10));
+    const mappedFactors = displayFactors.map((factor, index) =>
+      xaiFactorToRiskFactor(
+        factor,
+        explanation.xai?.method,
+        explanation.xai?.supporting_method,
+        index === 0 ? explanation.xai?.consistency_note : undefined,
+      ),
+    );
+
+    return dedupeRiskFactors(mappedFactors).slice(0, 5);
+  }
+
+  const messages = Array.isArray(explanation) ? explanation : explanation?.summary;
+  const usableMessages = (messages ?? [])
+    .filter((message) => message && !message.toLowerCase().includes("not a medical diagnosis"))
+    .slice(0, 4);
+
+  const mappedFactors: RiskFactor[] = usableMessages
+    .map((message): RiskFactor => {
+      const name = factorNameFromPlainLanguage(message);
+      return {
+        name,
+        type: name === "Age" ? "Non-modifiable" : "Modifiable",
+        impact: "Assessment factor",
+        description: message,
+        action: actionFromFactorName(name),
+      };
+    })
+    .filter((factor) => factor.name !== "Model Factor");
+
+  return dedupeRiskFactors(mappedFactors);
 }
 
-function buildRiskFactors(form: AssessmentForm): RiskFactor[] {
-  const factors: RiskFactor[] = [];
-
-  if (form.systolicBp >= 130) {
-    factors.push({
-      name: "Blood Pressure",
-      type: "Modifiable",
-      impact: form.systolicBp >= 140 ? "High impact" : "Medium impact",
-      description:
-        "Your blood pressure reading is above the usual healthy range. Lowering it may help reduce strain on your heart and blood vessels.",
-      action: "Track blood pressure, reduce salty food, and ask a healthcare professional if readings stay high.",
-    });
-  }
-
-  if (form.activity !== "high") {
-    factors.push({
-      name: "Physical Activity",
-      type: "Modifiable",
-      impact: form.activity === "low" ? "High impact" : "Medium impact",
-      description:
-        "Being less active can affect weight, blood pressure, cholesterol, and long-term heart health.",
-      action: "Start with a realistic walking or light exercise target and increase gradually.",
-    });
-  }
-
-  if (form.cholesterol >= 200) {
-    factors.push({
-      name: "Cholesterol",
-      type: "Modifiable",
-      impact: "Medium impact",
-      description:
-        "Higher cholesterol can contribute to fatty build-up in blood vessels over time.",
-      action: "Choose more fibre-rich foods and discuss follow-up testing with a healthcare professional.",
-    });
-  }
-
-  if (form.smoking !== "no") {
-    factors.push({
-      name: "Smoking Status",
-      type: "Modifiable",
-      impact: form.smoking === "yes" ? "High impact" : "Medium impact",
-      description:
-        "Smoking can damage blood vessels and increase the chance of cardiovascular problems.",
-      action: "Consider a smoking reduction or cessation plan with proper support.",
-    });
-  }
-
-  if (form.familyHistory === "yes" || form.age >= 55) {
-    factors.push({
-      name: form.familyHistory === "yes" ? "Family History" : "Age Group",
-      type: "Non-modifiable",
-      impact: "Medium impact",
-      description:
-        "This factor cannot be changed, but it helps explain why regular monitoring and healthier habits matter.",
-      action: "Focus on modifiable factors such as activity, smoking, and blood pressure monitoring.",
-    });
-  }
-
-  return factors.length ? factors.slice(0, 3) : riskFactors;
+function dedupeRiskFactors(factors: RiskFactor[]) {
+  const seen = new Set<string>();
+  return factors.filter((factor) => {
+    const key = factor.name.toLowerCase();
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
 }
 
-export function PatientDashboard({ onLogout }: { onLogout?: () => void }) {
-  const [activePage, setActivePage] = useState<PatientTab>("dashboard");
+function xaiFactorToRiskFactor(
+  factor: XaiTopFactor,
+  method?: string,
+  supportingMethod?: string,
+  consistencyNote?: string,
+): RiskFactor {
+  const name = factorLabel(factor);
+  const displayMethod = method ? methodLabelForXai(method) : "XAI";
+  return {
+    name,
+    type: factor.modifiable === false || factor.feature === "age_years" ? "Non-modifiable" : "Modifiable",
+    impact: `${displayMethod} factor`,
+    description: factor.plain_language,
+    action: actionFromFactorName(name),
+    importance: method === "SCORE_CARD" ? undefined : importancePercent(factor),
+    method: displayMethod,
+    supportingMethod,
+    consistencyNote,
+    direction: factor.direction,
+  };
+}
+
+function factorLabel(factor: XaiTopFactor) {
+  if (factor.feature === "ap_hi" || factor.feature === "ap_lo") {
+    return "Blood Pressure";
+  }
+  return factor.user_friendly_label;
+}
+
+function importancePercent(factor: XaiTopFactor) {
+  return factor.importance_percentage ?? Math.round(factor.importance * 1000) / 10;
+}
+
+function methodLabelForXai(method: string) {
+  if (method === "FEATURE_IMPORTANCE") return "Feature importance";
+  if (method === "COEFFICIENT") return "Model coefficient";
+  if (method === "FALLBACK") return "Model fallback";
+  if (method === "SCORE_CARD") return "Risk score";
+  return method;
+}
+
+function factorNameFromPlainLanguage(message: string) {
+  const lower = message.toLowerCase();
+  if (lower.includes("systolic") || lower.includes("diastolic") || lower.includes("blood pressure")) return "Blood Pressure";
+  if (lower.includes("cholesterol")) return "Cholesterol level";
+  if (lower.includes("blood sugar") || lower.includes("glucose")) return "Blood sugar level";
+  if (lower.includes("physical activity") || lower.includes("activity")) return "Physical activity";
+  if (lower.includes("smoking")) return "Smoking status";
+  if (lower.includes("bmi") || lower.includes("weight")) return "Weight category / BMI";
+  if (lower.includes("age")) return "Age";
+  if (lower.includes("alcohol")) return "Alcohol intake";
+  return "Model Factor";
+}
+
+function actionFromFactorName(name: string) {
+  const actions: Record<string, string> = {
+    "Blood Pressure": "Monitor blood pressure and reduce salty foods where possible.",
+    "Systolic blood pressure": "Monitor blood pressure and reduce salty foods where possible.",
+    "Diastolic blood pressure": "Monitor blood pressure and reduce salty foods where possible.",
+    "Cholesterol level": "Choose more fibre-rich foods and follow up on cholesterol testing if needed.",
+    "Blood sugar level": "Use glucose readings from health checks and discuss unclear values with a healthcare professional.",
+    "Physical activity": "Start with regular light movement, such as walking, and increase gradually.",
+    "Smoking status": "Consider a smoking reduction or cessation plan with proper support.",
+    "Weight category / BMI": "Focus on gradual, sustainable changes in activity and food choices.",
+    Age: "Focus on modifiable factors such as blood pressure, activity, smoking, and monitoring.",
+    Sex: "Focus on modifiable factors and regular monitoring.",
+    "Alcohol intake": "Keep alcohol intake moderate and follow health professional guidance.",
+  };
+  return actions[name] ?? "Review this factor and consider a practical next step.";
+}
+
+function bmi(form: AssessmentForm) {
+  return form.weightKg / ((form.heightCm / 100) ** 2);
+}
+
+function glucoseCategory(form: AssessmentForm) {
+  if (form.glucoseInputType === "exact") {
+    if (form.glucose >= 126) return "well_above_normal";
+    if (form.glucose >= 100) return "above_normal";
+    return "normal";
+  }
+  if (form.glucoseInputType === "category") {
+    return form.glucoseCategory;
+  }
+  return "normal";
+}
+
+function formToPatientAssessmentPayload(form: AssessmentForm, userId: string) {
+  return {
+    user_id: userId,
+    age: form.age,
+    sex: form.sex,
+    height_cm: form.heightCm,
+    bp_input_type: form.bpInputType,
+    systolic_bp: form.bpInputType === "exact" ? form.systolicBp : null,
+    diastolic_bp: form.bpInputType === "exact" ? form.diastolicBp : null,
+    bp_category: null,
+    cholesterol_input_type: "category",
+    total_cholesterol: null,
+    cholesterol_category: form.cholesterolCategory,
+    glucose_category: form.glucoseCategory,
+    diabetes_history: "unsure",
+    smoking_status: form.smoking,
+    cigarettes_per_day: form.smoking === "yes" ? form.cigarettesPerDay : null,
+    diagnosed_hypertension: form.diagnosedHypertension,
+    activity_level: form.activity === "yes" ? "high" : "low",
+    weight: form.weightKg,
+    weight_category: "unsure",
+    alcohol_intake: form.alcoholIntake,
+  };
+}
+
+function createAssessmentDraft(): AssessmentForm {
+  return {
+    age: 45,
+    sex: "female",
+    heightCm: 165,
+    bpInputType: "exact",
+    systolicBp: 120,
+    diastolicBp: 80,
+    bpCategory: "normal",
+    diagnosedHypertension: "no",
+    cholesterolInputType: "category",
+    cholesterol: 180,
+    cholesterolCategory: "normal",
+    glucoseInputType: "category",
+    glucose: 95,
+    glucoseCategory: "normal",
+    smoking: "no",
+    cigarettesPerDay: "under_10",
+    activity: "yes",
+    weightKg: 70,
+    alcoholIntake: "no",
+  };
+}
+
+async function loadAssessmentHistory(userId: string): Promise<AssessmentHistoryItem[]> {
+  const response = await sessionFetch(`${API_BASE_URL}/api/patient-assessments/history/${userId}`);
+  if (!response.ok) {
+    throw new Error("Unable to load assessment history.");
+  }
+  const data = await response.json();
+  return data.items ?? [];
+}
+
+const DELETE_FAILED = "This check-in couldn't be deleted. Please try again in a few minutes.";
+
+async function deletePatientAssessment(assessmentId: string, userId: string): Promise<void> {
+  const response = await sessionFetch(`${API_BASE_URL}/api/patient-assessments/${assessmentId}?user_id=${userId}`, {
+    method: "DELETE",
+  });
+  if (!response.ok) {
+    throw new Error(DELETE_FAILED);
+  }
+}
+
+async function loadReminders(userId: string): Promise<ReminderRecord[]> {
+  return fetchReminders(userId);
+}
+
+function historyItemToPrediction(item: AssessmentHistoryItem): PatientPrediction {
+  return {
+    risk_score: Number(item.risk_score ?? 0),
+    risk_level: item.risk_category,
+    confidence_level: item.confidence_level,
+    prediction_method: item.prediction_method ?? "patient_screening",
+    estimated_inputs: item.estimated_inputs ?? {
+      systolic_bp: item.systolic_bp ?? null,
+      total_cholesterol: item.total_cholesterol ?? null,
+    },
+    missing_inputs: item.missing_inputs ?? [],
+    explanation: item.explanation ?? [],
+  };
+}
+
+function historyItemToAssessmentForm(item: AssessmentHistoryItem): AssessmentForm {
+  const draft = createAssessmentDraft();
+  return {
+    ...draft,
+    age: Number(item.age ?? draft.age),
+    sex: normalizeSex(item.sex),
+    heightCm: Number(item.height_cm ?? draft.heightCm),
+    weightKg: Number(item.weight ?? draft.weightKg),
+    bpInputType: normalizeInputType(item.bp_input_type, draft.bpInputType),
+    systolicBp: Number(item.systolic_bp ?? draft.systolicBp),
+    diastolicBp: Number(item.diastolic_bp ?? draft.diastolicBp),
+    bpCategory: normalizeCategory(item.bp_category, draft.bpCategory),
+    cholesterolInputType: normalizeInputType(item.cholesterol_input_type, draft.cholesterolInputType),
+    cholesterol: Number(item.total_cholesterol ?? draft.cholesterol),
+    cholesterolCategory: normalizeCategory(item.cholesterol_category, draft.cholesterolCategory),
+    glucoseInputType: normalizeInputType(item.glucose_input_type, item.glucose_category ? "category" : draft.glucoseInputType),
+    glucose: Number(item.glucose ?? draft.glucose),
+    glucoseCategory: normalizeCategory(item.glucose_category, draft.glucoseCategory),
+    smoking: normalizeYesNo(item.smoking_status, draft.smoking),
+    cigarettesPerDay: item.cigarettes_per_day === "10_or_more" ? "10_or_more" : "under_10",
+    diagnosedHypertension:
+      item.diagnosed_hypertension === "yes" || item.diagnosed_hypertension === "no" ? item.diagnosed_hypertension : "unsure",
+    activity: normalizeYesNo(item.activity_level, draft.activity),
+    alcoholIntake: normalizeYesNo(item.alcohol_intake, draft.alcoholIntake),
+  };
+}
+
+function normalizeSex(value: AssessmentHistoryItem["sex"]): AssessmentForm["sex"] {
+  if (value === "male" || value === 1 || value === "1") {
+    return "male";
+  }
+  return "female";
+}
+
+function normalizeInputType(value: unknown, fallback: AssessmentForm["bpInputType"]): AssessmentForm["bpInputType"] {
+  return value === "exact" || value === "category" || value === "unknown" ? value : fallback;
+}
+
+function normalizeCategory(value: unknown, fallback: AssessmentForm["bpCategory"]): AssessmentForm["bpCategory"] {
+  return value === "normal" || value === "above_normal" || value === "well_above_normal" ? value : fallback;
+}
+
+function normalizeYesNo(value: unknown, fallback: "yes" | "no"): "yes" | "no" {
+  return value === "yes" || value === "no" ? value : fallback;
+}
+
+export function PatientDashboard({ currentUser, onLogout }: { currentUser?: CurrentUser | null; onLogout?: () => void }) {
+  const [activePage, setActivePage] = useState<PatientTab>("risk");
+
+  // The What-If Simulator page was replaced by what-ifs in the chat: drop its saved scenarios once.
+  useEffect(() => {
+    clearRetiredSimulatorScenarios();
+  }, []);
   const [assessmentStep, setAssessmentStep] = useState(0);
-  const [assessment, setAssessment] = useState<AssessmentForm>(initialAssessment);
+  const [assessment, setAssessment] = useState<AssessmentForm>(() => createAssessmentDraft());
   const [hasAssessment, setHasAssessment] = useState(false);
+  const [latestPrediction, setLatestPrediction] = useState<PatientPrediction | null>(null);
+  const [latestAssessmentId, setLatestAssessmentId] = useState<string | null>(null);
+  const [viewingAssessmentId, setViewingAssessmentId] = useState<string | null>(null);
+  const [assessmentHistory, setAssessmentHistory] = useState<AssessmentHistoryItem[]>([]);
+  const [reminders, setReminders] = useState<ReminderRecord[]>([]);
+  const [assessmentError, setAssessmentError] = useState<string | null>(null);
+  /** Shown on the Risk Explorer, where check-ins are deleted. */
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [isAssessmentLoading, setIsAssessmentLoading] = useState(false);
+  /** The saved results could not be loaded, which is not the same as having none. */
+  const [historyFailed, setHistoryFailed] = useState(false);
+  const [historyAttempt, setHistoryAttempt] = useState(0);
+  const [isAssessmentHistoryLoading, setIsAssessmentHistoryLoading] = useState(Boolean(currentUser?.id));
+  const userId = currentUser?.id;
+  const [bookingRequest, setBookingRequest] = useState<FollowUpRequest | null>(null);
+  const [openReminderForm, setOpenReminderForm] = useState(false);
+  const [assignedDoctor, setAssignedDoctor] = useState<string | null>(null);
 
-  const currentRisk = useMemo(() => calculateDemoRisk(assessment), [assessment]);
-  const personalizedRiskFactors = useMemo(() => buildRiskFactors(assessment), [assessment]);
+  // The assigned doctor's name lets the chatbot suggest doctor-specific questions and "Book a session with …".
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    getMyDoctor(userId)
+      .then((mine) => {
+        if (active) setAssignedDoctor(mine.doctor.full_name);
+      })
+      .catch(() => {
+        // No doctor yet or appointments unavailable: the chatbot falls back to general prompts.
+      });
+    return () => {
+      active = false;
+    };
+  }, [userId]);
 
-  const currentCategory = riskCategory(currentRisk);
+  const personalizedRiskFactors = useMemo(() => buildSavedRiskFactors(latestPrediction?.explanation), [latestPrediction]);
+
+  /**
+   * Which saved result this page shows, for the chatbot. A score is only passed on with a real check-in, and an older one
+   * opened from history is marked as past, so the chat never presents it as today's risk.
+   */
+  const assessmentContext = useMemo(() => {
+    if (isAssessmentHistoryLoading) return { assessment_status: "loading" };
+    if (historyFailed) return { assessment_status: "unavailable" };
+    if (!latestPrediction) return { assessment_status: "none" };
+    const shown = assessmentHistory.find((item) => item.assessment_id === latestAssessmentId);
+    const isPast = Boolean(shown) && shown !== assessmentHistory[0];
+    return {
+      assessment_status: isPast ? "past" : "current",
+      assessment_date: shown?.assessed_at ?? shown?.created_at ?? null,
+      risk_score: Math.round(latestPrediction.risk_score * 1000) / 10,
+      risk_category: categoryFromLevel(latestPrediction.risk_level).label,
+    };
+  }, [assessmentHistory, historyFailed, isAssessmentHistoryLoading, latestAssessmentId, latestPrediction]);
+
+  const pageChatbotContext = useMemo<ChatbotPageContext>(() => {
+    const topFactors = personalizedRiskFactors.map((factor) => factor.name);
+    // Used for data-aware starter questions in the chatbot ("How can I manage …, my #2 risk driver?").
+    const modifiableFactors = personalizedRiskFactors.filter((factor) => factor.type === "Modifiable").map((factor) => factor.name);
+    const doctor = assignedDoctor ? { assigned_doctor: assignedDoctor } : {};
+
+    if (activePage === "assessment") {
+      return {
+        page: "assessment_form",
+        available_inputs: [
+          "age",
+          "sex",
+          "height and weight",
+          "blood pressure",
+          "cholesterol",
+          "blood glucose",
+          "smoking status",
+          "physical activity",
+          "alcohol intake",
+        ],
+        unknown_allowed: true,
+        current_step: assessmentStep,
+      };
+    }
+
+    if (activePage === "risk") {
+      return {
+        page: "assessment_result",
+        ...assessmentContext,
+        confidence_level: latestPrediction?.confidence_level ?? "unknown",
+        top_factors: topFactors,
+        modifiable_factors: modifiableFactors,
+        missing_inputs: latestPrediction?.missing_inputs ?? [],
+        explanation: latestPrediction?.explanation ?? [],
+        ...doctor,
+      };
+    }
+
+    if (activePage === "action") {
+      return {
+        page: "action_plan",
+        ...assessmentContext,
+        assessment_id: latestAssessmentId ?? assessmentHistory[0]?.assessment_id ?? null,
+        top_factors: topFactors,
+        modifiable_factors: modifiableFactors,
+        ...doctor,
+        action_items: personalizedRiskFactors.map((factor) => ({
+          title: factor.action,
+          factor: factor.name,
+          priority: factor.impact,
+          next_step: factor.action,
+        })),
+      };
+    }
+
+    if (activePage === "reminders") {
+      return {
+        page: "reminders",
+        reminders: reminders
+          .filter((reminder) => reminder.status === "scheduled")
+          .slice(0, 3)
+          .map((reminder) => ({
+            title: reminder.title,
+            status: reminder.status,
+            reminder_time: reminder.reminder_time,
+          })),
+      };
+    }
+
+    return {
+      page: "unknown",
+      active_page: activePage,
+      ...assessmentContext,
+      ...doctor,
+    };
+  }, [
+    activePage,
+    assessmentContext,
+    assignedDoctor,
+    assessmentHistory,
+    assessmentStep,
+    latestAssessmentId,
+    latestPrediction,
+    personalizedRiskFactors,
+    reminders,
+  ]);
+
+  const chatbotPageContext = useMemo<ChatbotPageContext>(() => ({
+    ...pageChatbotContext,
+    // On every page: what-if follow-ups are tied to this assessment (a retake starts them fresh).
+    // What-ifs always start from the newest check-in, also while an older one is open.
+    latest_assessment_id: assessmentHistory[0]?.assessment_id ?? latestAssessmentId ?? null,
+  }), [pageChatbotContext, latestAssessmentId, assessmentHistory]);
+
+  useEffect(() => {
+    if (!userId) {
+      setIsAssessmentHistoryLoading(false);
+      return;
+    }
+
+    setIsAssessmentHistoryLoading(true);
+    loadAssessmentHistory(userId)
+      .then((items) => {
+        setHistoryFailed(false);
+        setAssessmentHistory(items);
+
+        const latest = items[0];
+        if (!latest) {
+          setHasAssessment(false);
+          setLatestPrediction(null);
+          setLatestAssessmentId(null);
+          return;
+        }
+
+        setLatestPrediction(historyItemToPrediction(latest));
+        setLatestAssessmentId(latest.assessment_id);
+        setHasAssessment(true);
+      })
+      .catch(() => {
+        setHistoryFailed(true);
+        setAssessmentHistory([]);
+        setHasAssessment(false);
+        setLatestPrediction(null);
+        setLatestAssessmentId(null);
+      })
+      .finally(() => setIsAssessmentHistoryLoading(false));
+
+    loadReminders(userId)
+      .then(setReminders)
+      .catch(() => setReminders([]));
+  }, [userId, historyAttempt]);
+
+  const refreshReminders = async () => {
+    if (!userId) {
+      setReminders([]);
+      return;
+    }
+    setReminders(await loadReminders(userId));
+  };
 
   const updateAssessment = <Key extends keyof AssessmentForm>(
     key: Key,
     value: AssessmentForm[Key],
   ) => setAssessment((current) => ({ ...current, [key]: value }));
 
-  const completeAssessment = () => {
+  const startNewAssessment = () => {
+    setAssessment(createAssessmentDraft());
+    setAssessmentStep(0);
+    setAssessmentError(null);
+    setViewingAssessmentId(null);
+    setActivePage("assessment");
+  };
+
+  const changePage = (tab: PatientTab) => {
+    setDeleteError(null);
+    if (tab !== "assessment") {
+      setViewingAssessmentId(null);
+      // Leaving an older check-in: the other pages (and the action plan) work from the newest one again.
+      const newest = assessmentHistory[0];
+      if (newest && newest.assessment_id !== latestAssessmentId) {
+        setLatestPrediction(historyItemToPrediction(newest));
+        setLatestAssessmentId(newest.assessment_id);
+      }
+    }
+    setActivePage(tab);
+  };
+
+  const viewAssessmentRecord = (item: AssessmentHistoryItem) => {
+    setAssessment(historyItemToAssessmentForm(item));
+    setAssessmentStep(0);
+    setAssessmentError(null);
+    setLatestPrediction(historyItemToPrediction(item));
+    setLatestAssessmentId(item.assessment_id);
+    setViewingAssessmentId(item.assessment_id);
     setHasAssessment(true);
-    setActivePage("risk");
+    setActivePage("assessment");
+  };
+
+  const deleteAssessmentRecord = async (item: AssessmentHistoryItem) => {
+    if (!userId) {
+      setDeleteError("Sign in before deleting a check-in.");
+      return;
+    }
+
+    setDeleteError(null);
+    try {
+      await deletePatientAssessment(item.assessment_id, userId);
+      const items = await loadAssessmentHistory(userId);
+      setAssessmentHistory(items);
+
+      const latest = items[0];
+      if (!latest) {
+        setHasAssessment(false);
+        setLatestPrediction(null);
+        setLatestAssessmentId(null);
+        return;
+      }
+
+      if (latestAssessmentId === item.assessment_id || !latestAssessmentId) {
+        setLatestPrediction(historyItemToPrediction(latest));
+        setLatestAssessmentId(latest.assessment_id);
+      }
+      setHasAssessment(true);
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : DELETE_FAILED);
+    }
+  };
+
+  const completeAssessment = async () => {
+    if (!userId) {
+      setAssessmentError("Sign in before saving an assessment.");
+      return;
+    }
+
+    setIsAssessmentLoading(true);
+    setAssessmentError(null);
+
+    try {
+      const response = await sessionFetch(`${API_BASE_URL}/api/patient-assessments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(formToPatientAssessmentPayload(assessment, userId)),
+      });
+
+      if (!response.ok) {
+        throw new Error("The patient assessment API returned an error.");
+      }
+
+      const data = await response.json();
+      setLatestPrediction(data.prediction);
+      setLatestAssessmentId(data.assessment_id);
+      setViewingAssessmentId(null);
+      setHasAssessment(true);
+      setAssessmentHistory(await loadAssessmentHistory(userId));
+      setHistoryFailed(false);
+      setActivePage("risk");
+    } catch (error) {
+      setAssessmentError(error instanceof Error ? error.message : "Unable to save this assessment.");
+    } finally {
+      setIsAssessmentLoading(false);
+    }
+  };
+
+  /** Buttons under a chatbot reply: open booking, a new reminder, or the action plan. */
+  const handleChatAction = (action: ChatAction) => {
+    if (action === "book_appointment") {
+      setBookingRequest({ reason: "Heart health review", suggestBefore: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000) });
+      changePage("appointments");
+    } else if (action === "new_reminder") {
+      setOpenReminderForm(true);
+      changePage("reminders");
+    } else if (action === "open_risk_explorer") {
+      changePage("risk");
+    } else {
+      changePage("action");
+    }
   };
 
   return (
-    <main className="min-h-screen bg-[#F8FAFC] text-slate-950 lg:grid lg:grid-cols-[280px_1fr]">
-      <PatientSidebar activePage={activePage} onChange={setActivePage} />
+    <ChatbotContextProvider>
+      <ChatbotContextSync context={chatbotPageContext} />
+      <main className="min-h-screen bg-[#F8FAFC] text-slate-950 lg:grid lg:grid-cols-[280px_1fr]">
+        <PatientSidebar activePage={activePage} onChange={changePage} currentUser={currentUser} onLogout={onLogout} />
 
-      <section className="min-w-0 px-5 py-5 lg:px-8">
-        <TopBar onLogout={onLogout} hasAssessment={hasAssessment} />
+        <section className="min-w-0 px-5 py-5 lg:px-8">
+          <div className="mx-auto w-full max-w-6xl">
+            <TopBar
+              onLogout={onLogout}
+              userName={currentUser?.fullName || currentUser?.email || "Your account"}
+              activePage={activePage}
+              onChange={changePage}
+            />
 
-        <div className="mt-7">
-          {activePage === "dashboard" ? (
-            <Dashboard
-              currentRisk={currentRisk}
-              currentCategory={currentCategory}
-              hasAssessment={hasAssessment}
-              riskFactors={personalizedRiskFactors}
-              setActivePage={setActivePage}
-            />
-          ) : null}
-          {activePage === "assessment" ? (
-            <RiskAssessment
-              form={assessment}
-              step={assessmentStep}
-              setStep={setAssessmentStep}
-              updateField={updateAssessment}
-              currentRisk={currentRisk}
-              currentCategory={currentCategory}
-              onComplete={completeAssessment}
-            />
-          ) : null}
-          {activePage === "risk" ? (
-            <RiskExplorer
-              currentRisk={currentRisk}
-              currentCategory={currentCategory}
-              hasAssessment={hasAssessment}
-              riskFactors={personalizedRiskFactors}
-              setActivePage={setActivePage}
-            />
-          ) : null}
-          {activePage === "action" ? <ActionPlan /> : null}
-          {activePage === "simulator" ? (
-            <SimulatorPage currentRisk={currentRisk} currentCategory={currentCategory} />
-          ) : null}
-          {activePage === "reminders" ? <RemindersPage /> : null}
-          {activePage === "navigator" ? <CareNavigator /> : null}
-        </div>
-      </section>
-    </main>
+            {currentUser?.expertRequested && userId && <ExpertApplicationNotice key={userId} userId={userId} />}
+
+            <div className="mt-5">
+            {activePage === "assessment" ? (
+              <PatientRiskAssessment
+                form={assessment}
+                step={assessmentStep}
+                setStep={setAssessmentStep}
+                updateField={updateAssessment}
+                prediction={latestPrediction}
+                error={assessmentError}
+                isLoading={isAssessmentLoading}
+                readOnly={Boolean(viewingAssessmentId)}
+                onComplete={completeAssessment}
+                onExitReadOnly={() => {
+                  setViewingAssessmentId(null);
+                  setActivePage("risk");
+                }}
+                Notice={Notice}
+                SectionTitle={SectionTitle}
+              />
+            ) : null}
+            {activePage === "risk" && historyFailed ? (
+              <Card>
+                <CardHeader title="Your saved results couldn't be loaded" subtitle="They are not lost. Please try again in a few minutes." />
+                <Button className="mt-4" onClick={() => setHistoryAttempt((attempt) => attempt + 1)}>
+                  Try again
+                </Button>
+              </Card>
+            ) : null}
+            {activePage === "risk" && deleteError ? (
+              <div role="alert">
+                <Notice tone="danger">{deleteError}</Notice>
+              </div>
+            ) : null}
+            {activePage === "risk" && !historyFailed ? (
+              <AssessmentHistoryPage
+                userId={userId}
+                items={assessmentHistory}
+                selectedAssessmentId={latestAssessmentId}
+                hasAssessment={hasAssessment}
+                isAssessmentHistoryLoading={isAssessmentHistoryLoading}
+                riskFactors={personalizedRiskFactors}
+                onStartAssessment={startNewAssessment}
+                onViewAssessment={viewAssessmentRecord}
+                onDeleteAssessment={deleteAssessmentRecord}
+              />
+            ) : null}
+            {activePage === "action" ? (
+              <ActionPlanPage
+                userId={userId}
+                assessmentId={latestAssessmentId ?? assessmentHistory[0]?.assessment_id ?? null}
+                guidanceAssessment={assessmentHistory.find((item) => item.assessment_id === latestAssessmentId) ?? assessmentHistory[0] ?? null}
+                reminders={reminders}
+                onRemindersChanged={refreshReminders}
+                onBookAppointment={(request) => {
+                  setBookingRequest(request);
+                  changePage("appointments");
+                }}
+              />
+            ) : null}
+            {activePage === "reminders" ? (
+              <RemindersPage
+                userId={userId}
+                reminders={reminders}
+                onRefresh={refreshReminders}
+                onOpenAppointments={() => changePage("appointments")}
+                startCreate={openReminderForm}
+                onCreateStarted={() => setOpenReminderForm(false)}
+              />
+            ) : null}
+            {activePage === "appointments" ? (
+              <AppointmentsPage
+                userId={userId}
+                assessments={assessmentHistory}
+                onRemindersChanged={refreshReminders}
+                bookingRequest={bookingRequest}
+                onBookingRequestHandled={() => setBookingRequest(null)}
+              />
+            ) : null}
+            {activePage === "navigator" ? <CareNavigator /> : null}
+            </div>
+
+            {/* The sidebar (and its safety note) is hidden below lg, so the note sits under the page there. */}
+            <p className="mt-8 rounded-2xl border border-cyan-100 bg-cyan-50 px-4 py-3 text-sm leading-6 text-cyan-900 lg:hidden">
+              <strong className="font-semibold">Safety note:</strong> This platform supports health awareness and does not replace medical advice.
+            </p>
+          </div>
+        </section>
+      </main>
+      <VirtualCareChatbot userId={userId} onAction={handleChatAction} />
+      <ReminderNotifier
+        userId={userId}
+        reminders={reminders}
+        onRefresh={refreshReminders}
+        onOpenReminders={() => changePage("reminders")}
+      />
+    </ChatbotContextProvider>
   );
+}
+
+function ChatbotContextSync({ context }: { context: ChatbotPageContext }) {
+  const { setChatbotContext } = useChatbotContext();
+
+  useEffect(() => {
+    setChatbotContext(context);
+  }, [context, setChatbotContext]);
+
+  return null;
 }
 
 function PatientSidebar({
   activePage,
   onChange,
+  currentUser,
+  onLogout,
 }: {
   activePage: PatientTab;
   onChange: (tab: PatientTab) => void;
+  currentUser?: CurrentUser | null;
+  onLogout?: () => void;
 }) {
+  const displayName = currentUser?.fullName || currentUser?.email || "Your account";
   return (
-    <aside className="sticky top-0 z-20 flex h-auto flex-col gap-5 border-b border-slate-200 bg-white px-4 py-5 text-slate-950 lg:h-screen lg:border-b-0 lg:border-r">
+    <aside className="z-20 hidden flex-col gap-5 overflow-y-auto border-r border-slate-200 bg-white px-4 py-5 text-slate-950 lg:sticky lg:top-0 lg:flex lg:h-screen">
       <div className="rounded-[22px] bg-slate-950 p-5 text-white">
         <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-cyan-400/20 text-cyan-200">
           <Activity className="h-6 w-6" />
@@ -374,688 +867,82 @@ function PatientSidebar({
           This platform supports health awareness and does not replace medical advice.
         </span>
       </div>
+
+      {/* Account and Log out: same card as the clinician sidebar (domain-expert/components/Layout.tsx). */}
+      <div className="rounded-2xl border border-slate-200 p-4">
+        <p className="truncate text-sm font-bold text-slate-900" title={displayName}>{displayName}</p>
+        {currentUser?.email && currentUser.fullName ? <p className="truncate text-xs text-slate-500">{currentUser.email}</p> : null}
+        {onLogout ? (
+          <Button variant="secondary" className="mt-3 w-full" onClick={onLogout}>
+            <LogOut aria-hidden="true" className="h-4 w-4" />
+            Log out
+          </Button>
+        ) : null}
+      </div>
     </aside>
   );
 }
 
+/**
+ * Header: product name. Below the lg breakpoint (where the sidebar and its account card are hidden) it also
+ * carries the signed-in user, Log out and the page tabs, so they are always one tap away.
+ */
 function TopBar({
   onLogout,
-  hasAssessment,
+  userName,
+  activePage,
+  onChange,
 }: {
   onLogout?: () => void;
-  hasAssessment: boolean;
+  userName: string;
+  activePage: PatientTab;
+  onChange: (tab: PatientTab) => void;
 }) {
   return (
-    <header className="flex flex-col gap-4 rounded-[24px] border border-white bg-white/80 px-5 py-5 shadow-soft backdrop-blur lg:flex-row lg:items-center lg:justify-between">
-      <div>
-        <p className="flex items-center gap-2 text-sm font-semibold text-cyan-700">
-          <HeartPulse className="h-4 w-4" />
+    <header className="border-b border-slate-200">
+      <div className="flex flex-col gap-2 pb-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="flex items-center gap-2 text-sm font-semibold tracking-tight text-cyan-800">
+          <HeartPulse aria-hidden="true" className="h-4 w-4 shrink-0" />
           Personalized cardiovascular disease monitoring
         </p>
-        <h2 className="mt-2 text-2xl font-bold tracking-tight text-slate-950 md:text-3xl">
-          Welcome back, Wen Yang
-        </h2>
-        <p className="mt-1 max-w-3xl text-sm leading-6 text-slate-500">
-          Review your risk result, understand the main contributors, and track safer health reminders.
-        </p>
-      </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex items-center gap-3 rounded-full border border-slate-200 bg-white py-2 pl-2 pr-5 shadow-sm">
-          <div className="grid h-11 w-11 place-items-center rounded-full bg-cyan-700 font-bold text-white">
-            HW
+        <div className="flex flex-wrap items-center gap-2 lg:hidden">
+          <div className="max-w-[14rem] truncate rounded-2xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-800" title={userName}>
+            {userName}
           </div>
-          <div>
-            <strong className="block text-sm text-slate-900">General User</strong>
-            <span className="block text-xs text-slate-500">
-              {hasAssessment ? "Last assessment: Today" : "Assessment not completed"}
-            </span>
-          </div>
+          {onLogout ? (
+            <Button variant="secondary" onClick={onLogout}>
+              <LogOut aria-hidden="true" className="h-4 w-4" />
+              Log out
+            </Button>
+          ) : null}
         </div>
-        {onLogout ? (
-          <Button variant="secondary" onClick={onLogout}>
-            <LogOut className="h-4 w-4" />
-            Logout
-          </Button>
-        ) : null}
-      </div>
-    </header>
-  );
-}
-
-function Dashboard({
-  currentRisk,
-  currentCategory,
-  hasAssessment,
-  riskFactors,
-  setActivePage,
-}: {
-  currentRisk: number;
-  currentCategory: RiskCategory;
-  hasAssessment: boolean;
-  riskFactors: RiskFactor[];
-  setActivePage: (page: PatientTab) => void;
-}) {
-  if (!hasAssessment) {
-    return (
-      <section className="grid gap-6">
-        <div className="grid gap-6 xl:grid-cols-[1.4fr_0.8fr]">
-          <Card className="overflow-hidden p-6">
-            <div className="grid gap-7 lg:grid-cols-[1fr_260px] lg:items-center">
-              <div>
-                <p className="flex items-center gap-2 text-sm font-semibold text-cyan-700">
-                  <ShieldCheck className="h-4 w-4" />
-                  Start here
-                </p>
-                <h2 className="mt-3 text-3xl font-bold tracking-tight text-slate-950 md:text-4xl">
-                  Complete your CVD risk assessment
-                </h2>
-                <p className="mt-4 max-w-2xl leading-7 text-slate-600">
-                  Answer a short set of plain-language questions about your health numbers and daily habits. After that, this dashboard will show your estimated risk, top contributors, and recommended next steps.
-                </p>
-                <div className="mt-6 flex flex-wrap gap-3">
-                  <Button onClick={() => setActivePage("assessment")}>
-                    Start assessment
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
-                  <Button variant="secondary" onClick={() => setActivePage("navigator")}>
-                    Ask care navigator
-                  </Button>
-                </div>
-              </div>
-
-              <div className="rounded-[22px] border border-cyan-100 bg-cyan-50 p-5">
-                <div className="grid h-12 w-12 place-items-center rounded-2xl bg-white text-cyan-700 shadow-sm">
-                  <ClipboardList className="h-6 w-6" />
-                </div>
-                <h3 className="mt-5 text-xl font-bold tracking-tight">What you will fill in</h3>
-                <div className="mt-4 grid gap-3 text-sm text-cyan-950">
-                  {["Age and sex", "Blood pressure and cholesterol", "Glucose, smoking, activity", "Family history and symptoms"].map((item) => (
-                    <div key={item} className="flex items-center gap-2">
-                      <Check className="h-4 w-4 text-emerald-600" />
-                      <span>{item}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </Card>
-
-          <Card className="p-6">
-            <CardHeader title="Friendly assessment design" subtitle="Built for non-domain users" />
-            <div className="mt-5 grid gap-4">
-              <PlainLanguagePoint title="Guided steps" text="The form is split into small sections so users are not overwhelmed." />
-              <PlainLanguagePoint title="Helpful ranges" text="Health numbers include simple hints such as usual blood pressure ranges." />
-              <PlainLanguagePoint title="Safety prompts" text="Urgent symptoms are clearly flagged and users are reminded this is not a diagnosis." />
-            </div>
-          </Card>
-        </div>
-      </section>
-    );
-  }
-
-  return (
-    <section className="grid gap-6">
-      <div className="grid gap-6 xl:grid-cols-[2fr_0.85fr]">
-        <Card className="p-6">
-          <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <CardHeader
-              title="Your estimated CVD risk"
-              subtitle="The score summarizes the model estimate for your latest assessment."
-            />
-            <StatusBadge tone={currentCategory.tone}>{currentCategory.label}</StatusBadge>
-          </div>
-
-          <div className="grid items-center gap-7 text-center md:grid-cols-[210px_1fr] md:text-left">
-            <div className="mx-auto md:mx-0">
-              <RiskGauge value={currentRisk} label={currentCategory.label} />
-            </div>
-            <div>
-              <h3 className="text-3xl font-bold tracking-tight text-slate-950">
-                {currentRisk}% estimated risk
-              </h3>
-              <p className="mt-3 leading-7 text-slate-600">
-                Your risk is currently in the moderate range. The result is mainly influenced by blood pressure, activity level, and age group.
-              </p>
-              <Notice tone="soft">This score is an estimate and not a medical diagnosis.</Notice>
-              <Button className="mt-5" onClick={() => setActivePage("risk")}>
-                View full explanation
-                <ArrowRight className="h-4 w-4" />
-              </Button>
-            </div>
-          </div>
-        </Card>
-
-        <Card className="flex flex-col justify-between p-6">
-          <div>
-            <p className="text-sm font-semibold text-cyan-700">Next recommended step</p>
-            <h3 className="mt-2 text-2xl font-bold tracking-tight">Try a safer lifestyle scenario</h3>
-            <p className="mt-4 leading-7 text-slate-600">
-              Explore how realistic changes such as walking more often or reducing salt intake may affect your projected risk.
-            </p>
-          </div>
-          <Button variant="secondary" className="mt-6 w-fit" onClick={() => setActivePage("simulator")}>
-            Open simulator
-          </Button>
-        </Card>
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-2">
-        <TopRiskFactors compact factors={riskFactors} />
-        <ActionPlan compact />
-        <ReminderSummary />
-      </div>
-    </section>
-  );
-}
-
-function RiskExplorer({
-  currentRisk,
-  currentCategory,
-  hasAssessment,
-  riskFactors,
-  setActivePage,
-}: {
-  currentRisk: number;
-  currentCategory: RiskCategory;
-  hasAssessment: boolean;
-  riskFactors: RiskFactor[];
-  setActivePage: (page: PatientTab) => void;
-}) {
-  if (!hasAssessment) {
-    return (
-      <section className="grid gap-6">
-        <SectionTitle
-          label="Risk explanation module"
-          title="Assessment needed first"
-          description="The risk explanation will appear after the user completes the CVD risk assessment."
-        />
-        <Card className="grid gap-4 p-6 md:grid-cols-[1fr_auto] md:items-center">
-          <div>
-            <h3 className="text-xl font-bold tracking-tight text-slate-950">No risk result yet</h3>
-            <p className="mt-2 leading-7 text-slate-600">
-              Complete the guided intake so the platform can estimate risk and explain the top contributing factors in simple language.
-            </p>
-          </div>
-          <Button onClick={() => setActivePage("assessment")}>
-            Start assessment
-            <ArrowRight className="h-4 w-4" />
-          </Button>
-        </Card>
-      </section>
-    );
-  }
-
-  return (
-    <section className="grid gap-6">
-      <SectionTitle
-        label="Risk explanation module"
-        title="Understand your risk result"
-        description="This page explains the risk score, risk category, and top contributing factors using non-technical language."
-      />
-
-      <div className="grid gap-6 xl:grid-cols-[0.85fr_1.4fr]">
-        <Card className="grid justify-items-center gap-4 p-6 text-center">
-          <RiskGauge value={currentRisk} label={currentCategory.label} size="large" />
-          <StatusBadge tone={currentCategory.tone}>{currentCategory.label}</StatusBadge>
-          <p className="leading-7 text-slate-600">
-            A moderate score means your estimated risk is not the lowest category, but several contributing factors may be improved through lifestyle changes and regular monitoring.
-          </p>
-          <Notice tone="warning">
-            Consult a healthcare professional if you are worried about your result or experience symptoms.
-          </Notice>
-        </Card>
-
-        <TopRiskFactors factors={riskFactors} />
-      </div>
-    </section>
-  );
-}
-
-function RiskAssessment({
-  form,
-  step,
-  setStep,
-  updateField,
-  currentRisk,
-  currentCategory,
-  onComplete,
-}: {
-  form: AssessmentForm;
-  step: number;
-  setStep: (step: number) => void;
-  updateField: <Key extends keyof AssessmentForm>(key: Key, value: AssessmentForm[Key]) => void;
-  currentRisk: number;
-  currentCategory: RiskCategory;
-  onComplete: () => void;
-}) {
-  const currentStep = assessmentSteps[step];
-  const isLastStep = step === assessmentSteps.length - 1;
-  const hasUrgentSymptoms = form.symptoms === "urgent";
-
-  return (
-    <section className="grid gap-6">
-      <SectionTitle
-        label="CVD risk assessment"
-        title="Build your risk profile step by step"
-        description="The assessment uses simple questions and helpful hints so general users can complete it without medical training."
-      />
-
-      <Card className="p-5">
-        <div className="grid gap-3 md:grid-cols-4">
-          {assessmentSteps.map((item, index) => {
-            const selected = index === step;
-            const completed = index < step;
-
+      <nav aria-label="Patient pages" className="-mx-1 lg:hidden">
+        <ul className="flex gap-1 overflow-x-auto py-1.5 [scrollbar-width:none]">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const selected = activePage === item.id;
             return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setStep(index)}
-                className={`flex items-center gap-3 rounded-2xl border p-3 text-left transition ${
-                  selected
-                    ? "border-cyan-300 bg-cyan-50 text-cyan-950"
-                    : completed
-                      ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-                      : "border-slate-200 bg-white text-slate-600 hover:border-cyan-200"
-                }`}
-              >
-                <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-sm font-bold ${
-                  completed ? "bg-emerald-600 text-white" : selected ? "bg-cyan-700 text-white" : "bg-slate-100"
-                }`}>
-                  {completed ? <Check className="h-4 w-4" /> : index + 1}
-                </span>
-                <span>
-                  <strong className="block text-sm">{item.title}</strong>
-                  <span className="mt-0.5 block text-xs opacity-75">{item.description}</span>
-                </span>
-              </button>
+              <li key={item.id} className="shrink-0">
+                <button
+                  type="button"
+                  aria-current={selected ? "page" : undefined}
+                  onClick={() => onChange(item.id)}
+                  className={`flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold transition focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100 ${
+                    selected ? "bg-cyan-50 text-cyan-800 ring-1 ring-cyan-200" : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"
+                  }`}
+                >
+                  <Icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+                  {item.label}
+                </button>
+              </li>
             );
           })}
-        </div>
-      </Card>
-
-      <div className="grid gap-6 xl:grid-cols-[1.3fr_0.7fr]">
-        <Card className="p-6">
-          <CardHeader title={currentStep.title} subtitle={currentStep.description} />
-
-          <div className="mt-6">
-            {step === 0 ? (
-              <div className="grid gap-5 md:grid-cols-2">
-                <NumberField
-                  label="Age"
-                  value={form.age}
-                  min={18}
-                  max={95}
-                  unit="years"
-                  helper="Use your current age."
-                  onChange={(value) => updateField("age", value)}
-                />
-                <ChoiceGroup
-                  label="Sex"
-                  value={form.sex}
-                  options={[
-                    ["female", "Female"],
-                    ["male", "Male"],
-                  ]}
-                  onChange={(value) => updateField("sex", value as AssessmentForm["sex"])}
-                />
-              </div>
-            ) : null}
-
-            {step === 1 ? (
-              <div className="grid gap-5 md:grid-cols-2">
-                <NumberField
-                  label="Systolic blood pressure"
-                  value={form.systolicBp}
-                  min={80}
-                  max={220}
-                  unit="mmHg"
-                  helper="This is the upper number, for example 132 in 132/84."
-                  onChange={(value) => updateField("systolicBp", value)}
-                />
-                <NumberField
-                  label="Total cholesterol"
-                  value={form.cholesterol}
-                  min={120}
-                  max={360}
-                  unit="mg/dL"
-                  helper="If you only know mmol/L, your clinic report may show both units."
-                  onChange={(value) => updateField("cholesterol", value)}
-                />
-                <div className="md:col-span-2">
-                  <ChoiceGroup
-                    label="Blood glucose"
-                    value={form.glucose}
-                    options={[
-                      ["normal", "Normal"],
-                      ["borderline", "Borderline"],
-                      ["high", "High"],
-                    ]}
-                    onChange={(value) => updateField("glucose", value as AssessmentForm["glucose"])}
-                  />
-                </div>
-              </div>
-            ) : null}
-
-            {step === 2 ? (
-              <div className="grid gap-5">
-                <ChoiceGroup
-                  label="Smoking status"
-                  value={form.smoking}
-                  options={[
-                    ["no", "No"],
-                    ["former", "Former smoker"],
-                    ["yes", "Currently smoke"],
-                  ]}
-                  onChange={(value) => updateField("smoking", value as AssessmentForm["smoking"])}
-                />
-                <ChoiceGroup
-                  label="Weekly physical activity"
-                  value={form.activity}
-                  options={[
-                    ["low", "Low"],
-                    ["medium", "Some activity"],
-                    ["high", "Active"],
-                  ]}
-                  helper="Choose the closest answer. You do not need an exact exercise log."
-                  onChange={(value) => updateField("activity", value as AssessmentForm["activity"])}
-                />
-                <ChoiceGroup
-                  label="Family history of heart disease"
-                  value={form.familyHistory}
-                  options={[
-                    ["no", "No"],
-                    ["yes", "Yes"],
-                    ["unsure", "Not sure"],
-                  ]}
-                  onChange={(value) => updateField("familyHistory", value as AssessmentForm["familyHistory"])}
-                />
-                <ChoiceGroup
-                  label="Current symptoms"
-                  value={form.symptoms}
-                  options={[
-                    ["none", "No symptoms"],
-                    ["mild", "Mild concern"],
-                    ["urgent", "Chest pain or severe breathlessness"],
-                  ]}
-                  onChange={(value) => updateField("symptoms", value as AssessmentForm["symptoms"])}
-                />
-              </div>
-            ) : null}
-
-            {step === 3 ? (
-              <div className="grid gap-4">
-                <AssessmentReview form={form} />
-                <Notice tone="soft">
-                  Your result will be shown as an estimated risk for health awareness. It is not a medical diagnosis.
-                </Notice>
-                {hasUrgentSymptoms ? (
-                  <Notice tone="danger">
-                    You selected urgent symptoms. Please seek medical care promptly if you are experiencing chest pain, severe breathlessness, fainting, or worsening symptoms.
-                  </Notice>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-
-          <div className="mt-7 flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={step === 0}
-              onClick={() => setStep(Math.max(0, step - 1))}
-            >
-              <ChevronLeft className="h-4 w-4" />
-              Back
-            </Button>
-            {isLastStep ? (
-              <Button type="button" onClick={onComplete}>
-                Generate risk result
-                <Save className="h-4 w-4" />
-              </Button>
-            ) : (
-              <Button type="button" onClick={() => setStep(Math.min(assessmentSteps.length - 1, step + 1))}>
-                Continue
-                <ChevronRight className="h-4 w-4" />
-              </Button>
-            )}
-          </div>
-        </Card>
-
-        <Card className="p-6">
-          <CardHeader title="Live estimate preview" subtitle="Updates as the user fills the form" />
-          <div className="mt-6 grid justify-items-center gap-4 text-center">
-            <RiskGauge value={currentRisk} label={currentCategory.label} />
-            <StatusBadge tone={currentCategory.tone}>{currentCategory.label}</StatusBadge>
-            <p className="leading-7 text-slate-600">
-              This preview helps users understand that answers affect the score, while the final explanation appears after submission.
-            </p>
-          </div>
-          <Notice tone={hasUrgentSymptoms ? "danger" : "warning"}>
-            {hasUrgentSymptoms
-              ? "Urgent symptoms should be handled by medical services, not by this assessment alone."
-              : "Use recent clinic or home monitoring values if available. Estimates are less reliable when values are guessed."}
-          </Notice>
-        </Card>
-      </div>
-    </section>
-  );
-}
-
-function PlainLanguagePoint({ title, text }: { title: string; text: string }) {
-  return (
-    <article className="rounded-2xl border border-slate-200 bg-white p-4">
-      <h3 className="flex items-center gap-2 font-bold tracking-tight text-slate-900">
-        <Info className="h-4 w-4 text-cyan-700" />
-        {title}
-      </h3>
-      <p className="mt-2 text-sm leading-6 text-slate-600">{text}</p>
-    </article>
-  );
-}
-
-function NumberField({
-  label,
-  value,
-  min,
-  max,
-  unit,
-  helper,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  unit: string;
-  helper: string;
-  onChange: (value: number) => void;
-}) {
-  return (
-    <label className="block rounded-[20px] border border-slate-200 bg-slate-50 p-4">
-      <span className="text-sm font-semibold text-slate-700">{label}</span>
-      <div className="mt-3 flex items-center gap-3">
-        <input
-          className="form-input mt-0"
-          type="number"
-          min={min}
-          max={max}
-          value={value}
-          onChange={(event) => onChange(Number(event.target.value))}
-        />
-        <span className="w-16 text-sm font-semibold text-slate-500">{unit}</span>
-      </div>
-      <small className="mt-3 block leading-5 text-slate-500">{helper}</small>
-    </label>
-  );
-}
-
-function ChoiceGroup({
-  label,
-  value,
-  options,
-  helper,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: string[][];
-  helper?: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <fieldset>
-      <legend className="text-sm font-semibold text-slate-700">{label}</legend>
-      {helper ? <p className="mt-1 text-sm text-slate-500">{helper}</p> : null}
-      <div className="mt-3 grid gap-3 sm:grid-cols-3">
-        {options.map(([optionValue, optionLabel]) => {
-          const selected = value === optionValue;
-
-          return (
-            <button
-              key={optionValue}
-              type="button"
-              onClick={() => onChange(optionValue)}
-              className={`min-h-16 rounded-2xl border px-4 py-3 text-left text-sm font-semibold transition ${
-                selected
-                  ? "border-cyan-300 bg-cyan-50 text-cyan-900 ring-2 ring-cyan-100"
-                  : "border-slate-200 bg-white text-slate-600 hover:border-cyan-200 hover:bg-cyan-50"
-              }`}
-            >
-              <span className="flex items-center justify-between gap-3">
-                {optionLabel}
-                {selected ? <CheckCircle2 className="h-4 w-4 shrink-0 text-cyan-700" /> : null}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-    </fieldset>
-  );
-}
-
-function AssessmentReview({ form }: { form: AssessmentForm }) {
-  const rows = [
-    ["Age", `${form.age} years`],
-    ["Sex", form.sex === "female" ? "Female" : "Male"],
-    ["Systolic blood pressure", `${form.systolicBp} mmHg`],
-    ["Total cholesterol", `${form.cholesterol} mg/dL`],
-    ["Blood glucose", labelize(form.glucose)],
-    ["Smoking status", labelize(form.smoking)],
-    ["Physical activity", labelize(form.activity)],
-    ["Family history", labelize(form.familyHistory)],
-    ["Current symptoms", labelize(form.symptoms)],
-  ];
-
-  return (
-    <div className="grid gap-3 sm:grid-cols-2">
-      {rows.map(([label, value]) => (
-        <div key={label} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-          <span className="block text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</span>
-          <strong className="mt-1 block text-slate-900">{value}</strong>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function labelize(value: string) {
-  return value
-    .split("-")
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
-}
-
-function TopRiskFactors({
-  compact = false,
-  factors = riskFactors,
-}: {
-  compact?: boolean;
-  factors?: RiskFactor[];
-}) {
-  return (
-    <Card className="p-6">
-      <div className="mb-5 flex items-start justify-between gap-4">
-        <CardHeader
-          title="Top contributing factors"
-          subtitle="XAI explanation"
-        />
-        {compact ? <Button variant="ghost">Details</Button> : null}
-      </div>
-
-      <div className="grid gap-4">
-        {factors.map((factor) => (
-          <article key={factor.name} className="rounded-[20px] border border-slate-200 bg-white p-4">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h3 className="font-bold tracking-tight text-slate-900">{factor.name}</h3>
-                <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-slate-400">
-                  {factor.impact}
-                </p>
-              </div>
-              <Tag tone={factor.type === "Modifiable" ? "green" : "slate"}>{factor.type}</Tag>
-            </div>
-            <p className="mt-3 leading-7 text-slate-600">
-              {compact ? `${factor.description.slice(0, 92)}...` : factor.description}
-            </p>
-            {!compact ? (
-              <div className="mt-4 rounded-2xl bg-slate-50 p-4 text-sm leading-6 text-slate-600">
-                <strong className="text-slate-900">Suggested action:</strong> {factor.action}
-              </div>
-            ) : null}
-          </article>
-        ))}
-      </div>
-    </Card>
-  );
-}
-
-function ActionPlan({ compact = false }: { compact?: boolean }) {
-  return (
-    <section className={compact ? "" : "grid gap-6"}>
-      {!compact ? (
-        <SectionTitle
-          label="Lifestyle recommendation module"
-          title="Personalized action plan"
-          description="Recommended actions are prioritized based on your risk category and top modifiable risk factors."
-        />
-      ) : null}
-
-      <Card className="p-6">
-        {compact ? (
-          <div className="mb-5 flex items-start justify-between gap-4">
-            <CardHeader title="Action plan" subtitle="Recommended actions" />
-            <Button variant="ghost">View all</Button>
-          </div>
-        ) : null}
-
-        <div className={`grid gap-4 ${compact ? "" : "xl:grid-cols-3"}`}>
-          {actionPlans.map((plan, index) => (
-            <article key={plan.title} className="flex gap-4 rounded-[20px] border border-slate-200 bg-white p-4">
-              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-cyan-50 font-bold text-cyan-700">
-                {index + 1}
-              </div>
-              <div className="min-w-0">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <h3 className="font-bold tracking-tight text-slate-900">{plan.title}</h3>
-                  <Tag tone="amber">{plan.priority}</Tag>
-                </div>
-                <p className="mt-3 leading-7 text-slate-600">{plan.reason}</p>
-                {!compact ? (
-                  <div className="mt-5 flex flex-col gap-3 text-sm text-slate-500 sm:flex-row sm:items-center sm:justify-between">
-                    <span>Related factor: {plan.factor}</span>
-                    <Button variant="secondary" className="min-h-10 px-4 py-2 text-sm">
-                      Convert to goal
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
-            </article>
-          ))}
-        </div>
-      </Card>
-    </section>
+        </ul>
+      </nav>
+    </header>
   );
 }
 
@@ -1107,64 +994,6 @@ function CareNavigator() {
       </div>
     </section>
   );
-}
-
-function RiskGauge({
-  value,
-  label,
-  size = "normal",
-}: {
-  value: number;
-  label: string;
-  size?: "normal" | "large";
-}) {
-  const radius = size === "large" ? 88 : 68;
-  const strokeWidth = size === "large" ? 18 : 15;
-  const normalizedRadius = radius - strokeWidth / 2;
-  const circumference = 2 * Math.PI * normalizedRadius;
-  const progress = Math.min(100, Math.max(0, value));
-  const dashOffset = circumference - (progress / 100) * circumference;
-  const dimension = radius * 2;
-
-  return (
-    <div className="relative grid place-items-center" style={{ width: dimension, height: dimension }}>
-      <svg width={dimension} height={dimension} className="-rotate-90">
-        <circle
-          className="stroke-slate-200"
-          cx={radius}
-          cy={radius}
-          r={normalizedRadius}
-          fill="transparent"
-          strokeWidth={strokeWidth}
-        />
-        <circle
-          className="stroke-amber-500 transition-all duration-500"
-          cx={radius}
-          cy={radius}
-          r={normalizedRadius}
-          fill="transparent"
-          strokeWidth={strokeWidth}
-          strokeLinecap="round"
-          strokeDasharray={circumference}
-          strokeDashoffset={dashOffset}
-        />
-      </svg>
-      <div className="absolute inset-0 grid place-items-center text-center">
-        <div>
-          <strong className="block text-4xl font-bold tracking-tight text-slate-950">{value}%</strong>
-          <span className="mt-1 block text-xs font-bold text-slate-500">{label}</span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function StatusBadge({ tone, children }: { tone: StatusTone; children: React.ReactNode }) {
-  return <Badge tone={tone}>{children}</Badge>;
-}
-
-function Tag({ tone, children }: { tone: BadgeTone; children: React.ReactNode }) {
-  return <Badge tone={tone}>{children}</Badge>;
 }
 
 function Notice({
@@ -1228,4 +1057,21 @@ function SuggestionButton({ children }: { children: React.ReactNode }) {
       {children}
     </button>
   );
+}
+
+const RETIRED_SIMULATOR_PREFIX = "cardioxai.simulator.scenarios.v1:";
+const RETIRED_SIMULATOR_CLEARED = "cardioxai.simulator.cleared";
+
+/** Removes scenarios saved by the retired What-If Simulator page (browser storage only), once per browser. */
+function clearRetiredSimulatorScenarios() {
+  try {
+    if (window.localStorage.getItem(RETIRED_SIMULATOR_CLEARED)) return;
+    for (let index = window.localStorage.length - 1; index >= 0; index -= 1) {
+      const key = window.localStorage.key(index);
+      if (key?.startsWith(RETIRED_SIMULATOR_PREFIX)) window.localStorage.removeItem(key);
+    }
+    window.localStorage.setItem(RETIRED_SIMULATOR_CLEARED, "1");
+  } catch {
+    // Storage unavailable: nothing to clear.
+  }
 }

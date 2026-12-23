@@ -1,0 +1,397 @@
+# Deterministic limits for action plans. The AI only personalises inside these limits, and
+# services/action_plan_quality.py rejects any item that breaks them.
+#
+# Every number lives here (not in Python) with its source. "Prototype design choice" means the value is a
+# product decision, not a clinical threshold; "TODO(cpg)" means the indexed Malaysian Hypertension CPG 2018
+# does not state it and it must be confirmed before production use.
+
+exercise:
+  # Weekly volume the plan builds towards.
+  weekly_target_minutes: 150
+  weekly_target_source: "Malaysian Hypertension CPG 2018, p.40, 4.4 Regular Physical Activity"
+
+  # Maximum sessions per week, by readiness.  # verify
+  max_sessions_per_week:
+    start_small: 3
+    somewhat_ready: 5
+    very_ready: 6
+  max_sessions_source: "Prototype design choice: fewer sessions for people starting small"
+
+  # Maximum minutes per session, by the time the user said they have each day.  # verify
+  max_minutes_per_session:
+    "5-10": 10
+    "15-20": 20
+    "30+": 45
+  max_minutes_source: "Prototype design choice: sessions fit the daily time the user chose"
+
+  # Intensity by readiness, described with the talk test. Heart-rate numbers are never used.  # verify
+  intensity_by_readiness:
+    start_small: light_to_moderate
+    somewhat_ready: moderate
+    very_ready: moderate
+  intensity_descriptions:
+    light: "an easy pace: you can talk and sing comfortably"
+    light_to_moderate: "a comfortable pace that builds to brisk: you can still talk in full sentences"
+    moderate: "a brisk pace: you can talk, but not sing"
+  intensity_source: "General talk-test guidance; not in the indexed CPG"  # TODO(cpg)
+
+  # Restricted exercise: light activity only, plus a habits item to discuss activity with a doctor.
+  restricted:
+    risk_categories: [high]
+    source: "Prototype design choice: light activity only at a high estimated risk"  # verify
+  restricted_description: "Your overall estimate is high, so activity stays light until a doctor advises otherwise."
+
+  # Very high blood pressure: NO exercise actions; a high-priority "see your doctor soon" habit instead.
+  # PROXY: Table 3-E gives 180/110 as the band needing evaluation "within one week". The indexed CPG has no
+  # exercise-specific threshold.  # TODO(cpg) confirm an exercise-specific BP threshold  # verify
+  no_exercise:
+    systolic_at_or_above: 180
+    diastolic_at_or_above: 110
+    source: "Malaysian Hypertension CPG 2018, p.38, Table 3-E (proxy, see TODO)"
+  no_exercise_description: "Your blood pressure reading is very high, so there are no exercise actions for now. See a doctor soon; they can tell you when it is safe to start."
+  # Activity instructions not allowed in any action's target or first step when exercise is off.
+  no_exercise_disallowed_terms: [walk, walks, walking, jog, jogging, run, running, cycle, cycling, swim, swimming, stairs, workout, workouts, stretch, stretching, aerobics, dance, dancing, gym, exercise, exercises]
+
+  # Pre-exercise safety questions in the questionnaire (yes/no). Any "yes" -> restricted (light activity only)
+  # and a banner asking the user to see a doctor before starting new exercise.
+  screening:
+    questions: [chest_pain, fainting, breathlessness, palpitations, heart_disease_or_stroke, advised_no_exercise]
+    source: "Prototype pre-exercise screening (questions in the style of the PAR-Q+); not in the indexed CPG"  # verify
+  screening_description: "You answered yes to a health question, so activity stays light. Please see a doctor before starting new exercise."
+  # Words that mean more than light activity; not allowed in exercise items when restricted.
+  restricted_disallowed_terms: [brisk, jog, jogging, run, running, vigorous, hiit, sprint, sprinting, intense, high-intensity, uphill, skipping, hiking]
+  # ACTION_PLAN_V2_ENABLED: the same limit for what a card of any pillar asks for. Leaves out words with everyday
+  # meanings on food and habit cards ("skipping sugar", "an intense craving").
+  light_only_disallowed_terms: [brisk, briskly, jog, jogs, jogging, run, running, vigorous, vigorously, hiit, sprint, sprints, sprinting, high-intensity, uphill, hike, hikes, hiking, burpee, burpees, jumping jacks, star jumps, skip rope, skipping rope, jump rope, power walk, power walking, fast walk, fast walking, race, racing, heavy weights]
+
+  # Heart-rate targets are never allowed (we have no clinical basis to set them).
+  heart_rate_patterns: ['\bbpm\b', 'beats per minute', 'heart rate', 'max(?:imum)? heart', '% of (?:your )?max']
+
+diet:
+  # Terms that must not appear in diet items for each diet (English + Malay, matched as whole words).  # verify
+  forbidden_terms:
+    halal: [pork, lard, babi, bacon, ham, char siew, char siu, alcohol, arak, wine, beer, rum, mirin, liquor, sake, khinzir]
+    vegetarian: [meat, chicken, ayam, beef, daging, mutton, lamb, kambing, pork, fish, ikan, prawn, prawns, udang, shrimp, anchovy, anchovies, ikan bilis, belacan, budu, fish sauce, cincalok, oyster sauce, sotong, squid, crab, ketam, cockles, kerang]
+  # What diet items should focus on, by flagged factor.
+  focus_by_factor:
+    blood_pressure: sodium
+    cholesterol: saturated fat
+    glucose: added sugar
+    weight: portion size
+  focus_source: "Malaysian Hypertension CPG 2018, p.40-41, 4.5 Healthy Eating and 4.9 Healthy living"
+  # Never in any action, for anyone: potassium-based salt substitutes can raise potassium dangerously with kidney
+  # disease or some BP medicines, and the app cannot tell who has those.  # verify
+  always_forbidden_terms: [salt substitute, salt substitutes, potassium salt, potassium chloride, low-sodium salt, low sodium salt, reduced-sodium salt, lite salt, lo-salt, garam rendah natrium]
+  always_forbidden_source: "Prototype safety rule (clinical review requested 2026-12-12)"
+
+# Diet tags a doctor can set in a patient's standing instructions (patient_care_directives.clinical_diet_tags).
+# `terms` are blocked in every action, whatever its pillar (whole words, English + Malay); `why` is shown under
+# "Why these limits?"; `focus` is added to the diet focus. Lists are a starting point for clinical review.  # verify
+clinical_diet_tags:
+  high_potassium:
+    label: "Limit high-potassium foods"
+    # Not bare "dates" or "potassium": they also appear in harmless text ("set dates", "low in potassium").
+    terms: [banana, bananas, pisang, coconut water, air kelapa, durian, kurma, date fruit, dried dates, potato, potatoes, kentang, sweet potato, keledek, tomato juice, orange juice, avocado, dried fruit, raisins, prunes, spinach, bayam]
+    focus: "lower-potassium vegetables and fruit"
+    why: "Your doctor asked you to limit high-potassium foods."
+  grapefruit_statin:
+    label: "No grapefruit or pomelo"
+    terms: [grapefruit, grapefruits, grapefruit juice, pomelo, pomelos, limau bali, seville orange]
+    why: "Your doctor asked you to avoid grapefruit and pomelo."
+  insulin_hypoglycemia:
+    label: "Avoid long gaps without food"
+    # Not bare "fasting" or "before breakfast": "fasting blood sugar" and "BP reading before breakfast" are fine.
+    terms: [skip breakfast, skip a meal, skip meals, skipping meals, skipping breakfast, intermittent fasting, empty stomach, walk before breakfast, exercise before breakfast, without eating]
+    focus: "regular meals"
+    why: "Your doctor asked you not to skip meals or exercise without eating, to avoid low blood sugar."
+  fluid_restriction:
+    label: "Keep to your fluid limit"
+    terms: [drink more water, more water, plenty of water, glasses of water, litres of water, liters of water, stay hydrated, extra fluids, increase your fluid, drink more fluids]
+    why: "Your doctor gave you a daily fluid limit, so the plan does not ask you to drink more."
+  source: "Prototype design choice: tags set by the patient's doctor; term lists need clinical review"
+
+# Standing instructions (patient_care_directives): what a doctor may set. See docs/action-plan-clinician-review.md.
+directives:
+  # Follow-up wording a doctor may choose; replaces the guideline timing except at 180/110 mmHg or higher.
+  follow_up_timings: [within one week, within two weeks, within one month, within two months, within 3 to 6 months, within 12 months]
+  # Factors and everyday topics a doctor may include or leave out. Safety items (high_risk, bp_urgent,
+  # activity_safety, medicine_adherence) are not on this list, so they can be neither excluded nor forced.
+  topic_keys: [blood_pressure, smoking, cholesterol, glucose, activity, weight, alcohol, missing_inputs, healthy_plate, strength, sleep, stress, sitting, fish]
+  clearance_descriptions:
+    none: "Your doctor asked you not to start new exercise for now."
+    light: "Your doctor asked you to keep activity light for now."
+    moderate: "Your doctor cleared you for moderate activity."
+  suspended_descriptions:
+    very_high_blood_pressure: "Your doctor's exercise clearance is on hold: your latest blood pressure reading is very high. Your doctor has been asked to review your plan."
+    new_safety_answer: "Your doctor's exercise clearance is on hold because of a new answer to the safety questions. Activity stays light until your doctor reviews your plan."
+
+habits:
+  # Habits items the plan must contain when the factor is flagged (factor key -> requirement name).
+  required:
+    high_risk: follow_up_visit
+    activity_safety: discuss_activity_with_doctor
+    bp_urgent: urgent_bp_review
+    blood_pressure: home_bp_check
+    smoking: quit_smoking_support
+    # No medicine card: generated plans never create one or mention medication (owner decision 2026-12-21).
+    # The patient's medicine answer is kept for a read-only reminder on the Action Plan page; a doctor can still
+    # add a locked medicine card by hand.
+  required_source: "Malaysian Hypertension CPG 2018, p.32 (home BP), p.38 (follow-up), p.40 (smoking)"
+
+plan:
+  max_items: 6
+  items_per_pillar_min: 1
+  start_small_items_per_pillar: 1
+
+alcohol:
+  # "People who drink are advised to limit alcohol consumption to < two drinks per day."  # verify
+  limit_drinks_per_day: 2
+  source: "Malaysian Hypertension CPG 2018, p.40, 4.3 Alcohol Consumption"
+  # Alcohol is never recommended for heart benefit (the CVD Prevention CPG's J-curve passage is not advice).
+
+lifestyle:
+  # Everyday topics offered after the flagged risk factors, in this order, when a plan has room.
+  # They are not risk drivers. Each fallback template cites the page given in its source.
+  order: [healthy_plate, strength, sleep, stress, sitting, fish]
+  healthy_plate:
+    source: "Malaysian CVD Prevention CPG 2017, p.69, 8.1.3.5 #QuarterQuarterHalf; p.62, 8.1.2.1 Whole Grains"
+  strength:
+    days_per_week: 2  # verify ("strength training 2 to 3 times per week")
+    # Contraindication listed for strength training: uncontrolled BP >= 160/100.  # verify
+    not_if_systolic_at_or_above: 160
+    not_if_diastolic_at_or_above: 100
+    source: "Malaysian CVD Prevention CPG 2017, p.73 (8.2 Physical activity) and p.80 (8.4.1.1)"
+  sleep:
+    hours_min: 7  # verify
+    hours_max: 9  # verify
+    source: "Malaysian CVD Prevention CPG 2017, p.45-46, 6.5 Sleep Disorders"
+  stress:
+    minutes_per_day: 5  # verify (prototype design choice; the CPG gives no duration)
+    source: "Malaysian CVD Prevention CPG 2017, p.47, 6.6 Psychosocial Factors; Hypertension CPG 2018, p.40, 4.7"
+  sitting:
+    break_every_minutes: 30  # verify (prototype design choice; the CPG gives no interval)
+    source: "Malaysian CVD Prevention CPG 2017, p.37, 5.2.3 Physical Inactivity; p.74"
+  fish:
+    servings_per_week: 2  # verify ("at least 2-4 servings a week")
+    source: "Malaysian CVD Prevention CPG 2017, p.65, 8.1.2.6 Fish"
+
+barriers:
+  # Every barrier the user picks must be addressed by at least one action: the action is tagged "Helps with"
+  # that barrier and its barrier plan must contain the tactic (one of `keywords`, checked by
+  # action_plan_quality). `tactic` is the hand-written sentence added when no action covers the barrier;
+  # `short_tactic` is the V2 form (ACTION_PLAN_V2_ENABLED), short enough that a tip stays within the word limit.
+  # `techniques`: behaviour change techniques for the barrier, numbered as in the BCT Taxonomy v1 (Michie et al.,
+  # 2013, Ann Behav Med 46:81-95); `hint` is how an action applies it. `best_pillars`: where the barrier's
+  # techniques fit best, in order (the planner gives each barrier to an item in the first pillar that has one;
+  # barriers with the fewest best pillars are placed first, so a narrow one is not crowded out by a broad one).
+  busy:
+    tactic: "Short on time? Do the smallest version and attach it to something you already do, like after lunch."
+    short_tactic: "Short on time? Tie it to something you already do."
+    keywords: [routine, smallest, short, quick, after, before, while, already do, minutes]
+    best_pillars: [exercise, habits]
+    techniques:
+      - {bct: "1.4", name: "Action planning", hint: "Name the exact time and place, tied to something already in the day (after lunch, after Subuh)."}
+      - {bct: "8.7", name: "Graded tasks", hint: "Start with the smallest version that still counts, such as 5 minutes."}
+      - {bct: "8.3", name: "Habit formation", hint: "Do it in the same place at the same time so it becomes automatic."}
+  low_energy:
+    tactic: "Low on energy? Pick the easiest example and do it at the time of day you usually feel best."
+    short_tactic: "Low on energy? Do the easiest example when you feel best."
+    keywords: [easiest, easy, gentle, feel best, energy, rest, slowly]
+    best_pillars: [diet, habits, exercise]
+    techniques:
+      - {bct: "8.7", name: "Graded tasks", hint: "Begin with the easiest example and build up slowly."}
+      - {bct: "1.2", name: "Problem solving", hint: "Plan it for the time of day energy is usually highest; on low days do a lighter version."}
+  cost:
+    tactic: "Watching costs? Walking, home cooking and the free BP machines at pharmacies cost little or nothing."
+    short_tactic: "Watching costs? Walking, home cooking and pharmacy BP machines cost little."
+    keywords: [free, low-cost, cheap, cheaper, cost, costs, budget, little or nothing, at home]
+    best_pillars: [diet, exercise]
+    techniques:
+      - {bct: "1.2", name: "Problem solving", hint: "Name a free or low-cost option: home cooking, walking, free BP machines at pharmacies or clinics."}
+      - {bct: "4.1", name: "Instruction on how to perform the behaviour", hint: "Say exactly how to do it cheaply, such as cooking a larger batch with less oil and salt."}
+  forgetful:
+    tactic: "Tend to forget? Use Remind me on this action to get a reminder at a set time."
+    short_tactic: "Tend to forget? Use Remind me on this action."
+    keywords: [remind, reminder, reminders, alarm, phone, calendar, note, routine]
+    # The app sets a reminder for each repeating action right after the plan is made (user can remove it).
+    reminders_on_by_default: true
+    best_pillars: [habits, exercise]
+    techniques:
+      - {bct: "7.1", name: "Prompts/cues", hint: "Use Remind me or a phone alarm at a set time."}
+      - {bct: "12.5", name: "Adding objects to the environment", hint: "Leave a visible cue in place, such as walking shoes by the door or the BP monitor on the table."}
+      - {bct: "8.3", name: "Habit formation", hint: "Link it to a fixed daily routine, such as after brushing teeth."}
+  motivation:
+    tactic: "Losing motivation? Track it each day and tell a friend or family member your goal."
+    short_tactic: "Losing motivation? Track it each day and share your goal."
+    keywords: [track, friend, family, partner, reward, buddy, together, progress, goal]
+    best_pillars: [exercise, diet, habits]
+    techniques:
+      - {bct: "2.3", name: "Self-monitoring of behaviour", hint: "Tick off each day it is done and look back at the week."}
+      - {bct: "3.1", name: "Social support (unspecified)", hint: "Tell a friend or family member the goal, or do it together."}
+      - {bct: "10.9", name: "Self-reward", hint: "Plan a small, healthy reward after a week of keeping to it."}
+  source: "Prototype design choice: one practical tactic per barrier; technique codes from BCT Taxonomy v1 (Michie et al., 2013)"  # verify
+
+
+reassessment:
+  # Months until the next risk assessment, by risk tier (shown on the plan, with a "Remind me").  # verify
+  interval_months:
+    low: 12
+    moderate: 6
+    high: 3
+  source: "Prototype design choice: the CVD Prevention CPG 2017 (p.30) advises review 'at regular intervals' without a fixed interval"  # verify
+
+# Usefulness checks (services/action_plan_usefulness.py). They only SCORE plans for evaluation; they never block,
+# change or replace an item. Lists are a prototype starting point, not clinical rules.
+usefulness:
+  # Generic advice that tells the user nothing specific (matched as whole words, case-insensitive).
+  vague_phrases:
+    - eat healthy
+    - eat healthier
+    - eat healthily
+    - healthy diet
+    - eat well
+    - exercise more
+    - be active
+    - be more active
+    - stay active
+    - move more
+    - reduce stress
+    - manage stress
+    - live a healthy lifestyle
+    - healthy lifestyle
+    - make better choices
+    - make healthy choices
+    - take care of yourself
+    - look after your health
+    - try your best
+  # Longer phrases where a vague phrase is not generic advice (e.g. a question for the doctor). Text inside these
+  # is ignored by the vague check.
+  vague_allowed_contexts:
+    - safe to be active
+    - safe to be more active
+    - often to be active
+    - how to be active
+  # Malaysian dishes, drinks, sauces and fruit. Merged at runtime with the dishes in data/malaysian_food_swaps.json.
+  local_foods:
+    - nasi lemak
+    - nasi goreng
+    - nasi kandar
+    - nasi campur
+    - nasi minyak
+    - nasi kerabu
+    - roti canai
+    - roti kosong
+    - roti telur
+    - chapati
+    - thosai
+    - dosa
+    - idli
+    - dhal
+    - murtabak
+    - mee goreng
+    - mee rebus
+    - mee sup
+    - mee hoon
+    - bihun
+    - kuey teow
+    - char kuey teow
+    - laksa
+    - wantan mee
+    - yong tau foo
+    - popiah
+    - satay
+    - rendang
+    - gulai
+    - asam pedas
+    - ayam bakar
+    - ikan bakar
+    - ikan bilis
+    - ikan masin
+    - kembung
+    - tempeh
+    - tauhu
+    - tofu
+    - ulam
+    - pucuk paku
+    - kangkung
+    - sayur
+    - kuih
+    - karipap
+    - keropok
+    - cendol
+    - ais kacang
+    - pisang goreng
+    - kuah
+    - kuah kacang
+    - santan
+    - sambal
+    - sambal belacan
+    - belacan
+    - budu
+    - cincalok
+    - kicap
+    - soy sauce
+    - oyster sauce
+    - teh tarik
+    - teh o
+    - teh-o
+    - teh kurang manis
+    - kopi
+    - kopi o
+    - kopi-o
+    - milo
+    - sirap
+    - sirap bandung
+    - air kosong
+    - kurang manis
+    - suku-suku separuh
+    - quarterquarterhalf
+    - brown rice
+    - beras perang
+    - papaya
+    - betik
+    - guava
+    - jambu
+    - pisang
+    - rambutan
+    - mangosteen
+    - manggis
+    - durian
+    - starfruit
+    - belimbing
+    - mango
+    - watermelon
+    - tembikai
+    - pineapple
+    - nanas
+  # Word limits per item field, used by this check and by the slots prompt's length rules
+  # (action_plan_ai_service._system_prompt_slots), so they cannot drift apart. The legacy prompt keeps its own
+  # original limits (LEGACY_WORD_LIMITS) so its requests stay unchanged. specific_examples is the limit for each
+  # example; target is the goal line. Loosened 2026-12-13: food swaps ("X instead of Y") and barrier plans with
+  # a behaviour change technique need more room than the first limits allowed.
+  word_limits:
+    title: 10
+    summary: 20
+    reason: 35
+    next_step: 18
+    barrier_plan: 35
+    measure: 8
+    timeframe: 5
+    specific_examples: 18
+    target: 8
+  # Activity groups for goal_mismatch: the goal (target) and the first step (next_step) should be about the same
+  # thing. A next step that names no group (e.g. "set a phone reminder") is a preparation step and passes.
+  activity_groups:
+    aerobic: [walk, walks, walking, brisk, steps, step count, stairs, staircase, cycle, cycling, swim, swimming, jog, jogging, dance, dancing, aerobic, shoes, trainers, park, treadmill]
+    strength: [strength, squat, squats, push-up, push-ups, wall push, chair stand, chair stands, resistance, band, weights, dumbbell, lunges]
+    movement_break: [sitting, sit, stand up, stand, standing, movement break, stretch, stretching, break from sitting]
+    food: [salt, salty, garam, sodium, kicap, soy sauce, sauce, gravy, kuah, sambal, msg, seasoning, rice, nasi, vegetables, vegetable, sayur, ulam, plate, portion, portions, fried, oil, santan, fish, ikan, tempeh, tofu, tauhu, whole grain, wholemeal, brown rice, fruit, fruits, kuih, snack, snacks, meal, meals, lunch, dinner, breakfast, cook, cooking, food, foods, noodles, mee]
+    drinks: [sugar, sugary, sweet, sweetened, drink, drinks, water, teh, kopi, tea, coffee, milo, sirap, soft drink, kurang manis, kosong, condensed milk, bottle]
+    bp_monitor: [bp, blood pressure, reading, readings, monitor, cuff, pharmacy machine]
+    smoking: [smoke, smoking, cigarette, cigarettes, rokok, vape, vaping, quit, nicotine, mquit, quitline, lighter]
+    alcohol: [alcohol, beer, wine, liquor, drink-free, alcohol-free]
+    doctor: [doctor, clinic, klinik, appointment, visit, check-up, checkup, consultation, healthcare provider, nurse, pharmacist]
+    sleep: [sleep, bed, bedtime, wake, nap]
+    stress: [breathe, breathing, breath, relax, relaxation, stress, calm, prayer, mindful, mindfulness]
+    medicine: [medicine, medicines, medication, pill, pills, tablet, tablets, pillbox]
+    plan_review: [review, plan, checklist, tick]

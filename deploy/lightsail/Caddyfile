@@ -1,0 +1,36 @@
+{
+	admin off
+	default_sni {$PUBLIC_IP}
+	servers {
+		protocols h1 h2
+	}
+}
+
+https://{$PUBLIC_IP} {
+	# Browsers omit SNI for IP literals. The global default selects the correct certificate.
+	tls {
+		issuer acme https://acme-v02.api.letsencrypt.org/directory {
+			profile shortlived
+			disable_tlsalpn_challenge
+		}
+	}
+
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+	}
+
+	handle /api/* {
+		header Cache-Control no-store
+		reverse_proxy api:8000
+	}
+
+	handle {
+		encode zstd gzip
+		root * /srv/site
+		try_files {path} /index.html
+		file_server
+	}
+}

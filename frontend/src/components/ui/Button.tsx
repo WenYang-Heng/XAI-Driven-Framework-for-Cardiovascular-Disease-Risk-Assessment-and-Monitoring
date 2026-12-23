@@ -2,10 +2,12 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 
 const variantClasses = {
   primary:
-    "bg-cyan-600 text-white shadow-lg shadow-cyan-600/20 hover:bg-cyan-700",
+    "bg-cyan-600 text-white shadow-[0_1px_2px_rgb(15_23_42/0.08)] hover:bg-cyan-700",
   secondary:
     "border border-slate-200 bg-white text-slate-700 hover:border-cyan-200 hover:bg-cyan-50",
   ghost: "text-slate-600 hover:bg-slate-100 hover:text-slate-950",
+  /** Destructive actions (delete, remove, cancel): quiet until hovered, so they don't compete with the primary action. */
+  danger: "text-slate-600 hover:bg-red-50 hover:text-red-700 focus:ring-red-100! disabled:hover:bg-transparent disabled:hover:text-slate-600",
 };
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {

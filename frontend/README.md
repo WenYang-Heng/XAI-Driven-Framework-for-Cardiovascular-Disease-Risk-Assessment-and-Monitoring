@@ -10,20 +10,14 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173.
+Open http://localhost:5173. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env.local` using the same project as the API. See [demo signup settings](../README.md#accounts-and-existing-records). Run `npm test` to check registration, sign-in, password recovery and the explanation displays with offline test data.
 
 ## ML API
 
-The domain expert dashboard reads model metrics from `server-ml` at:
+The domain expert dashboard requests model metrics through `server-api`. Configure its address in `.env.local` and set `SERVER_ML_BASE_URL` on the API server.
 
 ```text
-http://localhost:8001
-```
-
-To use a different ML API URL, create a `.env` file:
-
-```text
-VITE_ML_API_URL=http://localhost:8001
+VITE_API_BASE_URL=http://localhost:8000
 ```
 
 The UI supports these model choices:
@@ -45,7 +39,7 @@ Each clinician screen has its own URL (React Router):
 | `/patients`, `/patients/new`, `/patients/:patientId` | Patient list, new patient, patient profile with "since last visit" and risk trend |
 | `/assessments` | Assessment history (`?status=&risk=&q=&unlinked=1`) |
 | `/assessments/new` | New assessment: choose a patient (`?patient=:id`) or a quick assessment (`?mode=quick`) |
-| `/assessments/:assessmentId` | Result with the estimated 10-year CVD risk, SHAP vs LIME comparison across models, what-if, review |
+| `/assessments/:assessmentId` | Result with the estimated 10-year CVD risk, technical SHAP vs LIME comparison across models, what-if, review |
 | `/model` | Model performance, model comparison, data preparation |
 
 Admins use `/admin` and general users `/me`. Signed-out users see `/login` and return to the page they asked for after signing in.

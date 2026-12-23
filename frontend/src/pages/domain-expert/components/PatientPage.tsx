@@ -3,7 +3,7 @@ import { ClipboardPlus } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { PatientDetail } from '../types';
 import { clinicalActionLabels, featureMeta, historyKeys, measurementKeys } from '../constants';
-import { formatDate, formatFeatureValue } from '../utils';
+import { formatDate, formatFeatureValue, riskPercent } from '../utils';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardHeader } from '../../../components/ui/Card';
@@ -24,11 +24,11 @@ export function PatientPage({
 }) {
   const { patient, measurements, assessments } = detail;
   const now = Date.now();
-  // Assessments entered in error are listed below but never plotted.
-  const current = assessments.filter((row) => !row.entered_in_error_at && row.outcome === "cvd_10y");
+  // Assessments entered in error, or whose score does not apply, are listed below but never plotted.
+  const current = assessments.filter((row) => !row.entered_in_error_at && row.outcome === "cvd_10y" && row.safety?.score_applies !== false);
   const trend = [...current]
     .reverse()
-    .map((row) => ({ date: formatDate(row.assessed_at), risk: Math.round(row.risk_score * 1000) / 10 }));
+    .map((row) => ({ date: formatDate(row.assessed_at), risk: row.risk_score * 100 }));
 
   return (
     <div className="space-y-6">
@@ -65,7 +65,7 @@ export function PatientPage({
                   allowDecimals={false}
                   domain={[0, (max: number) => Math.max(30, Math.ceil(max / 10) * 10)]}
                 />
-                <Tooltip formatter={(value) => [`${value}%`, "Estimated 10-year risk"]} />
+                <Tooltip formatter={(value) => [riskPercent(Number(value) / 100), "Estimated 10-year risk"]} />
                 <ReferenceLine y={10} stroke="#f59e0b" strokeDasharray="4 4" />
                 <ReferenceLine y={20} stroke="#ef4444" strokeDasharray="4 4" />
                 <Line type="monotone" dataKey="risk" stroke="#0891b2" strokeWidth={3} dot={{ r: 5 }} />
@@ -105,7 +105,7 @@ export function PatientPage({
                       {formatDate(row.assessed_at)}
                       {row.visit_label ? <span className="block text-xs text-slate-500">{row.visit_label}</span> : null}
                     </td>
-                    <td className="px-4 py-3"><RiskPill outcome={row.outcome} level={row.risk_level} score={row.risk_score} /></td>
+                    <td className="px-4 py-3"><RiskPill outcome={row.outcome} level={row.risk_level} score={row.risk_score} safety={row.safety} /></td>
                     <td className="keep px-4 py-3">
                       {row.entered_in_error_at ? <Badge tone="red">Entered in error</Badge> : <ReviewStatusBadge status={row.review_status} />}
                     </td>

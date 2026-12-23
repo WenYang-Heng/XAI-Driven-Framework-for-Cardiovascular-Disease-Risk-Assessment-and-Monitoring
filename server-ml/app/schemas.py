@@ -1,6 +1,7 @@
+from datetime import date
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 ModelName = Literal["xgboost", "random_forest", "neural_network", "logistic_regression", "fasterrisk"]
@@ -215,6 +216,17 @@ class CrossValidationMetrics(BaseModel):
     brier_score_std: float
 
 
+class CalibrationMetrics(BaseModel):
+    mean_predicted_risk: float
+    observed_rate: float
+
+
+class CutoffMetrics(BaseModel):
+    decision_threshold: float
+    sensitivity_recall: float
+    specificity: float
+
+
 class ModelMetricsResponse(BaseModel):
     model_name: ModelName
     accuracy: float
@@ -226,6 +238,8 @@ class ModelMetricsResponse(BaseModel):
     brier_score: float
     decision_threshold: float
     cross_validation: CrossValidationMetrics | None = None
+    calibration_metrics: CalibrationMetrics | None = None
+    moderate_cutoff: CutoffMetrics | None = None
     confusion_matrix: ConfusionMatrix
 
 
@@ -240,3 +254,213 @@ class DatasetSummary(BaseModel):
     rows: int
     positive_rate: float
     missing_values: dict[str, int]
+
+
+# --- Admin monitoring ---
+
+
+class FairnessGroup(BaseModel):
+    group: str
+    sample_size: int
+    events: int
+    observed_rate: float
+    predicted_rate: float
+    calibration_status: Literal["in_line", "underestimates", "overestimates", "not_enough_data"]
+    sensitivity: float | None = Field(..., description="Share of people with an event who were flagged high risk")
+    false_positive_rate: float | None
+    sensitivity_gap: float | None = Field(..., description="Compared with the group where most events were found")
+    sensitivity_status: Literal["in_line", "misses_more", "not_enough_data"]
+
+
+class FairnessAttribute(BaseModel):
+    attribute: str
+    label: str
+    groups: list[FairnessGroup]
+
+
+class FairnessResponse(BaseModel):
+    model_name: ModelName
+    sample_size: int
+    folds: int
+    decision_threshold: float
+    min_group_events: int
+    sensitivity_gap_limit: float
+    attributes: list[FairnessAttribute]
+
+
+class DriftRecord(BaseModel):
+    """One assessment's inputs, with no patient identifiers."""
+
+    day: date
+    sex: float
+    age: float
+    current_smoker: float
+    cigs_per_day: float
+    bp_meds: float
+    prevalent_stroke: float
+    prevalent_hyp: float
+    diabetes: float
+    tot_chol: float
+    sys_bp: float
+    dia_bp: float
+    bmi: float
+    heart_rate: float
+    glucose: float
+
+
+class DriftRequest(BaseModel):
+    records: list[DriftRecord]
+
+
+class DriftBin(BaseModel):
+    label: str
+    training: float
+    current: float
+
+
+class DriftFeature(BaseModel):
+    feature: str
+    label: str
+    kind: Literal["numeric", "binary"]
+    training_mean: float
+    training_min: float
+    training_max: float
+    current_mean: float | None
+    outside_training: int
+    psi: float | None
+    status: Literal["stable", "moderate", "significant", "not_enough_data"]
+    distribution: list[DriftBin]
+
+
+class DriftWeek(BaseModel):
+    week: date
+    records: int
+    means: dict[str, float]
+
+
+class DriftResponse(BaseModel):
+    training_size: int
+    current_size: int
+    min_records: int
+    ready: bool
+    psi_moderate: float
+    psi_significant: float
+    records_outside_training: int
+    features: list[DriftFeature]
+    trend: list[DriftWeek]
+
+
+# --- Framingham FasterRisk score card (from feature/framingham-fasterrisk) ---
+
+
+class FraminghamRiskRequest(BaseModel):
+    """Patient inputs for the Framingham score card. Only fields used by the card are required."""
+
+    male: Literal[0, 1] | None = Field(None, description="1 = male; 0 = female", examples=[1])
+    age: float | None = Field(None, ge=0, le=120, examples=[52])
+    currentSmoker: Literal[0, 1] | None = Field(None, examples=[1])
+    cigsPerDay: float | None = Field(None, ge=0, description="Cigarettes smoked per day", examples=[15])
+    BPMeds: Literal[0, 1] | None = Field(None, description="Takes blood pressure medication", examples=[0])
+    prevalentStroke: Literal[0, 1] | None = Field(None, description="Has had a stroke", examples=[0])
+    prevalentHyp: Literal[0, 1] | None = Field(None, description="Diagnosed with hypertension", examples=[1])
+    diabetes: Literal[0, 1] | None = Field(None, examples=[0])
+    totChol: float | None = Field(None, gt=0, description="Total cholesterol in mg/dL", examples=[230])
+    sysBP: float | None = Field(None, gt=0, description="Systolic blood pressure in mmHg", examples=[145])
+    diaBP: float | None = Field(None, gt=0, description="Diastolic blood pressure in mmHg", examples=[90])
+    BMI: float | None = Field(None, gt=0, examples=[27.5])
+    heartRate: float | None = Field(None, gt=0, description="Resting heart rate in bpm", examples=[75])
+    glucose: float | None = Field(None, gt=0, description="Glucose in mg/dL", examples=[85])
+
+
+class FraminghamCardItem(BaseModel):
+    label: str
+    field: str
+    threshold: float
+    points: int
+
+
+class FraminghamCardLine(FraminghamCardItem):
+    applies: bool = Field(..., description="Whether the patient meets this rule and gets its points")
+    risk_if_not_applied: float | None = Field(
+        None, ge=0, le=1, description="Estimated risk if only this line did not apply (None when it does not apply)"
+    )
+
+
+class FraminghamScoreToRisk(BaseModel):
+    total_points: int
+    risk: float
+
+
+class FraminghamScoreBand(BaseModel):
+    level: Literal["low", "moderate", "high"]
+    min_points: int
+    max_points: int | None = Field(None, description="None for the open-ended top band")
+
+
+class FraminghamGroupStats(BaseModel):
+    patients: int
+    events: int
+    rate: float
+    ci_low: float
+    ci_high: float
+
+
+class FraminghamScoreGroup(BaseModel):
+    """Observed 10-year event rate for a range of totals, on training and test patients."""
+
+    label: str
+    min_points: int
+    max_points: int | None = None
+    band: Literal["low", "moderate", "high"]
+    training: FraminghamGroupStats
+    test: FraminghamGroupStats
+
+
+class FraminghamScoreCardResponse(BaseModel):
+    name: str
+    description: str
+    dataset: str
+    outcome: str
+    intercept: float
+    multiplier: float
+    items: list[FraminghamCardItem]
+    score_to_risk: list[FraminghamScoreToRisk]
+    bands: list[FraminghamScoreBand] = Field(default_factory=list)
+    score_groups: list[FraminghamScoreGroup] = Field(default_factory=list)
+    metrics: dict[str, float]
+
+
+class FraminghamRiskResponse(BaseModel):
+    total_points: int
+    risk: float = Field(..., ge=0, le=1, description="Estimated 10-year risk (the card's outcome)")
+    risk_level: Literal["low", "moderate", "high"]
+    breakdown: list[FraminghamCardLine]
+
+
+MAX_SIMULATION_SCENARIOS = 20
+
+
+class FraminghamScenario(BaseModel):
+    name: str = Field(..., min_length=1, max_length=64, examples=["baseline"])
+    inputs: FraminghamRiskRequest
+
+
+class FraminghamSimulationRequest(BaseModel):
+    """Several named input sets scored by the same card in one call (what-if simulation)."""
+
+    scenarios: list[FraminghamScenario] = Field(..., min_length=1, max_length=MAX_SIMULATION_SCENARIOS)
+
+    @model_validator(mode="after")
+    def unique_names(self) -> "FraminghamSimulationRequest":
+        names = [scenario.name for scenario in self.scenarios]
+        if len(names) != len(set(names)):
+            raise ValueError("scenario names must be unique")
+        return self
+
+
+class FraminghamScenarioResult(FraminghamRiskResponse):
+    name: str
+
+
+class FraminghamSimulationResponse(BaseModel):
+    results: list[FraminghamScenarioResult]

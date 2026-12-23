@@ -1,0 +1,241 @@
+# Evidence behind every guideline citation a vetted template shows (ACTION_PLAN_V2_ENABLED).
+# Design: docs/action-plan-generator-architecture.md §5. One entry per approved claim.
+# status: pdf = checked in the published PDF; index = matching text found in the local index
+#   (app/knowledge/index/guideline_chunks.json, printed page); verify = not confirmed, never cited in V2.
+# templates: the template slots (factor:pillar) the claim may be cited on. digest: first 16 hex of the
+#   SHA-256 of the chunk text; a rebuilt index with different text invalidates the entry (test).
+# applies_when: a condition on the patient's reading that must hold for the citation to be shown.
+version: "2026-12-21"
+claims:
+  home_bp_technique:
+    source_name: "Malaysian Hypertension CPG 2018"
+    source_id: msh_hypertension_2018
+    page: 32
+    section: "2.2 Home BP Measurement (HBPM) Using Electronic Devices"
+    chunk_id: "msh_hypertension_2018:p32:19"
+    digest: "3bde18f8b997c945"
+    status: index
+    templates: ["blood_pressure:habits", "general:habits"]
+    claim: "Before home readings: no smoking, caffeine or exercise for 30 minutes, seated at least 1 minute, back supported; two readings at least 1 minute apart, written down."
+    rationale: "Recommendation box lists each step. The twice-weekly tracking days are a product schedule."
+  bp_follow_up_timing:
+    source_name: "Malaysian Hypertension CPG 2018"
+    source_id: msh_hypertension_2018
+    page: 38
+    section: "Table 3-E Recommended Follow-Up Based on Initial Blood Pressure"
+    chunk_id: "msh_hypertension_2018:p38:table118"
+    digest: "3ba857287006085f"
+    status: pdf
+    templates: ["high_risk:habits", "blood_pressure:habits", "bp_urgent:habits"]
+    applies_when: bp_at_or_above_140_90
+    claim: "Follow-up by initial reading: 140-159 and/or 90-99 within two months, 160-179 and/or 100-109 within one month, 180-209 and/or 110-119 within one week, 210/120 or higher at the same visit."
+    rationale: "Checked against the published table for the bands at or above 140/90. Below that the code uses OR where the table prints AND and has no 12-month band, so those timings are not cited. Not a source for activity safety."
+  healthy_living_salt:
+    source_name: "Malaysian Hypertension CPG 2018"
+    source_id: msh_hypertension_2018
+    page: 41
+    section: "4.9 Healthy living recommendations"
+    chunk_id: "msh_hypertension_2018:p41:41"
+    digest: "c8e912d3c63f19b4"
+    status: index
+    templates: ["blood_pressure:diet", "general:diet"]
+    claim: "Healthy living is part of managing hypertension: reduce salt intake, regular physical activity, limit alcohol, increase dietary potassium."
+    rationale: "Recommendation box at the end of section 4.9 (indexed under '4.9 Others')."
+  healthy_eating:
+    source_name: "Malaysian Hypertension CPG 2018"
+    source_id: msh_hypertension_2018
+    page: 40
+    section: "4.5 Healthy Eating"
+    chunk_id: "msh_hypertension_2018:p40:37"
+    digest: "166c214d671d0248"
+    status: index
+    templates: ["cholesterol:diet"]
+    claim: "A diet rich in fruit, vegetables and low-fat dairy with less saturated and total fat lowers BP."
+    rationale: "The lipid-test question in the card is a product prompt, not from this passage."
+  dietary_potassium:
+    source_name: "Malaysian Hypertension CPG 2018"
+    source_id: msh_hypertension_2018
+    page: 41
+    section: "4.8 Dietary Potassium Intake"
+    chunk_id: "msh_hypertension_2018:p41:40"
+    digest: "254d723c3cd329a8"
+    status: index
+    templates: ["blood_pressure:diet"]
+    claim: "Increasing dietary potassium from food lowers BP in adults with hypertension."
+    rationale: "Supports potassium-rich foods only; salt substitutes stay blocked for everyone (product rule)."
+  physical_activity_150:
+    source_name: "Malaysian Hypertension CPG 2018"
+    source_id: msh_hypertension_2018
+    page: 40
+    section: "4.4 Regular Physical Activity"
+    chunk_id: "msh_hypertension_2018:p40:36"
+    digest: "78781627ec9123d3"
+    status: index
+    templates: ["activity:exercise", "weight:exercise", "general:exercise"]
+    claim: "Physical activity lowers BP; at least 150 minutes a week of moderate aerobic activity is advised."
+    rationale: "A weekly reference volume. Session minutes and days come from the patient's limits (product)."
+  weight_reduction:
+    source_name: "Malaysian Hypertension CPG 2018"
+    source_id: msh_hypertension_2018
+    page: 39
+    section: "4.1 Weight Reduction"
+    chunk_id: "msh_hypertension_2018:p39:34"
+    digest: "a6c89b8b8f6a0551"
+    status: index
+    templates: ["weight:diet", "weight:exercise"]
+    claim: "Weight loss lowers blood pressure in people who are overweight."
+    rationale: "The passage also gives about 1 mmHg systolic per 1 kg; V2 does not promise that as a personal effect."
+  alcohol_limit:
+    source_name: "Malaysian Hypertension CPG 2018"
+    source_id: msh_hypertension_2018
+    page: 40
+    section: "4.3 Alcohol Consumption"
+    chunk_id: "msh_hypertension_2018:p40:35"
+    digest: "12043cd0ab3cd9b1"
+    status: index
+    templates: ["alcohol:habits"]
+    claim: "People who drink are advised to limit alcohol to fewer than two drinks a day."
+    rationale: "Alcohol-free days are a product schedule. Never presented as good for the heart."
+  smoking_cessation:
+    source_name: "Malaysian Hypertension CPG 2018"
+    source_id: msh_hypertension_2018
+    page: 40
+    section: "4.6 Cessation of Smoking"
+    chunk_id: "msh_hypertension_2018:p40:38"
+    digest: "28369e532f54a925"
+    status: index
+    templates: ["smoking:habits"]
+    claim: "Smoking cessation is important in reducing overall cardiovascular risk."
+    rationale: "The 10-minute delay is a product step; the Tobacco CPG 2016 is not in the index and is not cited."
+  relaxation:
+    source_name: "Malaysian Hypertension CPG 2018"
+    source_id: msh_hypertension_2018
+    page: 40
+    section: "4.7 Relaxation Therapy"
+    chunk_id: "msh_hypertension_2018:p40:39"
+    digest: "70f6ea8c32fa4a53"
+    status: index
+    templates: ["stress:habits"]
+    claim: "Stress management is useful, although evidence for BP reduction from relaxation is not convincing."
+    rationale: "Weak evidence, stated as such in the passage. The daily minutes are a product choice."
+  healthy_plate:
+    source_name: "Malaysian CVD Prevention CPG 2017"
+    source_id: cvd_prevention_2017
+    page: 69
+    section: "8.1.3.5 Malaysian Healthy Eating Recommendations - #QuarterQuarterHalf"
+    chunk_id: "cvd_prevention_2017:p69:121"
+    digest: "7b59f78027709cbb"
+    status: index
+    templates: ["healthy_plate:diet"]
+    claim: "Quarter carbohydrate, quarter protein, half fruit and vegetables, with plain water."
+    rationale: ""
+  whole_grain:
+    source_name: "Malaysian CVD Prevention CPG 2017"
+    source_id: cvd_prevention_2017
+    page: 62
+    section: "8.1.2.1 Whole Grains and Dietary Fibre"
+    chunk_id: "cvd_prevention_2017:p62:100"
+    digest: "e84b2a23d94071fa"
+    status: index
+    templates: ["healthy_plate:diet"]
+    claim: "Whole grain intake is associated with lower cardiovascular and all-cause mortality."
+    rationale: "An association, not a trial result."
+  fish_servings:
+    source_name: "Malaysian CVD Prevention CPG 2017"
+    source_id: cvd_prevention_2017
+    page: 65
+    section: "8.1.2.6 Fish"
+    chunk_id: "cvd_prevention_2017:p65:108"
+    digest: "747e6602e466e7a2"
+    status: index
+    templates: ["fish:diet"]
+    claim: "Most guidelines advise eating fish at least 2-4 servings a week."
+    rationale: "The card uses 2, the lower end of the range."
+  strength_contraindications:
+    source_name: "Malaysian CVD Prevention CPG 2017"
+    source_id: cvd_prevention_2017
+    page: 73
+    section: "8.2 Physical activity"
+    chunk_id: "cvd_prevention_2017:p73:130"
+    digest: "72052207cae15830"
+    status: index
+    templates: ["strength:exercise"]
+    claim: "Strength training 2 days a week or more; not with uncontrolled hypertension (systolic 160 or more and/or diastolic 100 or more)."
+    rationale: "Other prerequisites in the passage (orthopaedic review, 4 weeks of aerobic activity) are not checked by the app."
+  strength_frequency:
+    source_name: "Malaysian CVD Prevention CPG 2017"
+    source_id: cvd_prevention_2017
+    page: 80
+    section: "8.4.1.1 Non-pharmacological Interventions"
+    chunk_id: "cvd_prevention_2017:p80:148"
+    digest: "1bbe04b9f10075d6"
+    status: index
+    templates: ["strength:exercise"]
+    claim: "Strength training 2 to 3 times a week as part of weight management."
+    rationale: "Weight-loss context."
+  sedentary_time:
+    source_name: "Malaysian CVD Prevention CPG 2017"
+    source_id: cvd_prevention_2017
+    page: 37
+    section: "5.2.3 Physical Inactivity"
+    chunk_id: "cvd_prevention_2017:p37:34"
+    digest: "5ffc5531e33754e2"
+    status: index
+    templates: ["sitting:exercise"]
+    claim: "A sedentary lifestyle (screen and sitting time) increases the risk of CVD; any exercise is better than none."
+    rationale: "The 30-minute break interval is a product choice."
+  sleep_duration:
+    source_name: "Malaysian CVD Prevention CPG 2017"
+    source_id: cvd_prevention_2017
+    page: 45
+    section: "6.5 Sleep Disorders"
+    chunk_id: "cvd_prevention_2017:p45:55"
+    digest: "be040e734844340f"
+    status: verify
+    templates: ["sleep:habits"]
+    claim: "Sleep shorter than 7 or longer than 9 hours is associated with poorer cardiometabolic outcomes."
+    rationale: "Describes associations; a 7-9 hour target is not given as the guideline's advice. Not cited until verified."
+  psychosocial_stress:
+    source_name: "Malaysian CVD Prevention CPG 2017"
+    source_id: cvd_prevention_2017
+    page: 47
+    section: "6.6 Psychosocial Factors/ Depression"
+    chunk_id: "cvd_prevention_2017:p47:58"
+    digest: "2e60429489a6b8b5"
+    status: index
+    templates: ["stress:habits"]
+    claim: "Acute and chronic stress increase the risk of a cardiovascular event."
+    rationale: "Supports the reason only; the action is a product choice."
+  added_sugar:
+    source_name: "Malaysian CVD Prevention CPG 2017"
+    source_id: cvd_prevention_2017
+    page: 62
+    section: "8.1.2.2 Sugar"
+    chunk_id: "cvd_prevention_2017:p62:103"
+    digest: "141f7d48c89937b5"
+    status: index
+    templates: ["glucose:diet"]
+    claim: "High sugar intake is associated with obesity, diabetes, hypertension and CVD."
+    rationale: ""
+  risk_screening:
+    source_name: "Malaysian CVD Prevention CPG 2017"
+    source_id: cvd_prevention_2017
+    page: 28
+    section: "3.1 Primary Prevention"
+    chunk_id: "cvd_prevention_2017:p28:11"
+    digest: "7d400a375656d8e7"
+    status: verify
+    templates: ["missing_inputs:habits"]
+    claim: "Healthcare professionals should screen for CV risk factors at clinic encounters."
+    rationale: "About screening by professionals, not about patients filling in missing values. Not cited until verified."
+  regular_review:
+    source_name: "Malaysian CVD Prevention CPG 2017"
+    source_id: cvd_prevention_2017
+    page: 30
+    section: "3.1 Primary Prevention"
+    chunk_id: "cvd_prevention_2017:p30:17"
+    digest: "2ac637ccd59c2093"
+    status: index
+    templates: ["high_risk:habits"]
+    claim: "People should be assessed and counselled at regular intervals to check adherence and treatment goals."
+    rationale: ""

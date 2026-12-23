@@ -147,27 +147,33 @@ Current results (test split, threshold 0.20):
 | `logistic_regression` | 0.744 | 0.079 | 0.36 | 0.89 | 0.783 ± 0.006 |
 | `random_forest` | 0.749 | 0.076 | 0.27 | 0.92 | 0.772 ± 0.010 |
 | `xgboost` | 0.759 | 0.077 | 0.34 | 0.89 | 0.761 ± 0.014 |
-| `neural_network` | 0.645 | 0.086 | 0.43 | 0.80 | 0.656 ± 0.063 |
+| `neural_network` | 0.741 | 0.077 | 0.37 | 0.89 | 0.784 ± 0.007 |
 | `fasterrisk` | 0.722 | 0.080 | 0.24 | 0.92 | 0.748 ± 0.030 |
+
+**Neural network settings (2026-12-23).** The first version (32 and 16 units, `alpha=0.01`, early stopping) stopped after about 20 rounds, before its risk estimates were calibrated: AUC 0.645, and average risk 13.6% against 9.0% observed. Sixteen settings were compared by 5-fold cross-validation repeated 3 times on the training split only, using log loss. The best, now in use, is one layer of 16 units with `alpha=3` and no early stopping. On the test split its average risk is 9.8%. `MODEL_SETTINGS_REVISION` in `risk_model.py` makes the service retrain an older saved network without touching the other models.
+
+**Why logistic regression is the default.** Accuracy does not separate the models. Over 50 random 80/20 splits, mean AUC is 0.778 for the neural network, 0.777 for logistic regression, 0.773 for random forest and 0.765 for XGBoost, and each varies by about 0.025 between splits. The network's settings were chosen on data that overlaps those splits, so its figure may be slightly high. Logistic regression is preferred because it is the simplest, its average risk matches the observed rate, and its weights can be read directly.
 
 The published Framingham General CVD score (BMI model) reaches 0.739 on the same test split. Only about 9% of people have an event, so few patients reach the 20% cut-off and sensitivity there is low; at a 10% cut-off the score card's sensitivity is 0.73 and specificity 0.63. The much higher AUCs seen on the UCI Cleveland dataset come from diagnostic inputs (angiography, stress tests), not from better risk prediction.
 
 ## How the Explanations Are Computed
 
-All SHAP values are in **probability units**: a value of `0.042` means that feature added about 4.2 percentage points to this patient's 10-year risk compared with the average patient. Contributions plus the base value add up to the predicted risk.
+The **SHAP baseline plus the signed contributions** reconstructs the model's predicted probability, within rounding error. A contribution of `0.042` adds 4.2 percentage points relative to the reference population. These values describe the model's output and do not establish clinical causation.
 
 | Model | Per-patient SHAP | Global SHAP |
 | --- | --- | --- |
 | `random_forest`, `xgboost` | `TreeExplainer` (interventional, probability output) | `TreeExplainer` |
 | `logistic_regression`, `neural_network` | `KernelExplainer`, `nsamples="auto"`, `l1_reg=False` | `KernelExplainer`, same settings |
 
-- **Background:** 100 complete rows sampled with a fixed seed. An earlier 40-row sample contained nobody on BP medication, with diabetes or with a previous stroke, so those features always showed exactly 0.
-- **Sampling:** `nsamples="auto"` (2 × 14 + 2048 feature combinations) keeps run-to-run variation below about 0.15 percentage points. With 80 samples, features were zeroed and values drifted between runs.
-- **`l1_reg=False`:** SHAP's default L1 feature selection activates when fewer than 20% of combinations are evaluated, and forces small contributions to exactly 0.
-- **Global SHAP for logistic regression:** uses `KernelExplainer` rather than `LinearExplainer`, because `LinearExplainer` reports log-odds and that would not be comparable with the per-patient explanations.
-- **Correlated features:** they share credit. For example, `cigs_per_day` carries most of the smoking effect, so `current_smoker` gets a value near 0.
+Each assessment gets fresh explainers. The trained models and a fixed sample of 100 complete rows are shared. Kernel SHAP estimates contributions by sampling combinations of inputs. Using seed 42 for an individual prediction makes repeated explanations comparable with the same model and inputs. For a global chart, each sampled row has a separate, repeatable seed. SHAP 0.46 uses NumPy's shared random state, so the service protects it for one row at a time and restores it even when a calculation fails. Disabling L1 feature selection preserves smaller contributions. A previous stroke excludes a record from the first-event training data, so the stroke input is constant in this reference sample.
 
-LIME uses the same 100-row background for its feature statistics.
+**LIME** fits a local approximation using the same reference sample, a fresh random generator seeded with 42, and categorical treatment for binary inputs. LIME weights describe the local approximation. They should not be summed with the SHAP baseline. LIME measures how the estimate responds when an input is not the patient's value, while SHAP compares the patient with the reference group. LIME can therefore rank an absent, uncommon condition highly: for logistic regression in a check of 200 test patients it put diabetes in the top five for all 195 who did not have it, and it shared about 3 of the top 5 factors with the model's own weights. The clinician pages use SHAP for the main result and show LIME only in the technical comparison. The comparison table counts direction only when both absolute values are at least 0.005. This is a display convention.
+
+The service checks all 14 weights from each method and verifies the SHAP total against the score. If verification fails, `/predict` returns HTTP 503. Batch requests mark just the affected row as failed. Run `python -m pytest tests/test_xai.py` to check these safeguards, including concurrent assessments.
+
+### Global SHAP for a local demo
+
+Run `python scripts/save_global_shap.py --local` from `server-ml` to calculate the four model charts without a database. Each chart contains aggregate feature rankings from 300 samples. The API reads these files from the Git-ignored `server-api/data/global-shap/` directory only in in-memory mode. Regenerate them after changing the dataset or models. Run `npm run test:xai` from `frontend` to check validation of saved results and agreement counts.
 
 ## How the Risk Score Is Calculated
 
@@ -316,3 +322,46 @@ Invoke-RestMethod `
 ```
 
 CSV, XLSX, and XLS uploads are supported. Invalid rows return row-level errors instead of failing the entire upload.
+
+## Framingham Risk Score Card (FasterRisk)
+
+Patient (general-user) assessments and the Lifestyle Simulator are scored by an **interpretable points-based score** for 10-year cardiovascular disease (first MI, fatal CHD or stroke), trained on the Framingham Heart Study with [FasterRisk](https://github.com/jiachangliu/FasterRisk) (Liu et al., NeurIPS 2022). It uses the same outcome and 80/20 split as the clinician models, with 8 rules (the clinician card has 6; see `docs/fasterrisk-card-size-comparison.md`).
+
+```text
+ 1. Male                                          +3 points
+ 2. Age 50 or older                               +4 points
+ 3. Smokes 10+ cigarettes a day                   +2 points
+ 4. Diagnosed with hypertension                   +3 points
+ 5. Total cholesterol 200 mg/dL or higher         +2 points
+ 6. Diastolic BP 100 mmHg or higher               +3 points
+ 7. BMI 25 or higher (overweight)                 +2 points
+ 8. Glucose 126 mg/dL or higher                   +5 points
+
+risk = 1 / (1 + exp(-(intercept + total_points) / multiplier))
+```
+
+The card is the whole model, so the explanation is exact. Test AUC 0.735 (logistic regression on 14 raw inputs: 0.744); 3,730 complete rows. Bands: low 0-10 points (< 10%), moderate 11-13, high 14+ (>= 20%).
+
+| File | Purpose |
+| --- | --- |
+| `app/score_cards/framingham.json` | The trained card (committed, human-readable) |
+| `app/services/framingham_score.py` | Scores a patient from the JSON card (no FasterRisk needed at runtime) |
+| `app/services/framingham_dataset.py` | Candidate rules (training data comes from `app/services/dataset.py`, the clinician split) |
+| `scripts/train_framingham_score.py` | Retrains the card (`--sweep` compares 3-10 lines, `--k N` picks a size) |
+| `app/routers/framingham.py` | API endpoints |
+
+- `GET /monitoring/fairness/{model_name}`: results by sex and age group for the admin page, from 5-fold predictions on the training study
+- `POST /monitoring/drift`: compares recent clinician inputs with the training patients (PSI, values outside the training range)
+- `GET /framingham/score-card`: lines and points, a total-points-to-risk table, metrics
+- `POST /framingham/predict`: total points, risk, risk level (low < 10%, moderate 10-20%, high >= 20%) and a line-by-line breakdown. Each line that applies also has `risk_if_not_applied`, the exact estimate without that line (used for "what if" messages).
+- `POST /framingham/simulate`: scores up to 20 named input sets in one call (baseline, scenario, best achievable, single changes, pathway steps), each with the same fields as `/predict`. Used by the server-api Lifestyle Simulator.
+
+To retrain, install FasterRisk **without** its dependencies (it pins old pandas/scikit-learn):
+
+```powershell
+pip install -r requirements-training.txt
+pip install --no-deps fasterrisk==0.1.10
+.venv\Scripts\python scripts\train_framingham_score.py
+```
+
+server-api maps intake answers to the card's inputs and turns the breakdown into patient-facing factors (no points shown); see `server-api/app/services/score_card.py`.
