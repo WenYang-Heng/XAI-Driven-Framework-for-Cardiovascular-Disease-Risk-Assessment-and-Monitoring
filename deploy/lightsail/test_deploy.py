@@ -2,6 +2,7 @@
 import io
 import json
 from pathlib import Path
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -80,6 +81,15 @@ class DeploymentChecks(unittest.TestCase):
                 (root / deploy.DEPLOY / "Dockerfile.dockerignore").write_text("!" + pattern)
                 with self.assertRaisesRegex(ValueError, "inside the checkout"):
                     list(deploy.build_files(root))
+
+    def test_the_server_checks_itself_without_leaving_the_machine(self):
+        health = subprocess.CompletedProcess([], 0, b'{"status": "ok", "service": "server-api"}')
+        page = subprocess.CompletedProcess([], 0, b'<div id="root"></div><script src="/assets/app.js">')
+        for local in (True, False):
+            with patch.object(deploy.subprocess, "run", side_effect=[health, page]) as run:
+                deploy.verify_https("203.0.113.1", local=local)
+            for call in run.call_args_list:
+                self.assertEqual("203.0.113.1:443:127.0.0.1:443" in call.args[0], local)
 
 
 class GitHubReleaseChecks(unittest.TestCase):

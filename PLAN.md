@@ -3,7 +3,7 @@
 Single running plan for the FYP. Read this at the start of every session ("continue with PLAN.md") and update it at the end.
 Percentages are rough estimates of remaining work, not measurements.
 
-Last updated: 2026-12-22 · Branch: `feature/admin-monitoring` (from `dev-wy`)
+Last updated: 2026-12-23 · Branch: `feature/auto-deploy` (from `dev-wy`)
 
 ## Overall progress: ~90%
 
@@ -191,10 +191,11 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 ### 9. Admin monitoring (FR-04-01..06)
 - [x] Assessment activity, model performance, fairness, data drift, activity log (with sign-ins and failed runs) and report (print/PDF, CSV); all sample numbers removed
 - [x] Tests in all three layers, plus real Postgres; browser check with data, too little data, model service down, phone width and print layout
-- [ ] Merge, release, then check as a real admin on the live site
+- [ ] Merge, release, then check as a real admin on the live site (PR #4 merged into `dev-wy` 2026-12-22, tests passed; release after Thursday's UAT)
+- [ ] Automatic releases: script and tests written on `feature/auto-deploy`; merge it, install the timer switched off, merge `dev-wy` into `main` and switch it on after the UAT
 
 ## Decisions
-- Requirements (2026-12-22): FYP2 adds 15 functional requirements (56 in total) and one new module, Appointment Management (FR-09). The other additions go into the FYP1 modules. Source: `docs/FYP2_Progress_Tracker.xlsx`; Wen Yang to confirm FR-05..09.
+- Requirements (2026-12-22): FYP2 adds 15 functional requirements (56 in total) and one new module, Appointment Management (FR-09). The other additions go into the FYP1 modules. Source: `docs/FYP2_Progress_Tracker.xlsx`; Wen Yang to confirm FR-05..09. The full FR/NFR list and a blank UAT checklist (70 lines, every FR covered) are in the shared-review Google Doc "CardioXAI: New Functional Requirements for Review".
 - Admin monitoring: clinician and patient assessments are never added together (different models); fairness and performance come from the study data because live patients have no known outcomes; no drift verdict under 100 assessments.
 - Chatbot: when Malaysian and other guidelines disagree, name both. No extra LLM calls per message. Action plans use Malaysian sources only.
 - Clinician side follows `main`'s Framingham model and routed `ClinicianApp`; patient side keeps its separate patient model until the simulator redesign (stage 3).
@@ -217,6 +218,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - Generator improvements (2026-12-12): no fine-tuning (cost ≈ US$50–130, too little reviewed data; report as future work). Improve with deterministic planning, best-of-N with a rule-based scorer, prompt/rule fixes from the eval set and doctor reason codes. AI budget RM 5; set an OpenAI usage limit.
 - Branch migrations squashed into one file after `main`'s; `main`'s migrations left untouched because teammates may have applied them. Deliberate exception to "don't edit applied migrations".
 - Clinician safety rules (2026-12-22): BP ≥ 180/110, diabetes or a previous stroke sets the category to high whatever the model says; after a stroke the score and its explanation are hidden. Worked out when an assessment is read (older ones included, no migration); the stored model output is unchanged.
+- Automatic releases (2026-12-22): a timer on the server releases tested commits on `main` and puts the previous version back if one fails. No server key goes to GitHub. Database migrations stay manual. Guide: `deploy/lightsail/README.md`.
 
 ## Known issues and blockers
 - Clinician safety rules (`server-api/app/services/clinical_safety.py`) come from a published review of the 2017 Malaysian CPG, marked `VERIFY`: check the criteria against the CPG itself (BP cut-off, diabetes, stroke as established CVD; CKD and LDL > 4.9 mmol/L are not inputs).
@@ -265,7 +267,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - **Next step:** after the 6b review, freeze the version (record the commit in the study notes), run the user study, and go to item 3 onwards. Keep commit 8 (frozen evaluation on new phrasings) as a priority; commit 7 only if time allows.
 - **Frozen:** the action-plan generator. No advice-quality round (stage 5, items 8 and 9) before the viva; report it as future work. The local app runs slots + `ACTION_PLAN_V2_ENABLED` on `gpt-6-luna`.
 
-0. **Clinician UAT with the cardiologist, planned Thursday 2026-12-24:** prepare the task checklist, short guide and survey (SUS for NFR-03 plus feedback), add made-up patients and a rehearsed clinician login on the live site (it has no patients yet). Confirm the live site shows the display fixes logged below.
+0. **Clinician UAT with the cardiologist, planned Thursday 2026-12-24:** prepare the task checklist, short guide and survey (SUS for NFR-03 plus feedback), add made-up patients and a rehearsed clinician login on the live site (it has no patients yet). Checklist drafted (2026-12-22); guide and SUS survey still to do. Confirm the live site shows the display fixes logged below.
 1. **Owner, first:** confirm the exact viva slot and the upload deadline (the briefing says demo recording and slides go to Latihan Ilmiah before the viva). Ask the supervisor whether the user study (S2-O3) needs ethics approval, then recruit 8 to 12 people (`docs/user-study/README.md`).
 2. **Chatbot improvement (stage 8):** 6b is awaiting review, then freeze. Commit 8 before 7. The chat can be demonstrated on the Action Plan page from commit 6. Ask Dr Nor Ashikin to review the emergency wording and the Malay text. Undecided: self-harm messages still get the off-topic reply.
 3. **NFR evidence:** NFR-04 and NFR-05 (20 assessments; check unique id, time and card version), NFR-06 (10 runs each in Chrome and Firefox; Chrome is not installed on this machine).
@@ -362,3 +364,4 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-22 (later): Admin monitoring rebuilt on real data (stage 9). server-api 1689 passed, 66 on Postgres, server-ml 70, frontend 39; type check, lint and build clean. Pull request opened into `dev-wy`; not released.
 - 2026-12-22 (later): Merged the newest `dev-wy` (chatbot commits 4a to 6b, user study kit) into `feature/admin-monitoring`; only this file conflicted. server-api 2063 passed in both flag modes, 87 on Postgres, server-ml 70, frontend 39.
 - 2026-12-22 (later): NFR-02 revised (AUC ≥ 0.70, average risk within 2 points) in server-ml, server-api, the admin page and the tracker. server-api 2064 passed, 83 on Postgres, server-ml 72, frontend 40; checked in the browser.
+- 2026-12-22 (later): Automatic release script written on `feature/auto-deploy`. 22 deployment tests pass on the Mac; 2 need Linux or Docker and first run on GitHub. Not installed on the server.
