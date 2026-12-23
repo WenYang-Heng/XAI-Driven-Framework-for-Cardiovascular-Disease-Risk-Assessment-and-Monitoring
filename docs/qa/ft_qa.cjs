@@ -1,4 +1,4 @@
-// Fine-tune and the comparison bars. In-memory server-api on 8010 (browser 8000 is routed there), real server-ml.
+// Adjusting a what-if on its card, and the comparison bars. In-memory server-api on 8010 (browser 8000 is routed there), real server-ml.
 const path = require("path"); const fs = require("fs");
 const { chromium } = require(path.join(process.env.USERPROFILE, "AppData/Local/npm-cache/_npx/420ff84f11983ee5/node_modules/playwright"));
 const { jsonHeaders } = require("./session.cjs");
@@ -68,42 +68,32 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
 (async () => {
   const browser = await chromium.launch();
 
+  const QUIT = { smoking_status: "no", cigarettes_per_day: undefined };
+  const inline = (card) => card.getByRole("group", { name: "Adjust this what-if" });
+  const press = async (card, name) => { await card.getByRole("button", { name, exact: true }).click(); await settle(card); };
+  const how = (card) => card.getByRole("button", { name: "How do I get there?" });
+  const matches = async (card, scenario, base = BASE) => { const e = await simulateDirect(base, { ...base, ...scenario }); return [(await hero(card)) === pct(e.scenario.risk_percentage) && drawn(await bars(card), Math.round(e.baseline.risk_percentage), Math.round(e.scenario.risk_percentage)), `${await hero(card)} vs ${e.scenario.risk_percentage}`]; };
+
   // ---------------- A: 1440 px, exact values ----------------
   {
     await save(BASE);
     const { context, page, log, net, drawer } = await session(browser, 1440);
-    await ask(page, drawer, "What if I quit smoking?");
-    let card = cards(drawer).last();
-    const original = await hero(card);
-    check("A", "latest card shows Fine-tune", (await card.getByRole("button", { name: /Fine-tune/ }).count()) === 1);
-    await card.getByRole("button", { name: /Fine-tune/ }).click();
-    await card.getByRole("button", { name: "Pin scenario" }).waitFor({ timeout: 15000 });
-    const panel = await card.getByRole("group", { name: "Fine-tune this scenario" }).innerText();
-    check("A", "controls: smoking Quit/Keep, weight kg + BMI, BP steppers + target, cholesterol mg/dL, blood sugar pills",
-      /Quit/.test(panel) && /Keep/.test(panel) && /82 kg · BMI 28\.4/.test(panel) && /Top 130/.test(panel) && /Bottom 85 mmHg/.test(panel) && /Target below 140\/90/.test(panel) && !/with your doctor/.test(panel) && /240 mg\/dL/.test(panel) && /Above normal/.test(panel), panel);
-    check("A", "BMI goal 23 and score milestone 25 shown", /Goal: BMI below 23/.test(panel) && /milestone: below 25/.test(panel), panel);
-
+    await ask(page, drawer, "What if I quit smoking and my cholesterol is 230?");
+    let card = cards(drawer).last(); await inline(card).getByText("230 mg/dL").waitFor();
+    const original = await hero(card), chatBefore = net.chat.length;
+    let text = await inline(card).innerText();
+    check("A", "only this result's two controls, without heading, goals or notes", /Smoking/.test(text) && /Cholesterol/.test(text) && !/Weight|Blood pressure|Blood sugar|Goal|milestone|check-in/.test(text) && !/Fine-tune/.test(await card.innerText()), text);
     const headerPin = card.getByRole("button", { name: /^Pin(ned)?$/ });
-    await headerPin.click(); // the card's own result, before anything is adjusted
-    const chatBefore = net.chat.length;
-    // Rapid taps: 5 x cholesterol -10 -> 190 (crosses 200).
-    const minus = card.getByRole("button", { name: "Lower cholesterol by 10 mg/dL" });
-    const simBefore = net.simulate.length;
-    for (let i = 0; i < 5; i += 1) await minus.click({ delay: 0 });
-    await settle(card);
-    const expected1 = await simulateDirect(BASE, { ...BASE, smoking_status: "no", cigarettes_per_day: undefined, total_cholesterol: 190 });
-    const shown1 = await hero(card);
-    check("A", "rapid taps settle on the final value (190 mg/dL) and its server estimate", /190 mg\/dL/.test(await card.innerText()) && shown1 === pct(expected1.scenario.risk_percentage), `${shown1} vs ${expected1.scenario.risk_percentage}`);
-    check("A", "rapid taps debounced (fewer /simulate calls than taps)", net.simulate.length - simBefore < 5, net.simulate.length - simBefore);
-    check("A", "live update sent no chat message", net.chat.length === chatBefore);
-    const text1 = await card.innerText();
-    const expectedChange = (() => { const w = Math.round(expected1.scenario.risk_percentage) - Math.round(expected1.baseline.risk_percentage); return Math.abs(w); })();
-    check("A", "delta in percentage points matches server figures", new RegExp(`${expectedChange} percentage points? lower`).test(text1), text1.slice(0, 200));
-    check("A", "the title follows the change: cholesterol 240 → 190 mg/dL", /Quit smoking · Cholesterol 240 → 190 mg\/dL/.test(text1), text1.slice(0, 200));
-    const g1 = await bars(card);
-    const nowP = Math.round(expected1.baseline.risk_percentage), newP = Math.round(expected1.scenario.risk_percentage);
-    check("A", "both bars are the server's figures out of 100", drawn(g1, nowP, newP) && g1.tone === "lower", JSON.stringify(g1));
-    check("A", "nothing of the Risk Explorer on the card", !/High risk|out of 100|100-people|Where to start/.test(text1), text1.slice(0, 300));
+    await headerPin.click(); // the card's own result
+
+    const minus = card.getByRole("button", { name: "Lower cholesterol by 10 mg/dL" }), simBefore = net.simulate.length;
+    for (let i = 0; i < 4; i += 1) await minus.click({ delay: 0 });
+    await settle(card); text = await card.innerText();
+    const [ok190, seen190] = await matches(card, { ...QUIT, total_cholesterol: 190 });
+    check("A", "fast taps settle on 190 mg/dL: figures and bars are the server's", ok190 && /Quit smoking · Cholesterol 240 → 190 mg\/dL/.test(text), seen190 + text.slice(0, 200));
+    check("A", "fast taps ask fewer times than tapped, and send no message", net.simulate.length - simBefore < 4 && net.chat.length === chatBefore, net.simulate.length - simBefore);
+    check("A", "nothing of the Risk Explorer on the card", !/High risk|out of 100|100-people|Where to start/.test(text), text.slice(0, 300));
+    await page.screenshot({ path: path.join(SHOTS, "ft_1440_live.png") });
 
     // Race: an earlier request answered late must not overwrite a newer tap.
     let delayed = false;
@@ -113,106 +103,98 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
       await route.continue({ url: route.request().url() }).catch(() => {});
     });
     await minus.click(); await page.waitForTimeout(260); // 180 in flight (delayed)
-    check("A", "adjusted and calculating: the header's pin is gone, Pin scenario is off", (await headerPin.count()) === 0 && (await card.getByRole("button", { name: "Pin scenario" }).isDisabled()));
-    await minus.click(); // 170
-    await settle(card); await page.waitForTimeout(1600);
-    const expected2 = await simulateDirect(BASE, { ...BASE, smoking_status: "no", cigarettes_per_day: undefined, total_cholesterol: 170 });
-    check("A", "late answer for an older tap is ignored (shows 170 mg/dL estimate)", (await hero(card)) === pct(expected2.scenario.risk_percentage) && /170 mg\/dL/.test(await card.innerText()), await hero(card));
+    text = await card.innerText();
+    check("A", "while calculating: no old figure, and pin and the main question are off", /Calculating/.test(text) && (await card.locator("[data-scenario-label]").count()) === 0 && !/percentage points/.test(text) && (await headerPin.isDisabled()) && ((await how(card).count()) === 0 || (await how(card).isDisabled())), text);
+    await minus.click(); await settle(card); await page.waitForTimeout(1600);
+    const [ok170, seen170] = await matches(card, { ...QUIT, total_cholesterol: 170 });
+    check("A", "a late answer for an older tap is ignored (170 mg/dL)", ok170 && /170 mg\/dL/.test(await card.innerText()), seen170);
     await page.unroute("**/patient-assessments/simulate");
-    await page.screenshot({ path: path.join(SHOTS, "ft_1440_live.png") });
 
-    // Pin the tuned scenario + the original card -> Compare (2).
+    // Pin what is shown
     const tunedLabel = await hero(card);
-    await card.getByRole("button", { name: "Pin scenario" }).click();
-    check("A", "adjusted: Pin scenario is the only pin", (await headerPin.count()) === 0);
+    await headerPin.click(); check("A", "the adjusted result can be pinned once", /Pinned/.test(await headerPin.innerText()) && (await headerPin.isDisabled()));
     await drawer.getByRole("button", { name: /Compare \(2\)/ }).click();
     const cmp = await page.locator('section[aria-label="Compare pinned results"]').innerText();
-    check("A", "fine-tuned scenario pinned into Compare (2), no chat call", /Scenario A/i.test(cmp) && /Scenario B/i.test(cmp) && cmp.includes(tunedLabel) && /Cholesterol level: 170 mg\/dL/.test(cmp) && net.chat.length === chatBefore, cmp.slice(0, 300));
-    await page.screenshot({ path: path.join(SHOTS, "ft_1440_compare.png") });
-    await page.getByRole("button", { name: "Close compare" }).click();
+    check("A", "both results are in Compare, without a message", /Scenario A/i.test(cmp) && /Scenario B/i.test(cmp) && cmp.includes(tunedLabel) && /170 mg\/dL/.test(cmp) && net.chat.length === chatBefore, cmp.slice(0, 300));
+    await page.screenshot({ path: path.join(SHOTS, "ft_1440_compare.png") }); await page.getByRole("button", { name: "Close compare" }).click();
 
-    // Unsafe BP: 130/85 -> 85/50.
-    const bottomDown = card.getByRole("button", { name: "Lower the bottom number by 5" });
-    const topDown = card.getByRole("button", { name: "Lower the top number by 5" });
-    for (let i = 0; i < 7; i += 1) await bottomDown.click();
-    for (let i = 0; i < 9; i += 1) await topDown.click();
-    await settle(card);
-    const unsafeText = await card.innerText();
-    const first = card.locator(":scope > div").first();
-    check("A", "BP stepped to 85/50", /Top 85/.test(unsafeText) && /Bottom 50 mmHg/.test(unsafeText), unsafeText.slice(0, 400));
-    check("A", "unsafe: danger banner is the card's first block (role=alert)", (await first.getAttribute("role")) === "alert" && /Below a safe blood pressure range/.test(await first.innerText()));
-    check("A", "unsafe: the difference is neutral (never green)", (await bars(card)).tone === "neutral" && !(await card.locator("[data-change-text]").getAttribute("class")).includes("emerald"));
-    check("A", "unsafe: 'Ask AI how to reach this' disabled", await card.getByRole("button", { name: "Ask AI how to reach this" }).isDisabled());
-    check("A", "unsafe: no '+' stacking chips", (await card.getByRole("button", { name: /^\+/ }).count()) === 0);
-    check("A", "unsafe: no 'How do I get there?'", (await card.getByRole("button", { name: "How do I get there?" }).count()) === 0);
-    await page.screenshot({ path: path.join(SHOTS, "ft_1440_unsafe.png") });
+    // Taken back, tried again, everything back, Reset
+    await press(card, "Keep"); const [okKeep, seenKeep] = await matches(card, { total_cholesterol: 170 });
+    check("A", "taking smoking back keeps its control", okKeep && !/Quit smoking/.test(await card.innerText()) && (await card.getByRole("button", { name: "Quit", exact: true }).count()) === 1, seenKeep);
+    await press(card, "Quit"); check("A", "and it can be tried again", (await matches(card, { ...QUIT, total_cholesterol: 170 }))[0]);
+    await press(card, "Reset");
+    check("A", "Reset restores this card's own result", (await hero(card)) === original && /240 → 230 mg\/dL/.test(await card.innerText()) && (await card.getByRole("button", { name: "Reset" }).count()) === 0, await card.innerText());
+    await press(card, "Keep"); await press(card, "Raise cholesterol by 10 mg/dL"); text = await card.innerText();
+    check("A", "everything taken back: says so, with nothing to reach", /Same values as your check-in/.test(text) && /No change on this score/.test(text) && (await how(card).count()) === 0, text);
+    await press(card, "Reset");
 
-    // Reset restores the original levers and numbers.
-    await card.getByRole("button", { name: "Reset" }).last().click();
-    await settle(card);
-    check("A", "Reset brings the header's pin back", (await headerPin.count()) === 1);
-    check("A", "Reset restores the card's own estimate", (await hero(card)) === original && /240 mg\/dL/.test(await card.innerText()), await hero(card));
-
-    // 503 on /simulate: calm inline retry, no numbers.
+    // Scoring down
     await page.route("**/patient-assessments/simulate", (route) => route.fulfill({ status: 503, contentType: "application/json", body: '{"detail":"down"}' }));
-    await card.getByRole("button", { name: "Lower weight by 2 kg" }).click();
-    await settle(card);
-    const down = await card.innerText();
-    check("A", "server-ml down: inline 'Can't be worked out right now' + Try again, no scenario %", /Can't be worked out right now/.test(down) && (await card.locator("[data-scenario-label]").count()) === 0 && (await card.locator('[data-bar="next"]').count()) === 0, down.slice(0, 300));
-    await page.unroute("**/patient-assessments/simulate");
-    await card.getByRole("button", { name: "Try again" }).click();
-    await settle(card);
-    const expected3 = await simulateDirect(BASE, { ...BASE, smoking_status: "no", cigarettes_per_day: undefined, weight: 80, weight_category: "unsure" });
-    check("A", "Try again re-scores the tuned scenario", (await hero(card)) === pct(expected3.scenario.risk_percentage), `${await hero(card)} vs ${expected3.scenario.risk_percentage}`);
+    await card.getByRole("button", { name: "Lower cholesterol by 10 mg/dL" }).click(); await settle(card); text = await card.innerText();
+    check("A", "scoring down: says so with no figure for the change, and Try again and Reset", /Can't be worked out right now/.test(text) && (await card.locator('[data-bar="next"]').count()) === 0 && (await card.getByRole("button", { name: "Try again" }).count()) === 1 && (await card.getByRole("button", { name: "Reset" }).count()) === 1, text.slice(0, 300));
+    await page.unroute("**/patient-assessments/simulate"); await press(card, "Try again");
+    check("A", "Try again scores it", (await matches(card, { ...QUIT, total_cholesterol: 220 }))[0]);
 
-    // Ask AI with the exact levers: one chat message, new card has the same estimate.
-    const chatCount = net.chat.length;
-    await card.getByRole("button", { name: "Ask AI how to reach this" }).click();
-    await idle(page);
-    const sent = net.chat.slice(chatCount);
-    check("A", "Ask AI sends one message with the exact fine-tuned levers", sent.length === 1 && sent[0].from_chip === true &&
-      JSON.stringify(sent[0].what_if_levers) === JSON.stringify({ smoking: { action: "quit" }, weight: { kg: 80 } }), JSON.stringify(sent.map((s) => s.what_if_levers)));
-    const newest = cards(drawer).last();
-    check("A", "reply card scores the same scenario", (await hero(newest)) === pct(expected3.scenario.risk_percentage), await hero(newest));
-    const total = await cards(drawer).count();
-    let olderWithTune = 0; for (let i = 0; i < total - 1; i += 1) olderWithTune += await cards(drawer).nth(i).getByRole("button", { name: /Fine-tune/ }).count();
-    check("A", "older cards have no Fine-tune; newest has it; Pin kept on all", olderWithTune === 0 && (await newest.getByRole("button", { name: /Fine-tune/ }).count()) === 1 && (await cards(drawer).first().getByRole("button", { name: /^Pin|Pinned/ }).count()) === 1);
+    // Follow-ups are about what the card shows
+    for (let i = 0; i < 3; i += 1) await press(card, "Lower cholesterol by 10 mg/dL");
+    const shown = await hero(card);
+    await drawer.getByLabel("Close chatbot").click(); await page.getByLabel("Open Virtual Care Navigator").click(); card = cards(drawer).last();
+    await inline(card).getByText("190 mg/dL").waitFor(); await settle(card);
+    check("A", "closing and opening the chat keeps the adjustment", (await hero(card)) === shown && /240 → 190 mg\/dL/.test(await card.innerText()), await hero(card));
+    const before = await cards(drawer).count(); await how(card).click(); await idle(page);
+    check("A", "'How do I get there?' is sent with exactly the adjusted changes, and the card stays", JSON.stringify(net.chat.at(-1).what_if_levers) === JSON.stringify({ smoking: { action: "quit" }, cholesterol: { mgdl: 190 } }) && (await cards(drawer).count()) === before && (await hero(card)) === shown, JSON.stringify(net.chat.at(-1).what_if_levers));
+    await ask(page, drawer, "What if I also lose 2 kg?");
+    const newest = cards(drawer).last(); await settle(newest);
+    check("A", "'also' builds on the adjusted values", (await matches(newest, { ...QUIT, total_cholesterol: 190, weight: 80 }))[0] && /190 mg\/dL/.test(await newest.innerText()) && /82 → 80 kg/.test(await newest.innerText()), await newest.innerText());
+    check("A", "the earlier card has no controls left", (await inline(cards(drawer).first()).count()) === 0 && (await cards(drawer).first().getByRole("button", { name: /^Pin/ }).count()) === 1);
+
+    // Three changes: the full editor, with every change
+    check("A", "three changes: no controls on the card, a way to the editor", (await inline(newest).count()) === 0 && (await newest.getByRole("button", { name: "Adjust these changes" }).count()) === 1);
+    const sent = net.chat.length; await newest.getByRole("button", { name: "Adjust these changes" }).click();
+    const editor = drawer.getByRole("region", { name: "Try a what-if" }); await editor.locator("[data-scenario-label]").waitFor(); text = await editor.innerText();
+    check("A", "the editor opens with all three, scored the same, without a message", (await editor.locator("[data-scenario-label]").innerText()) === (await hero(newest)) && /80 kg/.test(text) && /190 mg\/dL/.test(text) && (await editor.getByRole("button", { name: /^Undo the/ }).count()) === 3 && net.chat.length === sent, text.slice(0, 400));
+    await editor.getByLabel("Close the what-if").click();
+
+    // Unsafe
+    await ask(page, drawer, "What if my blood pressure is 120/80?"); card = cards(drawer).last(); await inline(card).getByText("120", { exact: true }).waitFor();
+    for (let i = 0; i < 6; i += 1) await card.getByRole("button", { name: "Lower the bottom number by 5" }).click();
+    for (let i = 0; i < 7; i += 1) await card.getByRole("button", { name: "Lower the top number by 5" }).click();
+    await settle(card); const first = card.locator(":scope > div").first();
+    check("A", "unsafe 85/50: the warning is the card's first block", (await first.getAttribute("role")) === "alert" && /Below a safe blood pressure range/.test(await first.innerText()), await card.innerText());
+    check("A", "unsafe: named next to the controls too", (await card.getByRole("button", { name: /^Warning: Below a safe blood pressure range/ }).count()) === 1);
+    check("A", "unsafe: neutral difference, nothing to reach, nothing to stack", (await bars(card)).tone === "neutral" && !/How do I get there/.test(await drawer.innerText().then((t) => t.split("120/80?").pop())) && (await card.getByRole("button", { name: /^\+/ }).count()) === 0);
+    await page.screenshot({ path: path.join(SHOTS, "ft_1440_unsafe.png") });
     check("A", "no console errors / unexpected 4xx-5xx", log.length === 0, log.join(" | "));
     await context.close();
   }
 
-  // ---------------- B: 375 px, categorical / missing / diabetes / light smoker / stage 2 ----------------
+  // ---------------- B: 375 px, categories, missing height, diabetes, light smoker, stage 2 ----------------
   {
     const B = { ...BASE, height_cm: null, weight: null, weight_category: "overweight", diabetes_history: "yes", glucose_category: "well_above_normal",
       cigarettes_per_day: "under_10", systolic_bp: 150, diastolic_bp: 104, cholesterol_input_type: "category", total_cholesterol: null, cholesterol_category: "above_normal" };
     await save(B);
     const { context, page, log, net, drawer } = await session(browser, 375);
-    await ask(page, drawer, "What if I quit smoking?");
-    const card = cards(drawer).last();
-    await card.getByRole("button", { name: /Fine-tune/ }).click();
-    await card.getByRole("button", { name: "Pin scenario" }).waitFor({ timeout: 15000 });
-    const panel = await card.getByRole("group", { name: "Fine-tune this scenario" }).innerText();
-    check("B", "light smoker note", /only counts 10 or more a day/.test(panel), panel);
-    check("B", "no height: weight-group pills, no kg stepper, no invented weight", /Weight group/.test(panel) && /Overweight/.test(panel) && !/ kg/.test(panel), panel);
-    check("B", "cholesterol entered as a category: category pills", (await card.getByRole("group", { name: "Cholesterol" }).count()) === 1 && !/mg\/dL ·|Lower cholesterol/.test(panel));
-    check("B", "diabetes: blood sugar locked 'Managed with your doctor'", /Managed with your doctor/.test(panel) && (await card.getByRole("group", { name: "Blood sugar" }).count()) === 0);
-    check("B", "diabetes + stage 2 BP: target below 140/80 '(with your doctor)'", /Target below 140\/80 \(with your doctor\)/.test(panel) && /Bottom below 100 \(with your doctor\)/.test(panel), panel);
-    const chatBefore = net.chat.length;
-    await card.getByRole("button", { name: "Healthy", exact: true }).click();
-    await settle(card);
-    const expected = await simulateDirect(B, { ...B, smoking_status: "no", cigarettes_per_day: undefined, weight_category: "healthy" });
-    check("B", "weight group pill updates the estimate via /simulate", (await hero(card)) === pct(expected.scenario.risk_percentage) && net.chat.length === chatBefore, `${await hero(card)} vs ${expected.scenario.risk_percentage}`);
-    check("B", "bars match the server's figures", drawn(await bars(card), Math.round(expected.baseline.risk_percentage), Math.round(expected.scenario.risk_percentage)), JSON.stringify(await bars(card)));
-    check("B", "high-band caveat in view, and only when either estimate is High", /less accurate at higher risk levels/.test(await card.innerText()) === [expected.baseline, expected.scenario].some((point) => point.risk_category === "high"));
-    const cardOverflow = await card.evaluate((el) => el.scrollWidth - el.clientWidth);
-    const inside = await card.evaluate((el) => [...el.querySelectorAll("button, li, [data-bar], [data-change-text]")].every((n) => n.getBoundingClientRect().right <= el.getBoundingClientRect().right + 0.5));
-    check("B", "375 px: no sideways scroll, everything inside the card", cardOverflow <= 0 && (await overflow(page)) <= 0 && inside, `${cardOverflow} / ${await overflow(page)} / ${inside}`);
-    const small = await card.evaluate((el) => [...el.querySelectorAll('[role="group"] button, [data-stepper] button')].filter((b) => b.getBoundingClientRect().height < 44).length);
-    check("B", "375 px: control touch targets >= 44 px", small === 0, small);
-    await card.locator("[data-tone]").scrollIntoViewIfNeeded();
-    await page.screenshot({ path: path.join(SHOTS, "ft_375_bars.png") });
-    await card.getByRole("group", { name: "Fine-tune this scenario" }).scrollIntoViewIfNeeded();
+    await ask(page, drawer, "What if I get to a healthy weight and my cholesterol is normal?");
+    let card = cards(drawer).last(); const weight = card.getByLabel("Weight group"), cholesterol = card.getByLabel("Cholesterol", { exact: true }); await weight.waitFor();
+    check("B", "category answers: one list each with the tried value, no made-up number", (await weight.inputValue()) === "healthy" && (await cholesterol.inputValue()) === "normal" && !/ kg|mg\/dL/.test(await inline(card).innerText()), await inline(card).innerText());
+    const chatBefore = net.chat.length; await weight.selectOption("obese"); await settle(card);
+    const [okB, seenB] = await matches(card, { weight_category: "obese", cholesterol_input_type: "category", cholesterol_category: "normal" }, B);
+    check("B", "another choice is scored at once, without a message", okB && net.chat.length === chatBefore, seenB);
+    check("B", "a change for the worse in it: nothing to work towards", (await how(card).count()) === 0);
+    check("B", "high-band caveat in view when either estimate is High", /less accurate at higher risk levels/.test(await card.innerText()));
+    const inside = () => cards(drawer).last().evaluate((el) => el.scrollWidth <= el.clientWidth && [...el.querySelectorAll("button, li, select, [data-bar], [data-change-text]")].every((n) => n.getBoundingClientRect().right <= el.getBoundingClientRect().right + 0.5));
+    check("B", "375 px: everything inside the card, no sideways scroll", (await inside()) && (await overflow(page)) <= 0);
+    const small = await card.evaluate((el) => [...el.querySelectorAll("button, select")].map((b) => [b.innerText.slice(0, 20), b.getBoundingClientRect().height]).filter(([, height]) => height < 43.5));
+    check("B", "375 px: every control is at least 44 px high", small.length === 0, JSON.stringify(small));
     await page.screenshot({ path: path.join(SHOTS, "ft_375_panel.png") });
+    await press(card, "More"); await press(card, "Change other factors");
+    const editor = drawer.getByRole("region", { name: "Try a what-if" }); await editor.getByText("Blood sugar").first().waitFor(); const panel = await editor.innerText();
+    check("B", "the editor keeps the notes: light smoker, blood sugar and stage 2 with the doctor", /only counts 10 or more a day/.test(panel) && /Managed with your doctor/.test(panel) && /Target below 140\/80 \(with your doctor\)/.test(panel) && /Bottom below 100 \(with your doctor\)/.test(panel), panel);
+    check("B", "and the changes made on the card", (await editor.getByRole("button", { name: /^Undo the/ }).count()) === 2);
+    await editor.getByLabel("Close the what-if").click();
+    await ask(page, drawer, "What if my blood pressure is 139/79 and I quit smoking?"); card = cards(drawer).last(); await inline(card).getByText("139", { exact: true }).waitFor();
+    check("B", "375 px: blood pressure and smoking fit", (await inside()) && (await overflow(page)) <= 0, await card.innerText());
+    await page.screenshot({ path: path.join(SHOTS, "ft_375_bars.png") });
     check("B", "no console errors / unexpected 4xx-5xx", log.length === 0, log.join(" | "));
     await context.close();
   }
@@ -220,4 +202,5 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
   await browser.close();
   console.log(results.join("\n"));
   console.log(`\n${results.filter((r) => r.startsWith("PASS")).length}/${results.length} passed`);
-})().catch((e) => { console.error("FAILED", e.stack); process.exit(1); });
+  process.exit(results.every((r) => r.startsWith("PASS")) ? 0 : 1);
+})().catch((e) => { console.log(results.join("\n")); console.error("FAILED", e.message.slice(0, 700)); process.exit(1); });

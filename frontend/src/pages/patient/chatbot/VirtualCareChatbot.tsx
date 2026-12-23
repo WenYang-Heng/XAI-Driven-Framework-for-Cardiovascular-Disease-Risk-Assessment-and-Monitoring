@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowRight, BookOpen, Bot, ExternalLink, MessageCircle, Plus, RotateCcw, Send, ShieldAlert, SlidersHorizontal, Square, SquarePen, X } from "lucide-react";
 import { useChatbotContext } from "./ChatbotContext";
 import { ChatMarkdown } from "./ChatMarkdown";
@@ -19,8 +19,9 @@ import { WhatIfSkeleton } from "./what-if/WhatIfSkeleton";
 import { WhatIfEditor } from "./what-if/WhatIfEditor";
 import { WhatIfTurnCard } from "./what-if/WhatIfTurnCard";
 import { adviceText, triedText } from "./what-if/replyText";
+import { sameLevers } from "./what-if/fineTune";
 import { worthReaching } from "./what-if/simulationInsights";
-import { HOW_TO_GET_THERE, LEVER_NAMES, MAX_PINNED, looksLikeWhatIf, withoutLeverMessage } from "./what-if/whatIfText";
+import { HOW_TO_GET_THERE, MAX_PINNED, looksLikeWhatIf } from "./what-if/whatIfText";
 import { pageKey, pageQuestions } from "./guidedQuestions";
 import { keepScrollInside } from "./keepScrollInside";
 import { replyActions, type ChatAction } from "./chatPersonalisation";
@@ -79,6 +80,8 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
   const [isLoading, setIsLoading] = useState(false);
   const [confirmingReset, setConfirmingReset] = useState(false);
   const [whatIfState, setWhatIfState] = useState<WhatIfState | null>(() => stored?.whatIfState ?? null);
+  /** What the latest card shows after adjusting it; null while that is worked out. */
+  const [shownCard, setShownCard] = useState<{ original: ChatbotWhatIf; card: ChatbotWhatIf | null } | null>(null);
   const [pendingChip, setPendingChip] = useState<string | null>(null);
   /** Fine-tuned results pinned for Compare; they share the 3-pin limit with pinned cards. */
   const [tunedPins, setTunedPins] = useState<TunedPin[]>(() => stored?.tunedPins ?? []);
@@ -109,7 +112,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
   const followUps = hasConversation && answeredHere;
   const lastCardMessage = [...messages].reverse().find((message) => message.whatIf);
   const lastCardId = lastCardMessage?.id;
-  const lastCard = lastCardMessage?.whatIf;
+  const lastCard = shownCard && shownCard.original === lastCardMessage?.whatIf ? shownCard.card : lastCardMessage?.whatIf;
   const guidedQuestions = hasConversation && (lastMessage?.urgent || lastMessage?.tone === "error" || (answeredHere && lastMessage.whatIfTurn))
     ? []
     : followUps
@@ -301,11 +304,16 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
     );
   };
 
-  const removeLever = (messageId: string, lever: string) => {
-    const card = messages.find((message) => message.id === messageId)?.whatIf;
-    if (!card) return;
-    const remaining = Object.fromEntries(Object.entries(card.levers).filter(([key]) => key !== lever));
-    void sendMessage(withoutLeverMessage(lever), { fromChip: true, levers: remaining, chipLabel: LEVER_NAMES[lever] });
+  /** The latest card was adjusted: follow-up questions are about what it shows now. The message itself keeps its first result. */
+  const adjustCard = useCallback((original: ChatbotWhatIf, levers: WhatIfLevers, card: ChatbotWhatIf | null) => {
+    setShownCard({ original, card });
+    setWhatIfState((current) => (!current || sameLevers(current.levers, levers) ? current : { assessmentId: original.assessment_id, levers }));
+  }, []);
+
+  const openEditor = (assessmentId: string, levers: WhatIfLevers) => {
+    setDraft({ assessmentId, levers });
+    setCompareOpen(false);
+    setEditorOpen(true);
   };
 
   const resetScenario = (messageId: string) => {
@@ -488,6 +496,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         <div className="relative flex min-h-0 flex-1 flex-col">
         <div
           ref={threadRef}
+          data-chat-thread
           inert={editorOpen}
           onScroll={(event) => {
             const element = event.currentTarget;
@@ -537,12 +546,14 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                   busy={isLoading}
                   pendingChip={pendingChip}
                   onChip={sendChip}
-                  onRemoveLever={(lever) => removeLever(message.id, lever)}
                   onReset={() => resetScenario(message.id)}
                   onTogglePin={() => togglePin(message.id)}
                   userId={userId}
                   onPinTuned={pinTuned}
-                  onAskTuned={askTuned}
+                  resume={message.id === lastCardId && whatIfState?.assessmentId === message.whatIf.assessment_id ? whatIfState.levers : undefined}
+                  onAdjust={adjustCard}
+                  onOpenEditor={(levers) => openEditor(message.whatIf!.assessment_id, levers)}
+                  howOffered={guidedQuestions.includes(HOW_TO_GET_THERE)}
                 />
               ) : message.whatIfTurn && !message.streaming ? (
                 <WhatIfTurnCard

@@ -110,9 +110,9 @@ const pct = (value) => `${Math.round(value)}%`;
     await tryIt.click(); await scored(); await editor.getByRole("button", { name: "Ask AI how to reach this" }).click(); await settled();
     check("asking the AI sends exactly these changes, and shows the reply", !(await editor.isVisible()) && JSON.stringify(chats.at(-1).what_if_levers) === '{"smoking":{"action":"quit"}}', chats.at(-1));
 
-    await ask("What if I quit smoking?"); await card.getByRole("button", { name: /Fine-tune/ }).click(); await card.getByRole("button", { name: "Pin scenario" }).waitFor();
-    await slow(); await card.getByRole("button", { name: "Lower cholesterol by 10 mg/dL" }).click(); await page.waitForTimeout(500); text = await seen(card);
-    check("Fine-tune on a card also hides the last result while calculating", /Calculating/.test(text) && (await card.locator("[data-scenario-label]").count()) === 0 && !/percentage points|out of 100 people/.test(text), text);
+    await ask("What if I quit smoking and lose 2 kg?"); await card.getByRole("button", { name: "Lower weight by 2 kg" }).waitFor();
+    await slow(); await card.getByRole("button", { name: "Lower weight by 2 kg" }).click(); await page.waitForTimeout(500); text = await seen(card);
+    check("the controls on a card also hide the last result while calculating", /Calculating/.test(text) && (await card.locator("[data-scenario-label]").count()) === 0 && !/percentage points|out of 100 people/.test(text), text);
     release(); await card.locator("[data-scenario-label]").waitFor(); await page.unroute("**/patient-assessments/simulate");
 
     // Emergency, newer check-in, nothing saved

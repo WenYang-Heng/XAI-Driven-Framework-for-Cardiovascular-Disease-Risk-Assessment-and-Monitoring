@@ -4,7 +4,7 @@ import { RiskPill } from "../../risk-display";
 import type { ChatbotWhatIf, ChatbotWhatIfTurn, WhatIfLevers } from "../chatbotApi";
 import type { WhatIfState } from "../chatbotStorage";
 import { FineTunePanel } from "./FineTunePanel";
-import { loadStart, type WhatIfStart } from "./fineTune";
+import { absoluteLevers, loadStart, type WhatIfStart } from "./fineTune";
 import { useFineTune } from "./useFineTune";
 import { WarningBanner } from "./WarningBanner";
 import { WhatIfTurnCard } from "./WhatIfTurnCard";
@@ -122,14 +122,14 @@ function Editor({ start, draft, onDraft, viewingOlder, pinnedCount, onPin, onSho
   const assessmentId = start.card.assessment_id;
   // Fixed for as long as the editor is open; the draft itself changes with every tap.
   const [stale] = useState(() => Boolean(draft && draft.assessmentId !== assessmentId && Object.keys(draft.levers).length));
-  const [preset] = useState(() => ({ baseline: start.baseline, levers: draft?.assessmentId === assessmentId ? draft.levers : {} }));
+  const [preset] = useState(() => ({ baseline: start.baseline, levers: draft?.assessmentId === assessmentId ? absoluteLevers(draft.levers, start.baseline) : {} }));
   const tune = useFineTune(start.card, undefined, true, preset);
   const { levers } = tune;
   const shown = tune.live ?? start.card;
   const changed = Object.keys(levers);
   // The last result belongs to other changes: until the new one arrives no figure, band, reason or warning is shown for these.
   // What was there keeps its space, so the controls don't jump under the finger.
-  const waiting = tune.pending || (tune.dirty && !tune.live && !tune.failed);
+  const waiting = tune.pending;
   const whenKnown = waiting ? "invisible" : "";
 
   const keepDraft = useCallback(() => onDraft({ assessmentId, levers }), [assessmentId, levers, onDraft]);

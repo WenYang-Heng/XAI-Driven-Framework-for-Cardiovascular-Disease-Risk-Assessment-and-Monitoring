@@ -50,7 +50,7 @@ export function resultInsight(card: ChatbotWhatIf): string | null {
   // The chat's own cards have no estimate per change, so no figure is given for one.
   if (!estimates) {
     return lower.length === 1
-      ? `${sentence(named(lower))} accounts for the reduction in this estimate. ${sentence(named(still))} ${still.length === 1 ? "doesn't" : "don't"} change the displayed score, but ${CAN_MATTER}.`
+      ? `${sentence(named(lower))} accounts for the reduction in this estimate. ${sentence(named(still))} ${still.length === 1 ? "doesn't" : "don't"} move it, but ${CAN_MATTER}.`
       : `${sentence(named(lower))} each lower your estimate.`;
   }
   const alone = (change: Change) => estimates.alone[change.lever];

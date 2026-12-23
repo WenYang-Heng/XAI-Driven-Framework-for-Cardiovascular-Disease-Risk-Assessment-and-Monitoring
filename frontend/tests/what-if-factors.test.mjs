@@ -14,6 +14,7 @@ after(() => vite.close());
 const FOLDER = '/src/pages/patient/chatbot/what-if';
 const { FACTORS, bpPreset, factorValues, stepFactor } = await vite.ssrLoadModule(`${FOLDER}/factorValues.ts`);
 const { FactorControls } = await vite.ssrLoadModule(`${FOLDER}/FactorControls.tsx`);
+const { InlineControls } = await vite.ssrLoadModule(`${FOLDER}/InlineControls.tsx`);
 const { FineTunePanel } = await vite.ssrLoadModule(`${FOLDER}/FineTunePanel.tsx`);
 const { resultInsight, worthReaching } = await vite.ssrLoadModule(`${FOLDER}/simulationInsights.ts`);
 const { absoluteLevers, liveCard, scenarioFor, withLever } = await vite.ssrLoadModule(`${FOLDER}/fineTune.ts`);
@@ -56,6 +57,46 @@ test('diabetes keeps blood sugar with the doctor; a non-smoker has nothing to qu
   assert.match(text(controls(['glucose'], { ...exact, diabetes_history: 'yes' })), /Managed with your doctor/);
   assert.doesNotMatch(controls(['glucose'], { ...exact, diabetes_history: 'yes' }), /<button/);
   assert.doesNotMatch(controls(['smoking'], { ...exact, smoking_status: 'no' }), /<button/);
+});
+
+// ---------- the compact controls on a result card ----------
+
+const inline = (factors, baseline = exact, levers = {}) => renderToStaticMarkup(createElement(InlineControls, { factors, baseline, levers, setLever: () => {} }));
+
+test('the card shows only its own factors, without goals, milestones or notes', () => {
+  const html = inline(['smoking', 'weight'], { ...exact, cigarettes_per_day: 'under_10' }, { smoking: { action: 'quit' }, weight: { kg: 80 } });
+  assert.match(text(html), /Smoking.*Keep.*Quit.*Weight.*80 kg/);
+  assert.doesNotMatch(text(html), /Goal|milestone|BMI|your check-in|only counts|Blood pressure|Cholesterol|Blood sugar/);
+  assert.match(html, /aria-pressed="true"[^>]*>(?:(?!<\/button>).)*Quit/);
+});
+
+test('a control stays when its change is taken back, so it can be tried again', () => {
+  assert.match(text(inline(['smoking', 'weight'], exact, {})), /Smoking.*Weight.*82 kg/);
+});
+
+test('compact controls have the same names, steps and limits as the full ones', () => {
+  const names = (html) => [...html.matchAll(/aria-label="((?:Lower|Raise)[^"]*)"/g)].map(([, name]) => name);
+  const stopped = (html) => [...html.matchAll(/<button[^>]*aria-label="((?:Lower|Raise)[^"]*)"[^>]*disabled=""/g)].map(([, name]) => name);
+  for (const baseline of [exact, category, { ...exact, weight: 31, systolic_bp: 74, diastolic_bp: 72, total_cholesterol: 85 }]) {
+    assert.deepEqual(names(inline(FACTORS, baseline)), names(controls(FACTORS, baseline)));
+    assert.deepEqual(stopped(inline(FACTORS, baseline)), stopped(controls(FACTORS, baseline)));
+  }
+});
+
+test('category answers get one list each, with the value in play chosen and nothing made up', () => {
+  const html = inline(['cholesterol', 'weight', 'glucose'], category, { cholesterol: { category: 'normal' } });
+  assert.equal(html.split('<select').length - 1, 3);
+  assert.match(html, /<option value="normal" selected="">Normal<\/option>/);
+  assert.match(html, /<option value="overweight" selected="">Overweight<\/option>/);
+  assert.doesNotMatch(text(html), /\d+ (kg|mg\/dL)/);
+  // An answer that was never given is shown as such, not as the first one in the list.
+  assert.match(inline(['glucose'], { ...exact, glucose_category: 'unknown' }), /<option value="" selected=""[^>]*>Not entered<\/option>/);
+});
+
+test('blood pressure keeps a missing bottom number missing', () => {
+  const html = text(inline(['blood_pressure'], category));
+  assert.match(html, /150/);
+  assert.match(html, /Bottom number not entered/);
 });
 
 // ---------- one tap ----------
@@ -217,8 +258,8 @@ test('an unsafe scenario, the best achievable and an empty draft get no insight'
 
 test('a chat card has no single estimates: says which change counts, without a figure', () => {
   const typed = (effects, more = {}) => ({ ...result(36.1, 24.2, Object.fromEntries(Object.keys(effects).map((factor) => [factor, 0])), effects), estimates: undefined, moved: ['server'], unchanged: [], ...more });
-  assert.equal(resultInsight(typed({ smoking: -1, weight: 0 })), "Quitting smoking accounts for the reduction in this estimate. Changing your weight doesn't change the displayed score, but can still matter for your health.");
-  assert.equal(resultInsight(typed({ smoking: -1, weight: 0, cholesterol: 0 })), "Quitting smoking accounts for the reduction in this estimate. Changing your weight and changing your cholesterol don't change the displayed score, but can still matter for your health.");
+  assert.equal(resultInsight(typed({ smoking: -1, weight: 0 })), "Quitting smoking accounts for the reduction in this estimate. Changing your weight doesn't move it, but can still matter for your health.");
+  assert.equal(resultInsight(typed({ smoking: -1, weight: 0, cholesterol: 0 })), "Quitting smoking accounts for the reduction in this estimate. Changing your weight and changing your cholesterol don't move it, but can still matter for your health.");
   assert.equal(resultInsight(typed({ smoking: -1, cholesterol: -1 })), 'Quitting smoking and changing your cholesterol each lower your estimate.');
   assert.equal(resultInsight(typed({ smoking: -1, cholesterol: 1 })), 'Quitting smoking lowers your estimate, but changing your cholesterol raises it.');
   assert.match(resultInsight(typed({ smoking: -1, cholesterol: 1 }, { change_direction: 0 })), /cancel out/);

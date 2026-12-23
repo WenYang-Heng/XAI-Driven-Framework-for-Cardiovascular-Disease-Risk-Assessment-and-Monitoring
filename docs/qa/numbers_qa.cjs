@@ -67,7 +67,7 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
     check("the app says that both changes move the score", /Quitting smoking and changing your weight each lower your estimate/.test(text), text);
     check("a combined what-if is sent with both changes", input.length === 2 && /Body weight/.test(tried(input[0])) && /Smoking/.test(tried(input[0])), input);
     await ask("What if I lose 1 kg?"); text = await ask("What if I also quit smoking?");
-    check("the app credits smoking, not the 1 kg", /Quitting smoking accounts for the reduction in this estimate\. Changing your weight doesn't change the displayed score/.test(text), text);
+    check("the app credits smoking, not the 1 kg", /Quitting smoking accounts for the reduction in this estimate\. Changing your weight doesn't move it/.test(text), text);
     await cards.last().getByRole("button", { name: "Why this changed" }).click(); text = await cards.last().innerText();
     check("why the 1 kg does not count is one tap away, once", text.split("For weight, this score only changes").length === 2 && text.split("Quitting smoking lowers your estimate.").length === 2, text);
     await page.screenshot({ path: path.join(SHOTS, "numbers_combined.png") });
@@ -76,9 +76,8 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
     check("no change is explained once", text.split("For weight, this score only changes when your BMI goes below 25").length === 2 && /No change on this score/i.test(text), text);
     await page.screenshot({ path: path.join(SHOTS, "numbers_no_change.png") });
 
-    // fine-tune still works on the new card
-    await cards.last().getByRole("button", { name: /Fine-tune/ }).click();
-    check("fine-tune opens on the card", await cards.last().getByRole("button", { name: /Quit/ }).first().waitFor().then(() => true, () => false));
+    // the new card has its own control
+    check("the new card can be adjusted", await cards.last().getByRole("button", { name: "Lower weight by 2 kg" }).waitFor().then(() => true, () => false));
 
     // past check-in, then back to the newest
     await page.keyboard.press("Escape").catch(() => {}); if (await drawer.isVisible()) await drawer.getByLabel("Close chatbot").click();
