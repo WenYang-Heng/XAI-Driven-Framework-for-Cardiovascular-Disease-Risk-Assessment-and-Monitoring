@@ -1,6 +1,6 @@
 import { bmiFor, CARD_CUT_OFFS } from "../../action-plan/targets";
 import type { ChatbotWhatIf, WhatIfLevers } from "../chatbotApi";
-import { CATEGORY_LABELS, CHOLESTEROL_STEP, DIASTOLIC_STEP, RANGES, SYSTOLIC_STEP, WEIGHT_GROUP_LABELS, WEIGHT_STEP_KG, bpAtTarget, bpSpec, savedValues, type Intake } from "./fineTune";
+import { CHOLESTEROL_LABELS, CHOLESTEROL_STEP, DIASTOLIC_STEP, GLUCOSE_LABELS, RANGES, SYSTOLIC_STEP, WEIGHT_GROUP_LABELS, WEIGHT_STEP_KG, bpAtTarget, bpSpec, savedValues, type Intake } from "./fineTune";
 import { fromTo } from "./whatIfText";
 
 /** The factors of the score a patient can change, in the order the controls are shown. */
@@ -89,18 +89,18 @@ export function cardFactors(card: ChatbotWhatIf) {
   return { factors, inline: factors.length > 0 && factors.length <= MAX_INLINE_FACTORS };
 }
 
-/** A factor in one line: its saved value, and the value being tried. `editable` is false when there is nothing to change here. */
+/** A factor in one line: its saved value, and the value being tried (`value` is only the one in play). `editable` is false when there is nothing to change here. */
 export function factorSummary(factor: Factor, baseline: Intake, levers: WhatIfLevers) {
   const saved = savedValues(baseline);
-  if (factor === "smoking" && !saved.smoker) return { text: "You don't smoke", changed: false, editable: false };
-  if (factor === "glucose" && saved.diabetic) return { text: "Managed with your doctor", changed: false, editable: false };
+  if (factor === "smoking" && !saved.smoker) return { text: "You don't smoke", value: "You don't smoke", changed: false, editable: false };
+  if (factor === "glucose" && saved.diabetic) return { text: "Managed with your doctor", value: "Managed with your doctor", changed: false, editable: false };
 
   const describe = (tried: WhatIfLevers) => {
     const { kg, weightGroup, systolic, diastolic, mgdl, cholesterolCategory, glucose } = factorValues(baseline, tried);
-    const category = (value: string | null) => CATEGORY_LABELS[value ?? ""] ?? NOT_ENTERED;
+    const category = (labels: Record<string, string>, value: string | null) => labels[value ?? ""] ?? NOT_ENTERED;
     if (factor === "smoking") return tried.smoking ? "Quit" : "Smoker";
-    if (factor === "glucose") return category(glucose);
-    if (factor === "cholesterol") return mgdl !== null ? `${mgdl} mg/dL` : category(cholesterolCategory);
+    if (factor === "glucose") return category(GLUCOSE_LABELS, glucose);
+    if (factor === "cholesterol") return mgdl !== null ? `${mgdl} mg/dL` : category(CHOLESTEROL_LABELS, cholesterolCategory);
     if (factor === "weight") {
       if (tried.weight?.category === "healthy" && saved.height) return "Healthy weight";
       return kg !== null ? `${kg} kg` : WEIGHT_GROUP_LABELS[weightGroup ?? ""] ?? NOT_ENTERED;
@@ -109,7 +109,7 @@ export function factorSummary(factor: Factor, baseline: Intake, levers: WhatIfLe
     return diastolic !== null ? `${systolic}/${diastolic} mmHg` : `${systolic} mmHg, bottom number not entered`;
   };
   const now = describe({});
-  if (!levers[factor]) return { text: now, changed: false, editable: true };
+  if (!levers[factor]) return { text: now, value: now, changed: false, editable: true };
   const next = describe(levers);
-  return { text: fromTo(now, next.charAt(0).toLowerCase() + next.slice(1)), changed: true, editable: true };
+  return { text: fromTo(now, next.charAt(0).toLowerCase() + next.slice(1)), value: next, changed: true, editable: true };
 }

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Minus, Plus } from "lucide-react";
 import type { FactorProps } from "./FactorControls";
 import { factorValues, steps, type Factor, type SteppedControl } from "./factorValues";
-import { CATEGORY_LABELS, CHOLESTEROL_STEP, DIASTOLIC_STEP, SYSTOLIC_STEP, WEIGHT_GROUP_LABELS, WEIGHT_STEP_KG, savedValues } from "./fineTune";
+import { CHOLESTEROL_LABELS, CHOLESTEROL_STEP, DIASTOLIC_STEP, GLUCOSE_LABELS, SYSTOLIC_STEP, WEIGHT_GROUP_LABELS, WEIGHT_STEP_KG, savedValues } from "./fineTune";
 
 /**
  * One line per factor on a result card, only for the factors of that result. Same steps and limits as the full controls
@@ -91,13 +91,13 @@ export function InlineControls({ factors, baseline, levers, setLever }: FactorPr
       <Line name="Cholesterol">
         {values.mgdl !== null
           ? stepper("cholesterol", "cholesterol", `${CHOLESTEROL_STEP} mg/dL`, `${values.mgdl} mg/dL`)
-          : choice("Cholesterol", CATEGORY_LABELS, values.cholesterolCategory, saved.cholesterol !== null || isKnown(saved.cholesterolCategory, CATEGORY_LABELS), (value) => setLever("cholesterol", value ? { category: value } : null))}
+          : choice("Cholesterol", CHOLESTEROL_LABELS, values.cholesterolCategory, saved.cholesterol !== null || isKnown(saved.cholesterolCategory, CHOLESTEROL_LABELS), (value) => setLever("cholesterol", value ? { category: value } : null))}
       </Line>
     ),
     glucose: () =>
       saved.diabetic ? null : (
         <Line name="Blood sugar">
-          {choice("Blood sugar", CATEGORY_LABELS, values.glucose, isKnown(saved.glucoseCategory, CATEGORY_LABELS), (value) => setLever("glucose", value ? { category: value } : null))}
+          {choice("Blood sugar", GLUCOSE_LABELS, values.glucose, isKnown(saved.glucoseCategory, GLUCOSE_LABELS), (value) => setLever("glucose", value ? { category: value } : null))}
         </Line>
       ),
   };

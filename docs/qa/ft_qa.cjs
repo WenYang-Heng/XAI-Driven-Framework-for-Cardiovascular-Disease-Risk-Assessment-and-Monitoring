@@ -111,8 +111,8 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
 
     // Compare what is shown, with a new scenario
     const tunedLabel = await hero(card), sim = drawer.getByRole("region", { name: "Lifestyle Simulator" });
-    await compare.click(); await sim.locator("tr[data-scenario-row]").nth(1).getByText(tunedLabel).waitFor(); const cmp = await sim.locator("tr[data-scenario-row]").allInnerTexts();
-    check("A", "Compare: the adjusted result is Scenario A, and B is still to be made", /Quit smoking · Cholesterol 240 → 170 mg\/dL/.test(cmp[1]) && /Nothing changed yet/.test(cmp[2]) && (await sim.getByRole("button", { name: "Scenario B", exact: true }).getAttribute("aria-pressed")) === "true" && net.chat.length === chatBefore, JSON.stringify(cmp));
+    await compare.click(); await sim.locator("[data-hero]").getByText(tunedLabel).first().waitFor(); await sim.getByRole("button", { name: /^See what changed/ }).click(); const cmp = (await sim.locator("[data-breakdown]").allInnerTexts()).map((line) => line.replace(/\s+/g, " "));
+    check("A", "Compare: the adjusted result is Scenario A, and B is still to be made", /Quit smoking/.test(cmp[0]) && /Cholesterol 240 → 170 mg\/dL/.test(cmp[0]) && /Nothing changed yet/.test(cmp[1]) && (await sim.getByRole("tab", { name: "Scenario B", exact: true }).getAttribute("aria-selected")) === "true" && net.chat.length === chatBefore, JSON.stringify(cmp));
     await page.screenshot({ path: path.join(SHOTS, "ft_1440_compare.png") }); await sim.getByRole("button", { name: /^Back/ }).click();
     check("A", "back on the card, as it was", (await hero(card)) === tunedLabel && (await compare.evaluate((el) => el === document.activeElement)));
 

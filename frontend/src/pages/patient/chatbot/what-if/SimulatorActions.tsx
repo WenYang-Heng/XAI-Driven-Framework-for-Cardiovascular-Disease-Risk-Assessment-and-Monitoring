@@ -19,12 +19,12 @@ export function SimulatorActions({ card, changed, settled, busy, name, onShow, o
   const ready = changed && settled && !busy;
   const goal = worthReaching(card);
   return (
-    <div className="flex shrink-0 gap-2 border-t border-slate-100 bg-white px-4 py-3">
+    <div className="grid shrink-0 grid-cols-2 gap-2.5 border-t border-slate-200 bg-white px-4 pb-4 pt-3">
       <button
         type="button"
         disabled={!ready}
         onClick={onShow}
-        className="min-h-[44px] flex-1 rounded-full bg-cyan-700 px-4 text-white transition hover:bg-cyan-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
+        className="min-h-[44px] rounded-full bg-cyan-700 px-4 text-white transition hover:bg-cyan-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500"
       >
         <span className="text-sm font-semibold">{name ? `Show ${name} in chat` : "Show in chat"}</span>
       </button>
@@ -33,7 +33,7 @@ export function SimulatorActions({ card, changed, settled, busy, name, onShow, o
         disabled={!ready || !goal}
         title={changed && !goal ? "This scenario is unsafe or less healthy, so it isn't a goal to work towards." : undefined}
         onClick={onAsk}
-        className="min-h-[44px] flex-1 rounded-full border border-cyan-200 px-4 text-cyan-800 transition hover:bg-cyan-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400"
+        className="min-h-[44px] rounded-full border border-cyan-200 px-4 text-cyan-800 transition hover:bg-cyan-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-400"
       >
         <span className="text-sm font-semibold">{HOW_TO_GET_THERE}</span>
       </button>

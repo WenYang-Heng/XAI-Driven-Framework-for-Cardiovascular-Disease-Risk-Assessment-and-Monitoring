@@ -3,7 +3,7 @@ import { Lock, Minus, Plus } from "lucide-react";
 import { BMI_GOAL, CARD_CUT_OFFS, bpTargetFor } from "../../action-plan/targets";
 import type { WhatIfLevers } from "../chatbotApi";
 import { bpPreset, factorValues, steps, type Factor, type SetLever } from "./factorValues";
-import { CATEGORY_LABELS, CHOLESTEROL_STEP, DIASTOLIC_STEP, SYSTOLIC_STEP, WEIGHT_GROUP_LABELS, WEIGHT_STEP_KG, savedValues, type Intake } from "./fineTune";
+import { CHOLESTEROL_LABELS, CHOLESTEROL_STEP, DIASTOLIC_STEP, GLUCOSE_LABELS, SYSTOLIC_STEP, WEIGHT_GROUP_LABELS, WEIGHT_STEP_KG, savedValues, type Intake } from "./fineTune";
 
 export type FactorProps = {
   /** The check-in the scenario starts from. */
@@ -27,7 +27,7 @@ function SmokingControl({ baseline, levers, setLever }: FactorProps) {
   const saved = savedValues(baseline);
   if (saved.smoker) {
     return (
-      <Row title="Smoking" note={saved.lightSmoker ? "This score only counts 10 or more a day, so quitting may not change the number. It still helps your heart a lot." : undefined}>
+      <Row title="Smoking" was={levers.smoking ? "Smoker" : null} note={saved.lightSmoker ? "This score only counts 10 or more a day, so quitting may not change the number. It still helps your heart a lot." : undefined}>
         <Segmented
           options={[
             { value: "keep", label: "Keep" },
@@ -56,10 +56,11 @@ function WeightControl({ baseline, levers, setLever }: FactorProps) {
       <Row
         title="Weight"
         was={levers.weight ? `${saved.weight} kg` : null}
-        note={`Goal: BMI below ${BMI_GOAL} (Malaysia). Score milestone: below ${CARD_CUT_OFFS.bmi}.`}
+        note={`Goal: BMI below ${BMI_GOAL} (Malaysia). Score milestone: below ${CARD_CUT_OFFS.bmi}. If you are overweight, losing 5–10% of your body weight can improve blood pressure, cholesterol and blood sugar (Malaysian CVD Prevention CPG 2017).`}
       >
         <Stepper
           label="weight"
+          name="Body weight"
           value={
             <>
               {kg} kg{bmi !== null ? <span className="text-slate-500"> · BMI {bmi.toFixed(1)}</span> : null}
@@ -90,7 +91,7 @@ function WeightControl({ baseline, levers, setLever }: FactorProps) {
   }
   return (
     <Row title="Weight group" was={levers.weight ? WEIGHT_GROUP_LABELS[saved.weightCategory ?? ""] ?? null : null} note="Add your height in a check-in to try exact weights.">
-      <Pills
+      <Segmented
         options={Object.entries(WEIGHT_GROUP_LABELS).map(([value, label]) => ({ value, label }))}
         value={weightGroup}
         onChange={(value) => setLever("weight", { category: value })}
@@ -114,7 +115,8 @@ function BloodPressureControl({ baseline, levers, setLever }: FactorProps) {
         {systolic !== null ? (
           <Stepper
             label="top number"
-            value={<>Top {systolic}</>}
+            name="Top (Systolic)"
+            value={<>{systolic} mmHg</>}
             decrease={`Lower the top number by ${SYSTOLIC_STEP}`}
             increase={`Raise the top number by ${SYSTOLIC_STEP}`}
             stepLabel={`${SYSTOLIC_STEP}`}
@@ -124,7 +126,8 @@ function BloodPressureControl({ baseline, levers, setLever }: FactorProps) {
         {systolic !== null && diastolic !== null ? (
           <Stepper
             label="bottom number"
-            value={<>Bottom {diastolic} mmHg</>}
+            name="Bottom (Diastolic)"
+            value={<>{diastolic} mmHg</>}
             decrease={`Lower the bottom number by ${DIASTOLIC_STEP}`}
             increase={`Raise the bottom number by ${DIASTOLIC_STEP}`}
             stepLabel={`${DIASTOLIC_STEP}`}
@@ -153,13 +156,14 @@ function CholesterolControl({ baseline, levers, setLever }: FactorProps) {
   const saved = savedValues(baseline);
   // A stepper when a number is in play, otherwise the categories the patient used.
   const { mgdl, cholesterolCategory } = factorValues(baseline, levers);
-  const cholesterolWas = saved.cholesterol !== null ? `${saved.cholesterol} mg/dL` : CATEGORY_LABELS[saved.cholesterolCategory ?? ""] ?? null;
+  const cholesterolWas = saved.cholesterol !== null ? `${saved.cholesterol} mg/dL` : CHOLESTEROL_LABELS[saved.cholesterolCategory ?? ""] ?? null;
   const step = steps(baseline, levers, setLever);
   if (mgdl !== null) {
     return (
       <Row title="Cholesterol" was={levers.cholesterol ? cholesterolWas : null} note={`Score milestone: below ${CARD_CUT_OFFS.cholesterol} mg/dL.`}>
         <Stepper
           label="cholesterol"
+          name="Total cholesterol"
           value={<>{mgdl} mg/dL</>}
           decrease={`Lower cholesterol by ${CHOLESTEROL_STEP} mg/dL`}
           increase={`Raise cholesterol by ${CHOLESTEROL_STEP} mg/dL`}
@@ -171,8 +175,8 @@ function CholesterolControl({ baseline, levers, setLever }: FactorProps) {
   }
   return (
     <Row title="Cholesterol" was={levers.cholesterol ? cholesterolWas : null}>
-      <Pills
-        options={Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label }))}
+      <Segmented
+        options={Object.entries(CHOLESTEROL_LABELS).map(([value, label]) => ({ value, label }))}
         value={cholesterolCategory}
         onChange={(value) => setLever("cholesterol", { category: value })}
         label="Cholesterol"
@@ -195,9 +199,9 @@ function GlucoseControl({ baseline, levers, setLever }: FactorProps) {
     );
   }
   return (
-    <Row title="Blood sugar" was={levers.glucose ? CATEGORY_LABELS[saved.glucoseCategory ?? ""] ?? null : null}>
-      <Pills
-        options={Object.entries(CATEGORY_LABELS).map(([value, label]) => ({ value, label }))}
+    <Row title="Blood sugar" was={levers.glucose ? GLUCOSE_LABELS[saved.glucoseCategory ?? ""] ?? null : null}>
+      <Segmented
+        options={Object.entries(GLUCOSE_LABELS).map(([value, label]) => ({ value, label }))}
         value={glucose}
         onChange={(value) => setLever("glucose", { category: value })}
         label="Blood sugar"
@@ -216,12 +220,11 @@ const CONTROLS: Record<Factor, (props: FactorProps) => ReactNode> = {
 
 function Row({ title, was, note, children }: { title: string; was?: string | null; note?: string; children: ReactNode }) {
   return (
-    <div className="grid min-w-0 gap-2 px-4 py-3">
-      <p data-factor-title className="text-xs font-semibold text-slate-700">
-        {title}
-        {was ? <span className="font-normal text-slate-500"> · your check-in: {was}</span> : null}
-      </p>
+    <div className="grid min-w-0 gap-2 px-3.5 py-3">
+      <p data-factor-title className="text-xs font-semibold text-slate-700">{title}</p>
       {children}
+      {/* Under the controls, so they don't move when the first change is made. */}
+      {was ? <p className="text-xs leading-4 text-slate-600">Your check-in: {was}</p> : null}
       {note ? <p className="text-[11px] leading-4 text-slate-500">{note}</p> : null}
     </div>
   );
@@ -229,6 +232,7 @@ function Row({ title, was, note, children }: { title: string; was?: string | nul
 
 function Stepper({
   label,
+  name,
   value,
   decrease,
   increase,
@@ -238,6 +242,8 @@ function Stepper({
   onStep,
 }: {
   label: string;
+  /** Shown above the value. */
+  name: string;
   value: ReactNode;
   decrease: string;
   increase: string;
@@ -246,16 +252,19 @@ function Stepper({
   canIncrease: boolean;
   onStep: (sign: 1 | -1) => void;
 }) {
-  const button = "inline-flex min-h-[44px] min-w-[64px] items-center justify-center gap-1 rounded-full border border-slate-200 text-slate-700 hover:bg-slate-50 disabled:opacity-40";
+  const button = "inline-flex min-h-[44px] min-w-[52px] shrink-0 items-center justify-center gap-1 rounded-full border border-slate-300 bg-white px-2 text-slate-700 hover:bg-slate-50 disabled:opacity-40";
   return (
     <div className="flex min-w-0 items-center justify-between gap-2" data-stepper={label}>
+      <div className="grid min-w-0 flex-1">
+        <span className="text-xs leading-4 text-slate-600">{name}</span>
+        <span className="text-sm font-semibold tabular-nums text-slate-900" aria-live="off">
+          {value}
+        </span>
+      </div>
       <button type="button" aria-label={decrease} disabled={!canDecrease} onClick={() => onStep(-1)} className={button}>
         <Minus aria-hidden="true" className="h-3.5 w-3.5" />
         <span className="text-xs font-semibold tabular-nums">{stepLabel}</span>
       </button>
-      <span className="min-w-0 text-center text-sm font-semibold tabular-nums text-slate-900" aria-live="off">
-        {value}
-      </span>
       <button type="button" aria-label={increase} disabled={!canIncrease} onClick={() => onStep(1)} className={button}>
         <Plus aria-hidden="true" className="h-3.5 w-3.5" />
         <span className="text-xs font-semibold tabular-nums">{stepLabel}</span>
@@ -271,49 +280,19 @@ function Segmented({
   label,
 }: {
   options: { value: string; label: string }[];
-  value: string;
-  onChange: (value: string) => void;
-  label: string;
-}) {
-  return (
-    <div role="group" aria-label={label} className="grid grid-cols-2 gap-1 rounded-full bg-slate-100 p-1">
-      {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          aria-pressed={value === option.value}
-          onClick={() => value !== option.value && onChange(option.value)}
-          className={`min-h-[44px] rounded-full px-3 transition-colors ${value === option.value ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}
-        >
-          <span className="text-xs font-semibold">{option.label}</span>
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function Pills({
-  options,
-  value,
-  onChange,
-  label,
-}: {
-  options: { value: string; label: string }[];
   value: string | null;
   onChange: (value: string) => void;
   label: string;
 }) {
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+    <div role="group" aria-label={label} className={`grid gap-1.5 ${options.length === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
       {options.map((option) => (
         <button
           key={option.value}
           type="button"
           aria-pressed={value === option.value}
           onClick={() => value !== option.value && onChange(option.value)}
-          className={`min-h-[44px] rounded-full border px-3 transition-colors ${
-            value === option.value ? "border-cyan-600 bg-cyan-50 text-cyan-900" : "border-slate-200 text-slate-600 hover:bg-slate-50"
-          }`}
+          className={`min-h-[44px] rounded-lg border px-1.5 leading-4 transition-colors focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100 ${value === option.value ? "border-cyan-700 bg-cyan-50 text-cyan-700" : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900"}`}
         >
           <span className="text-xs font-semibold">{option.label}</span>
         </button>

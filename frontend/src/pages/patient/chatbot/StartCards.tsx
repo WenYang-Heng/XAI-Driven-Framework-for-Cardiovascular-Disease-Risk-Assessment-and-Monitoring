@@ -11,6 +11,19 @@ type StartCardsProps = {
 
 type List = "learn" | "results";
 
+/** The first thing in an empty chat: who answers, and from what. */
+export function GreetingCard({ text }: { text: string }) {
+  return (
+    <div className="rounded-2xl border border-cyan-200 bg-linear-to-b from-cyan-50 to-white p-4">
+      <p className="text-[14.5px] leading-[1.55] text-slate-900">{text}</p>
+      <p className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-cyan-200 bg-white px-2.5 py-1 text-xs font-semibold leading-4 text-cyan-700">
+        <BookOpen aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+        Malaysian &amp; international heart-health guidelines
+      </p>
+    </div>
+  );
+}
+
 /**
  * Three ways into an empty chat. The first two open a short list in the same place: nothing is asked until a question is
  * chosen, and the text box stays free for the patient's own.
@@ -73,8 +86,8 @@ export function StartCards({ context, onAsk, onWhatIf }: StartCardsProps) {
     { key: "what-if", icon: SlidersHorizontal, title: "Try a what-if", text: "How a change could move your estimate", onClick: onWhatIf },
   ];
   return (
-    <section aria-label="Ways to start" className="grid gap-2">
-      <h3 className="text-sm font-bold text-slate-900">What would you like to understand today?</h3>
+    <section aria-label="Ways to start" className="grid gap-2.5">
+      <h3 className="text-[13px] font-bold text-slate-600">What would you like to understand today?</h3>
       {cards.map(({ key, icon: Icon, title, text, onClick }) => (
         <button
           key={key}
@@ -83,14 +96,14 @@ export function StartCards({ context, onAsk, onWhatIf }: StartCardsProps) {
           }}
           type="button"
           onClick={onClick}
-          className="flex min-h-[56px] w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-left transition-colors hover:border-cyan-300 hover:bg-cyan-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100"
+          className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white px-3.5 py-[13px] text-left shadow-[0_1px_2px_rgb(15_23_42/0.04)] transition hover:border-cyan-200 hover:bg-[#faffff] hover:shadow-[0_4px_12px_rgb(14_116_144/0.08)] motion-safe:hover:-translate-y-px focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100"
         >
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-cyan-50 text-cyan-700">
+          <span className="grid h-[38px] w-[38px] shrink-0 place-items-center rounded-[10px] bg-cyan-50 text-cyan-700">
             <Icon aria-hidden="true" className="h-4 w-4" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold text-slate-900">{title}</span>
-            <span className="block text-xs leading-4 text-slate-600">{text}</span>
+            <span className="block text-[14.5px] font-semibold leading-5 text-slate-900">{title}</span>
+            <span className="mt-0.5 block text-[12.5px] leading-4 text-slate-500">{text}</span>
           </span>
           <ArrowRight aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-400" />
         </button>

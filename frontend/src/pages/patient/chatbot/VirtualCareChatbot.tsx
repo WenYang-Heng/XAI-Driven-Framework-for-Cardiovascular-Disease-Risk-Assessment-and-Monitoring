@@ -25,8 +25,8 @@ import { HOW_TO_GET_THERE, looksLikeWhatIf } from "./what-if/whatIfText";
 import { pageKey, pageQuestions } from "./guidedQuestions";
 import { keepScrollInside } from "./keepScrollInside";
 import { replyActions, type ChatAction } from "./chatPersonalisation";
-import { StartCards } from "./StartCards";
-import { SuggestionRow } from "./SuggestionRow";
+import { GreetingCard, StartCards } from "./StartCards";
+import { SuggestedQuestions } from "./SuggestedQuestions";
 
 type ChatbotUiMessage = StoredChatMessage & {
   /** True while the reply is still arriving. */
@@ -58,7 +58,7 @@ const welcomeMessage: ChatbotUiMessage = {
   id: "welcome",
   role: "assistant",
   content:
-    "Hi, I'm your Virtual Care Navigator. I answer from Malaysian and international heart-health guidelines.",
+    "Hi, I'm your Virtual Care Navigator. I can help you understand your heart-health results, explore your Action Plan, and test lifestyle changes.",
 };
 
 const PAGE_LABELS: Record<string, string> = {
@@ -134,8 +134,8 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         owner,
         messages
           .filter((message) => message.id !== welcomeMessage.id)
-          .map(({ id, role, content, tone, sources, whatIf, whatIfTurn, urgent, actions, page }) => ({
-            id, role, content, tone, sources, whatIf, whatIfTurn, urgent, actions, page,
+          .map(({ id, role, content, tone, sources, whatIf, whatIfTurn, urgent, actions, page, at }) => ({
+            id, role, content, tone, sources, whatIf, whatIfTurn, urgent, actions, page, at,
           })),
         serverQuestions,
         whatIfState,
@@ -155,6 +155,14 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
   // before the browser paints and fires scroll events for the new content.
   useLayoutEffect(() => {
     if (!isOpen) return;
+    if (!hasConversation) {
+      // The welcome is read from the top, also when it is longer than the screen.
+      if (threadRef.current) threadRef.current.scrollTop = 0;
+      forceScrollRef.current = false;
+      nearBottomRef.current = true;
+      setShowNewResult(false);
+      return;
+    }
     if (forceScrollRef.current || nearBottomRef.current) {
       endRef.current?.scrollIntoView({ block: "end" });
       forceScrollRef.current = false;
@@ -163,7 +171,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
     } else {
       setShowNewResult(true);
     }
-  }, [isOpen, messages, isLoading]);
+  }, [isOpen, messages, isLoading, hasConversation]);
 
   useEffect(() => {
     if (isOpen) inputRef.current?.focus();
@@ -209,7 +217,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
 
     setMessages((current) => [
       ...current.filter((message) => message.tone !== "error"),
-      { id: crypto.randomUUID(), role: "user", content: trimmed },
+      { id: crypto.randomUUID(), role: "user", content: trimmed, at: Date.now() },
       { id: replyId, role: "assistant", content: "", streaming: true, expectCard },
     ]);
     setInput("");
@@ -256,6 +264,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         urgent: response.urgent,
         actions: response.actions,
         page: askedOn,
+        at: Date.now(),
         streaming: false,
         expectCard: false,
       }));
@@ -350,6 +359,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
           notes: [],
         },
         page,
+        at: Date.now(),
       },
     ]);
     setWhatIfState({ assessmentId: whatIf.assessment_id, levers: whatIf.levers });
@@ -407,20 +417,21 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
       ref={panelRef}
       role="dialog"
       aria-label="Virtual Care Navigator"
-      className="fixed inset-y-0 right-0 z-50 flex h-dvh w-full flex-col border-l border-slate-200 bg-white shadow-[-8px_0_24px_rgb(15_23_42/0.08)] sm:max-w-[520px]"
+      className="fixed inset-y-0 right-0 z-50 flex h-dvh w-full flex-col overflow-hidden border-l border-slate-200 bg-white shadow-[-8px_0_24px_rgb(15_23_42/0.08)] sm:max-w-[520px]"
     >
       {/* Behind the simulator the conversation keeps its place, but can't be seen or reached. */}
       <div inert={view === "simulator"} className={`contents ${view === "simulator" ? "invisible" : ""}`}>
-      <header className="shrink-0 border-b border-slate-100 bg-white px-5 pb-3 pt-4">
+      <header className="shrink-0 border-b border-slate-200 bg-white px-4 py-3.5">
         <div className="flex items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-cyan-100 bg-cyan-50 text-cyan-700">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-cyan-200 bg-cyan-50 text-cyan-700">
               <Bot className="h-5 w-5" />
             </span>
             <div className="min-w-0">
               <h2 className="text-base font-bold tracking-tight text-slate-900">Virtual Care Navigator</h2>
-              <p className="truncate text-xs font-medium text-slate-600">
-                Helping with: <span className="text-cyan-800">{pageLabel}</span>
+              <p className="mt-0.5 flex items-center gap-[5px] text-[12.5px] leading-[18px] text-slate-500">
+                <span className="shrink-0">Helping with:</span>{" "}
+                <span className="truncate rounded-full bg-cyan-50 px-[7px] text-xs font-semibold leading-[18px] text-cyan-700">{pageLabel}</span>
               </p>
             </div>
           </div>
@@ -470,15 +481,14 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
               </button>
             </span>
           </div>
-        ) : (
-          <p className="mt-3 flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-900 ring-1 ring-amber-100">
-            <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span>
-              General guidance only, not a diagnosis. For chest pain, fainting or stroke signs, call 999 now.
-            </span>
-          </p>
-        )}
+        ) : null}
       </header>
+      <p role="note" className="flex shrink-0 items-start gap-2.5 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-[12.5px] leading-[1.45] text-amber-900">
+        <ShieldAlert aria-hidden="true" className="mt-px h-4 w-4 shrink-0 text-amber-600" />
+        <span>
+          General guidance only, not a diagnosis. For chest pain, fainting or stroke signs, <strong className="whitespace-nowrap font-bold text-amber-800">call 999 now</strong>.
+        </span>
+      </p>
 
       <div className="relative flex min-h-0 flex-1 flex-col">
         {/* Only the thread scrolls; a thin light scrollbar keeps the drawer edge clean. The what-if editor covers it. */}
@@ -491,14 +501,13 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
             nearBottomRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < NEAR_BOTTOM_PX;
             if (nearBottomRef.current) setShowNewResult(false);
           }}
-          className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-white px-4 py-5 [overflow-anchor:none] [scrollbar-color:#cbd5e1_transparent] [scrollbar-width:thin] sm:px-5"
-          aria-live="polite"
-          aria-busy={isLoading}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain bg-white px-4 py-5 [overflow-anchor:none] [scrollbar-color:#cbd5e1_transparent] [scrollbar-width:thin]"
         >
-          {/* mt-auto anchors the conversation to the bottom (next to the composer) while it is short; once it
-              overflows the margin collapses, so older messages stay scrollable. */}
-          <div className="mt-auto grid gap-3">
+          {/* From the top, so there is no empty space above a short conversation. */}
+          <div className="grid gap-5">
+          <div className="grid gap-3.5" aria-live="polite" aria-busy={isLoading}>
           {messages.map((message) => {
+            if (message.id === welcomeMessage.id) return hasConversation ? null : <GreetingCard key={message.id} text={message.content} />;
             const bubble = message.streaming && !message.content ? null : (
               <ChatBubble
                 message={message}
@@ -506,7 +515,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                 onRetry={retry}
                 retryDisabled={isLoading}
                 actions={
-                  onAction && message.id === lastReplyId && message.id !== welcomeMessage.id && !message.streaming && message.tone !== "error" && !message.urgent
+                  onAction && message.id === lastReplyId && !message.streaming && message.tone !== "error" && !message.urgent
                     ? replyActions(message.actions ?? [], pageContext)
                     : []
                 }
@@ -559,9 +568,12 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
               ) : null}
               {/* A result comes first: the text under it only adds to what the card says. */}
               {message.whatIf ? bubble : null}
+              {message.streaming || message.tone === "error" ? null : <MessageMeta message={message} />}
             </div>
             );
           })}
+          {showTypingDots ? <TypingDots /> : null}
+          </div>
           {!hasConversation && !starterChips.length ? (
             <StartCards
               context={pageContext}
@@ -569,7 +581,13 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
               onWhatIf={openSimulator}
             />
           ) : null}
-          {showTypingDots ? <TypingDots /> : null}
+          {!isLoading && !starterChips.length && guidedQuestions.length ? (
+            <SuggestedQuestions
+              title={hasConversation ? undefined : `Suggested for your ${pageLabel}`}
+              questions={guidedQuestions}
+              onAsk={(question) => void sendMessage(question)}
+            />
+          ) : null}
           <div ref={endRef} />
           </div>
         </div>
@@ -591,7 +609,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
           </div>
         ) : null}
 
-        <div className="shrink-0 border-t border-slate-100 bg-white px-4 pb-4 pt-3 sm:px-5">
+        <div className="shrink-0 border-t border-slate-200 bg-white px-4 pb-3.5 pt-3">
           {!isLoading && starterChips.length ? (
             <div className="mb-2 grid gap-1.5">
               <p className="text-xs font-semibold text-slate-600">Try a what-if on your own score</p>
@@ -610,17 +628,13 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
               </div>
             </div>
           ) : null}
-          {!isLoading && !starterChips.length && guidedQuestions.length ? (
-            <SuggestionRow questions={guidedQuestions} onAsk={(question) => void sendMessage(question)} />
-          ) : null}
-
           <form
             onSubmit={(event) => {
               event.preventDefault();
               void sendMessage(input);
             }}
           >
-            <div className="rounded-2xl border border-slate-200 bg-white p-1 transition focus-within:border-cyan-300 focus-within:ring-4 focus-within:ring-cyan-50">
+            <div className="flex items-end gap-2 rounded-[14px] border-[1.5px] border-slate-300 bg-white py-2 pl-3.5 pr-2 transition focus-within:border-cyan-700 focus-within:ring-3 focus-within:ring-cyan-700/12">
               <textarea
                 ref={inputRef}
                 rows={1}
@@ -638,50 +652,49 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
                     void sendMessage(input);
                   }
                 }}
-                className="block max-h-[120px] min-h-[44px] w-full resize-none bg-transparent px-3 py-3 text-sm leading-5 text-slate-800 outline-none placeholder:text-slate-400"
+                className="block max-h-[120px] min-h-9 min-w-0 flex-1 resize-none bg-transparent py-2 text-slate-900 outline-none placeholder:text-slate-500 text-[14.5px]! leading-5!"
               />
-              <div className="flex items-center justify-between gap-2">
-                {/* Always here, on every page and in every conversation; not next to emergency advice. */}
-                {lastMessage?.urgent ? <span /> : (
-                  <button
-                    ref={tryButtonRef}
-                    type="button"
-                    disabled={isLoading}
-                    onClick={openSimulator}
-                    className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-cyan-50 px-3 text-cyan-800 transition-colors hover:bg-cyan-100 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100 disabled:opacity-50"
-                  >
-                    <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
-                    <span className="text-sm font-semibold">Try a what-if</span>
-                  </button>
-                )}
-                {isLoading ? (
-                  <button
-                    type="button"
-                    aria-label="Stop the reply"
-                    title="Stop the reply"
-                    onClick={() => abortRef.current?.abort()}
-                    className="mb-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-slate-800 text-white transition hover:bg-slate-900"
-                  >
-                    <Square className="h-3.5 w-3.5 fill-current" />
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    aria-label="Send message"
-                    disabled={!input.trim()}
-                    className={`mb-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl transition-colors duration-200 ${
-                      input.trim() ? "bg-cyan-600 text-white hover:bg-cyan-700" : "cursor-not-allowed bg-slate-100 text-slate-400"
-                    }`}
-                  >
-                    <Send className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
+              {isLoading ? (
+                <button
+                  type="button"
+                  aria-label="Stop the reply"
+                  title="Stop the reply"
+                  onClick={() => abortRef.current?.abort()}
+                  className="relative grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-slate-800 after:absolute after:-inset-1 text-white transition hover:bg-slate-900"
+                >
+                  <Square className="h-3.5 w-3.5 fill-current" />
+                </button>
+              ) : (
+                <button
+                  type="submit"
+                  aria-label="Send message"
+                  disabled={!input.trim()}
+                  className={`relative grid h-9 w-9 shrink-0 place-items-center rounded-[10px] transition-colors after:absolute after:-inset-1 duration-200 ${
+                    input.trim() ? "bg-cyan-700 text-white hover:bg-cyan-800" : "cursor-not-allowed bg-slate-100 text-slate-500"
+                  }`}
+                >
+                  <Send aria-hidden="true" className="h-4 w-4" />
+                </button>
+              )}
             </div>
-            <div className="mt-1.5 flex items-center justify-between px-1 text-[11px] text-slate-500">
-              <span className="hidden sm:inline">Enter to send · Shift+Enter for a new line</span>
+            <div className="mt-2 flex min-h-7 items-center justify-between gap-2 text-[11.5px] text-slate-500">
+              {/* Always here, on every page and in every conversation; not next to emergency advice. */}
+              {lastMessage?.urgent ? null : (
+                <button
+                  ref={tryButtonRef}
+                  type="button"
+                  disabled={isLoading}
+                  onClick={openSimulator}
+                  // The area to press is 44 px high; the pill itself is smaller.
+                  className="relative inline-flex min-h-7 shrink-0 items-center gap-[5px] rounded-full border border-slate-200 bg-slate-50 px-2.5 text-slate-600 transition-colors after:absolute after:inset-x-0 after:-inset-y-[9px] hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100 disabled:opacity-50"
+                >
+                  <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />
+                  <span className="text-xs font-medium">Try a what-if</span>
+                </button>
+              )}
+              <span className="hidden sm:inline">Enter to send · Shift+Enter for new line</span>
               {input.length >= COUNTER_FROM_CHARS ? (
-                <span className={input.length >= MAX_MESSAGE_CHARS ? "font-semibold text-amber-700" : ""}>
+                <span className={`ml-auto shrink-0 ${input.length >= MAX_MESSAGE_CHARS ? "font-semibold text-amber-700" : ""}`}>
                   {input.length}/{MAX_MESSAGE_CHARS}
                 </span>
               ) : null}
@@ -723,6 +736,17 @@ function turnWithoutRepeats(turn: ChatbotWhatIfTurn, reply: string): ChatbotWhat
   return { ...turn, explanations: turn.explanations?.filter((line) => !reply.includes(line)) };
 }
 
+/** Who said it, and when. */
+function MessageMeta({ message }: { message: ChatbotUiMessage }) {
+  const time = message.at ? new Date(message.at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : null;
+  return (
+    <p className={`-mt-1 px-1 text-[11px] leading-4 text-slate-500 ${message.role === "user" ? "justify-self-end" : "justify-self-start"}`}>
+      {message.role === "user" ? "You" : "Virtual Care Navigator"}
+      {time ? ` · ${time}` : ""}
+    </p>
+  );
+}
+
 function ChatBubble({
   message,
   text,
@@ -741,7 +765,7 @@ function ChatBubble({
 }) {
   if (message.role === "user") {
     return (
-      <div className="max-w-[85%] justify-self-end whitespace-pre-wrap break-words rounded-2xl rounded-tr-sm bg-cyan-600 px-4 py-2.5 text-sm leading-6 text-white">
+      <div className="max-w-[88%] justify-self-end whitespace-pre-wrap break-words rounded-2xl rounded-br bg-cyan-700 px-3.5 py-[11px] text-sm leading-[1.5] text-white">
         {message.content}
       </div>
     );
@@ -749,7 +773,7 @@ function ChatBubble({
 
   if (message.tone === "error") {
     return (
-      <div className="max-w-[90%] justify-self-start rounded-2xl rounded-tl-sm border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900">
+      <div className="max-w-[88%] justify-self-start rounded-2xl rounded-bl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-900">
         <p>{message.content}</p>
         {message.retryOf ? (
           <button
@@ -770,7 +794,7 @@ function ChatBubble({
     return (
       <div
         role="alert"
-        className="flex max-w-[95%] items-start gap-3 justify-self-start break-words rounded-2xl rounded-tl-sm border-2 border-red-600 bg-red-50 px-4 py-3 text-sm leading-6 text-red-950"
+        className="flex max-w-[95%] items-start gap-3 justify-self-start break-words rounded-2xl rounded-bl border-2 border-red-600 bg-red-50 px-4 py-3 text-sm leading-6 text-red-950"
       >
         <ShieldAlert aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-red-700" />
         <div className="min-w-0">
@@ -782,9 +806,9 @@ function ChatBubble({
 
   if (!text && !message.streaming && !message.sources?.length && !actions.length) return null;
   return (
-    <div className="grid min-w-0 max-w-[90%] grid-cols-[minmax(0,1fr)] gap-2 justify-self-start">
+    <div className="grid min-w-0 max-w-[88%] grid-cols-[minmax(0,1fr)] gap-2 justify-self-start">
       {text || message.streaming ? (
-        <div className="break-words rounded-2xl rounded-tl-sm border border-slate-200/80 bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-800 shadow-none">
+        <div className="break-words rounded-2xl rounded-bl border border-slate-200 bg-slate-50 px-3.5 py-[11px] text-sm leading-[1.5] text-slate-900">
           <ChatMarkdown text={text} />
           {message.streaming ? <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-cyan-500 align-middle" aria-hidden="true" /> : null}
         </div>
@@ -844,7 +868,7 @@ function SourceChips({ sources }: { sources: ChatbotSource[] }) {
 
 function TypingDots() {
   return (
-    <div className="justify-self-start rounded-2xl rounded-tl-sm border border-slate-200/80 bg-slate-50 px-4 py-3" role="status" aria-label="Navigator is typing">
+    <div className="justify-self-start rounded-2xl rounded-bl border border-slate-200 bg-slate-50 px-4 py-3" role="status" aria-label="Navigator is typing">
       <style>
         {`
           @keyframes chatbot-dot-pulse {

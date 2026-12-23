@@ -1,9 +1,12 @@
 import { OctagonAlert, TriangleAlert } from "lucide-react";
-import type { WhatIfWarning } from "../chatbotApi";
+import type { ChatbotWhatIf, WhatIfWarning } from "../chatbotApi";
 
 const NOT_A_TARGET = "not a target to aim for";
 
 export const isDanger = (warnings: WhatIfWarning[]) => warnings.some((warning) => warning.severity === "danger");
+
+/** The most serious warning of a result, by name. */
+export const warningName = ({ warnings }: ChatbotWhatIf) => (warnings.find((warning) => warning.severity === "danger") ?? warnings[0])?.title;
 
 /** Safety warnings for a scenario, most serious first. Never hidden in a drawer. `isScenario` is false for the saved values themselves.
  * `outdated`: they belong to the values before; not shown, but the space is kept. */
