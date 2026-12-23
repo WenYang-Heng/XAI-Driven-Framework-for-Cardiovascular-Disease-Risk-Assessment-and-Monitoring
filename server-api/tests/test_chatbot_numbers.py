@@ -8,8 +8,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.services import chatbot_ai_service, chatbot_rag_service, chatbot_service, ml_client, storage
+from app.models import PatientSimulationResponse
+from app.services import chatbot_ai_service, chatbot_rag_service, chatbot_service, ml_client, simulator, storage
 from app.services.chatbot_numbers import explanation_problem, first_unsupported_figure
+from app.services.chatbot_what_if_view import build_card
 from tests.test_chatbot_what_if_endpoint import ai, ask, events, fake_ml, history, history_item, signed_in  # noqa: F401 (fixtures)
 
 client = TestClient(app)
@@ -242,3 +244,27 @@ def test_a_score_from_the_page_is_never_used(signed_in, history, monkeypatch):  
     assert "57.1" not in json.dumps(calls[-1]["page_context"]) and "19%" in calls[-1]["page_context"]["patient"]["estimated_risk"]  # the saved result, not the page's
     ask("Is that a lot, 57%?", page_context=PAGE)
     assert "57.1" not in json.dumps(calls[-1]["page_context"]) and calls[-1]["page_context"]["patient"]["estimated_risk"].startswith("19%")
+
+
+def scored_card(now: float, alone: float, points_removed: int):
+    """The card for one change, from the scores the simulator would return."""
+    point = {"risk_score": now, "risk_percentage": simulator._percent(now), "risk_category": "high", "total_points": 14}
+    after = {**point, "risk_score": alone, "risk_percentage": simulator._percent(alone)}
+    change = {"lever": "weight", "label": "Body weight", "from_value": "82 kg", "to_value": "80 kg", "risk_score_alone": alone,
+              "risk_change_alone": round(alone - now, 4), "points_removed": points_removed}
+    result = PatientSimulationResponse(
+        baseline=point, scenario=after, risk_change=round(alone - now, 4), baseline_risk=now, scenario_risk=alone, best_achievable_risk=now,
+        best_achievable=point, delta_pp=0, changes=[change], confidence_level="high", missing_inputs=[], disclaimer="Estimate only.",
+    )
+    return build_card(result, [], {"weight": {"kg": 80}}, "a-1", [], False)
+
+
+def test_a_change_that_leaves_the_score_alone_is_never_called_higher_or_lower():
+    """Now is rounded to one decimal (24.25% is 24.2); the same score for the change alone must not look like a rise."""
+    wrong = [score / 10000 for score in range(10001) if scored_card(score / 10000, score / 10000, 0).changes[0].change_text != "No change on this score"]
+    assert wrong == []
+
+
+def test_a_single_change_reads_the_same_on_its_own_as_in_the_result():
+    card = scored_card(0.3613, 0.2425, 2)
+    assert card.changes[0].change_text == card.change_text == "12 percentage points lower"
