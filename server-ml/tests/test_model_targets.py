@@ -1,9 +1,12 @@
-"""NFR-02: the default model separates people well enough and its average risk matches what happened."""
+"""NFR-02: every model clinicians can see separates people well enough and its average risk matches what happened."""
+import pytest
+
 from app.services.risk_model import get_evaluation_split, get_model_metrics
 
 
-def test_default_model_meets_nfr_02():
-    metrics = get_model_metrics("logistic_regression")
+@pytest.mark.parametrize("name", ["logistic_regression", "random_forest", "xgboost", "neural_network"])
+def test_clinical_models_meet_nfr_02(name):
+    metrics = get_model_metrics(name)
 
     assert metrics.auc_roc >= 0.70
     assert abs(metrics.calibration_metrics.mean_predicted_risk - metrics.calibration_metrics.observed_rate) <= 0.02

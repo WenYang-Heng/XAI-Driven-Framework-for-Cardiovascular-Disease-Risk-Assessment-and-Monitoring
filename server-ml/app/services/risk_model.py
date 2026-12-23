@@ -71,6 +71,8 @@ from app.services.score_card import (
 MODEL_VERSION_PREFIX = "framingham-cvd10"
 # Changing this makes the service ignore saved .pkl artifacts and retrain.
 MODEL_TRAINING_STRATEGY = "framingham-cvd10-complete-rows-v4"
+# Changing an entry here retrains that one model and leaves the other saved files valid.
+MODEL_SETTINGS_REVISION = {"neural_network": "mlp16-alpha3"}
 CV_FOLDS = 5
 
 # 10-year CVD risk bands. predicted_class and the classification metrics use the
@@ -415,11 +417,12 @@ def _build_model(model_name: ModelName) -> Any:
 
     if model_name == "neural_network":
         classifier = MLPClassifier(
-            hidden_layer_sizes=(32, 16),
+            # Chosen by repeated 5-fold CV on the training split (see README). Early stopping
+            # ended training before the risk estimates were calibrated; alpha limits overfitting instead.
+            hidden_layer_sizes=(16,),
             activation="relu",
-            alpha=0.01,
+            alpha=3,
             max_iter=1000,
-            early_stopping=True,
             random_state=42,
         )
         return Pipeline(
@@ -442,6 +445,11 @@ def _build_model(model_name: ModelName) -> Any:
     )
 
 
+def _training_strategy(model_name: ModelName) -> str:
+    revision = MODEL_SETTINGS_REVISION.get(model_name)
+    return f"{MODEL_TRAINING_STRATEGY}-{revision}" if revision else MODEL_TRAINING_STRATEGY
+
+
 def _model_artifact_path(model_name: ModelName) -> Path:
     return MODEL_ARTIFACT_DIR / f"{model_name}.pkl"
 
@@ -461,7 +469,7 @@ def _load_model_artifact(model_name: ModelName) -> Any | None:
             return None
         if artifact.get("feature_columns") != FEATURE_COLUMNS:
             return None
-        if artifact.get("training_strategy") != MODEL_TRAINING_STRATEGY:
+        if artifact.get("training_strategy") != _training_strategy(model_name):
             return None
         return artifact["model"]
 
@@ -474,7 +482,7 @@ def _save_model_artifact(model_name: ModelName, model: Any) -> None:
     artifact = {
         "model_name": model_name,
         "model_version": f"{MODEL_VERSION_PREFIX}-{model_name}",
-        "training_strategy": MODEL_TRAINING_STRATEGY,
+        "training_strategy": _training_strategy(model_name),
         "feature_columns": FEATURE_COLUMNS,
         "model": model,
     }

@@ -57,7 +57,7 @@ export function ExplanationComparison({
   return (
     <Card className="p-6 print:hidden">
       <CardHeader
-        title="Explanation comparison"
+        title="Technical comparison: SHAP and LIME"
         action={<Scale className="h-5 w-5 text-slate-400" />}
       />
       <div className="mt-5 flex flex-wrap gap-2">
@@ -120,8 +120,13 @@ function ComparisonView({ prediction, patientValues }: { prediction: PredictionR
         <Summary label="Same direction" value={comparable ? `${matchCount} of ${comparable}` : "–"} tone={level === "High" ? "green" : level === "Moderate" ? "amber" : level === "Low" ? "red" : undefined} />
       </div>
       <p className="text-sm leading-6 text-slate-600">
-        SHAP starts at {riskPercent(prediction.xai.shap.base_value)} and shows how each input changes the estimate in percentage points.
-        LIME weights show how a local approximation responds to these inputs. Only SHAP adds up to the model prediction.
+        SHAP starts at {riskPercent(prediction.xai.shap.base_value)}, the average estimate for a reference group, and shows how many percentage points
+        each input adds or takes off.
+      </p>
+      <p className="rounded-2xl bg-slate-50 p-4 text-sm leading-6 text-slate-600">
+        <strong className="text-slate-900">Why they can differ:</strong> LIME asks a different question: how would the estimate respond if an input
+        were not this patient&apos;s value? So it can rank a condition the patient does not have, such as diabetes, near the top. When they differ, use
+        SHAP: only SHAP adds up to the estimate, and it is what the main result shows.
       </p>
 
       <div className="overflow-x-auto rounded-[18px] border border-slate-200">
