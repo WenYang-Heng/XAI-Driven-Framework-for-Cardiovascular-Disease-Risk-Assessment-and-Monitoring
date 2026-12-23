@@ -10,6 +10,7 @@ We are testing CardioXAI, a student project at Universiti Malaya that explains t
 - We record your answers, whether each task was completed, and how long it took. We do not record your name with them.
 - Taking part is voluntary. You can skip a question or stop at any time without giving a reason.
 - The app is a prototype for learning. It does not give a diagnosis or replace a doctor.
+- The chat and the action plan use an AI service run by OpenAI, a company outside the university. It receives what you type in the chat, the made-up person's health details and risk estimate, and the action plan with the answers used to make it. Please do not type your name or anything about yourself.
 - The results will be reported as a group in a final-year project report.
 
 ☐ I am 18 or older, I have read this, and I agree to take part.

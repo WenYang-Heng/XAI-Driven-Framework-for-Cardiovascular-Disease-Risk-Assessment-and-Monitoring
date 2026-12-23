@@ -267,8 +267,8 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 **2026-12-24:** `main` merged into `dev-wy` on this computer and tested (session log). Restart server-ml before using the Model page: a process started earlier keeps the old neural network in memory.
 
 **Next, in order**
-1. **Push `dev-wy`** (needs a yes), then check GitHub's run: the automatic release tests run only there (they need Linux).
-2. **Tag `user-study-v1.1`** and push the tag (needs a yes). Add OpenAI to `docs/user-study/participant-sheet.md` first: chats, estimate and plan details are sent; not doctor notes, reminders or appointments.
+1. **Done 2026-12-24:** `dev-wy` pushed (`6d89074`), GitHub's whole run passed, automatic release tests included.
+2. **No new tag for now (owner, 2026-12-24):** ask before creating any. The study still needs one fixed version, so note the commit used. The participant sheet now says what goes to OpenAI (checked against the code, approved by the owner).
 3. **Reminder bug:** "New plan" leaves the old plan's action reminders active, and "I forget" creates reminders without asking. Proposed: ask first, and remove the old plan's own reminders.
 4. **NFR evidence:** NFR-04 and NFR-05 (20 assessments; check unique id, time and card version), NFR-06 (10 runs each in Chrome and Firefox; Chrome is not installed on this machine). NFR-03 needs a SUS score from real users.
    - **Viva answer to prepare: why NFR-02 changed.** Say first that the original target was not met. The question for the supervisor is already written in `docs/Method_Comparison_UCI_vs_FasterRisk.md`. Evidence: a different task (first event in 10 years, not patients with symptoms); the report's Chapter 2 gives AUC 0.71 to 0.84 for SCORE; the published Framingham score gets 0.739 on the same patients; 5-fold AUC 0.783; test AUC 95% interval 0.69 to 0.80 (67 events). Sensitivity / specificity: 82% / 48% at 5%, 66% / 72% at 10%, 36% / 89% at 20%, so no cut-off tried reaches 80% and 75%. Expect a question on missed events, mostly in women and people under 50.
