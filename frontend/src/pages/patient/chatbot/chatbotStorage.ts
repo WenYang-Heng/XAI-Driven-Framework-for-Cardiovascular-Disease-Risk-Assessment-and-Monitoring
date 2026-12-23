@@ -22,6 +22,8 @@ export type StoredChatMessage = {
   actions?: string[];
   /** The page a reply was given on: its next questions are only offered there. */
   page?: string;
+  /** When it was sent, in milliseconds. Missing on messages stored before times were kept. */
+  at?: number;
 };
 
 /**

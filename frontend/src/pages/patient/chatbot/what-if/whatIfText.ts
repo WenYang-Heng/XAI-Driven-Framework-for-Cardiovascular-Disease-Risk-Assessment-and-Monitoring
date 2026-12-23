@@ -56,10 +56,18 @@ export function fromTo(from: string, to: string) {
   return `${unit && /^\d/.test(from) && from.endsWith(unit) ? from.slice(0, -unit.length) : from} → ${to}`;
 }
 
+/** The server names a category by its key; the controls name it by its range. */
+const RANGE_WORDS: Record<string, Record<string, string>> = {
+  cholesterol: { "above normal": "borderline", "well above normal": "high" },
+  glucose: { "above normal": "prediabetes range", "well above normal": "diabetes range" },
+};
+
 /** One change with its values: "Quit smoking", "Weight 82 → 80 kg". */
 export function changeTitle(change: ChatbotWhatIf["changes"][number]) {
-  return change.lever === "smoking" ? "Quit smoking" : `${leverTitle(change.lever)} ${fromTo(change.from_value, change.to_value)}`;
+  return change.lever === "smoking" ? "Quit smoking" : `${leverTitle(change.lever)} ${fromTo(ranged(change.lever, change.from_value), ranged(change.lever, change.to_value))}`;
 }
+
+const ranged = (lever: string, value: string) => RANGE_WORDS[lever]?.[value.toLowerCase()] ?? value;
 
 /** What was tried, with its values: "Quit smoking · Weight 82 → 80 kg". */
 export function scenarioTitle(card: ChatbotWhatIf) {

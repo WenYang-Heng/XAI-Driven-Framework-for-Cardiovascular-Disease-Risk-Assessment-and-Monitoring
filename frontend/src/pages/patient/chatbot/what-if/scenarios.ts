@@ -31,7 +31,7 @@ export function compareScenarios(a: ChatbotWhatIf | null, b: ChatbotWhatIf | nul
   const worse = [a, b].flatMap((card, index) => (card.changes.some((change) => change.worse) ? [`Scenario ${index ? "B" : "A"} includes a less healthy change.`] : []));
   const [first, second] = [a, b].map((card) => card.estimates?.scenario ?? card.scenario_percentage);
   const text = formatPercent(first) === formatPercent(second)
-    ? `Both scenarios give ${first === second ? `the same estimate of ${formatPercent(first)}` : `about the same estimate, ${formatPercent(first)}`}. They can still differ in what they do for your health.`
-    : `Scenario ${first < second ? "A" : "B"} has the lower estimate: ${formatPercent(Math.min(first, second))} against ${formatPercent(Math.max(first, second))}. Choose what you can keep up, not only the lowest number.`;
+    ? `Both give ${first === second ? "the same" : "about the same"} estimate (${formatPercent(first)}). They can still differ in what they do for your health.`
+    : `Scenario ${first < second ? "A" : "B"} is lower (${formatPercent(Math.min(first, second))} vs ${formatPercent(Math.max(first, second))}). Choose what you can keep up, not only the lowest number.`;
   return [text, ...worse].join(" ");
 }

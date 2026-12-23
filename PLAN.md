@@ -13,7 +13,7 @@ Last updated: 2026-12-24 · Branch: `dev-wy`
 | 1. Fix local environment | Done | 100% |
 | 2. Reminder notifications | In-app notifications and scheduled Gmail emails verified live; email schedule paused by choice (re-enable before demos) | 95% |
 | 3. Lifestyle simulator on Framingham | Backend, tests and eval done; page UI superseded by 3b; CPG figures verified and report section drafted | 100% |
-| 3b. Chatbot what-if and Lifestyle Simulator | Redesigned 2026-12-23 (compact result card, full-panel simulator, Scenario A and B); features frozen. Left: the usability pilot | 98% |
+| 3b. Chatbot what-if and Lifestyle Simulator | Redesigned 2026-12-23 (compact result card, full-panel simulator, Scenario A and B); layout of the chat and simulator redesigned 2026-12-24 on the owner's brief and pictures; features frozen. Left: the usability pilot | 98% |
 | 4. Appointments backend | Phases 1–3 done; booking flow and hours/time-off editor browser-checked on the live DB | 98% |
 | 5. Action plan accuracy (clinician review) | Offline baseline, Commit 2 (number check), 3a (allocation), 3b (grounded templates, evidence mapping) 4 (writer checks, paraphrases), 5 (goals kept on New plan) and 6, 6a, 6b (new first steps only, review fixes) done. Evaluated on `gpt-6-luna` (dev + held-out) and browser-checked; slots + `ACTION_PLAN_V2_ENABLED` on in the local `.env` as a documented exception (repairs 9.8%, target 5%). Code defaults unchanged. | 99% |
 | 6. Chatbot guideline corpus | Hybrid search + eval done; 6 PDFs missing | 85% |
@@ -288,7 +288,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - **Merging into `main` can release to the live site:** a server timer takes any new `main` commit whose push run passed (`deploy/lightsail/README.md` on `main`). Turn the timer off before a user test or demo.
 - Only files in `deploy/lightsail/Dockerfile.dockerignore` reach the images. A missing data file stops the API there and nowhere else; `test_deploy.py` now checks this.
 
-**Simulator** (frozen: only real defects)
+**Simulator** (frozen: only real defects; the owner reopened the layout on 2026-12-24)
 
 | Commit | What |
 |---|---|
@@ -433,3 +433,4 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-23: Compared the models over 50 splits, retrained the neural network (settings chosen on the training split only) and limited LIME to the technical comparison. server-ml 76 passed, server-api 2064 passed, frontend 41 passed; type check, lint and build pass; result page checked in a browser with a made-up patient. Migration written and checked with `EXPLAIN` only.
 - 2026-12-23 (later): Pull request #5 opened into `main`. Its Docker rehearsal failed because the test started containers with `up --build`, which Compose 2.38 labels with the old image; `setup.sh` does not do this. The test now follows `setup.sh`, and the undo checks which images are running before it says the previous version is back.
 - 2026-12-24: Merged `main` (automatic releases, retrained neural network, LIME only in the technical comparison); only this file conflicted. server-ml 76 passed, server-api 3836 passed in both flag modes, frontend 136; type check, lint and build clean; 12 of 13 deployment tests (the known Windows-only failure). Retrained network reproduced here (AUC 0.741, average risk 9.8%). `docs/report-sections-fyp2.md` and the viva Q&A quote no neural network figures. Result page not opened in a browser here. No paid calls, no live database writes. Not pushed.
+- 2026-12-24 (later): Chat and Lifestyle Simulator layout redesigned on the owner's brief: welcome from the top, wrapped questions, one result card, factor cards, breakdown closed by default, one Remove B button (Scenario A can no longer be removed on its own). Scoring, data loading and chat requests unchanged. Differences stay in percentage points. Frontend 136 passed, type check, lint and build clean; all chat and patient page browser scripts pass; no overflow at 320 to 440 px. Chat panel then matched to the owner's HTML/CSS spec (panel kept at full height and 520 px wide, as the owner prefers; name and time under each message, kept in the browser only). Cholesterol reads Borderline / High and blood sugar Prediabetes range / Diabetes range in the simulator and result cards; the check-in form and written replies still say above / well above normal (to align next, if the owner agrees). No paid calls. Screenshots in the report and slides need retaking.

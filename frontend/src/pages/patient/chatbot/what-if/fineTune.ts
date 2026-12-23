@@ -29,11 +29,10 @@ export const RANGES = {
   cholesterol: [80, 500],
 } as const;
 
-export const CATEGORY_LABELS: Record<string, string> = {
-  normal: "Normal",
-  above_normal: "Above normal",
-  well_above_normal: "Well above normal",
-};
+// The cut-offs are the check-in's: 200 and 240 mg/dL total cholesterol, 100 and 126 mg/dL fasting blood sugar. Blood sugar says
+// "range" because one reading in it is not a diagnosis.
+export const CHOLESTEROL_LABELS: Record<string, string> = { normal: "Normal", above_normal: "Borderline", well_above_normal: "High" };
+export const GLUCOSE_LABELS: Record<string, string> = { normal: "Normal", above_normal: "Prediabetes range", well_above_normal: "Diabetes range" };
 export const WEIGHT_GROUP_LABELS: Record<string, string> = { healthy: "Healthy", overweight: "Overweight", obese: "Obese" };
 
 const round1 = (value: number) => Math.round(value * 10) / 10;

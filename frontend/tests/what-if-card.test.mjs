@@ -208,13 +208,16 @@ test('two scenarios share one estimate now; the difference shown is of the one b
   assert.match(text(comparison(36, two, 1)), /21 points higher$/);
   assert.match(comparison(36, two, 0), /data-tone="lower"/);
   assert.match(comparison(36, two, 1), /data-tone="higher"/);
+  assert.match(text(/<p data-active-row.*?<\/p>/.exec(comparison(36, two, 1))[0]), /Scenario B/); // the one being edited is marked
+  assert.doesNotMatch(bars(36, 24), /data-active-row/);
+  assert.match(text(comparison(36, [{ ...two[0], warning: 'Large weight change' }, two[1]], 1)), /Scenario A.*warning: Large weight change.*24%/); // also when the other one is edited
 });
 
 // ---------- the title ----------
 
 test('the title names each change with its values, and is honest when there is none', () => {
   assert.equal(scenarioTitle(base), 'Quit smoking · Weight 82 → 80 kg');
-  assert.equal(scenarioTitle({ ...base, changes: [change('blood_pressure', 'Blood pressure', '150/92 mmHg', '139/89 mmHg', 0), change('cholesterol', 'Cholesterol level', 'above normal', 'normal', -1)] }), 'Blood pressure 150/92 → 139/89 mmHg · Cholesterol above normal → normal');
+  assert.equal(scenarioTitle({ ...base, changes: [change('blood_pressure', 'Blood pressure', '150/92 mmHg', '139/89 mmHg', 0), change('cholesterol', 'Cholesterol level', 'above normal', 'normal', -1)] }), 'Blood pressure 150/92 → 139/89 mmHg · Cholesterol borderline → normal');
   assert.equal(scenarioTitle({ ...base, best_achievable_only: true, changes: [] }), 'Every factor you can change');
   assert.equal(scenarioTitle({ ...base, changes: [] }), 'Same values as your check-in');
 });

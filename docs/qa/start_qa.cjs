@@ -38,8 +38,18 @@ const check = (name, ok, detail = "") => { if (!ok) failed += 1; console.log(`${
 
     await (async () => { const r = await fetch(`http://${HOST}/api/patient-assessments`, { method: "POST", headers: await jsonHeaders(PATIENT, password), body: JSON.stringify(BASE) }); if (!r.ok) throw new Error(`assessment ${r.status}`); })();
     loaded = page.waitForResponse((r) => /patient-assessments\/history/.test(r.url())); await page.reload(); await loaded; await page.waitForTimeout(500); await open();
+    const thread = drawer.locator("[data-steady-scroll]").first(), greeting = drawer.getByText("I'm your Virtual Care Navigator"), header = drawer.locator("header");
+    const gap = await greeting.evaluate((el) => el.getBoundingClientRect().top - el.closest("[data-steady-scroll]").getBoundingClientRect().top);
+    check("the welcome starts at the top, with no empty space above it", gap >= 0 && gap < 60 && (await thread.evaluate((el) => el.scrollTop)) === 0, gap);
+    const notice = drawer.getByText(/General guidance only, not a diagnosis/), [n, h, d] = [await notice.locator("..").boundingBox(), await header.boundingBox(), await drawer.boundingBox()];
+    check("the 999 notice is right under the header, the full width", /call 999 now/.test(await notice.innerText()) && Math.abs(n.y - h.y - h.height) <= 1 && Math.abs(n.width - d.width) <= 2, [n, h, d]);
+    const prompts = drawer.getByRole("list", { name: "Suggested questions" }).getByRole("button");
+    check("the page's questions are wrapped and readable in full", (await prompts.count()) >= 3 && (await drawer.getByText("Suggested for your Risk Explorer").count()) === 1 && await prompts.evaluateAll((items) => items.every((item) => item.scrollWidth <= item.clientWidth && item.getBoundingClientRect().right <= item.closest("[data-steady-scroll]").getBoundingClientRect().right)));
+    check("the what-if button is outside the message box, and Send waits for text", !(await box.evaluate((el) => el.parentElement.textContent.includes("Try a what-if"))) && (await drawer.getByLabel("Send message").isDisabled()));
+    if (WIDTH < 500) await drawer.getByRole("button", { name: /^Try a what-if How/ }).scrollIntoViewIfNeeded();
     const all = await Promise.all([/Learn about CVD/, /Understand my results/, /Try a what-if/].map((name) => card(name).boundingBox())), send = await box.boundingBox();
-    check("three choices, all in view above the text box, big enough to press", all.every((b) => b && b.height >= 44 && b.y >= 0 && b.y + b.height <= send.y), all);
+    check("three choices, all in view above the text box, big enough to press", all.every((b) => b && b.height >= 44 && b.y >= 0 && b.y + b.height <= send.y + 1), all);
+    if (WIDTH < 500) await thread.evaluate((el) => { el.scrollTop = 0; });
     check("the greeting is in view and the hint fits on one line", (await drawer.getByText("I'm your Virtual Care Navigator").evaluate((el) => el.getBoundingClientRect().top)) >= (await drawer.locator("header").evaluate((el) => el.getBoundingClientRect().bottom)) && await box.evaluate((el) => el.scrollHeight <= el.clientHeight));
     check("the text box has the focus", await box.evaluate((el) => el === document.activeElement));
     await page.screenshot({ path: path.join(SHOTS, `start_${WIDTH}.png`) });
@@ -52,8 +62,10 @@ const check = (name, ok, detail = "") => { if (!ok) failed += 1; console.log(`${
     await back.click(); check("Back returns to the choice it came from", await card(/Learn about CVD/).evaluate((el) => el === document.activeElement));
     await card(/Learn about CVD/).click(); await learn.getByRole("button", { name: "Cholesterol and your arteries" }).click(); await settled(); text = await drawer.innerText();
     check("a topic asks its question and is answered", chats.join() === "What does high cholesterol do to my arteries?" && /Stopping smoking helps/.test(text), [chats, text]);
+    check("the greeting goes with them, and each message says who and when", (await greeting.count()) === 0 && (await drawer.getByText(/^You · \d+:\d\d [AP]M$/).count()) === 1 && (await drawer.getByText(/^Virtual Care Navigator · \d+:\d\d [AP]M$/).count()) === 1);
     check("the choices are gone once there is a conversation; the what-if button stays", (await start.count()) === 0 && (await learn.count()) === 0 && (await drawer.getByRole("button", { name: "Try a what-if" }).count()) === 1);
 
+    await drawer.getByLabel("New chat").click(); check("the 999 notice stays while asking to clear the chat", await notice.isVisible()); await drawer.getByRole("button", { name: "Keep chatting" }).click();
     await fresh(); await card(/Understand my results/).click(); await results.getByRole("button", { name: "What is my latest risk?" }).click(); await settled(); text = await drawer.innerText();
     check("my results: the app answers from the saved check-in", /\d+%/.test(text.split("What is my latest risk?").pop()), text);
     await fresh(); const before = chats.length; await card(/Try a what-if/).click(); await drawer.getByRole("region", { name: "Lifestyle Simulator" }).getByText("Blood sugar").first().waitFor();
