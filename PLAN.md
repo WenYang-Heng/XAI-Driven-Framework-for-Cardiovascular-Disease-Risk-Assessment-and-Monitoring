@@ -3,7 +3,7 @@
 Single running plan for the FYP. Read this at the start of every session ("continue with PLAN.md") and update it at the end.
 Percentages are rough estimates of remaining work, not measurements.
 
-Last updated: 2026-12-23 · Branch: `feature/auto-deploy` (from `dev-wy`)
+Last updated: 2026-12-23 · Branch: `feature/fold-technical-card` (from `main`)
 
 ## Overall progress: ~90%
 
@@ -220,10 +220,10 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - Clinician safety rules (2026-12-22): BP ≥ 180/110, diabetes or a previous stroke sets the category to high whatever the model says; after a stroke the score and its explanation are hidden. Worked out when an assessment is read (older ones included, no migration); the stored model output is unchanged.
 - Automatic releases (2026-12-22): a timer on the server releases tested commits on `main` and puts the previous version back if one fails. No server key goes to GitHub. Database migrations stay manual. Guide: `deploy/lightsail/README.md`.
 - Model choice (2026-12-23): logistic regression stays the default because it is simplest, well calibrated and readable, **not because it is more accurate**. Over 50 splits the retrained neural network (0.778), logistic regression (0.777) and random forest (0.773) are level; XGBoost is 0.765. Details in `server-ml/README.md`.
-- SHAP is the clinician explanation; LIME appears only in the technical comparison, with a note on why it differs (2026-12-23). LIME ranks absent, uncommon conditions such as diabetes too high for this use. API and stored records still hold both.
+- SHAP is the clinician explanation; LIME appears only in the technical comparison, which starts closed and has a note on why it differs (2026-12-23). LIME ranks absent, uncommon conditions such as diabetes too high for this use. API and stored records still hold both.
 
 ## Known issues and blockers
-- **Migration not applied yet:** `20261223040500_retrain_neural_network.sql` (new network metrics and global SHAP chart). Apply it with the release that contains the retrained network, not before.
+- **Automatic releases, fix before switching on:** Docker on the server drops a container's image when a release rebuilds it without replacing the container (seen with ML on 2026-12-23). `auto_deploy.py` labels the running images first, so in that state it would stop with an error and release nothing. Not a problem right after the 2026-12-23 release.
 - Clinician safety rules (`server-api/app/services/clinical_safety.py`) come from a published review of the 2017 Malaysian CPG, marked `VERIFY`: check the criteria against the CPG itself (BP cut-off, diabetes, stroke as established CVD; CKD and LDL > 4.9 mmol/L are not inputs).
 - Clinician result page review (2026-12-22), still open: ages outside 32–70 only noted in a bullet. Fixed 2026-12-23: the weak neural network in the "Model check" was retrained, and the SHAP/LIME caution was removed (it compared direction only, and a LIME disagreement says nothing about SHAP).
 - **AI model shutdown, handled (checked 2026-12-22 on OpenAI's deprecations page):** `gpt-4.1-mini` and `gpt-4.1-mini-2025-04-14` shut down 2027-01-14 (recommended replacement `gpt-6-luna`). Action plans, the chatbot and the evaluation judge moved to Luna in 7c-7e. `gpt-5-mini` was already shut down on 2026-12-11. `gpt-6-luna`: USD 0.10 / 0.01 / 0.50 per 1M (input / cached / output), efforts none to max (no `minimal`), no dated snapshot; code default and the local `server-api/.env` both use Luna (2026-12-22); any other deployment must change `.env` before 2027-01-14.
@@ -370,3 +370,5 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-22 (later): Automatic release script written on `feature/auto-deploy`. 22 deployment tests pass on the Mac; 2 need Linux or Docker and first run on GitHub. Not installed on the server.
 - 2026-12-23: Compared the models over 50 splits, retrained the neural network (settings chosen on the training split only) and limited LIME to the technical comparison. server-ml 76 passed, server-api 2064 passed, frontend 41 passed; type check, lint and build pass; result page checked in a browser with a made-up patient. Migration written and checked with `EXPLAIN` only.
 - 2026-12-23 (later): Pull request #5 opened into `main`. Its Docker rehearsal failed because the test started containers with `up --build`, which Compose 2.38 labels with the old image; `setup.sh` does not do this. The test now follows `setup.sh`, and the undo checks which images are running before it says the previous version is back.
+- 2026-12-23 (later): Released `main` (`61f9945`) to Lightsail by hand and applied `20261223040500_retrain_neural_network.sql`. Live health, sign-in protection, the new comparison card and four-model scores for a made-up patient checked (same as local). Previous images kept as `before-20261223`.
+- 2026-12-23 (later): Technical comparison now starts closed on the result page. The web server tells browsers to check for a new version on every visit; without it they kept showing the previous release. Frontend 42 passed; checked in a browser at desktop and phone width with a made-up patient.
