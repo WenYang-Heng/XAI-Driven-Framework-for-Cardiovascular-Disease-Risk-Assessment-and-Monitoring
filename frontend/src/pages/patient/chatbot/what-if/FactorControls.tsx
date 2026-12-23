@@ -30,8 +30,8 @@ function SmokingControl({ baseline, levers, setLever }: FactorProps) {
       <Row title="Smoking" note={saved.lightSmoker ? "This score only counts 10 or more a day, so quitting may not change the number. It still helps your heart a lot." : undefined}>
         <Segmented
           options={[
-            { value: "quit", label: "Quit" },
             { value: "keep", label: "Keep" },
+            { value: "quit", label: "Quit" },
           ]}
           value={levers.smoking ? "quit" : "keep"}
           onChange={(value) => setLever("smoking", value === "quit" ? { action: "quit" } : null)}
@@ -217,7 +217,7 @@ const CONTROLS: Record<Factor, (props: FactorProps) => ReactNode> = {
 function Row({ title, was, note, children }: { title: string; was?: string | null; note?: string; children: ReactNode }) {
   return (
     <div className="grid min-w-0 gap-2 px-4 py-3">
-      <p className="text-xs font-semibold text-slate-700">
+      <p data-factor-title className="text-xs font-semibold text-slate-700">
         {title}
         {was ? <span className="font-normal text-slate-500"> · your check-in: {was}</span> : null}
       </p>

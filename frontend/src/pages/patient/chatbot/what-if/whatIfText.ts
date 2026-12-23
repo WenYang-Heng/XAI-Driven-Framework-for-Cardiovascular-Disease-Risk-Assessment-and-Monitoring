@@ -36,6 +36,8 @@ export function looksLikeWhatIf(message: string) {
 
 export const MAX_PINNED = 3;
 
+export const HIGH_RISK_CAVEAT = "This estimate may be less accurate at higher risk levels.";
+
 export const HOW_TO_GET_THERE = "How do I get there?";
 
 export const MOVES_IN_STEPS = "This score moves in steps, so a change can leave the number where it was. It can still make a difference to your heart.";
@@ -51,16 +53,21 @@ export function checkInDate(value: string) {
 }
 
 /** "82 kg", "80 kg" -> "82 → 80 kg": the unit once. */
-function fromTo(from: string, to: string) {
+export function fromTo(from: string, to: string) {
   const unit = / \S+$/.exec(to)?.[0];
   return `${unit && /^\d/.test(from) && from.endsWith(unit) ? from.slice(0, -unit.length) : from} → ${to}`;
+}
+
+/** One change with its values: "Quit smoking", "Weight 82 → 80 kg". */
+export function changeTitle(change: ChatbotWhatIf["changes"][number]) {
+  return change.lever === "smoking" ? "Quit smoking" : `${leverTitle(change.lever)} ${fromTo(change.from_value, change.to_value)}`;
 }
 
 /** What was tried, with its values: "Quit smoking · Weight 82 → 80 kg". */
 export function scenarioTitle(card: ChatbotWhatIf) {
   if (card.best_achievable_only) return "Every factor you can change";
   if (!card.changes.length) return "Same values as your check-in";
-  return card.changes.map((change) => (change.lever === "smoking" ? "Quit smoking" : `${leverTitle(change.lever)} ${fromTo(change.from_value, change.to_value)}`)).join(" · ");
+  return card.changes.map(changeTitle).join(" · ");
 }
 
 /** What is only reached with a doctor, or null. */

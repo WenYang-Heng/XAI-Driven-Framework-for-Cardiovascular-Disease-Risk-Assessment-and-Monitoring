@@ -82,7 +82,7 @@ const pct = (value) => (value < 0.5 ? "<1%" : `${Math.round(value)}%`);
     const place = () => card.getByRole("button", { name: "Lower weight by 2 kg" }).evaluate((el) => Math.round(el.getBoundingClientRect().top)); const places = [await place()];
     for (let i = 0; i < 4; i += 1) { await press(card, "Lower weight by 2 kg"); places.push(await place()); }
     check("the button stays under the finger, also when a warning appears above it", /Large weight change/.test(await card.innerText()) && Math.max(...places) - Math.min(...places) <= 2, places);
-    const inView = (locator) => locator.evaluate((el) => { const box = el.getBoundingClientRect(), thread = el.closest("[data-chat-thread]").getBoundingClientRect(); return box.top >= thread.top - 1 && box.bottom <= thread.bottom + 1; });
+    const inView = (locator) => locator.evaluate((el) => { const box = el.getBoundingClientRect(), thread = el.closest("[data-steady-scroll]").getBoundingClientRect(); return box.top >= thread.top - 1 && box.bottom <= thread.bottom + 1; });
     const pointer = card.getByRole("button", { name: /^Warning: Large weight change/ });
     check("a warning that appears while adjusting is named next to the controls, in view", (await pointer.count()) === 1 && (await inView(pointer)));
     await show(card, "adjusted"); if (await pointer.count()) { await pointer.click(); await page.waitForTimeout(500); check("and leads to its full text", await inView(card.getByText(/Losing 10 kg is more than 10%/))); await show(card, "adjusted-warning", "start"); }

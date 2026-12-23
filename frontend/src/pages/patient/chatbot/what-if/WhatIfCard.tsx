@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, Info, Loader2, Pin, PinOff, Plus, RotateCcw, TriangleAlert, X } from "lucide-react";
+import { ChevronDown, Info, Loader2, Pin, PinOff, Plus, RotateCcw, X } from "lucide-react";
 import type { ChatbotChip, ChatbotWhatIf, ChatbotWhatIfTurn, WhatIfLevers } from "../chatbotApi";
 import { InlineControls } from "./InlineControls";
 import { FACTORS, cardFactors } from "./factorValues";
@@ -9,7 +9,8 @@ import { resultInsight, worthReaching } from "./simulationInsights";
 import { useFineTune } from "./useFineTune";
 import { useSteadyPlace } from "./useSteadyPlace";
 import { WarningBanner, isDanger } from "./WarningBanner";
-import { HABIT_NAMES, HOW_TO_GET_THERE, LEVER_NAMES, checkInDate, doctorNote, leverTitle, scenarioTitle, smallCrossingText } from "./whatIfText";
+import { WarningPointer } from "./WarningPointer";
+import { HABIT_NAMES, HIGH_RISK_CAVEAT, HOW_TO_GET_THERE, LEVER_NAMES, checkInDate, doctorNote, leverTitle, scenarioTitle, smallCrossingText } from "./whatIfText";
 
 type WhatIfCardProps = {
   whatIf: ChatbotWhatIf;
@@ -35,8 +36,8 @@ type WhatIfCardProps = {
   resume?: WhatIfLevers;
   /** What the card shows now, so that follow-up questions are about it. `card` is null while it is worked out. */
   onAdjust: (original: ChatbotWhatIf, levers: WhatIfLevers, card: ChatbotWhatIf | null) => void;
-  /** All factors, starting from these changes. */
-  onOpenEditor: (levers: WhatIfLevers) => void;
+  /** The simulator with all factors, starting from these changes. */
+  onOpenSimulator: (levers: WhatIfLevers) => void;
   /** "How do I get there?" is already offered next to the message box. */
   howOffered?: boolean;
 };
@@ -154,7 +155,7 @@ export function WhatIfCard(props: WhatIfCardProps) {
             {inView.map((line) => (
               <p key={line}>{line}</p>
             ))}
-            {whatIf.high_band_caveat ? <p className="text-xs leading-5 text-slate-600">This estimate may be less accurate at higher risk levels.</p> : null}
+            {whatIf.high_band_caveat ? <p className="text-xs leading-5 text-slate-600">{HIGH_RISK_CAVEAT}</p> : null}
           </div>
         )}
         {interactive ? (
@@ -205,21 +206,7 @@ export function WhatIfCard(props: WhatIfCardProps) {
           </div>
         ) : null}
 
-        {adjusted && known && whatIf.warnings.length ? (
-          // The warning itself is the card's first block; on a phone that can be above the screen while adjusting.
-          <button
-            type="button"
-            onClick={() => articleRef.current?.scrollIntoView({ block: "start", behavior: "smooth" })}
-            className={`flex min-h-[44px] items-center gap-2 rounded-lg px-3 text-left ${danger ? "bg-rose-50 text-rose-900" : "bg-amber-50 text-amber-900"}`}
-          >
-            <TriangleAlert aria-hidden="true" className="h-4 w-4 shrink-0" />
-            <span className="text-xs font-semibold leading-5">
-              <span className="sr-only">Warning: </span>
-              {(whatIf.warnings.find((warning) => warning.severity === "danger") ?? whatIf.warnings[0]).title}
-              <span className="font-normal"> · read more above</span>
-            </span>
-          </button>
-        ) : null}
+        {adjusted && known ? <WarningPointer warnings={whatIf.warnings} onOpen={() => articleRef.current?.scrollIntoView({ block: "start", behavior: "smooth" })} /> : null}
 
         <div className="flex flex-wrap items-center gap-y-1">
           {interactive && how ? (
@@ -237,7 +224,7 @@ export function WhatIfCard(props: WhatIfCardProps) {
             <button
               type="button"
               disabled={busy}
-              onClick={() => props.onOpenEditor(levers)}
+              onClick={() => props.onOpenSimulator(levers)}
               className="mr-1 inline-flex min-h-[44px] items-center rounded-full border border-cyan-200 px-3 text-cyan-800 hover:bg-cyan-50 disabled:opacity-50"
             >
               <span className="text-xs font-semibold">Adjust these changes</span>
@@ -305,7 +292,7 @@ export function WhatIfCard(props: WhatIfCardProps) {
             ? Object.keys(tune.levers).map((lever) => <RemoveButton key={lever} lever={lever} disabled={busy} onClick={() => tune.setLever(lever, null)} />)
             : null}
           {factors.length < FACTORS.length ? (
-            <button type="button" disabled={busy} onClick={() => props.onOpenEditor(levers)} className="inline-flex min-h-[44px] items-center rounded-full border border-slate-200 bg-white px-3 text-slate-700 hover:bg-slate-50 disabled:opacity-40">
+            <button type="button" disabled={busy} onClick={() => props.onOpenSimulator(levers)} className="inline-flex min-h-[44px] items-center rounded-full border border-slate-200 bg-white px-3 text-slate-700 hover:bg-slate-50 disabled:opacity-40">
               <span className="text-xs font-semibold">Change other factors</span>
             </button>
           ) : null}
