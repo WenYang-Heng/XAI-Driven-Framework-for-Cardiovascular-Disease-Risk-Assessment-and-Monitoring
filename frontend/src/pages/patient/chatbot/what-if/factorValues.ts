@@ -1,5 +1,5 @@
 import { bmiFor, CARD_CUT_OFFS } from "../../action-plan/targets";
-import type { WhatIfLevers } from "../chatbotApi";
+import type { ChatbotWhatIf, WhatIfLevers } from "../chatbotApi";
 import { CHOLESTEROL_STEP, DIASTOLIC_STEP, RANGES, SYSTOLIC_STEP, WEIGHT_STEP_KG, bpAtTarget, bpSpec, savedValues, type Intake } from "./fineTune";
 
 /** The factors of the score a patient can change, in the order the controls are shown. */
@@ -8,6 +8,8 @@ export type Factor = (typeof FACTORS)[number];
 
 /** Controls that move one step per tap. */
 export type SteppedControl = "weight" | "systolic" | "diastolic" | "cholesterol";
+/** Null takes the change back. */
+export type SetLever = (factor: string, spec: Record<string, unknown> | null) => void;
 export type FactorChange = { factor: Factor; spec: Record<string, unknown> };
 
 const round1 = (value: number) => Math.round(value * 10) / 10;
@@ -61,4 +63,25 @@ export function bpPreset(baseline: Intake, levers: WhatIfLevers, preset: "target
     return systolic !== null && diastolic !== null ? bpSpec(systolic, Math.min(diastolic, CARD_CUT_OFFS.diastolic - 1)) : null;
   }
   return bpAtTarget(systolic, diastolic, savedValues(baseline).diabetic);
+}
+
+/** What a stepper needs: whether each direction is possible, and the change a tap makes. */
+export function steps(baseline: Intake, levers: WhatIfLevers, setLever: SetLever) {
+  return (control: SteppedControl) => ({
+    canDecrease: stepFactor(baseline, levers, control, -1) !== null,
+    canIncrease: stepFactor(baseline, levers, control, 1) !== null,
+    onStep: (sign: 1 | -1) => {
+      const next = stepFactor(baseline, levers, control, sign);
+      if (next) setLever(next.factor, next.spec);
+    },
+  });
+}
+
+export const MAX_INLINE_FACTORS = 2;
+
+/** The factors of a result, in its own order, and whether they are few enough to adjust on the card itself. */
+export function cardFactors(card: ChatbotWhatIf) {
+  const order = card.changes.map((change) => change.lever);
+  const factors = FACTORS.filter((factor) => factor in card.levers).sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  return { factors, inline: factors.length > 0 && factors.length <= MAX_INLINE_FACTORS };
 }

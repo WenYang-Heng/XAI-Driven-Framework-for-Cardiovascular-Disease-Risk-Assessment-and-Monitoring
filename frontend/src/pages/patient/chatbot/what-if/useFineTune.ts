@@ -11,14 +11,16 @@ export type FineTune = ReturnType<typeof useFineTune>;
  * Live fine-tune state for one card. Fast taps ask once and the newest answer wins (`previewQueue.ts`). While nothing differs
  * from the card's own levers the card's own (server) numbers are shown and no request is made.
  * `preset`: saved values that are already loaded, and changes made earlier to continue with (the editor). Must not change.
+ * `resume`: changes made on this card before it was last closed; only read the first time.
  */
-export function useFineTune(card: ChatbotWhatIf, userId: string | undefined, active: boolean, preset?: { baseline: Intake; levers: WhatIfLevers }) {
+export function useFineTune(card: ChatbotWhatIf, userId: string | undefined, active: boolean, preset?: { baseline: Intake; levers: WhatIfLevers }, resume?: WhatIfLevers) {
   const [baseline, setBaseline] = useState<Intake | null>(preset?.baseline ?? null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [initial, setInitial] = useState<WhatIfLevers | null>(() => (preset ? absoluteLevers(card.levers, preset.baseline) : null));
   const [levers, setLevers] = useState<WhatIfLevers | null>(preset?.levers ?? null);
   const [live, setLive] = useState<ChatbotWhatIf | null>(null);
   const [pending, setPending] = useState(false);
+  const [resumed, setResumed] = useState(() => (resume && !sameLevers(resume, card.levers) ? resume : null));
   const [failed, setFailed] = useState(false);
   const [previews] = useState(() =>
     createPreviewQueue<ChatbotWhatIf>({
@@ -80,6 +82,15 @@ export function useFineTune(card: ChatbotWhatIf, userId: string | undefined, act
     if (preset && Object.keys(preset.levers).length) run(preset.levers);
   }, [preset, run]);
 
+  // The same once the saved values are there, for a card that was adjusted before the chat was closed.
+  useEffect(() => {
+    if (!resumed || !baseline) return;
+    const levers = absoluteLevers(resumed, baseline);
+    setResumed(null);
+    setLevers(levers);
+    run(levers);
+  }, [baseline, resumed, run]);
+
   const setLever = useCallback(
     (lever: string, spec: Record<string, unknown> | null) => {
       if (!levers || !baseline) return;
@@ -106,7 +117,8 @@ export function useFineTune(card: ChatbotWhatIf, userId: string | undefined, act
     levers: levers ?? {},
     loadError,
     dirty,
-    pending,
+    /** Also true from the first change until its request goes out, and while earlier changes wait for the saved values. */
+    pending: pending || (dirty && !live && !failed) || Boolean(resumed && !loadError),
     failed,
     /** The tuned result once scored; null while the card's own numbers apply. */
     live: dirty && !failed ? live : null,

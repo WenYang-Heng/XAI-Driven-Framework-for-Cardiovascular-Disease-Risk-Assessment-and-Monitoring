@@ -29,11 +29,6 @@ export const DOCTOR_NAMES: Record<string, string> = {
   glucose: "blood sugar",
 };
 
-/** Message sent when a lever chip is removed; it names no change, so the server keeps only the remaining levers. */
-export function withoutLeverMessage(lever: string) {
-  return `Try it without the ${LEVER_NAMES[lever] ?? "last"} change`;
-}
-
 /** Rough check used only to show a card-shaped placeholder while a reply is on its way. */
 export function looksLikeWhatIf(message: string) {
   return /\bwhat if\b|\bif i\b|\bbest i could\b|\bsuppose\b/i.test(message);

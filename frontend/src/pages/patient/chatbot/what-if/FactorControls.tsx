@@ -2,15 +2,14 @@ import type { ReactNode } from "react";
 import { Lock, Minus, Plus } from "lucide-react";
 import { BMI_GOAL, CARD_CUT_OFFS, bpTargetFor } from "../../action-plan/targets";
 import type { WhatIfLevers } from "../chatbotApi";
-import { bpPreset, factorValues, stepFactor, type Factor, type SteppedControl } from "./factorValues";
+import { bpPreset, factorValues, steps, type Factor, type SetLever } from "./factorValues";
 import { CATEGORY_LABELS, CHOLESTEROL_STEP, DIASTOLIC_STEP, SYSTOLIC_STEP, WEIGHT_GROUP_LABELS, WEIGHT_STEP_KG, savedValues, type Intake } from "./fineTune";
 
-type FactorProps = {
+export type FactorProps = {
   /** The check-in the scenario starts from. */
   baseline: Intake;
   levers: WhatIfLevers;
-  /** Null takes the change back. */
-  setLever: (factor: string, spec: Record<string, unknown> | null) => void;
+  setLever: SetLever;
 };
 
 /**
@@ -214,18 +213,6 @@ const CONTROLS: Record<Factor, (props: FactorProps) => ReactNode> = {
   cholesterol: CholesterolControl,
   glucose: GlucoseControl,
 };
-
-/** What a stepper needs: whether each direction is possible, and the change a tap makes. */
-function steps(baseline: Intake, levers: WhatIfLevers, setLever: FactorProps["setLever"]) {
-  return (control: SteppedControl) => ({
-    canDecrease: stepFactor(baseline, levers, control, -1) !== null,
-    canIncrease: stepFactor(baseline, levers, control, 1) !== null,
-    onStep: (sign: 1 | -1) => {
-      const next = stepFactor(baseline, levers, control, sign);
-      if (next) setLever(next.factor, next.spec);
-    },
-  });
-}
 
 function Row({ title, was, note, children }: { title: string; was?: string | null; note?: string; children: ReactNode }) {
   return (

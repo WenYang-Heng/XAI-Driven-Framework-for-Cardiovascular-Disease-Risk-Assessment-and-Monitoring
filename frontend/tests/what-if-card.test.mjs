@@ -42,7 +42,7 @@ const turn = { status: 'card', assessment_id: 'a-1', chips, unscored: [], salt_s
 const noop = () => {};
 const html = (whatIf = base, props = {}) => renderToStaticMarkup(createElement(WhatIfCard, {
   whatIf, turn, isLatest: true, isCurrent: true, cleared: false, pinned: false, canPin: true, busy: false, pendingChip: null,
-  onChip: noop, onRemoveLever: noop, onReset: noop, onTogglePin: noop, onPinTuned: noop, onAskTuned: noop, ...props,
+  onChip: noop, onReset: noop, onTogglePin: noop, onPinTuned: noop, onAdjust: noop, onOpenEditor: noop, ...props,
 }));
 const text = (markup) => markup.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim();
 const count = (whole, part) => whole.split(part).length - 1;
@@ -65,7 +65,7 @@ test('nothing from the Risk Explorer is repeated', () => {
 
 test('one insight is shown; the other reasons wait behind "Why this changed"', () => {
   const shown = text(html());
-  assert.match(shown, /Quitting smoking accounts for the reduction in this estimate\. Changing your weight doesn't change the displayed score, but can still matter for your health\./);
+  assert.match(shown, /Quitting smoking accounts for the reduction in this estimate\. Changing your weight doesn't move it, but can still matter for your health\./);
   assert.doesNotMatch(shown, /For weight, this score/);
   assert.match(html(), /<button[^>]*aria-expanded="false"[^>]*>(?:(?!<\/button>).)*Why(?:(?!<\/button>).)* this changed/);
 });
@@ -73,17 +73,38 @@ test('one insight is shown; the other reasons wait behind "Why this changed"', (
 test('one main action; the other suggestions wait behind "More"', () => {
   const shown = text(html());
   assert.equal(count(shown, 'How do I get there?'), 1);
-  assert.doesNotMatch(shown, /Cholesterol below 200|Which change should I start with|Reset/);
-  for (const name of ['Fine-tune', 'More', 'Pin']) assert.match(shown, new RegExp(name));
+  assert.doesNotMatch(shown, /Cholesterol below 200|Which change should I start with|Start over|Reset|Fine-tune/);
+  for (const name of ['Why', 'More', 'Pin']) assert.match(shown, new RegExp(name));
 });
 
 test('an earlier result keeps its figures and has no live controls', () => {
   for (const props of [{ isLatest: false }, { isCurrent: false }, { cleared: true }]) {
     const shown = text(html(base, props));
     assert.match(shown, /36%.*24%.*12 percentage points lower/);
-    assert.doesNotMatch(shown, /Fine-tune|How do I get there|More\b/);
+    assert.doesNotMatch(shown, /How do I get there|More\b|Adjust/);
+    assert.doesNotMatch(html(base, props), /data-inline-controls/);
     assert.match(shown, /Pin/);
   }
+});
+
+// ---------- adjusting on the card ----------
+
+test('one or two changes are adjusted on the card; more, or every factor at once, in the full editor', () => {
+  const factors = (whatIf) => html(whatIf).match(/data-inline-controls="([^"]*)"/)?.[1];
+  assert.equal(factors(base), 'smoking weight');
+  assert.equal(factors({ ...base, levers: { cholesterol: { mgdl: 190 } }, changes: [change('cholesterol', 'Cholesterol level', '240 mg/dL', '190 mg/dL', -1)] }), 'cholesterol');
+  const three = { ...base, levers: { ...base.levers, cholesterol: { mgdl: 190 } }, changes: [...base.changes, change('cholesterol', 'Cholesterol level', '240 mg/dL', '190 mg/dL', -1)] };
+  assert.equal(factors(three), undefined);
+  assert.match(text(html(three)), /Quit smoking · Weight 82 → 80 kg · Cholesterol 240 → 190 mg\/dL/); // the third is not dropped in silence
+  assert.match(text(html(three)), /Adjust these changes/);
+  assert.doesNotMatch(text(html(base)), /Adjust these changes/);
+  const best = { ...base, best_achievable_only: true, levers: {}, changes: [] };
+  assert.equal(factors(best), undefined);
+});
+
+test('the main question is not offered twice, nor towards an unsafe scenario', () => {
+  assert.doesNotMatch(text(html(base, { howOffered: true })), /How do I get there/);
+  assert.match(text(html(base)), /How do I get there/);
 });
 
 // ---------- never hidden ----------

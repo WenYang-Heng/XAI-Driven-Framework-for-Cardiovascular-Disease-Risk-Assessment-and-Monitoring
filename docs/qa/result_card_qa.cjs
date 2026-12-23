@@ -46,57 +46,70 @@ const pct = (value) => (value < 0.5 ? "<1%" : `${Math.round(value)}%`);
       const card = cards.last(), said = await card.innerText(), thread = (await drawer.innerText()).split(item.ask).pop();
       const expected = await post("patient-assessments/simulate", { baseline: BASE, scenario: { ...BASE, ...item.scenario } });
       check(`${item.name}: title and both figures`, item.title.test(said) && (await card.locator("[data-scenario-label]").innerText()) === pct(expected.scenario.risk_percentage) && said.includes(pct(expected.baseline.risk_percentage)), said);
+      await card.getByRole("group", { name: "Adjust this what-if" }).locator("button").first().waitFor();
       check(`${item.name}: tone ${item.tone}`, (await card.locator("[data-tone]").getAttribute("data-tone")) === item.tone);
       const now = await length(card, "now"), next = await length(card, "next"); starts.push(now);
       check(`${item.name}: the bars are the estimates out of 100`, Math.abs(now - Math.round(expected.baseline.risk_percentage)) < 0.6 && Math.abs(next - Math.round(expected.scenario.risk_percentage)) < 0.6, [now, next]);
       const lines = thread.split("\n").map((line) => line.trim()).filter((line) => line.length > 25);
       check(`${item.name}: nothing is said twice, no dashboard`, new Set(lines).size === lines.length && thread.split("10-year chance").length === 2 && !/High risk|out of 100|What moves your score/.test(thread), thread);
       if (item.name === "unsafe") check("unsafe: the warning comes first, and nothing to work towards", /not a target to aim for/.test(said) && !/How do I get there/.test(said) && said.indexOf("not a target") < said.indexOf("150/92"), said);
-      const box = await card.boundingBox(); console.log(`     ${item.name}: card ${Math.round(box.width)} x ${Math.round(box.height)} px`);
+      const box = await card.boundingBox(); if (item.name === "two-changes" && WIDTH < 500) check("two changes on a phone: at most 460 px high", box.height <= 460, box.height);
+      console.log(`     ${item.name}: card ${Math.round(box.width)} x ${Math.round(box.height)} px`);
       check(`${item.name}: nothing sticks out sideways`, await card.evaluate((el) => el.scrollWidth <= el.clientWidth && [...el.querySelectorAll("*")].every((n) => n.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1)));
       await card.scrollIntoViewIfNeeded(); await shot(item.name);
     }
 
     check("the same estimate now is the same length on every card", Math.max(...starts) - Math.min(...starts) < 0.1, starts);
 
-    // Fine-tune: what may be asked about follows the result, also when no warning is shown
+    // Adjusting: what may be asked about follows the result, also when no warning is shown
     const settled = async (card) => { await page.waitForTimeout(300); await card.locator('[aria-busy="false"]').first().waitFor(); };
-    const coach = (card) => card.getByRole("button", { name: "Ask AI how to reach this" }), press = async (card, name) => { await card.getByRole("button", { name, exact: true }).click(); await settled(card); };
-    const caveat = async (card) => /less accurate at higher risk levels/.test(await card.innerText());
-    await fresh(); await ask(CASES[3].ask); let tuned = cards.last(); await tuned.getByRole("button", { name: /Fine-tune/ }).click(); await coach(tuned).waitFor();
-    check("a higher estimate: no invitation to reach it, on the card or in Fine-tune", (await coach(tuned).isDisabled()) && !/How do I get there/.test(await drawer.innerText()));
-    await press(tuned, "Lower weight by 2 kg");
-    check("adjusted but still higher: still none", (await tuned.locator("[data-tone]").getAttribute("data-tone")) === "higher" && (await coach(tuned).isDisabled()));
-    await tuned.evaluate((el) => el.scrollIntoView({ block: "end" })); await shot("coach-higher");
-    await fresh(); await ask(CASES[2].ask); tuned = cards.last(); await tuned.getByRole("button", { name: /Fine-tune/ }).click(); await coach(tuned).waitFor();
-    check("a healthy change that leaves the estimate alone can still be asked about", (await tuned.locator("[data-tone]").getAttribute("data-tone")) === "neutral" && (await coach(tuned).isEnabled()));
-    for (let i = 0; i < 2; i += 1) await press(tuned, "Raise weight by 2 kg");
-    check("the same estimate by gaining weight can't", (await tuned.locator("[data-tone]").getAttribute("data-tone")) === "neutral" && /82 → 84 kg/.test(await tuned.innerText()) && (await coach(tuned).isDisabled()), await tuned.innerText());
+    const how = (card) => card.getByRole("button", { name: "How do I get there?" }).count(), press = async (card, name) => { await card.getByRole("button", { name, exact: true }).click(); await settled(card); };
+    const tone = (card) => card.locator("[data-tone]").getAttribute("data-tone"), adjust = (card, name) => card.getByRole("button", { name, exact: true }).waitFor();
+    const caveat = async (card) => /less accurate at higher risk levels/.test(await card.innerText()), height = async (card) => Math.round((await card.boundingBox()).height);
+    const show = async (card, name, block = "end") => { await card.evaluate((el, where) => el.scrollIntoView({ block: where }), block); await page.waitForTimeout(100); await shot(name); };
+    await fresh(); await ask(CASES[3].ask); let card = cards.last(); await adjust(card, "Lower the bottom number by 5");
+    check("a higher estimate: no invitation to reach it", (await how(card)) === 0 && !/How do I get there/.test(await drawer.innerText()));
+    await press(card, "Raise the bottom number by 5"); check("adjusted but still higher: still none", (await tone(card)) === "higher" && (await how(card)) === 0); await show(card, "adjusted-higher");
+    await press(card, "Lower the bottom number by 5"); await press(card, "Lower the bottom number by 5"); await press(card, "Lower the bottom number by 5"); check("back under the cut-off, but above the check-in: still none", (await tone(card)) === "neutral" && (await how(card)) === 0, await card.innerText());
+    await press(card, "Lower the bottom number by 5"); await press(card, "Lower the bottom number by 5"); check("below the check-in: offered, though the estimate is the same", (await tone(card)) === "neutral" && (await how(card)) === 1, await card.innerText());
+    await fresh(); await ask(CASES[2].ask); card = cards.last(); await adjust(card, "Raise weight by 2 kg");
+    check("a healthy change that leaves the estimate alone can be asked about", (await tone(card)) === "neutral" && (await how(card)) === 1);
+    for (let i = 0; i < 2; i += 1) await press(card, "Raise weight by 2 kg");
+    check("the same estimate by gaining weight can't", (await tone(card)) === "neutral" && /82 → 84 kg/.test(await card.innerText()) && (await how(card)) === 0, await card.innerText());
 
-    // The caveat stays while the estimate now is high
-    await fresh(); await ask("What if I quit smoking?"); await ask("What if I also lose 2 kg?"); await ask("What if I also get my cholesterol to 190?"); tuned = cards.last();
-    const typedCaveat = await caveat(tuned); await shot("caveat-typed"); await tuned.getByRole("button", { name: /Fine-tune/ }).click(); await coach(tuned).waitFor(); await press(tuned, "Lower cholesterol by 10 mg/dL");
-    const figure = Number((await tuned.locator("[data-scenario-label]").innerText()).replace("%", ""));
-    check("36% to under 20%: the caveat is there, typed and adjusted", typedCaveat && (await caveat(tuned)) && figure < 20, [typedCaveat, figure]);
+    // Two changes: adjusted, Reset
+    await fresh(); await ask(CASES[1].ask); card = cards.last(); await adjust(card, "Lower weight by 2 kg"); const first = await card.locator("[data-scenario-label]").innerText(), plain = await height(card);
+    const place = () => card.getByRole("button", { name: "Lower weight by 2 kg" }).evaluate((el) => Math.round(el.getBoundingClientRect().top)); const places = [await place()];
+    for (let i = 0; i < 4; i += 1) { await press(card, "Lower weight by 2 kg"); places.push(await place()); }
+    check("the button stays under the finger, also when a warning appears above it", /Large weight change/.test(await card.innerText()) && Math.max(...places) - Math.min(...places) <= 2, places);
+    const inView = (locator) => locator.evaluate((el) => { const box = el.getBoundingClientRect(), thread = el.closest("[data-chat-thread]").getBoundingClientRect(); return box.top >= thread.top - 1 && box.bottom <= thread.bottom + 1; });
+    const pointer = card.getByRole("button", { name: /^Warning: Large weight change/ });
+    check("a warning that appears while adjusting is named next to the controls, in view", (await pointer.count()) === 1 && (await inView(pointer)));
+    await show(card, "adjusted"); if (await pointer.count()) { await pointer.click(); await page.waitForTimeout(500); check("and leads to its full text", await inView(card.getByText(/Losing 10 kg is more than 10%/))); await show(card, "adjusted-warning", "start"); }
+    if (WIDTH < 500) check("on a phone the actions stay on one line", await card.evaluate((el) => new Set([...el.querySelectorAll("button")].filter((b) => /^(How do I|Why|More|Reset)/.test(b.innerText)).map((b) => Math.round(b.getBoundingClientRect().top))).size === 1));
+    check("adjusted to 72 kg: a lower estimate, and Reset appears", /82 → 72 kg/.test(await card.innerText()) && (await tone(card)) === "lower" && (await card.getByRole("button", { name: "Reset" }).count()) === 1 && (await card.locator("[data-scenario-label]").innerText()) !== first, await card.innerText());
+    await press(card, "Reset"); check("Reset: as it was", (await card.locator("[data-scenario-label]").innerText()) === first && /82 → 80 kg/.test(await card.innerText()) && (await height(card)) === plain, await card.innerText()); await show(card, "reset");
 
     // The parts behind a tap: one at a time
-    await fresh(); await ask(CASES[1].ask); const card = cards.last();
     const toggle = (name) => card.getByRole("button", { name }); await toggle("Why this changed").click(); const why = await card.innerText();
     check("why: the reason for the weight, and each change on its own", /For weight, this score only changes/.test(why) && /Weight\s+No change on this score/.test(why) && /Smoking\s+12 percentage points lower/.test(why) && /Your individual risk may differ/.test(why), why);
-    await card.evaluate((el) => el.scrollIntoView({ block: "end" })); await shot("open-why");
-    await toggle("More").click(); check("opening one part closes the other", (await toggle("Why this changed").getAttribute("aria-expanded")) === "false" && (await toggle("More").getAttribute("aria-expanded")) === "true");
-    await card.evaluate((el) => el.scrollIntoView({ block: "end" })); await shot("open-more");
-    const targets = await card.evaluate((el) => [...el.querySelectorAll("button")].map((b) => b.getBoundingClientRect().height)); check("every button is at least 44 px high", targets.every((height) => height >= 43.5), targets);
-    await toggle("Fine-tune").click(); await card.getByRole("button", { name: "Pin scenario" }).waitFor(); await card.evaluate((el) => el.scrollIntoView({ block: "start" })); await shot("open-fine-tune");
-    await toggle("Fine-tune").click();
+    await show(card, "open-why");
+    await toggle("More").click(); check("opening one part closes the other", (await toggle("Why this changed").getAttribute("aria-expanded")) === "false" && (await toggle("More").getAttribute("aria-expanded")) === "true"); await show(card, "open-more");
+    const targets = await card.evaluate((el) => [...el.querySelectorAll("button, select")].map((b) => b.getBoundingClientRect().height)); check("every control is at least 44 px high", targets.every((value) => value >= 43.5), targets);
+    await card.getByRole("button", { name: "Remove the weight change" }).click(); await settled(card); check("removing a change keeps its control, without a message", /^Quit smoking$/m.test(await card.innerText()) && (await card.getByRole("button", { name: "Lower weight by 2 kg" }).count()) === 1, await card.innerText());
+    await press(card, "Reset"); await toggle("More").click();
 
-    // Several results in a row
-    await ask("What if I also get my cholesterol to 190?"); await ask("Which change should I start with?");
-    const all = await cards.count(), first = cards.first();
+    // Three changes, several results in a row, and the caveat while the estimate now is high
+    await ask("What if I also get my cholesterol to 190?"); card = cards.last(); await card.getByRole("button", { name: "Adjust these changes" }).waitFor();
+    check("36% to under 20%: the caveat is there", (await caveat(card)) && Number((await card.locator("[data-scenario-label]").innerText()).replace("%", "")) < 20); await show(card, "three-changes");
+    const figure = await card.locator("[data-scenario-label]").innerText(); await toggle("More").click(); await card.getByRole("button", { name: "Remove the weight change" }).click(); await settled(card);
+    check("adjusted: the caveat stays, and the estimate without the weight is the same", (await caveat(card)) && (await card.locator("[data-scenario-label]").innerText()) === figure, await card.innerText()); await press(card, "Reset"); await toggle("More").click();
+    await ask("Which change should I start with?");
+    const all = await cards.count(), earlier = cards.first();
     check("no question is offered on the card and next to the message box", await drawer.evaluate((el) => { const names = [...el.querySelectorAll("button")].map((b) => b.innerText.trim()).filter((name) => name.endsWith("?")); return new Set(names).size === names.length; }));
-    check("earlier results stay, compact and without live controls", all >= 2 && !/Fine-tune|How do I get there/.test(await first.innerText()) && (await first.getByRole("button", { name: /^Pin/ }).count()) === 1, await first.innerText());
+    check("earlier results stay, compact and without live controls", all >= 2 && !/How do I get there|Adjust/.test(await earlier.innerText()) && (await earlier.getByRole("group", { name: "Adjust this what-if" }).count()) === 0 && (await earlier.getByRole("button", { name: /^Pin/ }).count()) === 1, await earlier.innerText());
     check("a long title pushes the line below it down", await cards.last().evaluate((el) => { const title = el.querySelector("h3").getBoundingClientRect(), line = [...el.querySelectorAll("p")].find((p) => /10-year chance/.test(p.textContent)).getBoundingClientRect(); return title.bottom <= line.top + 1; }));
-    await shot("several-end"); await cards.nth(all - 1).evaluate((el) => el.scrollIntoView({ block: "end" })); await shot("several");
+    await shot("several-end"); await show(cards.nth(all - 1), "several");
     await drawer.locator("button").filter({ hasText: "How do I get there?" }).first().click(); await page.waitForTimeout(300); await page.waitForFunction(() => !document.querySelector('[aria-label="Stop the reply"]'));
     check("the main action still asks", /How do I get there\?/.test(await drawer.innerText()));
     check("no page errors, no sideways scroll", errors.length === 0 && (await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)), errors);
