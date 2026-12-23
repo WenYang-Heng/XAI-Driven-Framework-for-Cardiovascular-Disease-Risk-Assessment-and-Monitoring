@@ -83,6 +83,9 @@ def undo(folder, images, address):
     for service, image in images.items():
         docker("tag", image, f"cardioxai-{service}:latest")
     docker("compose", "up", "-d", "--no-build", "--wait", "--wait-timeout", "180", cwd=folder)
+    # Compose decides from its own labels whether to replace a container, so check what really runs.
+    if running_images(folder) != images:
+        raise RuntimeError("The new version is still running.")
     link = BASE / "current.new"
     link.unlink(missing_ok=True)
     link.symlink_to(folder)

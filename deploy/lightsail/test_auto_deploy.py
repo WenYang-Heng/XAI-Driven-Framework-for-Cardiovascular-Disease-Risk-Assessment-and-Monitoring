@@ -20,7 +20,7 @@ echo "$(pwd -P)|$*" >> "$CALLS"
 case "$*" in
   "-n docker compose ps -q $STOPPED") ;;
   "-n docker compose ps -q "*) echo "container-$6" ;;
-  "-n docker inspect "*) for last; do :; done; echo "sha256:old-${last#container-}" ;;
+  "-n docker inspect "*) for last; do :; done; echo "sha256:$(cat "$HOME/running" 2>/dev/null || echo old)-${last#container-}" ;;
   "-n docker compose up "*) [ -z "$UNDO_FAILS" ] ;;
 esac
 """
@@ -155,6 +155,11 @@ class AutomaticReleases(unittest.TestCase):
         with patch.dict(os.environ, {"UNDO_FAILS": "1"}), self.assertRaisesRegex(RuntimeError, "could not be restored"):
             self.update()
 
+    def test_an_undo_that_leaves_the_new_version_running_asks_for_help(self):
+        self.push(setup='echo new > "$HOME/running"; exit 1')
+        with self.assertRaisesRegex(RuntimeError, "could not be restored"):
+            self.update()
+
     def test_an_unhealthy_site_is_left_for_a_person(self):
         self.push()
         self.https.side_effect = RuntimeError("HTTPS is not ready")
@@ -214,7 +219,10 @@ class UndoWithRealDocker(unittest.TestCase):
                 f"cardioxai-{name}-1" for name in auto_deploy.SERVICES)], capture_output=True)
 
             def start(folder):
-                subprocess.run(["sudo", "docker", "compose", "up", "-d", "--build", "--wait"], cwd=folder, check=True)
+                # Same two steps as setup.sh. With `up --build`, Compose 2.38 labels the new containers with the old
+                # image, so the undo would see nothing to replace.
+                for step in (["build"], ["up", "-d", "--no-build", "--wait"]):
+                    subprocess.run(["sudo", "docker", "compose", *step], cwd=folder, check=True)
 
             def versions(folder):
                 return {subprocess.check_output(["sudo", "docker", "compose", "exec", "-T", name, "cat", "/version"],
