@@ -322,6 +322,43 @@ def test_bp_target_follows_diabetes_status():
     assert (diabetic.scenario.systolic_bp, diabetic.scenario.diastolic_bp) == (139.0, 79.0)
 
 
+def bp_after(spec: dict, **saved) -> tuple:
+    build = to_scenario({"blood_pressure": spec}, baseline(**saved))
+    assert not build.clarify and build.applied == ["blood_pressure"]
+    return build.scenario.systolic_bp, build.scenario.diastolic_bp
+
+
+@pytest.mark.parametrize("diabetes", ["no", "yes"])
+@pytest.mark.parametrize("systolic,expected", [(150, 139.0), (120, 120.0), (85, 85.0)])
+def test_the_bp_target_never_makes_up_a_bottom_number(systolic, expected, diabetes):
+    """Same rule as the frontend's bpAtTarget (fineTune.ts): 85 used to become 85/89, which is not a possible reading."""
+    assert bp_after({"target": True}, systolic_bp=systolic, diastolic_bp=None, diabetes_history=diabetes) == (expected, None)
+
+
+@pytest.mark.parametrize("saved,expected", [
+    ({"systolic_bp": 150, "diastolic_bp": 92}, (139.0, 89.0)),
+    ({"systolic_bp": 150, "diastolic_bp": 92, "diabetes_history": "yes"}, (139.0, 79.0)),
+    ({"systolic_bp": 120, "diastolic_bp": 75}, (120.0, 75.0)),
+    # No reading to bring down: the target itself is the reading to try.
+    ({"bp_input_type": "category", "bp_category": "above_normal", "systolic_bp": None, "diastolic_bp": None}, (139.0, 89.0)),
+    ({"bp_input_type": "unknown", "systolic_bp": None, "diastolic_bp": None}, (139.0, 89.0)),
+    ({"bp_input_type": "unknown", "systolic_bp": None, "diastolic_bp": None, "diabetes_history": "yes"}, (139.0, 79.0)),
+])
+def test_the_bp_target_with_a_full_reading_or_none(saved, expected):
+    assert bp_after({"target": True}, **saved) == expected
+
+
+def test_a_bottom_number_the_patient_types_is_used():
+    assert bp_after({"systolic": 130.0, "diastolic": 85.0}, systolic_bp=150, diastolic_bp=None) == (130.0, 85.0)
+    assert bp_after({"diastolic": 85.0}, systolic_bp=150, diastolic_bp=None) == (150.0, 85.0)
+    assert bp_after({"systolic": 130.0}, systolic_bp=150, diastolic_bp=None) == (130.0, None)
+
+
+def test_the_bp_target_keeps_the_stage_2_note():
+    assert "bp_with_doctor" in to_scenario({"blood_pressure": {"target": True}}, baseline(systolic_bp=165, diastolic_bp=104)).notes
+    assert to_scenario({"blood_pressure": {"target": True}}, baseline(systolic_bp=165, diastolic_bp=None)).notes == []
+
+
 def test_bottom_number_without_a_saved_reading_asks_for_both_numbers():
     unknown = baseline(bp_input_type="unknown", systolic_bp=None, diastolic_bp=None)
     build = to_scenario({"blood_pressure": {"diastolic": 85.0}}, unknown)

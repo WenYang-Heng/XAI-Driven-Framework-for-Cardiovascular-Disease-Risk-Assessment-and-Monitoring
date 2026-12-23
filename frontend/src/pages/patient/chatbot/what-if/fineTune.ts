@@ -74,8 +74,7 @@ export function bpAtTarget(systolic: number | null, diastolic: number | null, di
 /**
  * The card's levers as absolute specs (same rules as server-api to_scenario: "lose 5 kg" from the saved
  * weight, a BMI at the saved height, the BP target capped at the saved reading). A lever that would need a
- * value the patient never entered is dropped, as the server does. One difference: the server's BP target fills in a
- * bottom number that was not entered; here it stays unknown.
+ * value the patient never entered is dropped, as the server does.
  */
 export function absoluteLevers(cardLevers: WhatIfLevers, baseline: Intake): WhatIfLevers {
   const saved = savedValues(baseline);
