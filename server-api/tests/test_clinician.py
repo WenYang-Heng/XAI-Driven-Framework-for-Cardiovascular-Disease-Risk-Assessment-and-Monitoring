@@ -751,3 +751,100 @@ def test_legacy_outcome_stays_readable_and_out_of_comparisons():
     assert [r["outcome"] for r in clinical.patient_timeline(patient["patient_case_id"])] == ["cvd_10y", "unknown"]
     assert client.get(f"/api/clinician/assessments/{first['result_id']}/agreement",
                       params={"clinician_id": CLINICIAN}).json()["agreement"]["available"] is False
+
+
+# --- What puts an estimate in context: typical person, model range, similar estimates ---
+CONTEXT = {
+    "available": True, "reason": None, "model_name": "logistic_regression", "risk_score": 0.24,
+    "peers": {"count": 258, "typical_risk": 0.2, "effects": [{"factor": "blood_pressure", "value": 0.04}]},
+    "model_range": {"low": 0.2, "high": 0.29, "refits": 300},
+    "track_record": {"low": 0.2, "high": 0.28, "people": 150, "events": 33},
+}
+
+
+@pytest.fixture
+def ml_context(monkeypatch):
+    calls: list[dict] = []
+    reply = dict(CONTEXT)
+
+    async def fake_context(payload: dict) -> dict:
+        calls.append(payload)
+        if "error" in reply:
+            raise reply["error"]
+        return reply
+
+    monkeypatch.setattr(ml_client, "predict_context", fake_context)
+    return calls, reply
+
+
+def _context(result_id: str, session: str = "clinician"):
+    return client.get(f"/api/clinician/assessments/{result_id}/context",
+                      params={"clinician_id": OTHER_CLINICIAN if session == "other" else CLINICIAN},
+                      headers={"test-session": session})
+
+
+def test_context_is_worked_out_from_the_saved_inputs_and_model(ml_context):
+    calls, _ = ml_context
+    result = _assess(_create_patient()["patient_case_id"])
+
+    response = _context(result["result_id"])
+
+    assert response.status_code == 200
+    assert response.json()["context"] == CONTEXT
+    assert calls[0]["model_name"] == "logistic_regression"
+    assert calls[0]["sys_bp"] == TODAY_READINGS["sys_bp"]
+    assert set(calls[0]) == {*FEATURE_COLUMNS, "model_name"}
+
+
+def test_context_is_left_out_when_the_model_has_changed_since_the_assessment(ml_context):
+    _, reply = ml_context
+    result = _assess(_create_patient()["patient_case_id"])
+    reply["risk_score"] = 0.26
+
+    context = _context(result["result_id"]).json()["context"]
+
+    assert context == {"available": False, "reason": "model_changed", "peers": None, "model_range": None, "track_record": None}
+
+
+def test_context_passes_on_why_the_model_service_left_it_out(ml_context):
+    _, reply = ml_context
+    result = _assess(_create_patient()["patient_case_id"])
+    reply.update(available=False, reason="age_outside_study", peers=None, model_range=None, track_record=None)
+
+    assert _context(result["result_id"]).json()["context"]["reason"] == "age_outside_study"
+
+
+def test_context_does_not_break_the_page_when_the_model_service_is_down(ml_context):
+    _, reply = ml_context
+    result = _assess(_create_patient()["patient_case_id"])
+    reply["error"] = httpx.ConnectError("down")
+
+    response = _context(result["result_id"])
+
+    assert response.status_code == 200
+    assert response.json()["context"]["available"] is False
+    assert response.json()["context"]["reason"] == "unavailable"
+
+
+def test_no_context_when_the_score_does_not_apply_or_the_model_is_retired(ml_context):
+    calls, _ = ml_context
+    stroke = _assess(_create_patient(prevalent_stroke=1)["patient_case_id"])
+    assert _context(stroke["result_id"]).json()["context"]["reason"] == "not_applicable"
+
+    result = _assess(_create_patient()["patient_case_id"])
+    storage._results[-1]["model_name"] = "fasterrisk"
+    storage._requests[-1]["model_name"] = "fasterrisk"
+    assert _context(result["result_id"]).json()["context"]["reason"] == "not_applicable"
+
+    storage._results[-1].update(model_name="logistic_regression", outcome="unknown")
+    assert _context(result["result_id"]).json()["context"]["reason"] == "not_applicable"
+    assert calls == []
+
+
+def test_context_of_a_quick_assessment_is_private_to_its_clinician(ml_context):
+    features = {**dict.fromkeys(FEATURE_COLUMNS, 0), "age": 50, "tot_chol": 200, "sys_bp": 120, "dia_bp": 80,
+                "bmi": 24, "heart_rate": 70, "glucose": 90}
+    created = client.post("/api/clinician/assessments", json={"clinician_id": CLINICIAN, "features": features}).json()
+    assert _context(created["result_id"]).status_code == 200
+    assert _context(created["result_id"], "other").status_code == 404
+    assert _context(created["result_id"], "patient").status_code == 403

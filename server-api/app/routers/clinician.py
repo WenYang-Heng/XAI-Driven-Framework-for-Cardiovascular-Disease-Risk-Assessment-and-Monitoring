@@ -184,6 +184,11 @@ async def get_agreement(result_id: str, clinician_id: ClinicianID) -> dict:
     return {"success": True, "agreement": await _handle(lambda: clinical.assessment_agreement(result_id, clinician_id))}
 
 
+@router.get("/assessments/{result_id}/context")
+async def get_context(result_id: str, clinician_id: ClinicianID) -> dict:
+    return {"success": True, "context": await _handle(lambda: clinical.assessment_context(result_id, clinician_id))}
+
+
 @router.post("/assessments/{result_id}/explain")
 async def explain_assessment(result_id: str, request: ExplainRequest, actor: Clinician) -> dict:
     actor.own_id(request.clinician_id)

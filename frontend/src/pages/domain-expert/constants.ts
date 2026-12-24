@@ -85,12 +85,6 @@ export const clinicalActionLabels: Record<ClinicalAction, string> = {
   further_tests: "Order further tests",
 };
 
-export const riskBands = [
-  { level: "low", label: "Low", range: "< 10%", tone: "green" },
-  { level: "moderate", label: "Moderate", range: "10–20%", tone: "amber" },
-  { level: "high", label: "High", range: "≥ 20%", tone: "red" },
-] as const;
-
 export const xaiTabs = [
   { id: "shap", label: "SHAP" },
   { id: "lime", label: "LIME" },

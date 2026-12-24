@@ -207,6 +207,30 @@ export type ModelAgreement = {
   message: string | null;
 };
 
+export type FactorKey =
+  | "blood_pressure"
+  | "smoking"
+  | "cholesterol"
+  | "glucose"
+  | "bmi"
+  | "heart_rate"
+  /** Only when comparing with the average study participant: same-age peers share these. */
+  | "age"
+  | "sex"
+  | "stroke";
+
+/** Puts an estimate in context. Worked out when the result is opened (server-ml services/estimate_context.py). */
+export type EstimateContext = {
+  available: boolean;
+  reason?: "age_outside_study" | "model_changed" | "not_applicable" | "unavailable" | null;
+  /** A typical study participant of the same age and sex, and what each factor adds or takes off (probability). */
+  peers: { count: number; typical_risk: number; effects: { factor: FactorKey; value: number }[] } | null;
+  /** Logistic regression only. */
+  model_range: { low: number; high: number; refits: number } | null;
+  /** Null when too few study participants had a similar estimate. */
+  track_record: { low: number; high: number; people: number; events: number } | null;
+};
+
 export type AssessmentRunResponse = {
   result_id: string;
   request_id: string;

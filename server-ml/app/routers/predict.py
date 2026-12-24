@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException
 
 from app.schemas import (
+    EstimateContext,
     GlobalShapRequest,
     GlobalShapResponse,
     ModelListResponse,
@@ -12,6 +13,7 @@ from app.schemas import (
     RiskPredictionResponse,
     ScoreCardResponse,
 )
+from app.services.estimate_context import get_estimate_context
 from app.services.risk_model import (
     ExplanationError,
     all_model_metrics,
@@ -38,6 +40,11 @@ def predict(request: RiskPredictionRequest) -> RiskPredictionResponse:
 @router.post("/predict/scores", response_model=ModelScoresResponse)
 def predict_scores(request: RiskPredictionRequest) -> ModelScoresResponse:
     return score_all_models(request)
+
+
+@router.post("/predict/context", response_model=EstimateContext)
+def predict_context(request: RiskPredictionRequest) -> EstimateContext:
+    return get_estimate_context(request)
 
 
 @router.post("/explanations/global-shap", response_model=GlobalShapResponse)

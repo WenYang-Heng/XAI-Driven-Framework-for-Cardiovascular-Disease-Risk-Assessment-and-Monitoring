@@ -167,6 +167,46 @@ class RiskPredictionResponse(BaseModel):
     xai: XaiExplanation
 
 
+class FactorEffect(BaseModel):
+    factor: Literal["blood_pressure", "smoking", "cholesterol", "glucose", "bmi", "heart_rate"]
+    value: float = Field(..., description="Probability this factor adds to (or takes off) the typical person's estimate")
+
+
+class PeerComparison(BaseModel):
+    """From a typical study participant of the same age and sex to this patient."""
+
+    count: int
+    typical_risk: float
+    effects: list[FactorEffect]
+
+
+class ModelRange(BaseModel):
+    """Middle 95% of the estimates from models refitted on resampled patients."""
+
+    low: float
+    high: float
+    refits: int
+
+
+class TrackRecord(BaseModel):
+    """What happened to study participants whose held-out estimate was close to this one."""
+
+    low: float
+    high: float
+    people: int
+    events: int
+
+
+class EstimateContext(BaseModel):
+    available: bool
+    reason: Literal["age_outside_study"] | None = None
+    model_name: ModelName
+    risk_score: float
+    peers: PeerComparison | None = None
+    model_range: ModelRange | None = Field(None, description="Logistic regression only")
+    track_record: TrackRecord | None = Field(None, description="Left out when too few people had a similar estimate")
+
+
 class BatchPredictionRowResult(BaseModel):
     row_number: int
     risk_score: float | None = None
