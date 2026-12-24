@@ -39,7 +39,7 @@ Each clinician screen has its own URL (React Router):
 | `/patients`, `/patients/new`, `/patients/:patientId` | Patient list, new patient, patient profile with "since last visit" and risk trend |
 | `/assessments` | Assessment history (`?status=&risk=&q=&unlinked=1`) |
 | `/assessments/new` | New assessment: choose a patient (`?patient=:id`) or a quick assessment (`?mode=quick`) |
-| `/assessments/:assessmentId` | Result with the estimated 10-year CVD risk, technical SHAP vs LIME comparison across models (closed by default), what-if, review |
+| `/assessments/:assessmentId` | Estimated 10-year CVD risk, why it differs from a typical person of the same age and sex, how similar estimates turned out, review, and closed technical details with the SHAP vs LIME comparison |
 | `/model` | Model performance, model comparison, data preparation |
 
 Admins use `/admin` and general users `/me`. Signed-out users see `/login` and return to the page they asked for after signing in.

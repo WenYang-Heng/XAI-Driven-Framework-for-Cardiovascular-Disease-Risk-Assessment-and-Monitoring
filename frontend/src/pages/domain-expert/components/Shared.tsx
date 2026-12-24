@@ -1,8 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { AlertCircle, AlertTriangle, ClipboardList, Loader2 } from 'lucide-react';
 import type { AssessmentDetail, ClinicalSafety, DataSource, ModelPerformance, RiskLevel } from '../types';
-import { riskBands, sourceLabels } from '../constants';
-import { ageLabel, percent, riskLabel, riskPercent, riskTone } from '../utils';
+import { sourceLabels } from '../constants';
+import { ageLabel, percent, riskTone } from '../utils';
 import { riskDisplay } from '../safety';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
@@ -147,42 +147,6 @@ export function SelectField({
       {helperText ? <div className="mt-2 text-xs font-medium leading-5 text-slate-500">{helperText}</div> : null}
       {validationMessage ? <p className="mt-2 text-xs font-bold leading-5 text-red-700">{validationMessage}</p> : null}
     </label>
-  );
-}
-
-export function RiskGauge({ riskScore, riskLevel }: { riskScore: number; riskLevel: RiskLevel }) {
-  const degrees = Math.round(riskScore * 360);
-  const toneColor = riskLevel === "high" ? "#ef4444" : riskLevel === "moderate" ? "#f59e0b" : "#10b981";
-
-  return (
-    <div className="relative mx-auto flex h-56 w-56 items-center justify-center rounded-full bg-slate-100">
-      <div
-        className="absolute inset-0 rounded-full"
-        style={{ background: `conic-gradient(${toneColor} 0deg ${degrees}deg, #e2e8f0 ${degrees}deg 360deg)` }}
-      />
-      <div className="relative flex h-40 w-40 flex-col items-center justify-center rounded-full bg-white shadow-inner">
-        <span className="text-3xl font-bold text-slate-950">{riskPercent(riskScore)}</span>
-        <span className="mt-1 text-sm font-semibold text-slate-600">{riskLabel(riskLevel)} risk</span>
-        <span className="text-xs text-slate-400">10-year CVD</span>
-      </div>
-    </div>
-  );
-}
-
-export function RiskBandLegend() {
-  const dot = { green: "bg-emerald-500", amber: "bg-amber-500", red: "bg-red-500" } as const;
-  return (
-    <div className="grid grid-cols-3 gap-2">
-      {riskBands.map((band) => (
-        <div key={band.level} className="rounded-2xl bg-slate-50 p-3">
-          <div className="flex items-center gap-2">
-            <span className={`h-2.5 w-2.5 rounded-full ${dot[band.tone]}`} />
-            <span className="text-sm font-bold text-slate-900">{band.label}</span>
-          </div>
-          <p className="mt-1 text-xs text-slate-500">{band.range}</p>
-        </div>
-      ))}
-    </div>
   );
 }
 
