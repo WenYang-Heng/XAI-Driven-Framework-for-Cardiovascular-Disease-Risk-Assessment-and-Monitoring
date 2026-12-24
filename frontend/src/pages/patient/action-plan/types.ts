@@ -99,7 +99,7 @@ export type GeneratedActionPlan = {
   ai_model?: string | null;
   preferences?: ActionPlanPreferences | null;
   createdAt: string;
-  /** The user's barriers turn reminders on by default ("I forget"): set one per action after generating. */
+  /** The user's barriers suggest reminders ("I forget"): offer them after generating, never set them without a yes. */
   remindersByDefault: boolean;
   reassessment: Reassessment | null;
   quality?: PlanQuality | null;

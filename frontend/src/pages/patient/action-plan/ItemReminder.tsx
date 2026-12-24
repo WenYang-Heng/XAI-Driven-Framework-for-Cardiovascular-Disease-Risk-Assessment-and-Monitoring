@@ -4,6 +4,7 @@ import { BellPlus, BellRing, Check, Loader2 } from "lucide-react";
 import { formatDayDate, formatTime } from "../../../components/scheduling/format";
 import { Button } from "../../../components/ui/Button";
 import { createReminder, deleteReminder, type ReminderInput, type ReminderRecord, type ReminderRepeat } from "../reminders/reminderApi";
+import { actionItemLink, remindersFor } from "./actionReminders";
 import { daysLabel } from "./progress";
 import type { PlanItem, Weekday } from "./types";
 
@@ -18,13 +19,11 @@ const REPEAT_OPTIONS: { value: RepeatChoice; label: string }[] = [
 
 const WEEKDAYS: ReminderRepeat[] = ["monday", "tuesday", "wednesday", "thursday", "friday"];
 
-export const actionItemLink = (itemId: string) => `action_item:${itemId}`;
-
-/** Default reminder time of day for reminders set automatically. */
+/** Time of day for reminders set for the whole plan at once. */
 const DEFAULT_REMINDER_TIME = "08:00";
 
 /**
- * The reminder set automatically when reminders are on by default: from tomorrow morning, on the action's
+ * The reminder set when the user accepts reminders for the whole plan: from tomorrow morning, on the action's
  * suggested days (a one-off task gets a single reminder). Email stays off; the user can change or remove it.
  */
 export function defaultReminderFor(item: PlanItem, userId: string): ReminderInput {
@@ -41,11 +40,6 @@ export function defaultReminderFor(item: PlanItem, userId: string): ReminderInpu
       ? { repeat_interval: "custom" as const, custom_mode: "selected_days" as const, selected_days: days }
       : { repeat_interval: "once" as ReminderRepeat }),
   };
-}
-
-/** Scheduled reminders linked to an action (created with "Remind me"). */
-export function remindersFor(reminders: ReminderRecord[], itemId: string) {
-  return reminders.filter((reminder) => reminder.linked_item === actionItemLink(itemId) && reminder.status === "scheduled");
 }
 
 function describe(reminder: ReminderRecord) {

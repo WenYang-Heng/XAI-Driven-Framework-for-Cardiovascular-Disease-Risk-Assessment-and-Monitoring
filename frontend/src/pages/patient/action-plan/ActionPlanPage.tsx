@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { addDays } from "date-fns";
-import { AlertCircle, ArrowRight, ClipboardList, ListChecks, Loader2, Pill } from "lucide-react";
+import { AlertCircle, ArrowRight, BellPlus, ClipboardList, ListChecks, Loader2, Pill } from "lucide-react";
 import { Button } from "../../../components/ui/Button";
-import { createReminder, deleteReminder } from "../reminders/reminderApi";
+import { createReminder, deleteReminder, fetchReminders } from "../reminders/reminderApi";
+import { actionsWithoutReminder, outdatedActionReminders, remindersFor } from "./actionReminders";
 import { fetchActionPlan, generateActionPlan, removeActionItem, requestReview, swapActionItem } from "./actionPlanApi";
 import { GuidanceCards, relevantGuidance } from "./GuidanceCards";
-import { defaultReminderFor, ItemReminder, remindersFor } from "./ItemReminder";
+import { defaultReminderFor, ItemReminder } from "./ItemReminder";
 import { ActionPlanSkeleton, ActionPlanTable } from "./PlanCard";
 import { PlanHeader } from "./PlanHeader";
 import { isOneOff, readProgress, todayKey, writeProgress, type ProgressLog } from "./progress";
@@ -25,6 +26,8 @@ export function ActionPlanPage({ userId, assessmentId, reminders = [], onReminde
   const [questionnaireOpen, setQuestionnaireOpen] = useState(false);
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
+  const [offerReminders, setOfferReminders] = useState(false);
+  const [settingReminders, setSettingReminders] = useState(false);
   const [progress, setProgress] = useState<ProgressLog>({});
   const [requestingReview, setRequestingReview] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
@@ -49,6 +52,7 @@ export function ActionPlanPage({ userId, assessmentId, reminders = [], onReminde
   }
 
   useEffect(() => {
+    setOfferReminders(false);
     if (!userId || !assessmentId) {
       setPlan(null);
       return;
@@ -88,11 +92,13 @@ export function ActionPlanPage({ userId, assessmentId, reminders = [], onReminde
     setIsGenerating(true);
     setGenerationError(null);
     setMessage(null);
+    setOfferReminders(false);
     try {
       const data = await generateActionPlan({ assessmentId, userId, regenerate: plan !== null, preferences });
       const generated = mapGeneratedActionPlan(data.action_plan);
       setPlan(generated);
-      if (generated.remindersByDefault) await setDefaultReminders(generated.items, userId);
+      setOfferReminders(generated.remindersByDefault);
+      await dropOutdatedReminders(generated.items, userId);
     } catch (error) {
       setGenerationError(error instanceof Error ? error.message : "Unable to generate action plan.");
     } finally {
@@ -100,15 +106,42 @@ export function ActionPlanPage({ userId, assessmentId, reminders = [], onReminde
     }
   }
 
-  /** "I forget" turns reminders on by default: one per action with a goal, removable from its card. */
-  async function setDefaultReminders(planItems: PlanItem[], user: string) {
-    const results = await Promise.allSettled(
-      planItems.filter((item) => item.goal).map((item) => createReminder(defaultReminderFor(item, user))),
-    );
+  /** A new plan replaces the old actions, so their reminders go too. Reads the saved list: the one on screen can be out of date. */
+  async function dropOutdatedReminders(planItems: PlanItem[], user: string) {
+    try {
+      const outdated = outdatedActionReminders(await fetchReminders(user), planItems);
+      if (!outdated.length) return;
+      const results = await Promise.allSettled(outdated.map((reminder) => deleteReminder(reminder.reminder_id, user)));
+      const removed = results.filter((result) => result.status === "fulfilled").length;
+      if (removed) onRemindersChanged?.();
+      if (removed < outdated.length) throw new Error("Some reminders were not removed.");
+      setMessage({ tone: "success", text: `Removed ${removed} ${removed === 1 ? "reminder" : "reminders"} for your old plan.` });
+    } catch {
+      setMessage({ tone: "error", text: "Your new plan is ready, but some reminders for your old plan may still be on. You can remove them on the Reminders page." });
+    }
+  }
+
+  /** The user said yes to reminders: one per action with a goal, removable from its card. */
+  async function acceptReminders() {
+    if (!userId || !plan) return;
+    setSettingReminders(true);
+    setMessage(null);
+    const wanted = actionsWithoutReminder(reminders, plan.items);
+    const results = await Promise.allSettled(wanted.map((item) => createReminder(defaultReminderFor(item, userId))));
     const created = results.filter((result) => result.status === "fulfilled").length;
-    if (created) {
-      onRemindersChanged?.();
-      setMessage({ tone: "success", text: `Reminders set for ${created} ${created === 1 ? "action" : "actions"}, because you chose "I forget". Remove any you don't need.` });
+    if (created) onRemindersChanged?.();
+    setSettingReminders(false);
+    // Nothing saved: keep the question open so the user can try again.
+    if (created || !wanted.length) setOfferReminders(false);
+    if (created < wanted.length) {
+      setMessage({
+        tone: "error",
+        text: created
+          ? `Reminders set for ${created} of ${wanted.length} actions. Use "Remind me" on the others.`
+          : "Unable to set reminders. Please try again.",
+      });
+    } else if (created) {
+      setMessage({ tone: "success", text: `Reminders set for ${created} ${created === 1 ? "action" : "actions"}.` });
     }
   }
 
@@ -201,6 +234,15 @@ export function ActionPlanPage({ userId, assessmentId, reminders = [], onReminde
             >
               {message.text}
             </div>
+          ) : null}
+
+          {offerReminders && (settingReminders || actionsWithoutReminder(reminders, items).length) ? (
+            <ReminderOffer
+              busy={settingReminders}
+              disabled={busyItemId !== null}
+              onAccept={() => void acceptReminders()}
+              onDecline={() => setOfferReminders(false)}
+            />
           ) : null}
 
           <div>
@@ -343,6 +385,28 @@ function MedicineReminder() {
         <p>This plan does not replace it. Talk to your doctor or pharmacist before stopping or changing any medicine.</p>
       </div>
     </aside>
+  );
+}
+
+/** Asked after a plan is made for someone who picked "I forget". Nothing is set until they say yes. */
+function ReminderOffer({ busy, disabled, onAccept, onDecline }: { busy: boolean; disabled: boolean; onAccept: () => void; onDecline: () => void }) {
+  return (
+    <section aria-labelledby="reminder-offer-title" className="flex flex-wrap items-center gap-3 rounded-2xl border border-cyan-100 bg-cyan-50 p-4">
+      <BellPlus aria-hidden="true" className="h-5 w-5 shrink-0 text-cyan-700" />
+      <div className="min-w-0 flex-1 basis-56 text-sm leading-6 text-cyan-950">
+        <h3 id="reminder-offer-title" className="font-semibold">Would you like reminders for these actions?</h3>
+        <p>In the app at 8:00 am, starting tomorrow, on each action's suggested days. You can change or remove them.</p>
+      </div>
+      <div className="flex gap-2">
+        <Button onClick={onAccept} disabled={busy || disabled}>
+          {busy ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : null}
+          Yes
+        </Button>
+        <Button variant="secondary" onClick={onDecline} disabled={busy}>
+          No thanks
+        </Button>
+      </div>
+    </section>
   );
 }
 
