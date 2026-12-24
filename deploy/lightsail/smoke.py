@@ -21,10 +21,17 @@ for method in ("shap", "lime"):
     assert all(math.isfinite(row["value"]) for row in rows)
 shap = prediction["xai"]["shap"]
 assert abs(shap["base_value"] + sum(row["value"] for row in shap["contributions"]) - prediction["risk_score"]) < 0.00007
+context_request = urllib.request.Request("http://ml:8001/predict/context", data=request.data,
+                                         headers={"Content-Type": "application/json"})
+with urllib.request.urlopen(context_request, timeout=60) as response:
+    context = json.load(response)
+effects = sum(row["value"] for row in context["peers"]["effects"])
+assert abs(context["peers"]["typical_risk"] + effects - prediction["risk_score"]) < 0.00007
+assert context["model_range"]["low"] <= prediction["risk_score"] <= context["model_range"]["high"]
 for model in ("logistic_regression", "random_forest", "xgboost", "neural_network"):
     with urllib.request.urlopen(f"http://127.0.0.1:8000/api/models/{model}/global-shap", timeout=20) as response:
         assert len(json.load(response)["feature_importance"]) == len(features)
-print("Verified a synthetic prediction, SHAP, LIME and four global charts.")
+print("Verified a synthetic prediction, SHAP, LIME, the same-age comparison and four global charts.")
 if not database_enabled():
     print("Demo storage is in memory. An API restart clears application records.")
 else:

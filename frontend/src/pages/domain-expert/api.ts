@@ -5,6 +5,7 @@ import type {
   AssessmentFilters,
   AssessmentListItem,
   AssessmentRunResponse,
+  EstimateContext,
   FeatureKey,
   GlobalShapExplanation,
   HistoryKey,
@@ -95,6 +96,11 @@ export const clinicianApi = {
     request<{ agreement: ModelAgreement }>(
       `/api/clinician/assessments/${resultId}/agreement?${query({ clinician_id: clinicianId })}`,
     ).then((body) => body.agreement),
+
+  context: (clinicianId: string, resultId: string) =>
+    request<{ context: EstimateContext }>(
+      `/api/clinician/assessments/${resultId}/context?${query({ clinician_id: clinicianId })}`,
+    ).then((body) => body.context),
 
   explain: (clinicianId: string, resultId: string, modelName: ModelKey) =>
     request<{ prediction: PredictionResult }>(`/api/clinician/assessments/${resultId}/explain`, {

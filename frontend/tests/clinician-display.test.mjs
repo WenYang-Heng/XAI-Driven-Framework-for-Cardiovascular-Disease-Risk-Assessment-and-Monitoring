@@ -42,6 +42,8 @@ test('lab values show mmol/L first, with the mg/dL the model used', () => {
   assert.equal(INPUT_LABELS.find((row) => row.key === 'total_cholesterol').format(247.5), '6.4 mmol/L (247.5 mg/dL)');
 });
 
+const noContext = { available: false, reason: 'unavailable', peers: null, model_range: null, track_record: null };
+
 function page(change = {}) {
   const assessment = {
     outcome: 'cvd_10y', result_id: 'r', request_id: 'q', model_name: 'logistic_regression', risk_score: 0.326, risk_level: 'high',
@@ -50,7 +52,7 @@ function page(change = {}) {
     patient: null, reviews: [], my_review: null, safety: { score_applies: true, risk_category: 'high', alerts: [] }, ...change,
   };
   const agreement = { available: true, scores: [{ model_name: 'random_forest', risk_score: 0.26304, risk_level: 'high' }], spread: null, agrees: null, message: null };
-  return renderToStaticMarkup(createElement(ClinicalReview, { clinicianId: 'c', assessment, agreement, onAssessmentChange() {} }));
+  return renderToStaticMarkup(createElement(ClinicalReview, { clinicianId: 'c', assessment, agreement, context: noContext, onAssessmentChange() {} }));
 }
 
 test('the result page has no two-decimal risks and shows labs in both units', () => {
@@ -78,11 +80,12 @@ function conflictingExplanation() {
   };
 }
 
-test('LIME appears only in the technical comparison, with a note on why it differs', () => {
+test('LIME numbers appear only in the technical comparison, with a note on why they differ', () => {
   const [result, comparison] = page({ xai: conflictingExplanation() }).split('Technical comparison: SHAP and LIME');
-  // The drivers come from SHAP, which adds up to the estimate, so a LIME conflict is no reason to doubt them.
-  assert.match(result, /about 15\.0 percentage points/);
-  assert.doesNotMatch(result, /LIME/);
+  // The points come from SHAP, which adds up to the estimate. LIME only says whether it points the same way.
+  assert.match(result, /\+15\.0/);
+  assert.match(result, /differs/);
+  assert.doesNotMatch(result, /local weight/);
   assert.match(comparison, /LIME asks a different question/);
   assert.match(comparison, /a condition the patient does not have/);
   assert.match(comparison, /When they differ, use SHAP/);
@@ -90,8 +93,8 @@ test('LIME appears only in the technical comparison, with a note on why it diffe
 
 test('the technical comparison starts closed, so the main result is what clinicians read', () => {
   const html = page({ xai: conflictingExplanation() });
-  const [opening] = html.match(/<details[^>]*><summary[^>]*>(?:(?!<\/summary>).)*Technical comparison: SHAP and LIME/) ?? [];
+  const [opening] = html.match(/<details[^>]*><summary[^>]*>(?:(?!<\/summary>).)*All readings and technical details/) ?? [];
   assert.ok(opening, 'the comparison is not in a fold');
   assert.doesNotMatch(opening, /^<details[^>]*\sopen(=|\s|>)/);
-  assert.match(html.slice(html.indexOf(opening)), /<\/summary>.*Rank agreement.*<\/details>/s);
+  assert.match(html.slice(html.indexOf(opening)), /<\/summary>.*Technical comparison: SHAP and LIME.*Rank agreement.*<\/details>/s);
 });

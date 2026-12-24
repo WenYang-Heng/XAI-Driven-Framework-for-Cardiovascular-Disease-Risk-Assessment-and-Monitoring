@@ -706,6 +706,30 @@ async def assessment_agreement(result_id: str, clinician_id: str) -> dict[str, A
     return await _model_agreement(coerce_features(baseline), assessment["model_name"])
 
 
+async def assessment_context(result_id: str, clinician_id: str) -> dict[str, Any]:
+    """Puts a saved estimate in context (docs/clinician-result-page.md). Worked out on request; nothing is stored."""
+    def left_out(reason: str) -> dict[str, Any]:
+        return {"available": False, "reason": reason, "peers": None, "model_range": None, "track_record": None}
+
+    assessment = get_assessment(result_id, clinician_id)
+    baseline = assessment.get("input_features") or {}
+    if (
+        assessment.get("outcome") != "cvd_10y"
+        or set(baseline) != set(FEATURE_COLUMNS)
+        or assessment["model_name"] not in CLINICAL_MODELS
+        or not assessment["safety"]["score_applies"]
+    ):
+        return left_out("not_applicable")
+    try:
+        context = await ml_client.predict_context({**coerce_features(baseline), "model_name": assessment["model_name"]})
+    except httpx.HTTPError:
+        return left_out("unavailable")
+    # Scores are stored to four decimals. A different one means the model was retrained since this assessment.
+    if abs(context["risk_score"] - float(assessment["risk_score"])) > 0.00005:
+        return left_out("model_changed")
+    return context
+
+
 async def explain_with_model(result_id: str, clinician_id: str, model_name: str) -> dict[str, Any]:
     """Score and explain a saved assessment with another model, for side-by-side comparison. Nothing is stored."""
     assessment = get_assessment(result_id, clinician_id)
