@@ -247,19 +247,31 @@ def get_model_metrics(model_name: ModelName) -> ModelMetricsResponse:
 
 
 @lru_cache(maxsize=MODEL_CACHE_SIZE)
-def get_cross_validation_metrics(model_name: ModelName) -> CrossValidationMetrics:
-    """Stratified k-fold on the training split only, so the test set stays untouched."""
+def _cross_validate(model_name: ModelName) -> tuple[np.ndarray, list[np.ndarray]]:
+    """Each training patient's estimate from a model that never saw them, and the patients in each fold."""
     X_train, _, y_train, _ = get_evaluation_split()
     folds = StratifiedKFold(n_splits=CV_FOLDS, shuffle=True, random_state=42)
-    aucs: list[float] = []
-    briers: list[float] = []
-
+    estimates = np.empty(len(X_train))
+    valid_indices = []
     for train_index, valid_index in folds.split(X_train, y_train):
         model = _build_model(model_name)
         model.fit(X_train.iloc[train_index], y_train.iloc[train_index])
-        probabilities = model.predict_proba(X_train.iloc[valid_index])[:, 1]
-        aucs.append(float(roc_auc_score(y_train.iloc[valid_index], probabilities)))
-        briers.append(float(brier_score_loss(y_train.iloc[valid_index], probabilities)))
+        estimates[valid_index] = model.predict_proba(X_train.iloc[valid_index])[:, 1]
+        valid_indices.append(valid_index)
+    return estimates, valid_indices
+
+
+def held_out_estimates(model_name: ModelName) -> np.ndarray:
+    return _cross_validate(model_name)[0]
+
+
+@lru_cache(maxsize=MODEL_CACHE_SIZE)
+def get_cross_validation_metrics(model_name: ModelName) -> CrossValidationMetrics:
+    """Stratified k-fold on the training split only, so the test set stays untouched."""
+    _, _, y_train, _ = get_evaluation_split()
+    estimates, valid_indices = _cross_validate(model_name)
+    aucs = [float(roc_auc_score(y_train.iloc[index], estimates[index])) for index in valid_indices]
+    briers = [float(brier_score_loss(y_train.iloc[index], estimates[index])) for index in valid_indices]
 
     return CrossValidationMetrics(
         folds=CV_FOLDS,

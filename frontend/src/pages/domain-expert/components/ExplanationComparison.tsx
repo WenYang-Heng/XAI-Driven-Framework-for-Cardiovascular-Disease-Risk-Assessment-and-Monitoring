@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
-import { ChevronDown, Loader2 } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import type { AssessmentDetail, FeatureContribution, FeatureKey, ModelKey, PredictionResult } from '../types';
 import { comparisonModels, featureMeta, modelLabels } from '../constants';
 import { ApiError, clinicianApi } from '../api';
 import { riskPercent } from '../utils';
 import { compareDirection, deriveAgreement, explanationMatches } from '../explanations';
 import { Badge } from '../../../components/ui/Badge';
-import { Card, CardHeader } from '../../../components/ui/Card';
 
 const TOP_N = 5;
 const signedNumber = new Intl.NumberFormat('en-US', { signDisplay: 'exceptZero', maximumSignificantDigits: 3 });
@@ -16,7 +15,7 @@ type Loaded = { status: "ready"; prediction: PredictionResult } | { status: "loa
 /**
  * Side-by-side SHAP and LIME for every model on one patient. The assessment's own model needs no request;
  * other models are scored on demand from the saved inputs and cached while the page is open.
- * Starts closed: it compares methods for technical review, and the main result already explains the estimate.
+ * Sits in the closed technical details: it compares methods, and the main result already explains the estimate.
  */
 export function ExplanationComparison({
   clinicianId,
@@ -56,59 +55,45 @@ export function ExplanationComparison({
   const state = loaded[selected];
 
   return (
-    <Card className="print:hidden">
-      <details className="group">
-        <summary className="cursor-pointer list-none rounded-[22px] p-6 hover:bg-slate-50 [&::-webkit-details-marker]:hidden">
-          <CardHeader
-            title="Technical comparison: SHAP and LIME"
-            subtitle="For technical review: compares two explanation methods across the models. You do not need it to read the result above."
-            action={
-              <span className="flex shrink-0 items-center gap-1.5 text-sm font-semibold text-slate-600">
-                <span className="group-open:hidden">Show</span>
-                <span className="hidden group-open:inline">Hide</span>
-                <ChevronDown aria-hidden="true" className="h-4 w-4 text-slate-400 motion-safe:transition group-open:rotate-180" />
-              </span>
-            }
-          />
-        </summary>
-        <div className="px-6 pb-6 pt-2">
-          <div className="flex flex-wrap gap-2">
-            {comparisonModels.map((model) => {
-              const item = loaded[model];
-              return (
-                <button
-                  key={model}
-                  type="button"
-                  onClick={() => setSelected(model)}
-                  className={`flex min-h-10 items-center gap-2 rounded-2xl px-4 text-sm font-semibold transition ${
-                    selected === model ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                  }`}
-                >
-                  {modelLabels[model]}
-                  {model === assessment.model_name ? <span className="text-xs opacity-70">(used)</span> : null}
-                  {item?.status === "ready" ? <span className="text-xs opacity-70">{resultLabel(item.prediction)}</span> : null}
-                </button>
-              );
-            })}
-          </div>
+    <div>
+      <p className="mb-4 max-w-[80ch] text-sm leading-6 text-slate-600">
+        Compares two explanation methods across the models, input by input. You do not need it to read the result above.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {comparisonModels.map((model) => {
+          const item = loaded[model];
+          return (
+            <button
+              key={model}
+              type="button"
+              onClick={() => setSelected(model)}
+              className={`flex min-h-10 items-center gap-2 rounded-2xl px-4 text-sm font-semibold transition ${
+                selected === model ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              {modelLabels[model]}
+              {model === assessment.model_name ? <span className="text-xs opacity-70">(used)</span> : null}
+              {item?.status === "ready" ? <span className="text-xs opacity-70">{resultLabel(item.prediction)}</span> : null}
+            </button>
+          );
+        })}
+      </div>
 
-          <div className="mt-6">
-            {!state || state.status === "loading" ? (
-              <p className="flex items-center gap-2 rounded-2xl bg-slate-50 p-4 text-sm text-slate-600">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Loading {modelLabels[selected]}…
-              </p>
-            ) : state.status === "error" ? (
-              <p className="rounded-2xl bg-red-50 p-4 text-sm text-red-700">{state.error.message}</p>
-            ) : state.prediction.model_name !== selected || !explanationMatches(state.prediction.xai, state.prediction.risk_score) ? (
-              <p className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-800">This explanation could not be verified for the selected model.</p>
-            ) : (
-              <ComparisonView prediction={state.prediction} patientValues={patientValues} />
-            )}
-          </div>
-        </div>
-      </details>
-    </Card>
+      <div className="mt-6">
+        {!state || state.status === "loading" ? (
+          <p className="flex items-center gap-2 rounded-2xl bg-slate-50 p-4 text-sm text-slate-600">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Loading {modelLabels[selected]}…
+          </p>
+        ) : state.status === "error" ? (
+          <p className="rounded-2xl bg-red-50 p-4 text-sm text-red-700">{state.error.message}</p>
+        ) : state.prediction.model_name !== selected || !explanationMatches(state.prediction.xai, state.prediction.risk_score) ? (
+          <p className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-800">This explanation could not be verified for the selected model.</p>
+        ) : (
+          <ComparisonView prediction={state.prediction} patientValues={patientValues} />
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -140,7 +125,7 @@ function ComparisonView({ prediction, patientValues }: { prediction: PredictionR
       <p className="rounded-2xl bg-slate-50 p-4 text-sm leading-6 text-slate-600">
         <strong className="text-slate-900">Why they can differ:</strong> LIME asks a different question: how would the estimate respond if an input
         were not this patient&apos;s value? So it can rank a condition the patient does not have, such as diabetes, near the top. When they differ, use
-        SHAP: only SHAP adds up to the estimate, and it is what the main result shows.
+        SHAP: only SHAP adds up to the estimate. The main result uses SHAP too, starting from people of the same age and sex when it can.
       </p>
 
       <div className="overflow-x-auto rounded-[18px] border border-slate-200">

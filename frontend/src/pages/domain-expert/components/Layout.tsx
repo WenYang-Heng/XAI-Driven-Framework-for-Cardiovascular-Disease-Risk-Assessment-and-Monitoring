@@ -13,7 +13,7 @@ const navItems = Object.entries(navMeta) as [NavKey, (typeof navMeta)[NavKey]][]
 export function ClinicianShell({ onLogout }: { onLogout?: () => void }) {
   const waiting = useWaitingReviews();
   return (
-    <main className="min-h-screen bg-[#F8FAFC] text-slate-950">
+    <main className="min-h-screen bg-[#F8FAFC] font-sans text-slate-950 print:bg-white">
       <div className="flex min-h-screen">
         <Sidebar onLogout={onLogout} waiting={waiting} />
         <section className="min-w-0 flex-1 px-4 py-5 lg:px-8">

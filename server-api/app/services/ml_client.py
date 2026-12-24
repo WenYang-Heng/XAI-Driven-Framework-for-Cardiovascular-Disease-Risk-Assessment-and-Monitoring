@@ -124,3 +124,11 @@ async def predict_scores(features: dict[str, Any]) -> list[dict[str, Any]]:
         response = await client.post(f"{SERVER_ML_BASE_URL}/predict/scores", json=features)
         response.raise_for_status()
         return response.json().get("scores", [])
+
+
+async def predict_context(payload: dict[str, Any]) -> dict[str, Any]:
+    """How the estimate compares with a typical person of the same age and sex, its model range and track record."""
+    async with httpx.AsyncClient(timeout=60) as client:
+        response = await client.post(f"{SERVER_ML_BASE_URL}/predict/context", json=payload)
+        response.raise_for_status()
+        return response.json()
