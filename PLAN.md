@@ -3,7 +3,7 @@
 Single running plan for the FYP. Read this at the start of every session ("continue with PLAN.md") and update it at the end.
 Percentages are rough estimates of remaining work, not measurements.
 
-Last updated: 2026-12-24 · Branch: `main`
+Last updated: 2026-12-27 · Branch: `feature/ai-assistant-tab` (on top of `feature/ai-usage-limit`)
 
 ## Overall progress: ~90%
 
@@ -189,6 +189,8 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - [ ] NFR evidence, slides, report, demo (see Next actions)
 
 ### 9. Admin monitoring (FR-04-01..06)
+- [x] AI Assistant tab: safety, failures and cost of the chatbot and action plan writer, counts only; OpenAI storage turned off on every request (`docs/ai-assistant-monitoring.md`)
+- [ ] AI Assistant tab: merge after PR #6, apply `20261227090000_ai_events.sql`, then release
 - [x] Assessment activity, model performance, fairness, data drift, activity log (with sign-ins and failed runs) and report (print/PDF, CSV); all sample numbers removed
 - [x] Tests in all three layers, plus real Postgres; browser check with data, too little data, model service down, phone width and print layout
 - [ ] Merge, release, then check as a real admin on the live site (PR #4 merged into `dev-wy` 2026-12-22, tests passed; release after Thursday's UAT)
@@ -222,8 +224,10 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - Model choice (2026-12-23): logistic regression stays the default because it is simplest, well calibrated and readable, **not because it is more accurate**. Over 50 splits the retrained neural network (0.778), logistic regression (0.777) and random forest (0.773) are level; XGBoost is 0.765. Details in `server-ml/README.md`.
 - Clinician result page (2026-12-24, replaces the 2026-12-23 LIME decision): one sheet that compares the patient with a typical person of the same age and sex. SHAP gives the points; LIME is only a tick for the same direction, with its numbers in the closed technical details. The clinician's risk judgement starts empty. Worked out when the page opens, nothing stored. Design, methods and limits: `docs/clinician-result-page.md`.
 - AI usage limit (2026-12-24): chat messages, new plans and swaps share 30 uses per person in 10 minutes and 500 a day for everyone, only when an OpenAI key is set. Emergency messages are never limited. Kept in memory, because the API runs as one process. Settings and the hidden-prompt key command: `deploy/lightsail/README.md`.
+- AI Assistant tab (2026-12-27, user decision): counts only in our own `ai_events` table, with no user, message or health column. No outside monitoring tool. No patient ratings until the user study is done, because they would change the chat being tested. Alert levels (3 failures and 5% in 24 hours; 80% of RM20 a month) are our own starting values.
 
 ## Known issues and blockers
+- **OpenAI storage:** until this branch is released, chat messages and most action plan requests are kept by OpenAI for at least 30 days. After it, OpenAI still keeps abuse-monitoring logs for up to 30 days, so the consent text should say so.
 - **Live AI:** the usage limit is not released yet, and the server needs its own OpenAI key (only the owner enters it). The guideline index is not on the server, so live answers would cite no guidelines.
 - **Automatic releases, fix before switching on:** Docker on the server drops a container's image when a release rebuilds it without replacing the container (seen with ML on 2026-12-23). `auto_deploy.py` labels the running images first, so in that state it would stop with an error and release nothing. Not a problem right after the 2026-12-23 release.
 - Clinician safety rules (`server-api/app/services/clinical_safety.py`) come from a published review of the 2017 Malaysian CPG, marked `VERIFY`: check the criteria against the CPG itself (BP cut-off, diabetes, stroke as established CVD; CKD and LDL > 4.9 mmol/L are not inputs).
@@ -376,3 +380,4 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-23 (later): Technical comparison now starts closed on the result page. The web server tells browsers to check for a new version on every visit; without it they kept showing the previous release. Frontend 42 passed; checked in a browser at desktop and phone width with a made-up patient.
 - 2026-12-24: Rebuilt the clinician result page and its printed report; added `POST /predict/context` and `GET /api/clinician/assessments/{id}/context`. Clinician pages now use the system font. server-ml 176 passed, server-api 2070 passed (59 skipped, need a database), frontend 59 passed, lint, types and build passed. Checked in a browser with seven made-up patients at desktop width, one at phone width, sign-off and print. Not released.
 - 2026-12-24: Added the AI usage limit and `deploy/lightsail/set_openai_key.py`. server-api 2078 passed, deployment 29 passed. Checked with the real chat client against a local server; not released, and the key command has not run against the live server.
+- 2026-12-27: Added the admin's AI Assistant tab, the `ai_events` table and `store=false` on every OpenAI request. server-api 2155 passed in both plan modes (82 skipped, need a database), the 57 monitoring tests also on Postgres (PGlite), frontend 65 passed, deployment 29 passed. Browser-checked at desktop and phone width with a fake OpenAI and made-up messages. Pull request opened on top of PR #6; not released, and the migration is not applied to the live database.

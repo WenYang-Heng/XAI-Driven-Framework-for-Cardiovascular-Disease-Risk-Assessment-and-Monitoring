@@ -117,8 +117,11 @@ Paste the OpenAI key at the hidden prompt. The script saves it in the server's `
 | --- | --- | --- |
 | `AI_LIMIT_PER_PERSON` | 30 | Chat messages, new plans and swaps in 10 minutes, per account, or per IP address when signed out |
 | `AI_LIMIT_PER_DAY` | 500 | The same, for everyone together in 24 hours |
+| `AI_BUDGET_RM` | 20 | Monthly budget shown on the admin's **AI Assistant** page, which warns at 80%. It never stops requests |
 
-`0` turns a limit off. Restarting the API starts both counts again. Emergency messages are always answered. People on the same Wi-Fi share one IP address, so ask testers to sign in. The chatbot's guideline index is not deployed, so live answers cite no guidelines.
+`0` turns a limit or the budget off. Restarting the API starts both counts again. Emergency messages are always answered. People on the same Wi-Fi share one IP address, so ask testers to sign in. The chatbot's guideline index is not deployed, so live answers cite no guidelines.
+
+The [AI Assistant page](../../docs/ai-assistant-monitoring.md) needs the [AI counts migration](../../supabase/migrations/20261227090000_ai_events.sql). Apply it before releasing that version. Without the table the chatbot still answers, but nothing is counted and the page shows an error. Without `DATABASE_URL`, the counts are lost at each restart.
 
 ## Update, troubleshoot and clean up
 

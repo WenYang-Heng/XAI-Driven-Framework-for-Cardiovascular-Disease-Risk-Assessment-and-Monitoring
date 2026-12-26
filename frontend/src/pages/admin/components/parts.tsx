@@ -5,7 +5,7 @@ import { Notice } from "../../../components/ui/Notice";
 import type { Summary } from "../summaries";
 
 /** Checked with the dataviz palette validator: they stay apart for colour-blind readers. */
-export const CHART = { here: "#0891b2", other: "#7c3aed", grid: "#e2e8f0", ink: "#64748b" };
+export const CHART = { here: "#0891b2", other: "#7c3aed", problem: "#ea580c", grid: "#e2e8f0", ink: "#64748b" };
 
 /** Legend names stay in the text colour; the swatch beside them carries the series colour. */
 export const legendText = (name: string) => <span className="text-slate-700">{name}</span>;
@@ -49,10 +49,11 @@ export function Stat({ label, value, detail }: { label: string; value: ReactNode
   );
 }
 
-export function Table({ head, children, label }: { head: string[]; children: ReactNode; label: string }) {
+/** `narrow`: few enough columns to fit a phone without scrolling sideways. */
+export function Table({ head, children, label, narrow = false }: { head: string[]; children: ReactNode; label: string; narrow?: boolean }) {
   return (
     <div className="mt-5 overflow-x-auto rounded-[18px] border border-slate-200">
-      <table className="w-full min-w-[640px] text-left text-sm" aria-label={label}>
+      <table className={`w-full text-left text-sm ${narrow ? "" : "min-w-[640px]"}`} aria-label={label}>
         <thead className="bg-slate-50 text-xs text-slate-600">
           <tr>{head.map((title) => <th key={title} scope="col" className="px-4 py-3 font-bold">{title}</th>)}</tr>
         </thead>
