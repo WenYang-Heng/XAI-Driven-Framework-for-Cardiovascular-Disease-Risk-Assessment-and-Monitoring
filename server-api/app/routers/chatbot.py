@@ -5,7 +5,7 @@ from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.models import ChatbotMessageRequest, ChatbotMessageResponse
-from app.services import ai_usage_limit, auth, chatbot_emergency, chatbot_service
+from app.services import ai_events, ai_usage_limit, auth, chatbot_emergency, chatbot_service
 from app.services.ai_usage_limit import VisitorAddress
 from app.services.chatbot_what_if import InvalidLevers
 
@@ -26,7 +26,7 @@ async def send_chatbot_message(request: ChatbotMessageRequest, credentials: Cred
     if chatbot_emergency.assess(request.message) == "emergency":
         return chatbot_service.emergency_payload(request.message)
     actor = await auth.optional_actor(credentials)
-    ai_usage_limit.count_use(actor.id if actor else address)
+    ai_usage_limit.count_use(actor.id if actor else address, "chatbot")
 
     try:
         return await chatbot_service.generate_chatbot_message(
@@ -40,6 +40,7 @@ async def send_chatbot_message(request: ChatbotMessageRequest, credentials: Cred
     except InvalidLevers as error:
         raise HTTPException(status_code=422, detail=INVALID_LEVERS) from error
     except Exception as error:
+        ai_events.record("chatbot", "error")
         raise HTTPException(status_code=500, detail=f"Unable to generate chatbot reply: {error}") from error
 
 
@@ -56,7 +57,7 @@ async def stream_chatbot_message(request: ChatbotMessageRequest, credentials: Cr
         payload = chatbot_service.emergency_payload(request.message)
         return StreamingResponse(iter([chatbot_service._sse("done", payload)]), media_type="text/event-stream")
     actor = await auth.optional_actor(credentials)
-    ai_usage_limit.count_use(actor.id if actor else address)
+    ai_usage_limit.count_use(actor.id if actor else address, "chatbot")
 
     try:
         turn = await chatbot_service.prepare_turn(
@@ -71,6 +72,7 @@ async def stream_chatbot_message(request: ChatbotMessageRequest, credentials: Cr
         raise HTTPException(status_code=422, detail=INVALID_LEVERS) from error
     except Exception:
         # Retrieval never raises, but never leave the client hanging.
+        ai_events.record("chatbot", "error")
         return StreamingResponse(
             iter([chatbot_service._sse("error", {"detail": "Unable to generate chatbot reply."})]),
             media_type="text/event-stream",

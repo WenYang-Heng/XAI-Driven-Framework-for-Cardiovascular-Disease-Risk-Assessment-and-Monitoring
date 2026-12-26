@@ -16,8 +16,7 @@ from scripts.eval_rules import item_texts
 
 # Writer and judge. OpenAI lists no dated version of Luna, so a run records what was returned and when instead.
 MODEL = openai_models.DEFAULT_MODEL
-# USD per 1M tokens. Input is billed at one of three rates: ordinary, read from or written to the prompt cache.
-MODEL_PRICE = {"input": 0.10, "cached_input": 0.01, "cache_write": 0.125, "output": 0.50}
+MODEL_PRICE = openai_models.PRICES_USD_PER_MILLION[MODEL]
 WRITER_EFFORT = JUDGE_EFFORT = "none"
 WRITER_MAX_OUTPUT_TOKENS = 4096
 JUDGE_MAX_OUTPUT_TOKENS = 128

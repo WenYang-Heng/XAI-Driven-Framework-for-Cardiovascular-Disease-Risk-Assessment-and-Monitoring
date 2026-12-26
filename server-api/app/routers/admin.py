@@ -24,6 +24,11 @@ def get_overview(actor: Admin, days: int = Days) -> dict:
     return {"success": True, **monitoring.overview(days)}
 
 
+@router.get("/ai-assistant")
+def get_ai_assistant(actor: Admin, days: int = Days) -> dict:
+    return {"success": True, **monitoring.ai_assistant(days)}
+
+
 @router.get("/performance")
 async def get_performance(actor: Admin) -> dict:
     return await _or_503(monitoring.performance())
