@@ -103,6 +103,23 @@ For an API database role with no direct access to `auth.users`, set `CARDIOXAI_C
 
 Optional OpenAI and SMTP credentials are also server-only. Leave them unset for a low-cost demo using fallback responses and in-app reminders. No email scheduler is deployed.
 
+### Turn on the AI chatbot and action plans
+
+Release a version that has the [usage limit](../../server-api/app/services/ai_usage_limit.py) first, because the chatbot works without signing in. Then create a separate OpenAI key for this server, set a budget on its project, and run this on your Mac:
+
+```bash
+python3 deploy/lightsail/set_openai_key.py "$IP" --key "$KEY"
+```
+
+Paste the OpenAI key at the hidden prompt. The script saves it in the server's `api.env`, restarts the API and sends one short test message. Run it again to replace the key. To turn AI off, delete the `OPENAI_API_KEY` line from `~/cardioxai/api.env` and restart the API as shown below.
+
+| Setting in `api.env` | Default | Meaning |
+| --- | --- | --- |
+| `AI_LIMIT_PER_PERSON` | 30 | Chat messages, new plans and swaps in 10 minutes, per account, or per IP address when signed out |
+| `AI_LIMIT_PER_DAY` | 500 | The same, for everyone together in 24 hours |
+
+`0` turns a limit off. Restarting the API starts both counts again. Emergency messages are always answered. People on the same Wi-Fi share one IP address, so ask testers to sign in. The chatbot's guideline index is not deployed, so live answers cite no guidelines.
+
 ## Update, troubleshoot and clean up
 
 Run the same Mac deployment command after code changes. The script keeps `~/cardioxai/api.env` and the TLS volume across releases. To check the server, SSH in from the Mac and then run the remaining commands in the Ubuntu shell.
