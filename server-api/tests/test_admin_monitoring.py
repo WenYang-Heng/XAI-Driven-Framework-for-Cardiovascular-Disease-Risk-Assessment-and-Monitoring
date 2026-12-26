@@ -14,7 +14,8 @@ from fastapi.testclient import TestClient
 from app.features import FEATURE_COLUMNS
 from app.main import app
 from app.models import ModelMetricsListResponse, PredictionResponse
-from app.services import auth, clinical, database, ml_client, storage
+from app.services import ai_events, auth, clinical, database, ml_client, monitoring, storage
+from app.services.openai_models import AICall
 from tests.test_score_card import predict as score_card_prediction, request as check_in
 
 
@@ -51,7 +52,7 @@ def backend(request, monkeypatch):
         monkeypatch.setenv("DATABASE_URL", url)
         monkeypatch.setattr(storage, "database_enabled", database.database_enabled)
         storage._query_database("truncate public.user_profiles, public.activity_logs, public.prediction_requests,"
-                                " public.model_metric_snapshots, public.assessments cascade; select 1")
+                                " public.model_metric_snapshots, public.assessments, public.ai_events cascade; select 1")
         for user_id in (CLINICIAN, PATIENT, ADMIN):
             storage._query_database("insert into auth.users (id) values (%(id)s) on conflict do nothing; select 1", {"id": user_id})
     else:
@@ -171,7 +172,7 @@ def logged_actions(query: str = "") -> list[str]:
 
 
 @pytest.mark.parametrize("role", ["clinician", "patient"])
-@pytest.mark.parametrize("path", ["overview", "performance", "fairness", "drift", "activity-logs"])
+@pytest.mark.parametrize("path", ["overview", "performance", "fairness", "drift", "activity-logs", "ai-assistant"])
 def test_only_admins_see_monitoring(ml, role, path):
     assert client.get(f"/api/admin/{path}", headers={"test-session": role}).status_code == 403
 
@@ -398,3 +399,156 @@ def test_report_names_the_sections_it_could_not_include(monkeypatch):
     assert body["unavailable"] == ["performance", "fairness", "drift"]
     assert body["performance"] is body["fairness"] is body["drift"] is None
     assert body["overview"]["clinician"]["total"] == 0
+
+
+# --- AI assistant ---
+
+
+def ai_event(outcome, feature="chatbot", reason=None, ago=timedelta(0), seconds=None, tokens=(0, 0), count=1):
+    """Saves events as the app does, then moves them back in time."""
+    answered = seconds is not None or any(tokens)
+    for _ in range(count):
+        call = AICall({"input_tokens": tokens[0], "output_tokens": tokens[1]}, int((seconds or 0) * 1000)) if answered else None
+        event = {}
+        original, ai_events._save = ai_events._save, event.update
+        try:
+            ai_events._recorded.clear()
+            ai_events.record(feature, outcome, reason, "gpt-6-luna" if outcome in {"ai_answer", "blocked", "unavailable"} else None, call)
+        finally:
+            ai_events._save = original
+        ai_events._save({**event, "created_at": (datetime.now(UTC) - ago).isoformat()})
+    ai_events._writer.submit(lambda: None).result(timeout=10)  # the background write is done
+
+
+def ai_assistant(days=30):
+    response = client.get(f"/api/admin/ai-assistant?days={days}")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_the_ai_page_is_empty_before_anything_is_counted():
+    page = ai_assistant(7)
+    assert page["chat"]["total"] == 0 and page["requests"] == {"total": 0, "unavailable": 0}
+    assert page["features"] == [] and page["blocked_reasons"] == [] and page["alerts"] == []
+    assert len(page["daily"]) == 7 and page["month"] == {"cost_rm": 0, "budget_rm": 20}
+
+
+def test_every_outcome_and_reason_can_be_saved():
+    for outcome in ("ai_answer", "prepared", "off_topic", "blocked", "unavailable", "emergency", "limit_reached", "error"):
+        ai_event(outcome)
+    for reason in ("risk_figure", "exercise_limit", "food_to_avoid", "score_explanation"):
+        ai_event("blocked", reason=reason)
+    for reason in ("no_key", "timeout", "no_connection", "openai_limit", "rejected", "openai_error", "cut_off", "empty", "other"):
+        ai_event("unavailable", reason=reason)
+    chat = ai_assistant()["chat"]
+    assert chat == {"total": 21, "ai_answer": 1, "prepared": 1, "off_topic": 1, "blocked": 5, "unavailable": 10,
+                    "emergency": 1, "limit_reached": 1, "error": 1}
+
+
+def test_the_ai_page_counts_chat_and_plans_apart():
+    ai_event("ai_answer", count=3)
+    ai_event("ai_answer", feature="action_plan", count=2)
+    ai_event("unavailable", feature="action_plan", reason="timeout")
+    ai_event("limit_reached", feature="action_plan")
+    page = ai_assistant()
+    assert page["chat"]["total"] == 3 and page["chat"]["limit_reached"] == 0
+    assert page["requests"] == {"total": 6, "unavailable": 1}
+    assert [(row["feature"], row["requests"], row["unavailable"]) for row in page["features"]] == [("chatbot", 3, 0), ("action_plan", 3, 1)]
+
+
+def test_blocked_reasons_are_listed_most_common_first():
+    ai_event("blocked", reason="food_to_avoid")
+    ai_event("blocked", reason="risk_figure", count=2)
+    assert ai_assistant()["blocked_reasons"] == [{"reason": "risk_figure", "count": 2}, {"reason": "food_to_avoid", "count": 1}]
+
+
+def test_days_show_answers_apart_from_requests_that_failed_or_were_blocked():
+    ai_event("ai_answer", count=2)
+    ai_event("blocked", reason="risk_figure")
+    ai_event("unavailable", reason="timeout")
+    ai_event("prepared")
+    ai_event("ai_answer", ago=timedelta(days=2))
+    days = ai_assistant(7)["daily"]
+    assert (days[-1]["answered"], days[-1]["not_answered"]) == (2, 2) and (days[-3]["answered"], days[-3]["not_answered"]) == (1, 0)
+
+
+def test_events_before_the_period_are_left_out():
+    ai_event("emergency", ago=timedelta(days=8))
+    ai_event("emergency")
+    assert ai_assistant(7)["chat"]["emergency"] == 1 and ai_assistant(30)["chat"]["emergency"] == 2
+
+
+def test_time_tokens_and_cost_for_each_feature():
+    for seconds in range(1, 21):
+        ai_event("ai_answer", seconds=seconds, tokens=(1_000_000, 0))
+    ai_event("ai_answer", feature="action_plan", seconds=9, tokens=(3000, 1000))
+    chat, plans = ai_assistant()["features"]
+    assert chat["typical_ms"] == 10500 and chat["slow_ms"] == 19000
+    assert chat["tokens_each"] == 1_000_000 and chat["cost_rm"] == pytest.approx(20 * 0.10 * 4.19)
+    assert plans["typical_ms"] == 9000 and plans["slow_ms"] is None  # one request can't show the slowest 5%
+    assert plans["tokens_each"] == 4000
+
+
+def test_a_failed_request_does_not_count_towards_time_or_tokens():
+    ai_event("ai_answer", seconds=2, tokens=(100, 100))
+    ai_event("unavailable", reason="timeout")
+    row, = ai_assistant()["features"]
+    assert row["requests"] == 2 and row["typical_ms"] == 2000 and row["tokens_each"] == 200
+
+
+@pytest.mark.parametrize("failed, answered, alert", [(3, 10, True), (2, 0, False), (3, 100, False)])
+def test_failing_requests_raise_an_alert(failed, answered, alert):
+    ai_event("ai_answer", count=answered)
+    ai_event("unavailable", reason="timeout", count=failed)
+    page = ai_assistant()
+    assert ("ai_failing" in page["alerts"]) is alert
+    assert page["last_24_hours"] == {"total": failed + answered, "unavailable": failed, "main_reason": "timeout"}
+
+
+def test_old_failures_do_not_raise_an_alert():
+    ai_event("unavailable", reason="no_key", ago=timedelta(hours=25), count=5)
+    page = ai_assistant()
+    assert page["alerts"] == [] and page["requests"]["unavailable"] == 5
+    assert page["last_24_hours"] == {"total": 0, "unavailable": 0, "main_reason": None}
+
+
+@pytest.fixture
+def middle_of_month(monkeypatch):
+    """It is 15 November, so events from "today" and "last month" never meet."""
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 11, 15, 12, tzinfo=UTC).astimezone(tz)
+    monkeypatch.setattr(monitoring, "datetime", Clock)
+    return datetime.now(UTC) - datetime(2026, 11, 15, 11, tzinfo=UTC)
+
+
+def test_the_budget_covers_this_month_whatever_the_period(middle_of_month, monkeypatch):
+    monkeypatch.setenv("AI_BUDGET_RM", "10")
+    ai_event("ai_answer", tokens=(19_000_000, 0), ago=middle_of_month + timedelta(days=9))  # 6 November: RM7.96
+    ai_event("ai_answer", tokens=(50_000_000, 0), ago=middle_of_month + timedelta(days=20))  # October
+    page = ai_assistant(7)
+    assert page["month"] == {"cost_rm": pytest.approx(7.961), "budget_rm": 10} and page["alerts"] == []
+    ai_event("ai_answer", tokens=(1_000_000, 0), ago=middle_of_month)
+    assert ai_assistant(7)["alerts"] == ["budget"]
+
+
+@pytest.mark.parametrize("value, budget", [("", 20), ("abc", 20), ("-5", 20), ("nan", 20), ("35.5", 35.5), ("0", 0)])
+def test_a_mistyped_budget_keeps_the_default(monkeypatch, value, budget):
+    monkeypatch.setenv("AI_BUDGET_RM", value)
+    ai_event("ai_answer", tokens=(1000, 0))
+    page = ai_assistant()
+    assert page["month"]["budget_rm"] == budget and page["alerts"] == []
+
+
+def test_requests_without_a_known_price_are_named(monkeypatch):
+    monkeypatch.setattr("app.services.openai_models.PRICES_USD_PER_MILLION", {})
+    ai_event("ai_answer", tokens=(1000, 100))
+    page = ai_assistant()
+    assert page["requests_without_price"] == 1 and page["models"] == ["gpt-6-luna"]
+
+
+def test_the_ai_page_names_nobody():
+    ai_event("emergency")
+    text = client.get("/api/admin/ai-assistant").text
+    assert not any(user_id in text for user_id in (CLINICIAN, PATIENT, ADMIN))

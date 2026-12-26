@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -11,13 +12,14 @@ from types import SimpleNamespace
 from typing import Any
 
 from app.models import ActionPlanItemPayload, ActionPlanPayload
-from app.services import chatbot_rag_service, openai_models
+from app.services import ai_events, chatbot_rag_service, openai_models
 from app.services.action_plan_constraints import PROMPT_EXCLUDE
 from app.services.action_plan_pillars import PILLARS, allowed_pillars
 from app.services.action_plan_lifestyle import lifestyle_topics
 from app.services.action_plan_quality import allowed_numbers, corpus_numbers
 from app.services.action_plan_usefulness import word_limits
 from app.services.food_swaps import select_food_swaps
+from app.services.openai_models import AICall
 from app.services.guideline_sources import MALAYSIAN_SOURCE_IDS
 from app.services.action_plan_factors import RiskFactor, bp_follow_up, ordered_factors, shap_drivers, without_excluded
 from app.services.action_plan_grounding import v2_enabled
@@ -246,7 +248,11 @@ def _require_ai() -> None:
     """Fail fast before any retrieval or prompt building when the AI cannot be called (no key), unless every
     response will come from the cache (replay-only)."""
     if not replay_only():
-        _client()
+        try:
+            _client()
+        except RuntimeError as error:
+            ai_events.record("action_plan", "unavailable", ai_events.failure_reason(error))
+            raise
 
 
 @dataclass
@@ -295,10 +301,17 @@ def _create(**request: Any) -> Any:
             raise RuntimeError("only one AI request is allowed for this plan")
         client = _client(max_retries=0)
         cap.sent += 1
-    response = client.responses.create(**request)
+    call, started_at = AICall(), time.perf_counter()
+    try:
+        response = client.responses.create(**{**request, "store": False})  # OpenAI must not keep the patient's details
+    except Exception as error:
+        ai_events.record("action_plan", "unavailable", ai_events.failure_reason(error), request["model"])
+        raise
+    call.finish(response, started_at)
     usage = _usage_counts(getattr(response, "usage", None))
     _record(usage, live=True)
     incomplete = openai_models.incomplete_reason(response)
+    ai_events.record("action_plan", "unavailable" if incomplete else "ai_answer", "cut_off" if incomplete else None, request["model"], call)
     if key:
         _cache_write("response", key, {
             "output_text": response.output_text, "usage": usage, "incomplete": incomplete,
@@ -1169,7 +1182,6 @@ def generate_ai_first_steps(
         model=action_plan_model(),
         **_sampling(),
         max_output_tokens=STEPS_MAX_OUTPUT_TOKENS,
-        store=False,
         input=[
             {"role": "system", "content": _system_prompt_steps()},
             {"role": "user", "content": json.dumps(context, ensure_ascii=False)},

@@ -32,7 +32,7 @@ def get_action_plan(assessment_id: str, actor: Session, user_id: str | None = Qu
 @router.post("/generate")
 async def generate_action_plan(request: ActionPlanGenerateRequest, actor: Session) -> dict:
     user_id = actor.own_id(request.user_id)
-    ai_usage_limit.count_use(user_id)
+    ai_usage_limit.count_use(user_id, "action_plan")
     try:
         action_plan = await action_plan_service.generate_action_plan(
             assessment_id=request.assessment_id,
@@ -58,7 +58,7 @@ async def swap_action_item(
 ) -> dict:
     """Replace one action with an AI-written alternative for the same risk factor."""
     user_id = actor.own_id(request.user_id if request else None)
-    ai_usage_limit.count_use(user_id)
+    ai_usage_limit.count_use(user_id, "action_plan")
     try:
         action_plan = await action_plan_service.swap_action_item(action_plan_id, action_item_id, user_id)
     except ActionPlanNotFound as error:

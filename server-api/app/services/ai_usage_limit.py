@@ -12,6 +12,8 @@ from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
 
+from app.services import ai_events
+
 
 PERSON_SECONDS = 10 * 60
 DAY_SECONDS = 24 * 60 * 60
@@ -30,7 +32,7 @@ def visitor_address(request: Request) -> str:
 VisitorAddress = Annotated[str, Depends(visitor_address)]
 
 
-def count_use(person: str) -> None:
+def count_use(person: str, feature: ai_events.Feature) -> None:
     """Record one use, or answer 429 if this person or the whole site has reached a limit. No `await` in here, so two
     requests can never take the same last use."""
     if not os.getenv("OPENAI_API_KEY"):
@@ -41,9 +43,9 @@ def count_use(person: str) -> None:
     recent = [time for time, who in _uses if who == person and time > now - PERSON_SECONDS]
     per_person, per_day = _limit("AI_LIMIT_PER_PERSON", PER_PERSON), _limit("AI_LIMIT_PER_DAY", PER_DAY)
     if per_person and len(recent) >= per_person:
-        _refuse("You've reached the limit for now.", recent[-per_person] + PERSON_SECONDS - now)
+        _refuse(feature, "You've reached the limit for now.", recent[-per_person] + PERSON_SECONDS - now)
     if per_day and len(_uses) >= per_day:
-        _refuse("The AI assistant has reached its daily limit.", _uses[-per_day][0] + DAY_SECONDS - now)
+        _refuse(feature, "The AI assistant has reached its daily limit.", _uses[-per_day][0] + DAY_SECONDS - now)
     _uses.append((now, person))
 
 
@@ -53,7 +55,8 @@ def _limit(name: str, default: int) -> int:
     return int(value) if value.isdecimal() else default
 
 
-def _refuse(reason: str, seconds: float) -> None:
+def _refuse(feature: ai_events.Feature, reason: str, seconds: float) -> None:
+    ai_events.record(feature, "limit_reached")
     minutes = math.ceil(seconds / 60)
     amount, unit = (minutes, "minute") if minutes < 60 else (math.ceil(minutes / 60), "hour")
     raise HTTPException(

@@ -6,6 +6,7 @@ from typing import Any
 
 from app.models import ChatbotHistoryMessage
 from app.services import openai_models
+from app.services.openai_models import AICall
 
 
 DEFAULT_CHATBOT_MODEL = openai_models.DEFAULT_MODEL
@@ -35,6 +36,7 @@ def generate_ai_reply(
     conversation_history: list[ChatbotHistoryMessage],
     retrieved_knowledge: list[dict[str, Any]] | None = None,
     what_if_block: str | None = None,
+    call: AICall | None = None,
 ) -> dict[str, Any]:
     client = _client(OPENAI_TIMEOUT_SECONDS)
     started_at = time.perf_counter()
@@ -42,8 +44,11 @@ def generate_ai_reply(
         **_model_settings(),
         input=build_input_messages(message, page_context, conversation_history, retrieved_knowledge, what_if_block),
         max_output_tokens=MAX_OUTPUT_TOKENS,
+        store=False,  # otherwise OpenAI keeps the patient's messages for at least 30 days
     )
     latency_ms = int((time.perf_counter() - started_at) * 1000)
+    if call is not None:
+        call.finish(response, started_at)
 
     usage = getattr(response, "usage", None)
     return {
@@ -60,13 +65,17 @@ def stream_ai_reply(
     conversation_history: list[ChatbotHistoryMessage],
     retrieved_knowledge: list[dict[str, Any]] | None = None,
     what_if_block: str | None = None,
+    call: AICall | None = None,
 ) -> Iterator[str]:
-    """Yield the reply's text as the model writes it. Raises before the first piece if OpenAI is unavailable."""
+    """Yield the reply's text as the model writes it. Raises before the first piece if OpenAI is unavailable.
+    `call` is filled in at the end, because OpenAI counts the tokens of a streamed answer only once it is finished."""
     client = _client(STREAM_TIMEOUT_SECONDS)
+    started_at = time.perf_counter()
     stream = client.responses.create(
         **_model_settings(),
         input=build_input_messages(message, page_context, conversation_history, retrieved_knowledge, what_if_block),
         max_output_tokens=MAX_OUTPUT_TOKENS,
+        store=False,
         stream=True,
     )
     for event in stream:
@@ -75,6 +84,8 @@ def stream_ai_reply(
             delta = getattr(event, "delta", "")
             if delta:
                 yield delta
+        elif event_type in {"response.completed", "response.incomplete"} and call is not None:
+            call.finish(event.response, started_at)
         elif event_type in {"response.failed", "error"}:
             raise RuntimeError(f"OpenAI stream {event_type}")
 

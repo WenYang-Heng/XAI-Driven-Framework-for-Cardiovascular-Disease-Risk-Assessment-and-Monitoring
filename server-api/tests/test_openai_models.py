@@ -131,6 +131,7 @@ def test_action_plan_writers_send_luna_settings_and_a_strict_schema(api, client,
     assert len(api.requests) >= 2 and all(is_luna(request) for request in api.requests)
     names = {request["text"]["format"]["name"] for request in api.requests}
     assert names == {"action_plan", "action_slots"} and all(request["text"]["format"]["strict"] for request in api.requests)
+    assert all(request["store"] is False for request in api.requests)
 
 
 def test_first_steps_send_one_luna_request_even_when_the_server_fails(api, client, patient, monkeypatch):
@@ -157,6 +158,8 @@ def test_chatbot_reply_and_stream(api):
     assert list(chatbot.stream_ai_reply(**arguments)) == ["Less ", "kuah."]
     assert len(api.requests) == 2 and all(is_luna(request) and request["max_output_tokens"] == 380 for request in api.requests)
     assert api.requests[1]["stream"] is True
+    # Otherwise OpenAI keeps the patient's messages for at least 30 days.
+    assert all(request["store"] is False for request in api.requests)
 
 
 @pytest.mark.parametrize("path", ["message", "stream"])

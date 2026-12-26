@@ -46,7 +46,7 @@ from dotenv import load_dotenv
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from app.services.openai_models import LUNA_EFFORTS  # noqa: E402
+from app.services.openai_models import LUNA_EFFORTS, USD_TO_MYR  # noqa: E402
 from scripts.eval_contracts import DELIVERY_FIELDS, HARD_GATES, gates, plan_measures, regeneration_metrics, step_outcomes, writer_delivery  # noqa: E402
 from scripts.eval_paid import EMBEDDING_PRICE, MODEL, MODEL_PRICE, WRITER_EFFORT, WRITER_MAX_OUTPUT_TOKENS, Budget, BudgetStop, CaseMeter, judge_basis, judge_pair  # noqa: E402
 from scripts.eval_rules import (  # noqa: E402
@@ -75,8 +75,6 @@ PRICES_USD_PER_MILLION = {
     "gpt-4.1": {"input": 2.00, "cached_input": 0.50, "output": 8.00},
     "gpt-4o-mini": {"input": 0.15, "cached_input": 0.075, "output": 0.60},
 }
-# Ringgit per US dollar: the latest rate found on PRICES_CHECKED_ON (dated 2026-12-17).
-USD_TO_MYR = 4.19
 
 HELD_OUT = frozenset({
     "diet_halal_vegetarian", "readiness_somewhat_ready", "readiness_very_ready", "many_drivers_start_small",
