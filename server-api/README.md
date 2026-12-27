@@ -59,6 +59,7 @@ Open:
 - `GET /api/history/uploads/detail/{upload_id}`
 - `POST /api/activity/login`, `POST /api/activity/logout`: record the signed-in user's sign-in or sign-out
 - `GET /api/admin/overview?days=30`: assessments by risk level and day, active users, failed runs
+- `GET /api/admin/ai-assistant?days=30`: chat and action plan results, OpenAI failures, tokens and estimated cost (counts only, see [the design](../docs/ai-assistant-monitoring.md))
 - `GET /api/admin/performance`: model results against the targets (last saved results when server-ml is down)
 - `GET /api/admin/fairness?model_name=`, `GET /api/admin/drift?days=90`: calculated by server-ml
 - `GET /api/admin/activity-logs`: `page`, `page_size`, `search`, `sort_order`, `category`, `status`, `days`
