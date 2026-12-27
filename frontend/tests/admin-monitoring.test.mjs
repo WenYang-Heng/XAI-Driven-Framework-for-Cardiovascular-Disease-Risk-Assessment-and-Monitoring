@@ -93,6 +93,53 @@ test('log entries read as plain words', () => {
   assert.equal(text.actionLabel('Domain Expert application approved'), 'Domain Expert application approved');
 });
 
+const assistant = (changes = {}) => ({
+  days: 30, requests: { total: 120, unavailable: 3 }, last_24_hours: { total: 10, unavailable: 0, main_reason: null },
+  chat: { total: 200, blocked: 5 }, month: { cost_rm: 1.2, budget_rm: 20 }, alerts: [], ...changes,
+});
+
+test('the AI page says when the AI is failing now, why, and what patients see', () => {
+  const summary = text.aiSummary(assistant({ alerts: ['ai_failing'], last_24_hours: { total: 8, unavailable: 5, main_reason: 'no_key' } }));
+  assert.equal(summary.tone, 'warning');
+  assert.equal(summary.title, 'The AI is failing: 5 of 8 requests in the last 24 hours');
+  assert.equal(summary.detail, 'The server has no OpenAI key. Patients are given answers written by the app instead.');
+});
+
+test('the AI page warns before the budget runs out', () => {
+  const nearly = { alerts: ['budget'], month: { cost_rm: 16.2, budget_rm: 20 } };
+  assert.equal(text.aiSummary(assistant(nearly)).title, 'RM16.20 of the RM20 budget for this month is used');
+  const both = text.aiSummary(assistant({ ...nearly, alerts: ['ai_failing', 'budget'], last_24_hours: { total: 4, unavailable: 4, main_reason: 'timeout' } }));
+  assert.match(both.title, /^The AI is failing/);
+  assert.match(both.detail, /RM16\.20 of the RM20 budget for this month is used\.$/);
+});
+
+test('the AI page gives no verdict on too few requests', () => {
+  assert.deepEqual(text.aiSummary(assistant({ requests: { total: 0, unavailable: 0 }, chat: { total: 0, blocked: 0 } })), {
+    tone: 'soft', title: 'Nothing counted in the last 30 days', detail: 'Chat messages and action plans are counted from the day this page went live.' });
+  assert.equal(text.aiSummary(assistant({ requests: { total: 1, unavailable: 0 } })).title, 'Too early to judge: 1 AI request in the last 30 days');
+  assert.equal(text.aiSummary(assistant({ requests: { total: 0, unavailable: 0 } })).tone, 'soft');
+});
+
+test('the AI page never calls the answers safe or correct', () => {
+  const summary = text.aiSummary(assistant());
+  assert.equal(summary.tone, 'success');
+  assert.equal(summary.title, 'The AI is answering and within budget');
+  assert.equal(summary.detail, 'In the last 30 days, 3 of 120 AI requests failed and the checks blocked 5 chat answers.');
+  assert.equal(text.aiSummary(assistant({ month: { cost_rm: 1.2, budget_rm: 0 } })).title, 'The AI is answering');
+});
+
+test('failures earlier in the period are not called working', () => {
+  const summary = text.aiSummary(assistant({ requests: { total: 40, unavailable: 13 } }));
+  assert.equal(summary.tone, 'soft');
+  assert.equal(summary.title, '13 of 40 AI requests failed in the last 30 days');
+});
+
+test('small shares and costs are not rounded down to nothing', () => {
+  assert.deepEqual([text.share(0, 0), text.share(0, 9), text.share(1, 300), text.share(1, 3)], ['–', '0%', 'Under 1%', '33%']);
+  assert.deepEqual([0, 0.004, 1.5, 20].map((value) => text.ringgit(value)), ['RM0.00', 'Under RM0.01', 'RM1.50', 'RM20.00']);
+  assert.deepEqual([null, 880, 2340].map((value) => text.seconds(value)), ['–', '0.9 s', '2.3 s']);
+});
+
 test('CSV export has every section and cannot run formulas in a spreadsheet', () => {
   const csv = text.reportCsv({
     generated_at: '2026-12-22T09:00:00+00:00', days: 30, unavailable: ['drift'],

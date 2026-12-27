@@ -41,7 +41,8 @@ def chat(request, signed_in, history, fake_ml, ai):  # noqa: F811
 
 def outgoing(call):
     """The exact messages for the AI, without the fixed system prompt."""
-    return chatbot_ai_service.build_input_messages(**call)[1:]
+    prompt = {name: value for name, value in call.items() if name != "call"}  # "call" only collects the tokens used
+    return chatbot_ai_service.build_input_messages(**prompt)[1:]
 
 
 def changes_line(call):
