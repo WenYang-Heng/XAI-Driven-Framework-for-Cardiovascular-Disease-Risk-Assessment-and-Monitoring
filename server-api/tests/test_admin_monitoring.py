@@ -31,7 +31,7 @@ FEATURES = {
     "prevalent_hyp": 1, "diabetes": 0, "tot_chol": 240, "hdl": 45, "sys_bp": 150, "dia_bp": 92, "bmi": 27.5,
     "heart_rate": 75, "glucose": 85,
 }
-MODELS = ("xgboost", "random_forest", "neural_network", "logistic_regression")
+MODELS = ("xgboost", "random_forest", "neural_network", "logistic_regression", "tehran_network")
 
 
 @pytest.fixture(autouse=True, params=[
@@ -45,7 +45,7 @@ def backend(request, monkeypatch):
     for name in ("_requests", "_results", "_activity_logs", "_profiles", "_assessments", "_assessment_inputs",
                  "_model_metric_snapshots", "_patient_cases", "_feedback", "_xai_explanations", "_uploads", "_batch_rows"):
         monkeypatch.setattr(storage, name, [])
-    monkeypatch.setattr(clinical, "_memory_default_model", "logistic_regression")
+    monkeypatch.setattr(clinical, "_memory_default_model", clinical.DEFAULT_MODEL_FALLBACK)
     if request.param == "postgres":
         url = os.environ["CARDIOXAI_TEST_DATABASE_URL"]
         assert "127.0.0.1" in url and url.endswith("/cardioxai_ci")
@@ -228,7 +228,7 @@ def test_each_model_is_checked_against_every_target(ml):
     assert below == {"logistic_regression": [], "neural_network": ["auc_roc", "calibration_gap"], "xgboost": []}
     assert body["targets"] == {"auc_roc": 0.70, "calibration_gap": 0.02}
     assert body["models"][0]["moderate_cutoff"]["sensitivity_recall"] == 0.66
-    assert body["default_model"] == "logistic_regression"
+    assert body["default_model"] == "tehran_network"
     assert body["source"] == "live"
     assert body["reference"]["test_auc"] == 0.7389
 
@@ -283,7 +283,7 @@ def test_performance_is_unavailable_without_live_or_saved_metrics(ml, monkeypatc
 
 
 def test_fairness_defaults_to_the_model_clinicians_use(ml):
-    assert admin_get("fairness")["model_name"] == "logistic_regression"
+    assert admin_get("fairness")["model_name"] == "tehran_network"
     assert admin_get("fairness?model_name=xgboost")["model_name"] == "xgboost"
 
 
@@ -386,7 +386,7 @@ def test_report_combines_every_section_and_is_logged(ml):
     assert response.status_code == 200, response.text
     assert body["days"] == 30 and body["generated_at"]
     assert body["overview"]["clinician"]["total"] == 1
-    assert body["performance"]["default_model"] == body["fairness"]["model_name"] == "logistic_regression"
+    assert body["performance"]["default_model"] == body["fairness"]["model_name"] == "tehran_network"
     assert body["drift"]["current_size"] == 1
     assert body["unavailable"] == []
     assert logged_actions("&category=admin") == ["GENERATE_MONITORING_REPORT"]
