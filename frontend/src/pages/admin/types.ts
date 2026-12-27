@@ -90,6 +90,35 @@ export type Drift = {
   trend: { week: string; records: number; means: Record<string, number> }[];
 };
 
+export type ChatOutcome = "ai_answer" | "prepared" | "off_topic" | "blocked" | "unavailable" | "emergency" | "limit_reached" | "error";
+export type BlockedReason = "risk_figure" | "exercise_limit" | "food_to_avoid" | "score_explanation";
+export type FailureReason =
+  | "no_key" | "timeout" | "no_connection" | "openai_limit" | "rejected" | "openai_error" | "cut_off" | "empty" | "other";
+
+/** Counts only: nothing here can lead back to a person or a message. */
+export type AiAssistant = {
+  days: number;
+  chat: Record<ChatOutcome, number> & { total: number };
+  blocked_reasons: { reason: BlockedReason; count: number }[];
+  requests: { total: number; unavailable: number };
+  features: {
+    feature: "chatbot" | "action_plan";
+    requests: number;
+    unavailable: number;
+    typical_ms: number | null;
+    slow_ms: number | null;
+    tokens_each: number | null;
+    cost_rm: number;
+  }[];
+  daily: { day: string; answered: number; not_answered: number }[];
+  last_24_hours: { total: number; unavailable: number; main_reason: FailureReason | null };
+  /** This calendar month, whatever period is chosen. */
+  month: { cost_rm: number; budget_rm: number };
+  alerts: ("ai_failing" | "budget")[];
+  models: string[];
+  requests_without_price: number;
+};
+
 export type LogCategory = "sign_in" | "assessment" | "patient" | "plan" | "batch" | "admin" | "other";
 
 export type LogEntry = {
