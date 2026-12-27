@@ -17,7 +17,9 @@ Storage backend, in order of preference:
 
 All tables have RLS enabled with no policies, so this service must use the secret/service-role key or a direct DB connection.
 
-Model inputs are the 14 Framingham features defined in `app/features.py`.
+Model inputs are the 16 features defined in `app/features.py`: the 14 Framingham ones plus `hdl` and `prevalent_chd` (earlier heart disease) for the Tehran model, which is the default. Batch files need all 16 columns, with cholesterol, HDL and glucose in mg/dL. Assessments saved before 2026-12-28 have 14 and still open.
+
+Safety rules (`app/services/clinical_safety.py`) come before the model: earlier heart disease or a previous stroke is always high risk and has no percentage, and nobody under 30 gets a percentage from the Tehran model.
 
 ## Requirements
 
@@ -66,7 +68,7 @@ Open:
 - `POST /api/reminders/process-due?dry_run=true`
 - `POST /api/chatbot/message`, `POST /api/chatbot/stream` (server-sent events)
 - `GET /api/admin/models`: models with the admin-selected default
-- `PUT /api/admin/models/default`: `{"model_name": "logistic_regression"}`
+- `PUT /api/admin/models/default`: `{"model_name": "tehran_network"}`
 
 ## Patient sessions
 
@@ -94,7 +96,7 @@ Patient-linked assessment submissions accept a UUID `submission_id`. Reuse it wh
 | `GET` | `/api/clinician/patients/{id}?clinician_id=` | Profile, measurements and assessment timeline |
 | `PATCH` | `/api/clinician/patients/{id}` | Update profile/history (provenance updated per field) |
 | `POST` | `/api/clinician/patients/{id}/measurements?clinician_id=` | Record vitals/labs (BMI derived from height and weight) |
-| `GET` | `/api/clinician/patients/{id}/prefill?clinician_id=` | All 14 model inputs with source, age in days, staleness and missing fields |
+| `GET` | `/api/clinician/patients/{id}/prefill?clinician_id=` | All 16 model inputs with source, age in days, staleness and missing fields |
 | `POST` | `/api/clinician/patients/{id}/assessments` | Save today's readings and confirmed history, run the default model, return prediction + model agreement |
 | `GET` | `/api/clinician/assessments/{result_id}?clinician_id=` | Assessment with inputs, XAI, patient and reviews |
 | `PUT` | `/api/clinician/assessments/{result_id}/review` | Save a draft verdict or sign off (`sign_off: true` requires `clinical_action`; signed-off reviews are locked). Optional `follow_up_on` date |

@@ -6,7 +6,7 @@
 
 -   `frontend/`: React/Vite UI for general users/patients, domain experts, and administrators.
 -   `server-api/`: frontend-facing FastAPI service. Validates requests, coordinates inference, manages patient cases/history, and persists application data.
--   `server-ml/`: ML FastAPI service. Loads the UCI Heart Disease dataset, trains/caches classifiers, and returns predictions, metrics, and XAI explanations.
+-   `server-ml/`: ML FastAPI service. Runs the saved Tehran model, trains/caches four Framingham classifiers, and returns predictions, metrics, and XAI explanations.
 -   `supabase/`: PostgreSQL schema migrations and seed data; Supabase Auth is used by the frontend.
 
 This is a **decision-support/educational prototype, not a diagnostic system**. Use wording such as "estimated risk" and "model prediction". Never present output as a confirmed diagnosis or replacement for a clinician.
@@ -20,7 +20,7 @@ Browser
   │
   └── HTTP → server-api (FastAPI :8000)
                   ├── server-ml (FastAPI :8001)
-                  │      └── UCI Heart Disease data + cached classifiers + XAI
+                  │      └── Tehran model + Framingham classifiers + XAI
                   └── storage service
                          ├── Supabase REST
                          ├── PostgreSQL (direct connection)
@@ -74,7 +74,7 @@ Keep the boundaries intact:
 │       ├── schemas.py              # ML request/response schemas
 │       ├── routers/                # Prediction, batch, dataset, health
 │       ├── services/
-│       │   ├── dataset.py          # UCI data loading and cleaning
+│       │   ├── dataset.py          # Framingham data loading and cleaning
 │       │   ├── risk_model.py       # Models, metrics, inference, XAI
 │       │   └── batch_prediction.py # Per-row batch inference
 │       └── utils/file_parser.py    # CSV/XLS/XLSX parsing
@@ -124,7 +124,7 @@ Frontend stack: React 19, TypeScript/TSX, Vite, Tailwind CSS v4, `lucide-react`,
 ### Single prediction flow
 
 1.  Frontend sends `POST /api/predictions`.
-2.  `routers/predictions.py` separates application metadata (`user_id`, patient reference, assessment date, visit label) from the 13 model features.
+2.  `routers/predictions.py` separates application metadata (`user_id`, patient reference, assessment date, visit label) from the 16 model features.
 3.  `services/ml_client.py` sends the feature payload to `server-ml`.
 4.  `services/storage.py` persists the request/result and related identifiers.
 5.  The API returns the prediction and request/result/patient-case identifiers.
@@ -149,33 +149,39 @@ Keep the staged workflow intact:
 
 -   `app/main.py`: FastAPI application and route registration. Legacy `/api/v1` aliases are also registered; preserve them unless intentionally changing API versioning.
 -   `app/schemas.py`: Pydantic ML request/response schemas.
--   `services/dataset.py`: loads UCI ML Heart Disease dataset ID `45` using `ucimlrepo`, selects features, cleans missing values, and creates the dataset summary. A fallback CSV path is supported if present.
+-   `services/dataset.py`: loads `resources/framingham_cvd.csv`, cleans it and creates the dataset summary.
+-   `services/tehran_model.py`: the default clinician model. Reads the saved `resources/tehran_network.json` and never trains in the service; `scripts/save_tehran_model.py` makes the file.
 -   `services/risk_model.py`: model construction, cached training, evaluation metrics, prediction, risk-level assignment, and SHAP/LIME explanation construction.
 -   `services/batch_prediction.py`: processes rows independently and returns row-level success/failure.
 -   `utils/file_parser.py`: parses uploaded CSV, XLS, and XLSX files.
 -   `routers/`: thin HTTP handlers; keep model/data logic in services.
 
-Supported `model_name` keys: `logistic_regression` (default), `random_forest`, `xgboost`, `neural_network`. Use these keys in API calls, not UI display labels.
+Supported `model_name` keys: `tehran_network` (default on the clinician side), `logistic_regression`, `random_forest`, `xgboost`, `neural_network`, plus `fasterrisk`. Use these keys in API calls, not UI display labels. The admin-selected default is in `ml_models.is_default`. The patient side uses the separate score card under `/framingham`.
 
-### Shared 13-feature input contract
+### Shared 16-feature input contract
 
-Keep names and categorical encodings consistent across frontend forms, batch templates, `server-api`, `server-ml`, and stored input features.
+Keep names and categorical encodings consistent across frontend forms, batch templates, `server-api`, `server-ml`, and stored input features. The API and saved records use mg/dL; people read and type only mmol/L. `server-api/app/features.py` is the source of truth for limits.
 
-| Field      | Meaning / accepted values     |
-| ---------- | ----------------------------- |
-| `age`      | Age, 0–120                    |
-| `sex`      | 0 female, 1 male              |
-| `cp`       | Chest pain type, 1–4          |
-| `trestbps` | Resting blood pressure        |
-| `chol`     | Serum cholesterol             |
-| `fbs`      | Fasting blood sugar, 0/1      |
-| `restecg`  | Resting ECG result, 0–2       |
-| `thalach`  | Maximum heart rate achieved   |
-| `exang`    | Exercise-induced angina, 0/1  |
-| `oldpeak`  | ST depression                 |
-| `slope`    | ST-segment slope, 1–3         |
-| `ca`       | Major vessels, 0–3            |
-| `thal`     | Thalassemia code, 3/6/7       |
+| Field              | Meaning / accepted values                  | Used by            |
+| ------------------ | ------------------------------------------ | ------------------ |
+| `sex`              | 0 female, 1 male                           | both               |
+| `age`              | Age, 18–100 (Tehran: no percentage under 30) | both               |
+| `current_smoker`   | 0/1                                        | both               |
+| `cigs_per_day`     | Cigarettes per day                         | Framingham         |
+| `bp_meds`          | On blood pressure medicine, 0/1            | both               |
+| `prevalent_stroke` | Previous stroke, 0/1                       | both               |
+| `prevalent_chd`    | Earlier heart disease, 0/1                 | Tehran             |
+| `prevalent_hyp`    | Diagnosed hypertension, 0/1                | Framingham         |
+| `diabetes`         | 0/1                                        | both               |
+| `tot_chol`         | Total cholesterol, mg/dL                   | both               |
+| `hdl`              | HDL cholesterol, mg/dL, below `tot_chol`   | Tehran             |
+| `sys_bp`           | Systolic blood pressure                    | both               |
+| `dia_bp`           | Diastolic blood pressure                   | Framingham         |
+| `bmi`              | Body mass index                            | Framingham         |
+| `heart_rate`       | Resting heart rate                         | Framingham         |
+| `glucose`          | Blood glucose, mg/dL                       | both               |
+
+`prevalent_chd` and `hdl` are missing from assessments saved before 2026-12-28. The Tehran model reads `prevalent_chd` and `prevalent_stroke` as one input, `earlier_disease`.
 
 Prediction response includes `risk_score` (0–1), `predicted_class` (0/1), `risk_level` (`low`/`moderate`/`high`), model version, explanation text, and XAI data. Risk thresholds live in `server-ml/app/services/risk_model.py`; read the implementation before changing/documenting them.
 
@@ -245,7 +251,7 @@ Frontend scripts are `dev`, `build`, `lint`, and `preview`. There is no frontend
 1.  Trace the existing flow before editing: frontend component → API contract → router → service → persistence/ML client.
 2.  Keep the three layers separate and follow existing module boundaries.
 3.  When changing request/response fields, update Pydantic schemas, frontend TypeScript types, payload helpers, and batch templates together.
-4.  Treat the 13-feature contract as shared across all layers.
+4.  Treat the 16-feature contract as shared across all layers.
 5.  Use a new Supabase migration for schema changes and update storage logic in the same change.
 6.  Do not silently swap sample data for live data or present mock values as real measurements.
 7.  Use cautious medical language; do not diagnose, prescribe treatment, or imply clinician replacement.

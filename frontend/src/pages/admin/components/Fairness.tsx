@@ -3,6 +3,7 @@ import { Badge } from "../../../components/ui/Badge";
 import { Card, CardHeader } from "../../../components/ui/Card";
 import { Notice } from "../../../components/ui/Notice";
 import { comparisonModels, modelLabels } from "../../domain-expert/constants";
+import { studyOf } from "../../domain-expert/studies";
 import type { ModelKey } from "../../domain-expert/types";
 import { percent } from "../../domain-expert/utils";
 import { fairnessFindings } from "../summaries";
@@ -57,7 +58,7 @@ export function FairnessContent({ data }: { data: FairnessData }) {
             more). A group is marked when it is at least {Math.round(data.sensitivity_gap_limit * 100)} points behind the best group and chance is an unlikely reason.
           </li>
           <li>Younger people and women have lower risk overall, so fewer of them reach the high-risk line. Some gap is expected even when estimates are right.</li>
-          <li>The study is from one town in the United States and does not record ethnicity, so this cannot show how the model does for Malaysian groups.</li>
+          <li>The study is from {studyOf(data.model_name).place} and its data does not include ethnicity, so this cannot show how the model does for Malaysian groups.</li>
         </ul>
       </Card>
     </div>

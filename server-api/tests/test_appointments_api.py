@@ -16,7 +16,7 @@ from fastapi import Header, HTTPException
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.services import appointments, auth, storage
+from app.services import appointments, auth, database, storage
 
 DOCTOR = "00000000-0000-4000-8000-0000000000d1"
 DOCTOR_2 = "00000000-0000-4000-8000-0000000000d2"
@@ -65,6 +65,8 @@ def backend(monkeypatch):
 
     if TEST_DATABASE_URL:
         monkeypatch.setenv("DATABASE_URL", TEST_DATABASE_URL)
+        # conftest keeps storage in memory; the clinician's pages write through it, so it needs the same database.
+        monkeypatch.setattr(storage, "database_enabled", database.database_enabled)
         sql(f"truncate {TABLES} cascade; select 1")
         for offset, (user_id, role, name) in enumerate(ACCOUNTS.values()):
             sql(
@@ -84,6 +86,7 @@ def backend(monkeypatch):
         storage._reminders.clear()
         storage._assessments.clear()
         storage._profiles.clear()
+        storage._patient_cases.clear()
         storage._profiles.extend(
             {"user_id": user_id, "full_name": name, "role": role} for user_id, role, name in ACCOUNTS.values()
         )
@@ -93,6 +96,7 @@ def backend(monkeypatch):
         storage._reminders.clear()
         storage._assessments.clear()
         storage._profiles.clear()
+        storage._patient_cases.clear()
 
 
 # ---------- helpers ----------
@@ -115,7 +119,7 @@ def error_code(response, status: int, code: str) -> dict:
 
 
 def book(starts_at: str = MON_0900, who: str = "patient", **extra) -> dict:
-    body = {"starts_at": starts_at, "reason": "Blood pressure review", **extra}
+    body = {"starts_at": starts_at, "reason": "Blood pressure review", "doctor_id": DOCTOR, **extra}
     return ok(call("POST", "", who, json=body))
 
 
@@ -158,7 +162,7 @@ def add_risk(user_id: str, category: str) -> None:
 
 
 def slot_starts(who: str = "patient", **query) -> list[str]:
-    body = ok(call("GET", "/me/availability", who, params={**MONDAY, "tz": KL, **query}))
+    body = ok(call("GET", "/me/availability", who, params={**MONDAY, "tz": KL, "doctor_id": DOCTOR, **query}))
     return [slot["starts_at"] for day in body["days"] for slot in day["slots"]]
 
 
@@ -179,14 +183,14 @@ def test_patient_cannot_use_clinician_endpoints():
 
 
 def test_body_cannot_name_a_user_or_patient():
-    error_code(call("POST", "", json={"starts_at": MON_0900, "reason": "Review", "user_id": PATIENT_2}), 422, "INVALID_INPUT")
-    error_code(call("POST", "", json={"starts_at": MON_0900, "reason": "Review", "patient_name": "X"}), 422, "INVALID_INPUT")
+    error_code(call("POST", "", json={"starts_at": MON_0900, "doctor_id": DOCTOR, "reason": "Review", "user_id": PATIENT_2}), 422, "INVALID_INPUT")
+    error_code(call("POST", "", json={"starts_at": MON_0900, "doctor_id": DOCTOR, "reason": "Review", "patient_name": "X"}), 422, "INVALID_INPUT")
 
 
 def test_malformed_ids_and_times_are_invalid_input():
     error_code(call("POST", "/not-a-uuid/cancel", json={}), 422, "INVALID_INPUT")
-    error_code(call("POST", "", json={"starts_at": "2027-01-04T09:00:00", "reason": "Review"}), 422, "INVALID_INPUT")
-    error_code(call("POST", "", json={"starts_at": MON_0900, "reason": "   "}), 422, "INVALID_INPUT")
+    error_code(call("POST", "", json={"starts_at": "2027-01-04T09:00:00", "doctor_id": DOCTOR, "reason": "Review"}), 422, "INVALID_INPUT")
+    error_code(call("POST", "", json={"starts_at": MON_0900, "doctor_id": DOCTOR, "reason": "   "}), 422, "INVALID_INPUT")
 
 
 # ---------- lazy doctor set-up and assignment ----------
@@ -220,35 +224,110 @@ def test_schedule_accepts_today_plus_a_view_months_ahead():
     )
 
 
-def test_my_doctor_sets_up_the_first_clinician_without_assigning_yet():
-    body = ok(call("GET", "/me/doctor"))
-    assert body["doctor"]["doctor_id"] == DOCTOR and body["doctor"]["full_name"] == "Dr. Aina Test"
-    assert "accepting_new_patients" not in body["doctor"]
-    assert body["policy"] == {"slot_minutes": 30, "booking_window_days": 60, "cancel_cutoff_hours": 24, "min_notice_minutes": 120}
+def doctor_choices(who: str = "patient") -> list[str]:
+    return [item["doctor"]["doctor_id"] for item in ok(call("GET", "/me/doctors", who))["items"]]
+
+
+def set_accepting(who: str, accepting: bool) -> None:
+    profile = {"specialty": "", "clinic_name": "", "clinic_address": "", "timezone": KL, "accepting_new_patients": accepting}
+    ok(call("PUT", "/doctor/profile", who, json=profile))
+
+
+def test_a_new_patient_has_no_doctor_until_they_choose():
+    schedule("doctor")
+    assert ok(call("GET", "/me/doctor")) == {"success": True, "doctor": None, "policy": None}
     assert assignment_of(PATIENT) is None
 
 
-def test_no_doctor_available_is_not_found():
+def test_patients_choose_from_clinicians_accepting_new_patients():
+    schedule("doctor"), schedule("doctor2")
+    [first, second] = ok(call("GET", "/me/doctors"))["items"]
+    assert [first["doctor"]["full_name"], second["doctor"]["full_name"]] == ["Dr. Aina Test", "Dr. Ben Test"]
+    assert "accepting_new_patients" not in first["doctor"]
+    assert first["policy"] == {"slot_minutes": 30, "booking_window_days": 60, "cancel_cutoff_hours": 24, "min_notice_minutes": 120}
+    assert assignment_of(PATIENT) is None  # looking is not choosing
+    set_accepting("doctor", False)
+    assert doctor_choices() == [DOCTOR_2]
+
+
+def test_clinicians_who_have_not_opened_their_schedule_can_still_be_chosen():
+    schedule("doctor")
+    assert doctor_choices() == [DOCTOR, DOCTOR_2]
+    set_accepting("doctor", False)
+    assert doctor_choices() == [DOCTOR_2]
+    book(doctor_id=DOCTOR_2)  # with the default hours
+    assert assignment_of(PATIENT) == DOCTOR_2
+
+
+def test_a_clinician_without_a_saved_name_is_not_called_your_doctor():
+    if TEST_DATABASE_URL:
+        sql("update public.user_profiles set full_name = null where user_id = %(id)s returning user_id", id=DOCTOR_2)
+    else:
+        next(p for p in storage._profiles if p["user_id"] == DOCTOR_2)["full_name"] = None
+    names = [item["doctor"]["full_name"] for item in ok(call("GET", "/me/doctors"))["items"]]
+    assert names == ["Clinician (name not added)", "Dr. Aina Test"]
+
+
+@pytest.mark.skipif(not TEST_DATABASE_URL, reason="only the database knows the current Auth role")
+def test_an_account_that_is_no_longer_a_clinician_cannot_be_chosen():
+    schedule("doctor"), schedule("doctor2")
+    set_role(DOCTOR, "GENERAL_USER")
+    assert doctor_choices() == [DOCTOR_2]
+
+
+def test_no_doctor_available():
     set_role(DOCTOR, "GENERAL_USER")
     set_role(DOCTOR_2, "GENERAL_USER")
-    error_code(call("GET", "/me/doctor"), 404, "NOT_FOUND")
-    error_code(call("POST", "", json={"starts_at": MON_0900, "reason": "Review"}), 404, "NOT_FOUND")
+    assert doctor_choices() == []
+    error_code(call("POST", "", json={"starts_at": MON_0900, "reason": "Review", "doctor_id": DOCTOR}), 403, "NOT_ALLOWED")
 
 
-def test_first_booking_saves_a_permanent_assignment():
+def test_first_booking_is_with_the_chosen_clinician_and_permanent():
+    schedule("doctor"), schedule("doctor2")
+    assert book(doctor_id=DOCTOR_2)["appointment"]["doctor_id"] == DOCTOR_2
+    assert assignment_of(PATIENT) == DOCTOR_2
+    set_accepting("doctor2", False)
+    assert ok(call("GET", "/me/doctor"))["doctor"]["doctor_id"] == DOCTOR_2  # still theirs
+    # Later bookings need no choice and cannot switch to someone else.
+    ok(call("POST", "", json={"starts_at": MON_0930, "reason": "Review"}))
+    error_code(call("POST", "", json={"starts_at": MON_1400, "reason": "Review", "doctor_id": DOCTOR}), 403, "NOT_ALLOWED")
+    error_code(call("GET", "/me/availability", params={**MONDAY, "doctor_id": DOCTOR}), 403, "NOT_ALLOWED")
+
+
+def test_a_first_booking_needs_a_choice():
+    schedule("doctor")
+    error_code(call("POST", "", json={"starts_at": MON_0900, "reason": "Review"}), 422, "INVALID_INPUT")
+    error_code(call("GET", "/me/availability", params=MONDAY), 422, "INVALID_INPUT")
+    assert assignment_of(PATIENT) is None and appointment_count() == 0
+
+
+def test_a_clinician_not_accepting_new_patients_cannot_be_chosen():
+    schedule("doctor2")
+    set_accepting("doctor", False)
+    error_code(call("POST", "", json={"starts_at": MON_0900, "reason": "Review", "doctor_id": DOCTOR}), 403, "NOT_ALLOWED")
+    error_code(call("GET", "/me/availability", params={**MONDAY, "doctor_id": DOCTOR}), 403, "NOT_ALLOWED")
+    assert assignment_of(PATIENT) is None
+
+
+def test_each_clinicians_own_times_are_shown_before_choosing():
+    schedule("doctor2")
+    book(doctor_id=DOCTOR_2, who="patient2")
+    assert MON_0900 not in slot_starts(doctor_id=DOCTOR_2)
+    schedule("doctor")
+    assert MON_0900 in slot_starts(doctor_id=DOCTOR)
+
+
+def test_a_failed_first_booking_leaves_the_choice_open():
     book()
-    assert assignment_of(PATIENT) == DOCTOR
-    profile = {"specialty": "", "clinic_name": "", "clinic_address": "", "timezone": KL, "accepting_new_patients": False}
-    ok(call("PUT", "/doctor/profile", "doctor", json=profile))
-    assert ok(call("GET", "/me/doctor"))["doctor"]["doctor_id"] == DOCTOR  # still theirs
-    assert ok(call("GET", "/me/doctor", "patient2"))["doctor"]["doctor_id"] == DOCTOR_2  # new patients go elsewhere
+    error_code(call("POST", "", "patient2", json={"starts_at": MON_0900, "reason": "Review", "doctor_id": DOCTOR}), 409, "SLOT_TAKEN")
+    assert assignment_of(PATIENT_2) is None
 
 
 # ---------- availability ----------
 
 
 def test_availability_lists_open_slots_and_the_first_available():
-    body = ok(call("GET", "/me/availability", params={**MONDAY, "tz": KL}))
+    body = ok(call("GET", "/me/availability", params={**MONDAY, "tz": KL, "doctor_id": DOCTOR}))
     assert [day["date"] for day in body["days"]] == ["2027-01-04"]
     starts = [slot["starts_at"] for slot in body["days"][0]["slots"]]
     assert len(starts) == 12 and starts[0] == MON_0900 and starts[-1] == "2027-01-04T08:30:00.000Z"
@@ -260,7 +339,7 @@ def test_availability_lists_open_slots_and_the_first_available():
 
 
 def test_availability_groups_by_the_requested_timezone():
-    body = ok(call("GET", "/me/availability", params={"from": "2027-01-04T00:00:00Z", "to": "2027-01-05T00:00:00Z", "tz": "UTC"}))
+    body = ok(call("GET", "/me/availability", params={"from": "2027-01-04T00:00:00Z", "to": "2027-01-05T00:00:00Z", "tz": "UTC", "doctor_id": DOCTOR}))
     assert [day["date"] for day in body["days"]] == ["2027-01-04"]
 
 
@@ -274,7 +353,7 @@ def test_availability_groups_by_the_requested_timezone():
     ],
 )
 def test_availability_rejects_bad_ranges_and_timezones(params):
-    error_code(call("GET", "/me/availability", params=params), 422, "INVALID_INPUT")
+    error_code(call("GET", "/me/availability", params={**params, "doctor_id": DOCTOR}), 422, "INVALID_INPUT")
 
 
 # ---------- booking ----------
@@ -308,7 +387,7 @@ def test_reminders_already_in_the_past_are_skipped():
 
 def test_double_booking_is_refused_and_leaves_nothing_behind():
     book()
-    error_code(call("POST", "", "patient2", json={"starts_at": MON_0900, "reason": "Review", "reminder_offsets": ["day"]}), 409, "SLOT_TAKEN")
+    error_code(call("POST", "", "patient2", json={"starts_at": MON_0900, "doctor_id": DOCTOR, "reason": "Review", "reminder_offsets": ["day"]}), 409, "SLOT_TAKEN")
     assert assignment_of(PATIENT_2) is None
     assert reminders_of(PATIENT_2) == [] and appointment_count() == 1
 
@@ -324,7 +403,7 @@ def test_double_booking_is_refused_and_leaves_nothing_behind():
     ],
 )
 def test_times_that_are_not_open_slots_are_refused(starts_at):
-    error_code(call("POST", "", json={"starts_at": starts_at, "reason": "Review"}), 409, "SLOT_TAKEN")
+    error_code(call("POST", "", json={"starts_at": starts_at, "doctor_id": DOCTOR, "reason": "Review"}), 409, "SLOT_TAKEN")
 
 
 @pytest.mark.skipif(not TEST_DATABASE_URL, reason="the no-overlap constraint exists only in Postgres")
@@ -337,7 +416,7 @@ def test_database_constraint_catches_a_race_the_slot_check_missed(monkeypatch):
             appointments.engine.as_utc(starts_at), appointments.engine.as_utc(MON_0930)
         ),
     )
-    error_code(call("POST", "", "patient2", json={"starts_at": MON_0900, "reason": "Review", "reminder_offsets": ["day"]}), 409, "SLOT_TAKEN")
+    error_code(call("POST", "", "patient2", json={"starts_at": MON_0900, "doctor_id": DOCTOR, "reason": "Review", "reminder_offsets": ["day"]}), 409, "SLOT_TAKEN")
     assert assignment_of(PATIENT_2) is None and reminders_of(PATIENT_2) == [] and appointment_count() == 1
 
 
@@ -350,7 +429,7 @@ def test_failure_while_saving_reminders_rolls_back_the_booking(monkeypatch):
         failing = TestClient(app, raise_server_exceptions=False)
         response = failing.post(
             "/api/appointments", headers={"test-session": "patient"},
-            json={"starts_at": MON_0900, "reason": "Review", "reminder_offsets": ["hour"]},
+            json={"starts_at": MON_0900, "doctor_id": DOCTOR, "reason": "Review", "reminder_offsets": ["hour"]},
         )
     assert response.status_code == 500
     assert appointment_count() == 0 and assignment_of(PATIENT) is None
@@ -495,7 +574,7 @@ def test_saving_hours_replaces_rules_and_settings():
     assert saved["settings"] == {"doctor_id": DOCTOR, **settings}
     assert [(r["weekday"], r["start_time"], r["end_time"]) for r in saved["rules"]] == [(1, "10:00", "11:00")]
     assert slot_starts() == ["2027-01-04T02:00:00.000Z", "2027-01-04T02:20:00.000Z", "2027-01-04T02:40:00.000Z"]
-    assert ok(call("GET", "/me/doctor"))["policy"]["cancel_cutoff_hours"] == 12
+    assert ok(call("GET", "/me/doctors"))["items"][0]["policy"]["cancel_cutoff_hours"] == 12
 
 
 @pytest.mark.parametrize(
@@ -561,9 +640,78 @@ def test_clinic_details_are_shown_to_patients():
     }
     saved = ok(call("PUT", "/doctor/profile", "doctor", json=profile))["doctor"]
     assert saved["clinic_name"] == "Test Heart Clinic" and saved["accepting_new_patients"] is True
-    doctor = ok(call("GET", "/me/doctor"))["doctor"]
+    doctor = ok(call("GET", "/me/doctors"))["items"][0]["doctor"]
     assert (doctor["specialty"], doctor["clinic_name"], doctor["clinic_address"]) == ("Cardiologist", "Test Heart Clinic", "1 Jalan Ujian")
     body = book(reminder_offsets=["hour"], timezone=KL)
     assert reminders_of(PATIENT)[0]["description"] == "1 hour before: Mon, 4 Jan 2027 at 9:00 AM, Test Heart Clinic."
     assert body["appointment"]["doctor_id"] == DOCTOR
     error_code(call("PUT", "/doctor/profile", "doctor", json={**profile, "timezone": "Nowhere/City"}), 422, "INVALID_INPUT")
+
+
+# ---------- The clinician's Patients page ----------
+
+
+def clinician(method: str, path: str, who: str = "doctor", **kwargs):
+    return client.request(method, f"/api/clinician{path}", headers={"test-session": who}, **kwargs)
+
+
+def patient_list(who: str = "doctor", **params) -> list[dict]:
+    return ok(clinician("GET", "/patients", who, params=params))["items"]
+
+
+def test_a_patient_who_books_appears_in_their_doctors_patient_list():
+    assert patient_list() == []
+    book()
+    [row] = patient_list()
+    assert row["display_name"] == "Pat One"
+    assert row["linked_user_id"] == PATIENT and row["assigned_clinician_id"] == assignment_of(PATIENT) == DOCTOR
+    assert row["latest_result_id"] is None
+    assert patient_list(q="pat one") == [row]
+    # Opening the list again never adds the patient twice, and the record opens.
+    assert [item["patient_case_id"] for item in patient_list()] == [row["patient_case_id"]]
+    detail = ok(clinician("GET", f"/patients/{row['patient_case_id']}"))
+    assert detail["patient"]["display_name"] == "Pat One"
+
+
+def test_only_the_assigned_doctor_sees_an_app_patient():
+    book()
+    [row] = patient_list()
+    assert patient_list("doctor2") == []
+    assert clinician("GET", f"/patients/{row['patient_case_id']}", "doctor2").status_code == 404
+
+
+def test_viewing_a_doctor_without_booking_does_not_share_the_patient():
+    ok(call("GET", "/me/doctors"))
+    slot_starts()
+    assert assignment_of(PATIENT) is None
+    assert patient_list() == []
+
+
+def test_an_archived_app_patient_stays_archived():
+    book()
+    [row] = patient_list()
+    ok(clinician("POST", f"/patients/{row['patient_case_id']}/archive", json={"clinician_id": DOCTOR, "reason": "Transferred"}))
+    assert patient_list() == []
+    assert [item["patient_case_id"] for item in patient_list(archived=True)] == [row["patient_case_id"]]
+
+
+def test_an_app_patient_moved_to_another_doctor_moves_lists():
+    book()
+    [row] = patient_list()
+    ok(call("GET", "/doctor/schedule", "doctor2", params=MONDAY))  # sets up the second doctor's profile
+    if TEST_DATABASE_URL:  # an administrator moves a patient by replacing the row
+        sql("delete from public.doctor_patient_assignments where patient_id = %(id)s returning patient_id", id=PATIENT)
+    else:
+        appointments._assignments.pop(PATIENT)
+    appointments._assign(PATIENT, DOCTOR_2)
+    assert [item["patient_case_id"] for item in patient_list("doctor2")] == [row["patient_case_id"]]
+    assert patient_list() == []
+
+
+def test_an_app_patient_becomes_assessable_once_the_date_of_birth_is_added():
+    book()
+    [row] = patient_list()
+    path = f"/patients/{row['patient_case_id']}"
+    assert "age" in ok(clinician("GET", f"{path}/prefill"))["missing"]
+    ok(clinician("PATCH", path, json={"clinician_id": DOCTOR, "date_of_birth": "1970-05-01"}))
+    assert "age" not in ok(clinician("GET", f"{path}/prefill"))["missing"]

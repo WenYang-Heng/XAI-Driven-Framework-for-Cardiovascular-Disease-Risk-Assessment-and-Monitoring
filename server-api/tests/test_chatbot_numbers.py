@@ -183,8 +183,8 @@ def test_one_message_never_retries_inside_the_client(monkeypatch):
     ("What if I lose 5 kg?", {"weight": 66}, ["already"]),
     ("What if my systolic drops to 130?", {}, ["bottom number", "still"]),
     ("What if my bottom number is 85?", {}, ["100"]),
-    ("What if my cholesterol is 210?", {}, ["200", "still"]),
-    ("What if my blood sugar is normal?", {"glucose_category": "above_normal"}, ["blood sugar", "126"]),
+    ("What if my cholesterol is 5.4?", {}, ["5.2 mmol/L", "still"]),
+    ("What if my blood sugar is normal?", {"glucose_category": "above_normal"}, ["blood sugar", "7.0 mmol/L"]),
 ])
 def test_no_change_is_explained(message, saved, words, signed_in, history, fake_ml, ai):  # noqa: F811
     history[0] = history_item(**saved)

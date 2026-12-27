@@ -7,8 +7,8 @@ CardioXAI is a final-year project on explainable cardiovascular risk assessment 
 ## Follow one assessment
 
 1. **Sign in and choose a patient.** Sign in at `/login` with a domain-expert account. From `/home`, open **Patients** and select a record, or create a patient with their date of birth and medical history.
-2. **Start a visit.** Select **New assessment** on the patient record. The API fills in the latest available vitals and lab results and shows their sources. Vitals older than 90 days and labs older than 365 days are flagged. Confirm the history, enter any missing readings, and run the assessment. For a one-off assessment, use the quick option under `/assessments/new` and enter all 14 inputs. You can link the result to a patient record later.
-3. **Read the result.** The application API sends the inputs to the ML service. Logistic regression is the default. The result page shows the estimated probability, risk band, the SHAP factors behind it, and model agreement when available. A technical comparison, closed by default, shows SHAP next to LIME. The API saves the input snapshot and result so the clinician can reopen the visit.
+2. **Start a visit.** Select **New assessment** on the patient record. The API fills in the latest available vitals and lab results and shows their sources. Vitals older than 90 days and labs older than 365 days are flagged. Confirm the history, enter any missing readings, and run the assessment. For a one-off assessment, use the quick option under `/assessments/new` and enter all 16 inputs. You can link the result to a patient record later.
+3. **Read the result.** The application API sends the inputs to the ML service. The Tehran model is the default. The result page shows the estimated probability, risk band, the SHAP factors behind it, and model agreement when available. A technical comparison, closed by default, shows SHAP next to LIME. The API saves the input snapshot and result so the clinician can reopen the visit.
 4. **Record the decision.** Save a draft review, or select the clinical action and sign off. A review can include a follow-up date. The patient record shows the assessment timeline, and the home page surfaces pending reviews, rising risk, and follow-ups. If an assessment was recorded incorrectly, mark it as entered in error with a reason. It stays in the record for audit.
 
 ## How the workspaces connect
@@ -24,11 +24,11 @@ CardioXAI is a final-year project on explainable cardiovascular risk assessment 
 | Layer | Where to start | Responsibility |
 | --- | --- | --- |
 | React frontend | [Role routing](frontend/src/App.jsx) · [Clinician API calls](frontend/src/pages/domain-expert/api.ts) | Restores the Supabase Auth session, opens the role's workspace, and submits a visit to the application API. |
-| Application API | [Clinician routes](server-api/app/routers/clinician.py) · [Assessment workflow](server-api/app/services/clinical.py) | Assembles the 14 inputs, calls the ML service, and saves results and clinical reviews. |
-| ML service | [Dataset](server-ml/app/services/dataset.py) · [Prediction and explanations](server-ml/app/services/risk_model.py) | Uses the Framingham teaching data. The four clinical models are logistic regression, random forest, XGBoost, and a neural network. FasterRisk powers the separate general-user score card. |
+| Application API | [Clinician routes](server-api/app/routers/clinician.py) · [Assessment workflow](server-api/app/services/clinical.py) | Assembles the 16 inputs, calls the ML service, and saves results and clinical reviews. |
+| ML service | [Dataset](server-ml/app/services/dataset.py) · [Prediction and explanations](server-ml/app/services/risk_model.py) | The default clinical model was trained on the Tehran Lipid and Glucose Study. Logistic regression, random forest, XGBoost and a neural network, trained on the Framingham teaching data, are kept for the technical comparison. FasterRisk powers the separate general-user score card. |
 | Postgres | [Schema migrations](supabase/migrations) | Stores patient cases, measurements, prediction requests and results, review decisions, and activity logs. The clinician workflow uses a direct database connection for persistence. |
 
-The current ML target counts a first heart attack, coronary death, or stroke within ten years of the exam. The project rebuilt this outcome from event dates and retained 3,730 complete records. The experiment explains how this differs from the original CHD label. [Dataset experiment](docs/Teaching_Dataset_Experiment.md)
+The Tehran model's target is coronary heart disease, stroke or cardiovascular death within ten years. [Details, results and data credit](server-ml/README.md#tehran-model-the-clinician-default). The Framingham models count a first heart attack, coronary death, or stroke within ten years of the exam. The project rebuilt this outcome from event dates and retained 3,730 complete records. The experiment explains how this differs from the original CHD label. [Dataset experiment](docs/Teaching_Dataset_Experiment.md)
 
 ## Accounts and existing records
 
@@ -42,6 +42,8 @@ Apply the [Domain Expert application migration](supabase/migrations/202612211553
 As an admin, open **Domain Expert Requests** at `/admin?tab=applications`. Verify the applicant's identity and qualifications independently because the demo accepts unverified email addresses. Select **Approve** or **Decline**, then confirm. The **Reviewed** list shows the final decision. Approval updates the Auth role to `DOMAIN_EXPERT`, synchronizes the profile and records the decision in the same transaction. Declining keeps patient access. The applicant can refresh the page or sign in again to open the correct workspace.
 
 The signup field `requested_role` records intent only. The API verifies the session and the current administrator-controlled role with Supabase on each protected request. The browser uses the signed-in user's session and the publishable key. Keep server credentials out of the frontend.
+
+Apply the [Tehran model migration](supabase/migrations/20261228020000_tehran_model.sql) before releasing this version, and [the one that makes it the default](supabase/migrations/20261228020100_tehran_model_default.sql) after the release is live.
 
 Apply the [clinical visit migration](supabase/migrations/20261211070037_clinical_visit_receipts.sql) before starting the updated services. It adds retry receipts and records the prediction outcome. Older Framingham results share a version identifier across two outcomes, so they display as historical predictions with an unverified outcome. The CVD trend uses confirmed CVD predictions.
 

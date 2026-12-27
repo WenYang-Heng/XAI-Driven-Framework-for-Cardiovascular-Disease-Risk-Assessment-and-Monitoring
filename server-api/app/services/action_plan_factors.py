@@ -7,6 +7,8 @@ Thresholds follow the Malaysian Hypertension CPG 2018 where it gives one (Table 
 from dataclasses import dataclass, replace
 from typing import Any
 
+from app.services.lab_units import cholesterol_mmol, cholesterol_text, in_mmol
+
 # Order = default priority when a plan has to be cut down to five items.
 FACTOR_ORDER = (
     "high_risk",
@@ -62,7 +64,7 @@ def flagged_factors(assessment: dict[str, Any], assessment_input: dict[str, Any]
     if assessment_input.get("cholesterol_category") in {"above_normal", "well_above_normal"} or (
         cholesterol is not None and cholesterol >= 200
     ):
-        value = f"{cholesterol:g} mg/dL" if cholesterol is not None else _words(assessment_input.get("cholesterol_category"))
+        value = cholesterol_text(cholesterol) if cholesterol is not None else _words(assessment_input.get("cholesterol_category"))
         found["cholesterol"] = RiskFactor(
             "cholesterol",
             "Cholesterol",
@@ -166,7 +168,7 @@ def personal_terms(factor_key: str, assessment: dict[str, Any], assessment_input
     elif factor_key == "cholesterol":
         cholesterol = _number(assessment_input.get("total_cholesterol"))
         if cholesterol is not None:
-            terms.append(f"{cholesterol:g}")
+            terms.append(f"{cholesterol_mmol(cholesterol):.1f}")
         terms += _CATEGORY_TERMS.get(str(assessment_input.get("cholesterol_category")), [])
         if terms:
             terms += ["high cholesterol", "raised cholesterol"]
@@ -246,7 +248,7 @@ def shap_drivers(assessment: dict[str, Any]) -> dict[str, RiskDriver]:
             continue
         drivers[key] = RiskDriver(
             rank=len(drivers) + 1,
-            label=str(factor.get("user_friendly_label") or key.replace("_", " ")),
+            label=in_mmol(str(factor.get("user_friendly_label") or key.replace("_", " "))),
             importance_percentage=factor.get("importance_percentage"),
         )
     return drivers
@@ -264,7 +266,7 @@ def _score_card_drivers(explanation: dict[str, Any]) -> dict[str, RiskDriver]:
     ]
     factors.sort(key=lambda factor: float(factor.get("weight") or 0), reverse=True)
     return {
-        factor["key"]: RiskDriver(rank=rank, label=str(factor.get("label") or factor["key"]), importance_percentage=None)
+        factor["key"]: RiskDriver(rank=rank, label=in_mmol(str(factor.get("label") or factor["key"])), importance_percentage=None)
         for rank, factor in enumerate(factors, start=1)
     }
 

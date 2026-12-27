@@ -33,9 +33,9 @@ python3 deploy/lightsail/deploy.py --dry-run
 python3 deploy/lightsail/deploy.py "$IP" --key "$KEY"
 ```
 
-The dry run is offline. To test the packaging rules separately, run `python3 -m unittest discover -s deploy/lightsail`. On first connection, check the SSH host fingerprint before accepting it. The deployment command uses SSH, installs [Docker Engine and Compose](https://docs.docker.com/engine/install/ubuntu/) on a fresh Ubuntu server, and builds the app there. You only need Python 3, SSH and curl on your Mac. Keep the terminal open for the build. The first build trains the five models and calculates four global SHAP charts.
+The dry run is offline. To test the packaging rules separately, run `python3 -m unittest discover -s deploy/lightsail`. On first connection, check the SSH host fingerprint before accepting it. The deployment command uses SSH, installs [Docker Engine and Compose](https://docs.docker.com/engine/install/ubuntu/) on a fresh Ubuntu server, and builds the app there. You only need Python 3, SSH and curl on your Mac. Keep the terminal open for the build. The first build trains the five Framingham models and calculates five global SHAP charts. The Tehran model is already trained.
 
-The upload includes application source, the Framingham teaching CSV and the patient score card. It reads only the project URL and publishable key from `frontend/.env.local`. Your private SSH key, local backend environment, model backups, reports and Git history stay on your Mac. No AWS access keys are needed.
+The upload includes application source, the Framingham teaching CSV, the Tehran model with its reduced study table (CC BY 4.0) and the patient score card. It reads only the project URL and publishable key from `frontend/.env.local`. Your private SSH key, local backend environment, model backups, reports and Git history stay on your Mac. No AWS access keys are needed.
 
 ## GitHub Actions and releases
 
@@ -61,7 +61,7 @@ The first build can take tens of minutes while it computes the charts on 300 exa
 
 A timer on the server can release for you. Every 5 minutes it looks at `main`. If there is a new commit and its push run passed, the server downloads it, builds it with [setup.sh](setup.sh) and checks scoring, the login page and the API. If any of this fails, the previous containers come back. GitHub needs no key and no port has to be opened.
 
-**Merging into `main` is the release.** Keep daily work on `dev-wy`. Apply any new Supabase migration before merging, because the timer does not touch the database.
+**Merging into `main` is the release.** Keep daily work on `dev-wy`. Apply any new Supabase migration before merging, because the timer does not touch the database. The Tehran model has two: apply `20261228020000_tehran_model.sql` before merging, and `20261228020100_tehran_model_default.sql` once the release is live. The older version cannot run the new default.
 
 Install once after a normal release, from the project folder on your Mac. This leaves the timer off:
 
@@ -102,6 +102,23 @@ For the [direct PostgreSQL endpoint](https://supabase.com/docs/guides/database/c
 For an API database role with no direct access to `auth.users`, set `CARDIOXAI_CLINICIAN_DIRECTORY=limited` in `api.env` after providing the private `cardioxai_backend.clinician_directory` view. It should expose only `id` and `created_at` for accounts whose administrator-assigned role is `DOMAIN_EXPERT`. Keep this schema outside the Data API and restrict access to the server role. The [disposable database setup](../../.github/scripts/prepare_postgres.py) shows the view definition.
 
 Optional OpenAI and SMTP credentials are also server-only. Leave them unset for a low-cost demo using fallback responses and in-app reminders. No email scheduler is deployed.
+
+### Turn on the AI chatbot and action plans
+
+Release a version that has the [usage limit](../../server-api/app/services/ai_usage_limit.py) first, because the chatbot works without signing in. Then create a separate OpenAI key for this server, set a budget on its project, and run this on your Mac:
+
+```bash
+python3 deploy/lightsail/set_openai_key.py "$IP" --key "$KEY"
+```
+
+Paste the OpenAI key at the hidden prompt. The script saves it in the server's `api.env`, restarts the API and sends one short test message. Run it again to replace the key. To turn AI off, delete the `OPENAI_API_KEY` line from `~/cardioxai/api.env` and restart the API as shown below.
+
+| Setting in `api.env` | Default | Meaning |
+| --- | --- | --- |
+| `AI_LIMIT_PER_PERSON` | 30 | Chat messages, new plans and swaps in 10 minutes, per account, or per IP address when signed out |
+| `AI_LIMIT_PER_DAY` | 500 | The same, for everyone together in 24 hours |
+
+`0` turns a limit off. Restarting the API starts both counts again. Emergency messages are always answered. People on the same Wi-Fi share one IP address, so ask testers to sign in. The chatbot's guideline index is not deployed, so live answers cite no guidelines.
 
 ## Update, troubleshoot and clean up
 

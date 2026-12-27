@@ -86,6 +86,7 @@ def _create_patient(**overrides) -> dict:
         "cigs_per_day": 20,
         "bp_meds": 0,
         "prevalent_stroke": 0,
+        "prevalent_chd": 0,
         "prevalent_hyp": 1,
         "diabetes": 0,
         "history_source": "self_reported",
@@ -96,7 +97,7 @@ def _create_patient(**overrides) -> dict:
     return response.json()["patient"]
 
 
-TODAY_READINGS = {"sys_bp": 150, "dia_bp": 95, "heart_rate": 80, "height_cm": 175, "weight_kg": 88, "tot_chol": 260, "glucose": 90}
+TODAY_READINGS = {"sys_bp": 150, "dia_bp": 95, "heart_rate": 80, "height_cm": 175, "weight_kg": 88, "tot_chol": 260, "hdl": 45, "glucose": 90}
 
 
 def _assess(patient_case_id: str, **overrides) -> dict:
@@ -116,7 +117,7 @@ def test_prefill_reports_missing_readings_and_derives_age():
     body = response.json()
     assert response.status_code == 200
     assert body["ready"] is False
-    assert set(body["missing"]) == {"sys_bp", "dia_bp", "bmi", "heart_rate", "tot_chol", "glucose"}
+    assert set(body["missing"]) == {"sys_bp", "dia_bp", "bmi", "heart_rate", "tot_chol", "hdl", "glucose"}
     assert body["fields"]["age"]["value"] >= 58
     assert body["fields"]["current_smoker"]["source"] == "self_reported"
 
@@ -158,7 +159,7 @@ def test_old_lab_results_are_flagged_stale():
     client.post(
         f"/api/clinician/patients/{patient['patient_case_id']}/measurements",
         params={"clinician_id": CLINICIAN},
-        json={"tot_chol": 210, "glucose": 88, "measured_at": two_years_ago, "source": "lab"},
+        json={"tot_chol": 210, "hdl": 45, "glucose": 88, "measured_at": two_years_ago, "source": "lab"},
     )
     client.post(
         f"/api/clinician/patients/{patient['patient_case_id']}/measurements",
@@ -172,7 +173,7 @@ def test_old_lab_results_are_flagged_stale():
     ).json()
 
     assert body["ready"] is True
-    assert set(body["stale"]) == {"tot_chol", "glucose"}
+    assert set(body["stale"]) == {"tot_chol", "hdl", "glucose"}
 
 
 def test_review_flow_moves_assessment_through_worklist():
@@ -279,9 +280,11 @@ def test_legacy_prediction_endpoint_accepts_framingham_payload(in_memory_backend
         "cigs_per_day": 0,
         "bp_meds": 0,
         "prevalent_stroke": 0,
+        "prevalent_chd": 0,
         "prevalent_hyp": 0,
         "diabetes": 0,
         "tot_chol": 200,
+        "hdl": 50,
         "sys_bp": 120,
         "dia_bp": 80,
         "bmi": 23,
@@ -298,7 +301,7 @@ def test_legacy_prediction_endpoint_accepts_framingham_payload(in_memory_backend
 
 def test_validate_features_catches_inconsistent_smoking():
     values = {feature: 0 for feature in FEATURE_COLUMNS} | {
-        "age": 50, "tot_chol": 200, "sys_bp": 120, "dia_bp": 80, "bmi": 23, "heart_rate": 70, "glucose": 80,
+        "age": 50, "tot_chol": 200, "hdl": 50, "sys_bp": 120, "dia_bp": 80, "bmi": 23, "heart_rate": 70, "glucose": 80,
         "cigs_per_day": 10,
     }
 
@@ -325,8 +328,8 @@ def test_models_in_same_band_agree_even_with_wide_spread(monkeypatch):
 
 
 QUICK_FEATURES = {
-    "sex": 1, "age": 58, "current_smoker": 1, "cigs_per_day": 15, "bp_meds": 0, "prevalent_stroke": 0,
-    "prevalent_hyp": 1, "diabetes": 0, "tot_chol": 240, "sys_bp": 150, "dia_bp": 95, "bmi": 28, "heart_rate": 80, "glucose": 90,
+    "sex": 1, "age": 58, "current_smoker": 1, "cigs_per_day": 15, "bp_meds": 0, "prevalent_stroke": 0, "prevalent_chd": 0,
+    "prevalent_hyp": 1, "diabetes": 0, "tot_chol": 240, "hdl": 45, "sys_bp": 150, "dia_bp": 95, "bmi": 28, "heart_rate": 80, "glucose": 90,
 }
 
 
@@ -842,7 +845,7 @@ def test_no_context_when_the_score_does_not_apply_or_the_model_is_retired(ml_con
 
 
 def test_context_of_a_quick_assessment_is_private_to_its_clinician(ml_context):
-    features = {**dict.fromkeys(FEATURE_COLUMNS, 0), "age": 50, "tot_chol": 200, "sys_bp": 120, "dia_bp": 80,
+    features = {**dict.fromkeys(FEATURE_COLUMNS, 0), "age": 50, "tot_chol": 200, "hdl": 50, "sys_bp": 120, "dia_bp": 80,
                 "bmi": 24, "heart_rate": 70, "glucose": 90}
     created = client.post("/api/clinician/assessments", json={"clinician_id": CLINICIAN, "features": features}).json()
     assert _context(created["result_id"]).status_code == 200

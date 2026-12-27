@@ -26,8 +26,8 @@ ACCOUNTS = {
     "admin": auth.Actor(ADMIN, "ADMIN"),
 }
 FEATURES = {
-    "sex": 0, "age": 61, "current_smoker": 1, "cigs_per_day": 10, "bp_meds": 0, "prevalent_stroke": 0,
-    "prevalent_hyp": 1, "diabetes": 0, "tot_chol": 240, "sys_bp": 150, "dia_bp": 92, "bmi": 27.5,
+    "sex": 0, "age": 61, "current_smoker": 1, "cigs_per_day": 10, "bp_meds": 0, "prevalent_stroke": 0, "prevalent_chd": 0,
+    "prevalent_hyp": 1, "diabetes": 0, "tot_chol": 240, "hdl": 45, "sys_bp": 150, "dia_bp": 92, "bmi": 27.5,
     "heart_rate": 75, "glucose": 85,
 }
 MODELS = ("xgboost", "random_forest", "neural_network", "logistic_regression")
@@ -88,7 +88,7 @@ def ml(monkeypatch):
     async def fairness(model_name):
         return {"model_name": model_name, "attributes": []}
 
-    async def drift(records):
+    async def drift(records, model_name):
         state["drift_records"] = records
         return {"current_size": len(records), "ready": False, "features": [], "trend": []}
 

@@ -18,10 +18,10 @@ Status: Option A (strict dataset-only). Backend (checkpoints 1–3) and tests/ev
 | Age 50 or older | +4 | no |
 | Diagnosed with hypertension | +3 | no (the card counts the diagnosis, not control) |
 | Smokes 10+ cigarettes a day | +2 | yes (quit only) |
-| Total cholesterol ≥ 200 mg/dL | +2 | yes |
+| Total cholesterol ≥ 5.2 mmol/L (200 mg/dL) | +2 | yes |
 | Diastolic BP ≥ 100 mmHg | +3 | yes |
 | BMI ≥ 25 | +2 | yes |
-| Glucose ≥ 126 mg/dL | +5 | yes; with a doctor if diabetes is diagnosed |
+| Glucose ≥ 7.0 mmol/L (126 mg/dL) | +5 | yes; with a doctor if diabetes is diagnosed |
 
 Intercept −18, multiplier 3.511, score 0–24. Bands from the 10% and 20% cut-offs: low 0–10, moderate 11–13, high 14+. Score groups for the observed-rate table must be re-derived (the 6-rule groups are not monotonic on this card). Re-measure all numbers on the saved card.
 

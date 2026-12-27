@@ -183,7 +183,7 @@ def test_why_lists_the_saved_factors_and_a_follow_up_works(chat, ai):  # noqa: F
 
 @pytest.mark.parametrize("message,expected", [
     ("What is my BMI?", ["28.4", "below 23", "13 Dec 2026"]), ("What was my last blood pressure reading?", ["150/92 mmHg", "below 140/90"]),
-    ("What's my cholesterol?", ["240 mg/dL"]), ("What is my blood sugar?", ["normal (under 100"]),
+    ("What's my cholesterol?", ["6.2 mmol/L"]), ("What is my blood sugar?", ["normal (under 5.6 mmol/L"]),
 ])
 def test_saved_readings_come_with_their_date(message, expected, chat):
     reply = chat.ask(message)["reply"]

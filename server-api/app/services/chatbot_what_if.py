@@ -19,11 +19,11 @@ from pydantic import ValidationError
 
 from app.models import PatientAssessmentRequest, PatientSimulationRequest
 from app.services import chatbot_what_if_meaning as meaning_rules
+from app.services.lab_units import CHOLESTEROL_MG_PER_MMOL, GLUCOSE_MG_PER_MMOL
 from app.services.patient_targets import (
     BMI_GOAL,
     CARD_CUT_OFFS,
-    CHOLESTEROL_MG_PER_MMOL,
-    GLUCOSE_MG_PER_MMOL,
+    CHOLESTEROL_CUT_OFF,
     bmi_for,
     bp_target_for,
     weight_for_bmi,
@@ -62,6 +62,9 @@ class Clarification:
 class Chip:
     label: str
     message: str
+
+
+CHOLESTEROL_CHIP = Chip(f"Cholesterol below {CHOLESTEROL_CUT_OFF}", f"What if my cholesterol drops below {CHOLESTEROL_CUT_OFF}?")
 
 
 @dataclass
@@ -364,6 +367,13 @@ def _below(word: str | None, value: float) -> float:
     return value - 1 if word else value
 
 
+def _lab_mgdl(value: float, below: bool, mg_per_mmol: float | None) -> float:
+    """A typed lab value in mg/dL (`mg_per_mmol` is None when it already was). "Below 5.2" is one step under it, 5.1
+    mmol/L: 5.2 mmol/L is the score's cut-off itself, so taking off 1 mg/dL would leave the value on it."""
+    step = (0.1 if mg_per_mmol else 1) if below else 0
+    return (value - step) * (mg_per_mmol or 1)
+
+
 def _in(value: float, bounds: tuple[float, float]) -> bool:
     return bounds[0] <= value <= bounds[1]
 
@@ -542,18 +552,18 @@ def _parse_cholesterol(text: str, parsed: ParsedWhatIf) -> str:
         return text
     if change := _relative_change(text, re.compile(rf"\b{CHOL_WORD}\b")):
         match, amount, unit = change
-        if amount is None or amount == 0 or unit not in ("", "%", "mg/dl", "mgdl", "mmol", "mmol/l", "point", "points") or (unit == "" and abs(amount) <= 5):
-            parsed.clarify.append(Clarification("cholesterol", "vague"))  # "by 1" could be mmol/L or mg/dL
+        if amount is None or amount == 0 or unit not in ("", "%", "mg/dl", "mgdl", "mmol", "mmol/l", "point", "points"):
+            parsed.clarify.append(Clarification("cholesterol", "vague"))
         elif unit == "%":
             parsed.levers["cholesterol"] = {"delta_pct": amount}
         else:
-            parsed.levers["cholesterol"] = {"delta_mgdl": float(round(amount * (CHOLESTEROL_MG_PER_MMOL if unit.startswith("mmol") else 1)))}
+            in_mmol = unit.startswith("mmol") or (unit == "" and abs(amount) <= 5)  # "by 1" is mmol/L, the app's unit; "by 20" can't be
+            parsed.levers["cholesterol"] = {"delta_mgdl": float(round(amount * (CHOLESTEROL_MG_PER_MMOL if in_mmol else 1)))}
         start, end = _clause(text, match.start())
         return text[:start] + " " * (end - start) + text[end:]
     if match := CHOL_VALUE.search(text):
         value, unit = float(match.group(2)), match.group(3) or ""
-        mg = value * CHOLESTEROL_MG_PER_MMOL if unit.startswith("mmol") or value <= 20 else value
-        mg = round(_below(match.group(1), round(mg)))
+        mg = round(_lab_mgdl(value, bool(match.group(1)), CHOLESTEROL_MG_PER_MMOL if unit.startswith("mmol") or value <= 20 else None))
         if not _in(mg, CHOLESTEROL_RANGE):
             parsed.clarify.append(Clarification("cholesterol", "out_of_range", mg))
         else:
@@ -577,8 +587,7 @@ def _parse_glucose(text: str, parsed: ParsedWhatIf) -> str:
         return _consume(text, change[0])
     if match := GLUCOSE_VALUE.search(text):
         value, unit = float(match.group(2)), match.group(3) or ""
-        mg = value * GLUCOSE_MG_PER_MMOL if unit.startswith("mmol") or value <= 35 else value
-        mg = _below(match.group(1), mg)
+        mg = _lab_mgdl(value, bool(match.group(1)), GLUCOSE_MG_PER_MMOL if unit.startswith("mmol") or value <= 35 else None)
         category = "well_above_normal" if mg >= CARD_CUT_OFFS["glucose"] else "above_normal" if mg >= 100 else "normal"
         parsed.levers["glucose"] = {"category": category}
         return _consume(text, match)
@@ -858,7 +867,7 @@ def _chips_for(item: Clarification, baseline: PatientAssessmentRequest | None) -
         return chips
     if item.lever == "cholesterol":
         if baseline and baseline.total_cholesterol is not None and baseline.total_cholesterol >= CARD_CUT_OFFS["cholesterol"]:
-            return [Chip("Cholesterol below 200 mg/dL", "What if my cholesterol drops below 200?")]
+            return [CHOLESTEROL_CHIP]
         return [Chip("Cholesterol to normal", "What if my cholesterol is normal?")]
     if item.lever == "glucose":
         return [Chip("Blood sugar out of the diabetes range", "What if my blood sugar is normal?")]

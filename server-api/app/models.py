@@ -8,9 +8,9 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstrai
 
 # Models a stored result or a metrics report can name. "fasterrisk" (the FasterRisk score card) is kept in
 # server-ml only as a benchmark, so older results and its metrics may still name it.
-ModelName = Literal["xgboost", "random_forest", "neural_network", "logistic_regression", "fasterrisk"]
+ModelName = Literal["tehran_network", "xgboost", "random_forest", "neural_network", "logistic_regression", "fasterrisk"]
 # Models the app can run or set as the default.
-ClinicalModelName = Literal["xgboost", "random_forest", "neural_network", "logistic_regression"]
+ClinicalModelName = Literal["tehran_network", "xgboost", "random_forest", "neural_network", "logistic_regression"]
 RiskLevel = Literal["low", "moderate", "high"]
 UserRole = Literal["ADMIN", "DOMAIN_EXPERT", "GENERAL_USER"]
 PatientCaseStatus = Literal["active", "archived"]
@@ -25,16 +25,18 @@ class PatientSummary(BaseModel):
     risk_level: RiskLevel = Field(..., examples=["moderate"])
 
 
-class FraminghamFeatures(BaseModel):
+class ClinicalFeatures(BaseModel):
     sex: Literal[0, 1]
     age: int = Field(..., ge=18, le=100)
     current_smoker: Literal[0, 1]
     cigs_per_day: float = Field(..., ge=0, le=100)
     bp_meds: Literal[0, 1]
     prevalent_stroke: Literal[0, 1]
+    prevalent_chd: Literal[0, 1]
     prevalent_hyp: Literal[0, 1]
     diabetes: Literal[0, 1]
     tot_chol: float = Field(..., ge=80, le=700)
+    hdl: float = Field(..., ge=10, le=200)
     sys_bp: float = Field(..., ge=70, le=300)
     dia_bp: float = Field(..., ge=40, le=160)
     bmi: float = Field(..., ge=12, le=70)
@@ -42,12 +44,12 @@ class FraminghamFeatures(BaseModel):
     glucose: float = Field(..., ge=40, le=500)
 
 
-class PredictionRequest(FraminghamFeatures):
+class PredictionRequest(ClinicalFeatures):
     user_id: UUID | None = None
     patient_reference_id: str | None = Field(None, max_length=64)
     assessment_date: date | None = None
     visit_label: str | None = Field(None, max_length=120)
-    model_name: ClinicalModelName = Field("logistic_regression")
+    model_name: ClinicalModelName = Field("tehran_network")
 
 
 class FeatureContribution(BaseModel):
@@ -158,6 +160,8 @@ class CutoffMetrics(BaseModel):
 
 class ModelMetricsResponse(BaseModel):
     model_name: ModelName
+    # Who the metrics are about: the Tehran and Framingham models were tested on different people.
+    evaluated_on: str | None = None
     accuracy: float = Field(..., ge=0, le=1)
     precision: float = Field(..., ge=0, le=1)
     sensitivity_recall: float = Field(..., ge=0, le=1)
@@ -575,6 +579,11 @@ class ActionPlanItemRequest(BaseModel):
     user_id: str | None = None
 
 
+class ActionPlanReviewRequest(BaseModel):
+    # The clinician chosen by a patient who has no doctor yet.
+    doctor_id: UUID | None = None
+
+
 Weekday = Literal["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
 
@@ -898,6 +907,7 @@ class PatientHistory(BaseModel):
     cigs_per_day: float | None = Field(None, ge=0, le=100)
     bp_meds: BinaryFlag | None = None
     prevalent_stroke: BinaryFlag | None = None
+    prevalent_chd: BinaryFlag | None = None
     prevalent_hyp: BinaryFlag | None = None
     diabetes: BinaryFlag | None = None
 
@@ -927,6 +937,7 @@ class MeasurementCreate(BaseModel):
     weight_kg: float | None = Field(None, ge=25, le=300)
     bmi: float | None = Field(None, ge=12, le=70)
     tot_chol: float | None = Field(None, ge=80, le=700)
+    hdl: float | None = Field(None, ge=10, le=200)
     glucose: float | None = Field(None, ge=40, le=500)
     source: MeasurementSource = "clinician"
     notes: str | None = Field(None, max_length=1000)
@@ -959,7 +970,7 @@ class ClinicalReviewRequest(BaseModel):
 
 
 class QuickAssessmentCreate(BaseModel):
-    """An assessment that is not tied to a patient yet (all 14 inputs entered by hand)."""
+    """An assessment that is not tied to a patient yet (all inputs entered by hand)."""
 
     clinician_id: UUID
     features: dict[str, float]
@@ -1020,6 +1031,8 @@ def _check_time_range(start: str | None, end: str | None) -> None:
 
 
 class AppointmentBookRequest(_AppointmentBody):
+    # The clinician chosen for a first booking. A patient who already has a doctor can leave it out.
+    doctor_id: UUID | None = None
     starts_at: AwareDatetime
     reason: str = Field(..., min_length=1, max_length=500)
     patient_notes: str | None = Field(None, max_length=2000)

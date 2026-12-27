@@ -19,6 +19,7 @@ from app.services.action_plan_quality import allowed_numbers, corpus_numbers
 from app.services.action_plan_usefulness import word_limits
 from app.services.food_swaps import select_food_swaps
 from app.services.guideline_sources import MALAYSIAN_SOURCE_IDS
+from app.services.lab_units import cholesterol_text
 from app.services.action_plan_factors import RiskFactor, bp_follow_up, ordered_factors, shap_drivers, without_excluded
 from app.services.action_plan_grounding import v2_enabled
 
@@ -623,8 +624,9 @@ def _assessment_context(assessment: dict[str, Any]) -> dict[str, Any]:
 
 def _input_context(assessment_input: dict[str, Any]) -> dict[str, Any]:
     # Only the health inputs; identifiers, timestamps and internal keys ("_...") are not needed by the model.
+    # Cholesterol is saved in mg/dL and given in mmol/L, the unit the plan must use.
     return {
-        key: value
+        key: cholesterol_text(value) if key == "total_cholesterol" and value is not None else value
         for key, value in assessment_input.items()
         if key not in {"assessment_id", "assessment_input_id", "user_id", "created_at", "updated_at"} and not key.startswith("_")
     }
@@ -840,7 +842,7 @@ Plan-wide rules (text that breaks them is rejected and replaced by the app's own
 - The word limits above are hard limits, not suggestions. Aim for 12 words in next_step and 6 in measure.
 - Never split the goal into parts or give a smaller amount, in any field or example: for "2 home BP readings" do not
   write "take one reading on Monday"; write "take your readings on Monday and Thursday", or no amount.
-- Always write a cholesterol value with its unit, mg/dL.
+- Always write a cholesterol value with its unit, mmol/L.
 - If a slot lists required_examples, put each of them in specific_examples exactly as written; they are checklist
   items the app requires on that card. Add your own examples only after them, 4 in total at most.
 - If a slot has also_covers, name each of those factors (or what to do about it) in the reason or an example.

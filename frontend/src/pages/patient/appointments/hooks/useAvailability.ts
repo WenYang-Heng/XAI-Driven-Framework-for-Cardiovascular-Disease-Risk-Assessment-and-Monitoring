@@ -12,9 +12,10 @@ const monthKey = (date: Date) => format(date, "yyyy-MM");
 
 /**
  * Open slots for the visible month and the one after it. Months are cached once loaded;
+ * `doctorId` is the clinician being booked (left out when rescheduling with the patient's own doctor);
  * `refetch()` clears the cache (e.g. after a SLOT_TAKEN conflict).
  */
-export function useAvailability(userId: string, visibleMonth: Date) {
+export function useAvailability(userId: string, visibleMonth: Date, doctorId?: string) {
   const [months, setMonths] = useState<Record<string, MonthSlots>>({});
   const [firstAvailable, setFirstAvailable] = useState<Slot | null>(null);
   const [hasLoaded, setHasLoaded] = useState(false);
@@ -32,7 +33,7 @@ export function useAvailability(userId: string, visibleMonth: Date) {
     const to = addMonths(new Date(`${keys[keys.length - 1]}-01T00:00:00`), 1);
     let active = true;
 
-    getAvailability(userId, from.toISOString(), to.toISOString())
+    getAvailability(userId, from.toISOString(), to.toISOString(), doctorId)
       .then((availability) => {
         if (!active) return;
         const loaded: Record<string, MonthSlots> = Object.fromEntries(keys.map((key) => [key, {}]));
@@ -52,7 +53,7 @@ export function useAvailability(userId: string, visibleMonth: Date) {
     return () => {
       active = false;
     };
-  }, [userId, missingKeys, version]);
+  }, [userId, doctorId, missingKeys, version]);
 
   const refetch = useCallback(() => {
     setMonths({});

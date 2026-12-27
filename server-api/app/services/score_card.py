@@ -9,6 +9,8 @@ import json
 from typing import Any
 
 from app.models import PatientAssessmentPrediction, PatientAssessmentRequest
+from app.services.lab_units import in_mmol
+from app.services.patient_targets import CHOLESTEROL_CUT_OFF
 
 
 # Same value for every score card. Which card scored an assessment is in
@@ -123,8 +125,9 @@ def card_version_of(assessment: dict[str, Any]) -> str | None:
 
 
 def tag_card_version(assessment: dict[str, Any]) -> dict[str, Any]:
-    """History item with `score_card_version`, so results from different cards are never compared."""
-    return {**assessment, "score_card_version": card_version_of(assessment)}
+    """History item with `score_card_version`, so results from different cards are never compared. Results saved while
+    the app used mg/dL are shown in mmol/L."""
+    return {**assessment, "explanation": in_mmol(assessment.get("explanation")), "score_card_version": card_version_of(assessment)}
 
 
 def build_prediction(request: PatientAssessmentRequest, card_result: dict[str, Any], missing: list[str]) -> PatientAssessmentPrediction:
@@ -297,10 +300,10 @@ def _describe(
     if key == "cholesterol":
         if applied:
             return {
-                "label": "Total cholesterol 200 mg/dL or higher",
+                "label": f"Total cholesterol {CHOLESTEROL_CUT_OFF} or higher",
                 "changeable": True,
                 "risk_if_changed": applied[0].get("risk_if_not_applied"),
-                "change_hint": "If your total cholesterol came down below 200 mg/dL",
+                "change_hint": f"If your total cholesterol came down below {CHOLESTEROL_CUT_OFF}",
             }
         if "cholesterol" in missing:
             return {"label": "Cholesterol", "note": "Your cholesterol level wasn't known, so this wasn't counted."}
@@ -319,4 +322,4 @@ def _describe(
         return {"label": "Body weight"}
 
     # A line from a retrained card this module doesn't know yet: show the card's own label.
-    return {"label": lines[0]["label"]}
+    return {"label": in_mmol(lines[0]["label"])}

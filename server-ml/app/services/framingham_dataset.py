@@ -68,8 +68,8 @@ CANDIDATE_RULES = [
     Rule("prevalentStroke", 1, "Has had a stroke"),
     Rule("prevalentHyp", 1, "Diagnosed with hypertension"),
     Rule("diabetes", 1, "Has diabetes"),
-    Rule("totChol", 200, "Total cholesterol 200 mg/dL or higher"),
-    Rule("totChol", 240, "Total cholesterol 240 mg/dL or higher"),
+    Rule("totChol", 200, "Total cholesterol 5.2 mmol/L or higher"),
+    Rule("totChol", 240, "Total cholesterol 6.2 mmol/L or higher"),
     Rule("sysBP", 120, "Systolic BP 120 mmHg or higher"),
     Rule("sysBP", 130, "Systolic BP 130 mmHg or higher"),
     Rule("sysBP", 140, "Systolic BP 140 mmHg or higher"),
@@ -80,8 +80,8 @@ CANDIDATE_RULES = [
     Rule("BMI", 25, "BMI 25 or higher (overweight)"),
     Rule("BMI", 30, "BMI 30 or higher (obese)"),
     Rule("heartRate", 90, "Resting heart rate 90 bpm or higher"),
-    Rule("glucose", 100, "Glucose 100 mg/dL or higher"),
-    Rule("glucose", 126, "Glucose 126 mg/dL or higher"),
+    Rule("glucose", 100, "Glucose 5.6 mmol/L or higher"),
+    Rule("glucose", 126, "Glucose 7.0 mmol/L or higher"),
 ]
 
 

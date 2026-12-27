@@ -106,7 +106,7 @@ jobs:
 
   lightsail:
     runs-on: ubuntu-24.04
-    # Two Kernel SHAP charts run on 300 examples each on a cold build.
+    # Three Kernel SHAP charts run on 300 examples each on a cold build.
     timeout-minutes: 60
     env:
       PUBLIC_IP: 203.0.113.10

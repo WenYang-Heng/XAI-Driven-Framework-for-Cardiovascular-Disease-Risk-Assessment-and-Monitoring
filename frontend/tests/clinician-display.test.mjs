@@ -14,7 +14,7 @@ after(() => vite.close());
 const { formatFeatureValue, riskPercent } = await vite.ssrLoadModule('/src/pages/domain-expert/utils.ts');
 const { ClinicalReview } = await vite.ssrLoadModule('/src/pages/domain-expert/components/ClinicalReview.tsx');
 const { INPUT_LABELS } = await vite.ssrLoadModule('/src/pages/domain-expert/reviews/reviewLabels.ts');
-const { featureMeta } = await vite.ssrLoadModule('/src/pages/domain-expert/constants.ts');
+const { studyOf } = await vite.ssrLoadModule('/src/pages/domain-expert/studies.ts');
 
 test('risk is shown as a whole percentage', () => {
   assert.equal(riskPercent(0.326), '33%');
@@ -33,13 +33,13 @@ test('rounding never moves a risk into the next band', () => {
   assert.equal(riskPercent(0.194), '19%');
 });
 
-test('lab values show mmol/L first, with the mg/dL the model used', () => {
-  assert.equal(formatFeatureValue('tot_chol', 247.5), '6.4 mmol/L (247.5 mg/dL)');
-  assert.equal(formatFeatureValue('glucose', 97.3), '5.4 mmol/L (97.3 mg/dL)');
-  assert.equal(formatFeatureValue('tot_chol', 193.4), '5.0 mmol/L (193.4 mg/dL)');
+test('lab values show mmol/L only', () => {
+  assert.equal(formatFeatureValue('tot_chol', 247.5), '6.4 mmol/L');
+  assert.equal(formatFeatureValue('glucose', 97.3), '5.4 mmol/L');
+  assert.equal(formatFeatureValue('tot_chol', 193.4), '5.0 mmol/L');
   assert.equal(formatFeatureValue('sys_bp', 152), '152 mmHg');
   assert.equal(formatFeatureValue('glucose', null), 'Not recorded');
-  assert.equal(INPUT_LABELS.find((row) => row.key === 'total_cholesterol').format(247.5), '6.4 mmol/L (247.5 mg/dL)');
+  assert.equal(INPUT_LABELS.find((row) => row.key === 'total_cholesterol').format(247.5), '6.4 mmol/L');
 });
 
 const noContext = { available: false, reason: 'unavailable', peers: null, model_range: null, track_record: null };
@@ -55,13 +55,14 @@ function page(change = {}) {
   return renderToStaticMarkup(createElement(ClinicalReview, { clinicianId: 'c', assessment, agreement, context: noContext, onAssessmentChange() {} }));
 }
 
-test('the result page has no two-decimal risks and shows labs in both units', () => {
+test('the result page has no two-decimal risks and shows labs in mmol/L only', () => {
   const html = page();
   assert.match(html, />33%</);
   assert.match(html, />26%</);
   assert.doesNotMatch(html, /\d\.\d\d%/);
-  assert.match(html, /6\.4 mmol\/L \(247\.5 mg\/dL\)/);
-  assert.match(html, /Total cholesterol of 6\.4 mmol\/L \(247\.5 mg\/dL\) is high/);
+  assert.match(html, /6\.4 mmol\/L/);
+  assert.doesNotMatch(html, /mg\/dL/);
+  assert.match(html, /Total cholesterol of 6\.4 mmol\/L is high/);
 });
 
 test('every result says on screen that it is not a diagnosis', () => {
@@ -72,7 +73,7 @@ test('every result says on screen that it is not a diagnosis', () => {
 });
 
 function conflictingExplanation() {
-  const rows = (values) => Object.keys(featureMeta).map((feature) => ({ feature, value: values[feature] ?? 0 }));
+  const rows = (values) => studyOf('logistic_regression').inputs.map((feature) => ({ feature, value: values[feature] ?? 0 }));
   return {
     shap: { base_value: 0.1, final_value: 0.326, contributions: rows({ age: 0.15, sex: 0.1, sys_bp: -0.024 }) },
     lime: { contributions: rows({ age: -0.1, sex: -0.1, sys_bp: 0.1, diabetes: -0.2 }) },

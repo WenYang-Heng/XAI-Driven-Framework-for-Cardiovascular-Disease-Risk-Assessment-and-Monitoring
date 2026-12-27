@@ -1,19 +1,22 @@
 import { featureMeta, modelLabels } from "./constants";
 import { compareDirection, explanationMatches } from "./explanations";
-import type { AssessmentDetail, EstimateContext, FactorKey, FeatureContribution, FeatureKey, ModelAgreement } from "./types";
+import { studyOf, TEHRAN_MODEL, type ModelInput } from "./studies";
+import type { AssessmentDetail, EstimateContext, FactorKey, FeatureContribution, FeatureKey, ModelAgreement, ModelKey } from "./types";
 import { formatFeatureValue, riskPercent } from "./utils";
 
-/** Inputs a clinician reads as one factor. Same groups as FACTORS in server-ml, plus the ones same-age peers share. */
-const FACTORS: Record<FactorKey, { label: string; features: FeatureKey[] }> = {
+/** Inputs a clinician reads as one factor. Same groups as in server-ml, plus the ones same-age peers share. */
+const FACTORS: Record<FactorKey, { label: string; features: ModelInput[] }> = {
   age: { label: "Age", features: ["age"] },
   sex: { label: "Sex", features: ["sex"] },
   blood_pressure: { label: "Blood pressure", features: ["sys_bp", "dia_bp", "prevalent_hyp", "bp_meds"] },
   smoking: { label: "Smoking", features: ["current_smoker", "cigs_per_day"] },
   cholesterol: { label: "Cholesterol", features: ["tot_chol"] },
+  hdl: { label: "HDL cholesterol", features: ["hdl"] },
   glucose: { label: "Glucose", features: ["glucose", "diabetes"] },
   bmi: { label: "BMI", features: ["bmi"] },
   heart_rate: { label: "Heart rate", features: ["heart_rate"] },
   stroke: { label: "Previous stroke", features: ["prevalent_stroke"] },
+  earlier_disease: { label: "Earlier heart disease or stroke", features: ["earlier_disease"] },
 };
 const factorKeys = Object.keys(FACTORS) as FactorKey[];
 
@@ -45,7 +48,8 @@ export type Effects = {
 /** The steps from a typical person to this patient, or null when no explanation adds up to the estimate. */
 export function buildEffects(assessment: AssessmentDetail, context: EstimateContext | null): Effects | null {
   const inputs = assessment.input_features ?? {};
-  const xai = explanationMatches(assessment.xai, assessment.risk_score) ? assessment.xai : null;
+  const model = assessment.model_name;
+  const xai = explanationMatches(assessment.xai, assessment.risk_score, model) ? assessment.xai : null;
   const lime = xai ? sumByFactor(xai.lime.contributions) : null;
   const person = inputs.sex === 1 ? "man" : "woman";
 
@@ -58,7 +62,8 @@ export function buildEffects(assessment: AssessmentDetail, context: EstimateCont
   } else if (xai) {
     start = xai.shap.base_value;
     const shap = sumByFactor(xai.shap.contributions);
-    values = factorKeys.filter((factor) => factor !== "stroke" || shap[factor] !== 0).map((factor) => [factor, shap[factor]]);
+    const asked = factorKeys.filter((factor) => FACTORS[factor].features.some((feature) => studyOf(model).inputs.includes(feature)));
+    values = asked.filter((factor) => factor !== "stroke" || shap[factor] !== 0).map((factor) => [factor, shap[factor]]);
   } else {
     return null;
   }
@@ -67,8 +72,8 @@ export function buildEffects(assessment: AssessmentDetail, context: EstimateCont
     .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
     .map(([factor, value]) => ({
       key: factor as string,
-      label: factor === "glucose" && inputs.diabetes === 1 ? "Glucose and diabetes" : FACTORS[factor].label,
-      reading: reading(factor, inputs),
+      label: labelOf(factor, model, inputs),
+      reading: reading(factor, model, inputs),
       value,
       check: lime ? checkDirection(value, lime[factor]) : null,
     }));
@@ -135,9 +140,9 @@ export function scaleMax(risk: number, rangeHigh?: number | null) {
   return [0.4, 0.6, 0.8].find((end) => highest <= end * 0.97) ?? 1;
 }
 
-/** One line on whether the other models put this patient in the same band. */
-export function agreementText(agreement: ModelAgreement | null) {
-  const scores = agreement?.available ? agreement.scores : [];
+/** One line on whether the other models from the same study put this patient in the same band. */
+export function agreementText(agreement: ModelAgreement | null, model: ModelKey) {
+  const scores = agreement?.available ? agreement.scores.filter((score) => studyOf(score.model_name) === studyOf(model)) : [];
   if (scores.length < 2) {
     return null;
   }
@@ -152,7 +157,7 @@ export function agreementText(agreement: ModelAgreement | null) {
 }
 
 function sumByFactor(contributions: FeatureContribution[]) {
-  const values = new Map(contributions.map(({ feature, value }) => [feature, value]));
+  const values = new Map<string, number>(contributions.map(({ feature, value }) => [feature, value]));
   return Object.fromEntries(
     factorKeys.map((factor) => [factor, FACTORS[factor].features.reduce((sum, feature) => sum + (values.get(feature) ?? 0), 0)]),
   ) as Record<FactorKey, number>;
@@ -163,20 +168,31 @@ function checkDirection(value: number, lime: number): EffectRow["check"] {
   return direction === "Match" ? "agrees" : direction === "Conflict" ? "differs" : "small";
 }
 
-/** What was recorded for a factor, in the units and words used on the ward. */
-function reading(factor: FactorKey, inputs: Partial<Record<FeatureKey, number>>) {
-  const value = (key: FeatureKey) => formatFeatureValue(key, inputs[key]);
+function labelOf(factor: FactorKey, model: ModelKey, inputs: Partial<Record<FeatureKey, number>>) {
+  if (factor === "glucose" && inputs.diabetes === 1) return "Glucose and diabetes";
+  // HDL has a row of its own in the Tehran model.
+  return factor === "cholesterol" && model === TEHRAN_MODEL ? "Total cholesterol" : FACTORS[factor].label;
+}
+
+/** What was recorded for a factor, in the units and words used on the ward. Leaves out what the model does not use. */
+function reading(factor: FactorKey, model: ModelKey, inputs: Partial<Record<FeatureKey, number>>) {
+  const tehran = model === TEHRAN_MODEL;
   switch (factor) {
     case "blood_pressure":
       return [
-        `${inputs.sys_bp}/${inputs.dia_bp} ${featureMeta.sys_bp.unit}`,
-        inputs.prevalent_hyp === 1 ? "hypertension" : "",
+        tehran ? `${inputs.sys_bp} ${featureMeta.sys_bp.unit} systolic` : `${inputs.sys_bp}/${inputs.dia_bp} ${featureMeta.sys_bp.unit}`,
+        !tehran && inputs.prevalent_hyp === 1 ? "hypertension" : "",
         inputs.bp_meds === 1 ? "on medication" : "",
       ].filter(Boolean).join(", ");
     case "smoking":
-      return inputs.current_smoker === 1 ? `${inputs.cigs_per_day} a day` : "Does not smoke";
-    default:
-      return value(FACTORS[factor].features[0]);
+      if (inputs.current_smoker !== 1) return "Does not smoke";
+      return tehran ? "Smokes" : `${inputs.cigs_per_day} a day`;
+    case "earlier_disease":
+      return inputs.prevalent_chd === 1 || inputs.prevalent_stroke === 1 ? "Yes" : "None";
+    default: {
+      const key = FACTORS[factor].features[0] as FeatureKey;
+      return formatFeatureValue(key, inputs[key]);
+    }
   }
 }
 

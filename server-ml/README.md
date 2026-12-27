@@ -1,8 +1,8 @@
 # server-ml
 
-FastAPI machine learning service that estimates **10-year cardiovascular disease (CVD) risk** using the Framingham Heart Study teaching dataset.
+FastAPI machine learning service that estimates **10-year cardiovascular disease (CVD) risk**. The clinician side uses the [Tehran model](#tehran-model-the-clinician-default). Four models trained on the Framingham Heart Study teaching dataset are kept for the technical comparison, and the patient side has its own score card.
 
-The dataset ships with the service at `app/resources/framingham_cvd.csv` (4,240 rows; 3,730 are used after dropping rows with a missing value and people who had already had a stroke), so no download is needed. Models are trained on demand and cached as `.pkl` artifacts.
+The Framingham dataset ships with the service at `app/resources/framingham_cvd.csv` (4,240 rows; 3,730 are used after dropping rows with a missing value and people who had already had a stroke), so no download is needed. Its models are trained on demand and cached as `.pkl` artifacts.
 
 ## Requirements
 
@@ -58,7 +58,7 @@ The Kaggle file's own `TenYearCHD` column is kept in the CSV but not used. It is
 
 The other 25 rows are people who had already had a stroke at the exam. Their outcome is blank, so they are not used. Of the 3,730 rows the models use, 334 (9.0%) are positive.
 
-The model uses 14 input features (API name ← source column):
+The Framingham models use 14 input features (API name ← source column):
 
 | Feature | Source | Meaning |
 | --- | --- | --- |
@@ -70,12 +70,14 @@ The model uses 14 input features (API name ← source column):
 | `prevalent_stroke` | `prevalentStroke` | 1 = previous stroke |
 | `prevalent_hyp` | `prevalentHyp` | 1 = diagnosed hypertension |
 | `diabetes` | `diabetes` | 1 = diabetic |
-| `tot_chol` | `totChol` | Total cholesterol, mg/dL |
+| `tot_chol` | `totChol` | Total cholesterol, mg/dL (people type and read mmol/L; see below) |
 | `sys_bp` | `sysBP` | Systolic BP, mmHg |
 | `dia_bp` | `diaBP` | Diastolic BP, mmHg |
 | `bmi` | `BMI` | kg/m² |
 | `heart_rate` | `heartRate` | Resting heart rate, bpm |
-| `glucose` | `glucose` | mg/dL |
+| `glucose` | `glucose` | mg/dL (people type and read mmol/L) |
+
+The API and the models use mg/dL, the unit of the data. The app shows and accepts only mmol/L, the unit Malaysian labs report, and converts at the screen (cholesterol ×38.67, glucose ×18.016), so the unit changes no risk. Rule labels and comments are in mmol/L.
 
 `education` is dropped: it is not a clinical risk factor and should not be collected by a clinical tool.
 
@@ -85,15 +87,40 @@ Known limitations: a mid-20th-century US cohort that is predominantly white, age
 
 ## Models
 
-The prediction endpoint supports five model names:
+The prediction endpoint supports six model names:
 
+- `tehran_network`: the clinician default (next section)
 - `fasterrisk`: points-based score card (FasterRisk, Liu et al., NeurIPS 2022)
 - `xgboost`
 - `random_forest`
 - `neural_network`
 - `logistic_regression`
 
-Use `model_name` in the prediction request body to choose the model. If omitted, the service uses `logistic_regression`.
+Use `model_name` in the prediction request body to choose the model. If omitted, the service uses `logistic_regression`. The app always sends a name: the default chosen by the admin.
+
+### Tehran model (the clinician default)
+
+`tehran_network` is the average of five small networks (`app/services/tehran_model.py`). Each input can only move the estimate in its known direction: for example, a higher blood pressure never lowers the risk.
+
+| | |
+| --- | --- |
+| Data | Tehran Lipid and Glucose Study, shared by [Sardarinia et al. 2016](https://doi.org/10.1371/journal.pone.0167623) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). `app/resources/tehran_people.csv` keeps 10 inputs, the outcome and the split, without participant numbers or dates |
+| Learned from | 2,793 adults aged 30+ with high blood pressure, raised blood sugar, or earlier heart disease or stroke: 2,244 for training, 549 held out, relatives kept together |
+| Outcome | Heart attack, unstable angina, coronary disease on an angiogram, stroke or cardiovascular death within 10 years. Wider than the Framingham outcome, so percentages often read higher |
+| 10 inputs | `sex`, `age`, `current_smoker`, `bp_meds`, `diabetes`, `tot_chol`, `hdl`, `sys_bp`, `glucose`, and `earlier_disease` (either `prevalent_chd` or `prevalent_stroke`) |
+
+Results at the 20% line:
+
+| People | Sensitivity | Specificity | AUC |
+| --- | ---: | ---: | ---: |
+| Held-out, at raised risk (549, 133 events) | 82.7% | 64.7% | 0.805 |
+| Cross-checked, at raised risk, 50 repeats | 76.5% | 65.5% | 0.783 |
+| Same group without earlier heart disease or stroke (2,425, 410 events) | 66.6% | 71.3% | 0.768 |
+| Everyone aged 30+ (6,147, 743 events) | 62.3% | 84.7% | 0.838 |
+
+The app shows a percentage only to people without earlier heart disease or stroke, so the third row describes the percentages clinicians see. It is below the 70% sensitivity target. Not tested on Malaysian patients. Nobody in the study was under 30.
+
+The service never trains this model. To make the two files again from the study's own data, run `scripts/save_tehran_model.py --help`.
 
 ### FasterRisk score card
 
@@ -103,7 +130,7 @@ Use `model_name` in the prediction request body to choose the model. If omitted,
 
 The service can use saved `.pkl` model artifacts so the model does not need to retrain after every server restart.
 
-Generate all model artifacts with:
+Generate the four Framingham artifacts with:
 
 ```powershell
 cd server-ml
@@ -123,7 +150,7 @@ When a prediction is requested, the service first checks whether the selected mo
 
 ## How the ML Model Works
 
-The service trains a supervised binary classifier on the 14 features above:
+For the Framingham models, the service trains a supervised binary classifier on the 14 features above:
 
 1. Load `app/resources/framingham_cvd.csv` and rename columns to API names.
 2. Split 80/20 train/test, stratified on the target (`random_state=42`).
@@ -152,7 +179,7 @@ Current results (test split, threshold 0.20):
 
 **Neural network settings (2026-12-23).** The first version (32 and 16 units, `alpha=0.01`, early stopping) stopped after about 20 rounds, before its risk estimates were calibrated: AUC 0.645, and average risk 13.6% against 9.0% observed. Sixteen settings were compared by 5-fold cross-validation repeated 3 times on the training split only, using log loss. The best, now in use, is one layer of 16 units with `alpha=3` and no early stopping. On the test split its average risk is 9.8%. `MODEL_SETTINGS_REVISION` in `risk_model.py` makes the service retrain an older saved network without touching the other models.
 
-**Why logistic regression is the default.** Accuracy does not separate the models. Over 50 random 80/20 splits, mean AUC is 0.778 for the neural network, 0.777 for logistic regression, 0.773 for random forest and 0.765 for XGBoost, and each varies by about 0.025 between splits. The network's settings were chosen on data that overlaps those splits, so its figure may be slightly high. Logistic regression is preferred because it is the simplest, its average risk matches the observed rate, and its weights can be read directly.
+**Why logistic regression was the first default** (until 2026-12-28, and still the one to go back to). Accuracy does not separate the four Framingham models. Over 50 random 80/20 splits, mean AUC is 0.778 for the neural network, 0.777 for logistic regression, 0.773 for random forest and 0.765 for XGBoost, and each varies by about 0.025 between splits. The network's settings were chosen on data that overlaps those splits, so its figure may be slightly high. Logistic regression is preferred because it is the simplest, its average risk matches the observed rate, and its weights can be read directly.
 
 The published Framingham General CVD score (BMI model) reaches 0.739 on the same test split. Only about 9% of people have an event, so few patients reach the 20% cut-off and sensitivity there is low; at a 10% cut-off the score card's sensitivity is 0.73 and specificity 0.63. The much higher AUCs seen on the UCI Cleveland dataset come from diagnostic inputs (angiography, stress tests), not from better risk prediction.
 
@@ -163,17 +190,17 @@ The **SHAP baseline plus the signed contributions** reconstructs the model's pre
 | Model | Per-patient SHAP | Global SHAP |
 | --- | --- | --- |
 | `random_forest`, `xgboost` | `TreeExplainer` (interventional, probability output) | `TreeExplainer` |
-| `logistic_regression`, `neural_network` | `KernelExplainer`, `nsamples="auto"`, `l1_reg=False` | `KernelExplainer`, same settings |
+| `tehran_network`, `logistic_regression`, `neural_network` | `KernelExplainer`, `nsamples="auto"`, `l1_reg=False` | `KernelExplainer`, same settings |
 
 Each assessment gets fresh explainers. The trained models and a fixed sample of 100 complete rows are shared. Kernel SHAP estimates contributions by sampling combinations of inputs. Using seed 42 for an individual prediction makes repeated explanations comparable with the same model and inputs. For a global chart, each sampled row has a separate, repeatable seed. SHAP 0.46 uses NumPy's shared random state, so the service protects it for one row at a time and restores it even when a calculation fails. Disabling L1 feature selection preserves smaller contributions. A previous stroke excludes a record from the first-event training data, so the stroke input is constant in this reference sample.
 
 **LIME** fits a local approximation using the same reference sample, a fresh random generator seeded with 42, and categorical treatment for binary inputs. LIME weights describe the local approximation. They should not be summed with the SHAP baseline. LIME measures how the estimate responds when an input is not the patient's value, while SHAP compares the patient with the reference group. LIME can therefore rank an absent, uncommon condition highly: for logistic regression in a check of 200 test patients it put diabetes in the top five for all 195 who did not have it, and it shared about 3 of the top 5 factors with the model's own weights. The clinician result page uses SHAP for the main result, with a tick where LIME points the same way; LIME weights appear only in the technical comparison. The comparison table counts direction only when both absolute values are at least 0.005. This is a display convention.
 
-The service checks all 14 weights from each method and verifies the SHAP total against the score. If verification fails, `/predict` returns HTTP 503. Batch requests mark just the affected row as failed. Run `python -m pytest tests/test_xai.py` to check these safeguards, including concurrent assessments.
+The service checks every weight from each method (10 for the Tehran model, 14 for the others) and verifies the SHAP total against the score. If verification fails, `/predict` returns HTTP 503. Batch requests mark just the affected row as failed. Run `python -m pytest tests/test_xai.py` to check these safeguards, including concurrent assessments.
 
 ### Global SHAP for a local demo
 
-Run `python scripts/save_global_shap.py --local` from `server-ml` to calculate the four model charts without a database. Each chart contains aggregate feature rankings from 300 samples. The API reads these files from the Git-ignored `server-api/data/global-shap/` directory only in in-memory mode. Regenerate them after changing the dataset or models. Run `npm run test:xai` from `frontend` to check validation of saved results and agreement counts.
+Run `python scripts/save_global_shap.py --local` from `server-ml` to calculate the five model charts without a database. Each chart contains aggregate feature rankings from 300 samples. The API reads these files from the Git-ignored `server-api/data/global-shap/` directory only in in-memory mode. Regenerate them after changing the dataset or models. Run `npm run test:xai` from `frontend` to check validation of saved results and agreement counts.
 
 ## How the Risk Score Is Calculated
 
@@ -276,7 +303,7 @@ probability of class 1
 
 `predicted_class` is `1` when the patient is in the high band (`risk_score >= 0.20`). Accuracy, precision, sensitivity, specificity, F1 and the confusion matrix are all computed at this threshold, so "positive" means "flag for clinical action".
 
-The rule-based `explanation` list names the modifiable risk factors that are out of range (smoking, BP ≥ 140/90, total cholesterol ≥ 240, diabetes or glucose ≥ 126, BMI ≥ 30, previous stroke). It also warns when age is outside the 32–70 training range, because that estimate is an extrapolation.
+The rule-based `explanation` list names the modifiable risk factors that are out of range (smoking, BP ≥ 140/90, total cholesterol ≥ 240, diabetes or glucose ≥ 126, BMI ≥ 30, previous stroke). It also warns when age is outside the model's training range (32–70 for Framingham, 30–79 for Tehran), because that estimate is an extrapolation.
 
 ## Example Prediction
 
@@ -332,10 +359,10 @@ Patient (general-user) assessments and the Lifestyle Simulator are scored by an 
  2. Age 50 or older                               +4 points
  3. Smokes 10+ cigarettes a day                   +2 points
  4. Diagnosed with hypertension                   +3 points
- 5. Total cholesterol 200 mg/dL or higher         +2 points
+ 5. Total cholesterol 5.2 mmol/L or higher        +2 points
  6. Diastolic BP 100 mmHg or higher               +3 points
  7. BMI 25 or higher (overweight)                 +2 points
- 8. Glucose 126 mg/dL or higher                   +5 points
+ 8. Glucose 7.0 mmol/L or higher                  +5 points
 
 risk = 1 / (1 + exp(-(intercept + total_points) / multiplier))
 ```

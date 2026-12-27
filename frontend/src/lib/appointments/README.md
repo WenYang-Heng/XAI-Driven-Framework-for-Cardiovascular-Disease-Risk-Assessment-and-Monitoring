@@ -12,8 +12,10 @@ when `VITE_USE_MOCK_APPOINTMENTS=true`.
 - Responses are unwrapped from `{"success": true, ...}`. Errors `{"success": false, "code", "message"}` become
   `AppointmentError` with the same code (`SLOT_TAKEN`, `CANCEL_TOO_LATE`, `NOT_FOUND`, `NOT_ALLOWED`,
   `INVALID_INPUT`); a 401 becomes `UNAUTHENTICATED`, a network failure or unexpected error `UNAVAILABLE`.
-- A patient without a doctor is assigned to the first doctor accepting new patients on their first booking.
-  A clinician's first schedule request creates a default profile and hours.
+- A patient without a doctor picks one: `getMyDoctor` returns `null`, `listCliniciansToChoose` lists every clinician
+  who hasn't turned new patients off, and `doctor_id` goes with the times request and the booking. The first booking
+  (or plan review request) saves the choice for good; only an administrator can change it.
+- A clinician gets a default profile and hours on their first schedule request, or when a patient first lists them.
 - Booking, rescheduling and cancelling create, move or remove the linked reminders (`public.reminders`,
   `linked_item = "appointment:<id>"`) in the same transaction; book and reschedule return the reminders as
   `{appointment, reminders}`. Clinic cancels, completed and no-show also remove them. The frontend never edits
@@ -24,7 +26,7 @@ when `VITE_USE_MOCK_APPOINTMENTS=true`.
 
 - Data lives in memory and in `localStorage` under **`cardioxai.mock.appointments.v9`**, reseeded when empty,
   unreadable or more than 7 days old (seed dates are relative to the day they were created).
-- Per browser only. A patient with no assignment is treated as assigned to the first demo doctor; any signed-in
+- Per browser only. A patient with no assignment chooses between the two demo doctors; any signed-in
   domain expert acts as the first demo doctor. Bookings create no reminders.
 
 ## Files
