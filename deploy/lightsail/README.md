@@ -121,7 +121,7 @@ Paste the OpenAI key at the hidden prompt. The script saves it in the server's `
 
 `0` turns a limit or the budget off. Restarting the API starts both counts again. Emergency messages are always answered. People on the same Wi-Fi share one IP address, so ask testers to sign in. The chatbot's guideline index is not deployed, so live answers cite no guidelines.
 
-The [AI Assistant page](../../docs/ai-assistant-monitoring.md) needs the [AI counts migration](../../supabase/migrations/20261227090000_ai_events.sql). Apply it before releasing that version. Without the table the chatbot still answers, but nothing is counted and the page shows an error. Without `DATABASE_URL`, the counts are lost at each restart.
+The [AI Assistant page](../../docs/ai-assistant-monitoring.md) needs the [AI counts migration](../../supabase/migrations/20261227090000_ai_events.sql). Apply it before releasing that version. If the API uses a restricted database role, also give that role `select` and `insert` on `ai_events` and a row level security policy, as its other tables have. Without the table or that access, the chatbot still answers, but nothing is counted and the page shows an error. Without `DATABASE_URL`, the counts are lost at each restart.
 
 ## Update, troubleshoot and clean up
 
