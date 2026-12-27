@@ -1,22 +1,24 @@
 import type { LucideIcon } from "lucide-react";
-import { Activity as Pulse, DatabaseZap, FileText, Gauge, History, LayoutDashboard, LogOut, Scale, UserCheck } from "lucide-react";
+import { Activity as Pulse, Bot, DatabaseZap, FileText, Gauge, History, LayoutDashboard, LogOut, Scale, UserCheck } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { Button } from "../../components/ui/Button";
 import { Activity } from "./components/Activity";
 import { ActivityLog } from "./components/ActivityLog";
+import { AiAssistant } from "./components/AiAssistant";
 import { Drift } from "./components/Drift";
 import { Fairness } from "./components/Fairness";
 import { Performance } from "./components/Performance";
 import { Reports } from "./components/Reports";
 import { ExpertApplications } from "./ExpertApplications";
 
-type AdminTab = "overview" | "performance" | "fairness" | "drift" | "activity" | "reports" | "applications";
+type AdminTab = "overview" | "performance" | "fairness" | "drift" | "assistant" | "activity" | "reports" | "applications";
 
 const tabs: Record<AdminTab, { title: string; subtitle: string; icon: LucideIcon }> = {
   overview: { title: "Assessment Activity", subtitle: "How much CardioXAI is used, the results it gives and what failed.", icon: LayoutDashboard },
   performance: { title: "Model Performance", subtitle: "Whether the clinicians' models are good enough to rely on.", icon: Gauge },
   fairness: { title: "Fairness and Bias", subtitle: "Whether the model works as well for each sex and age group.", icon: Scale },
   drift: { title: "Data Drift", subtitle: "Whether the patients being assessed resemble those the model learned from.", icon: DatabaseZap },
+  assistant: { title: "AI Assistant", subtitle: "Whether the chatbot and action plan writer are safe, working and within budget.", icon: Bot },
   activity: { title: "Activity Log", subtitle: "Who signed in and what they did.", icon: History },
   reports: { title: "Reports", subtitle: "A monitoring report to print or export.", icon: FileText },
   applications: { title: "Domain Expert Requests", subtitle: "Review requests for clinician access.", icon: UserCheck },
@@ -75,6 +77,7 @@ export function AdminAIMonitoringPanel({ onLogout }: { onLogout?: () => void }) 
             {active === "performance" ? <Performance /> : null}
             {active === "fairness" ? <Fairness /> : null}
             {active === "drift" ? <Drift /> : null}
+            {active === "assistant" ? <AiAssistant /> : null}
             {active === "activity" ? <ActivityLog key={String(failuresOnly)} failuresOnly={failuresOnly} /> : null}
             {active === "reports" ? <Reports /> : null}
             {active === "applications" ? <ExpertApplications /> : null}

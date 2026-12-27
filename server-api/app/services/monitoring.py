@@ -2,15 +2,19 @@
 "unavailable", never a sample value.
 """
 
+import math
+import os
 from collections import Counter
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Any
+from statistics import median
+from typing import Any, get_args
 from zoneinfo import ZoneInfo
 
 import httpx
 
 from app.features import FEATURE_COLUMNS
-from app.services import clinical, ml_client, storage
+from app.services import ai_events, clinical, ml_client, storage
+from app.services.openai_models import USD_TO_MYR
 
 
 REPORTING_ZONE = ZoneInfo("Asia/Kuala_Lumpur")
@@ -35,6 +39,14 @@ ACTIVITY_CATEGORIES = {
 }
 OTHER_CATEGORY = "other"
 FAILED_MARK = "FAILED"
+
+
+# Our own starting levels, not taken from guidance (docs/ai-assistant-monitoring.md).
+AI_FAILING = {"requests": 3, "share": 0.05}  # in the last 24 hours
+AI_BUDGET_RM = 20.0  # a month (the AI_BUDGET_RM setting); it warns, it never stops requests
+AI_BUDGET_WARNING = 0.8
+MIN_FOR_SLOWEST = 20  # with fewer answers, "the slowest 5%" is just the slowest one
+AI_REQUEST_OUTCOMES = ("ai_answer", "blocked", "unavailable")
 
 
 class Unavailable(RuntimeError):
@@ -108,6 +120,122 @@ def _failed_runs(start: datetime) -> int:
         )
         return rows[0]["total"]
     return sum(row["action"] == storage.PREDICTION_FAILED and _since(row["created_at"], start) for row in storage._activity_logs)
+
+
+# --- AI assistant ---
+
+
+def ai_assistant(days: int) -> dict[str, Any]:
+    start, now = _period_start(days), datetime.now(REPORTING_ZONE)
+    groups = _ai_groups(start)
+    requests = [group for group in groups if group["outcome"] in AI_REQUEST_OUTCOMES]
+    chat = _tally([group for group in groups if group["feature"] == "chatbot"], "outcome")
+    daily = {(start.date() + timedelta(days=offset)).isoformat(): Counter() for offset in range(days)}
+    for group in requests:
+        daily[group["day"]]["answered" if group["outcome"] == "ai_answer" else "not_answered"] += group["events"]
+
+    last_day = [group for group in _ai_groups(now - timedelta(hours=24)) if group["outcome"] in AI_REQUEST_OUTCOMES]
+    failures = [group for group in last_day if group["outcome"] == "unavailable"]
+    last_24_hours = {**_ai_totals(last_day), "main_reason": next((name for name, _ in _tally(failures, "reason").most_common(1)), None)}
+    month_start = datetime.combine(now.date().replace(day=1), time.min, REPORTING_ZONE)
+    month = {"cost_rm": _cost_rm(_ai_groups(month_start)), "budget_rm": _ai_budget()}
+
+    return {
+        "days": days,
+        "chat": {"total": chat.total(), **{outcome: chat[outcome] for outcome in get_args(ai_events.Outcome)}},
+        "blocked_reasons": [
+            {"reason": reason, "count": count}
+            for reason, count in _tally([group for group in groups if group["outcome"] == "blocked" and group["reason"]], "reason").most_common()
+        ],
+        "requests": _ai_totals(requests),
+        "features": [
+            _ai_feature(feature, rows) for feature in get_args(ai_events.Feature)
+            if (rows := [group for group in requests if group["feature"] == feature])
+        ],
+        "daily": [{"day": day, "answered": counts["answered"], "not_answered": counts["not_answered"]} for day, counts in daily.items()],
+        "last_24_hours": last_24_hours,
+        "month": month,
+        "alerts": _ai_alerts(last_24_hours, month),
+        "models": sorted({group["model"] for group in requests if group["model"]}),
+        "requests_without_price": sum(group["unpriced"] for group in requests),
+    }
+
+
+def _ai_groups(start: datetime) -> list[dict[str, Any]]:
+    """Events since `start`, added up by day and result, so the page stays quick however many there are."""
+    if storage.database_enabled():
+        return storage._query_database(
+            """
+            select (created_at at time zone %(zone)s)::date::text as day, feature, outcome, reason, model,
+                count(*)::int as events, sum(input_tokens + output_tokens)::bigint as tokens,
+                coalesce(sum(cost_usd), 0)::float8 as cost_usd,
+                count(*) filter (where cost_usd is null and latency_ms is not null)::int as unpriced,
+                coalesce(array_agg(latency_ms) filter (where latency_ms is not null), '{}') as times
+            from public.ai_events where created_at >= %(start)s
+            group by 1, 2, 3, 4, 5
+            """,
+            {"start": start, "zone": REPORTING_ZONE.key},
+        )
+    return [
+        {
+            "day": _local_day(event["created_at"]).isoformat(),
+            **{key: event[key] for key in ("feature", "outcome", "reason", "model")},
+            "events": 1,
+            "tokens": event["input_tokens"] + event["output_tokens"],
+            "cost_usd": event["cost_usd"] or 0,
+            "unpriced": int(event["cost_usd"] is None and event["latency_ms"] is not None),
+            "times": [] if event["latency_ms"] is None else [event["latency_ms"]],
+        }
+        for event in list(ai_events._events) if _since(event["created_at"], start)
+    ]
+
+
+def _tally(groups: list[dict[str, Any]], key: str) -> Counter:
+    counts: Counter = Counter()
+    for group in groups:
+        counts[group[key]] += group["events"]
+    return counts
+
+
+def _ai_totals(requests: list[dict[str, Any]]) -> dict[str, int]:
+    counts = _tally(requests, "outcome")
+    return {"total": counts.total(), "unavailable": counts["unavailable"]}
+
+
+def _ai_feature(feature: str, requests: list[dict[str, Any]]) -> dict[str, Any]:
+    """Time and tokens come from finished answers only: OpenAI reports neither for a failed one."""
+    totals = _ai_totals(requests)
+    times = sorted(moment for group in requests for moment in group["times"])
+    return {
+        "feature": feature,
+        "requests": totals["total"],
+        "unavailable": totals["unavailable"],
+        "typical_ms": median(times) if times else None,
+        "slow_ms": times[math.ceil(0.95 * len(times)) - 1] if len(times) >= MIN_FOR_SLOWEST else None,
+        "tokens_each": round(sum(group["tokens"] for group in requests) / len(times)) if times else None,
+        "cost_rm": _cost_rm(requests),
+    }
+
+
+def _cost_rm(groups: list[dict[str, Any]]) -> float:
+    return round(sum(group["cost_usd"] for group in groups) * USD_TO_MYR, 4)
+
+
+def _ai_budget() -> float:
+    """0 turns the budget warning off. A missing or mistyped value keeps the default."""
+    try:
+        budget = float(os.getenv("AI_BUDGET_RM", ""))
+    except ValueError:
+        return AI_BUDGET_RM
+    return budget if math.isfinite(budget) and budget >= 0 else AI_BUDGET_RM
+
+
+def _ai_alerts(last_24_hours: dict[str, Any], month: dict[str, float]) -> list[str]:
+    failed, total = last_24_hours["unavailable"], last_24_hours["total"]
+    alerts = ["ai_failing"] if failed >= AI_FAILING["requests"] and failed > AI_FAILING["share"] * total else []
+    if month["budget_rm"] and month["cost_rm"] >= AI_BUDGET_WARNING * month["budget_rm"]:
+        alerts.append("budget")
+    return alerts
 
 
 # --- Model performance ---

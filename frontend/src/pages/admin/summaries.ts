@@ -2,7 +2,7 @@ import { featureMeta, modelLabels } from "../domain-expert/constants";
 import type { FeatureKey } from "../domain-expert/types";
 import { toMmol } from "../../lib/labUnits";
 import { percent } from "../domain-expert/utils";
-import type { Drift, DriftFeature, FairnessAttribute, Performance, Report, RiskCounts, TargetMetric } from "./types";
+import type { AiAssistant, Drift, DriftFeature, FailureReason, FairnessAttribute, Performance, Report, RiskCounts, TargetMetric } from "./types";
 
 export type Summary = { tone: "success" | "warning" | "soft"; title: string; detail: string };
 
@@ -100,6 +100,62 @@ export function driftSummary(data: Pick<Drift, "ready" | "current_size" | "left_
       : "No input is clearly different from the training patients",
     detail,
   };
+}
+
+// --- AI assistant ---
+
+const MIN_AI_REQUESTS = 20;
+
+const failureReasons: Record<FailureReason, string> = {
+  no_key: "The server has no OpenAI key.",
+  timeout: "OpenAI is taking too long to answer.",
+  no_connection: "The server can't reach OpenAI.",
+  openai_limit: "OpenAI is refusing them: too many requests, or no credit left.",
+  rejected: "OpenAI is rejecting the key or the request.",
+  openai_error: "OpenAI is reporting an error.",
+  cut_off: "The answers are being cut off.",
+  empty: "The answers are coming back empty.",
+  other: "The server log has the cause.",
+};
+
+export function aiSummary(data: Pick<AiAssistant, "days" | "requests" | "last_24_hours" | "chat" | "month" | "alerts">): Summary {
+  const { requests, last_24_hours: today, month } = data;
+  const period = `in the last ${data.days} days`;
+  const budget = `${ringgit(month.cost_rm)} of the RM${month.budget_rm} budget for this month is used`;
+  if (data.alerts.includes("ai_failing")) {
+    return {
+      tone: "warning",
+      title: `The AI is failing: ${today.unavailable} of ${today.total} requests in the last 24 hours`,
+      detail: `${today.main_reason ? `${failureReasons[today.main_reason]} ` : ""}Patients are given answers written by the app instead.${
+        data.alerts.includes("budget") ? ` ${budget}.` : ""}`,
+    };
+  }
+  const counts = `In the last ${data.days} days, ${requests.unavailable} of ${requests.total} AI requests failed and the checks blocked ${data.chat.blocked} chat answers.`;
+  if (data.alerts.includes("budget")) return { tone: "warning", title: budget, detail: counts };
+  if (!requests.total && !data.chat.total) {
+    return { tone: "soft", title: `Nothing counted ${period}`, detail: "Chat messages and action plans are counted from the day this page went live." };
+  }
+  if (requests.total < MIN_AI_REQUESTS) {
+    return { tone: "soft", title: `Too early to judge: ${requests.total} AI request${requests.total === 1 ? "" : "s"} ${period}`, detail: counts };
+  }
+  if (requests.unavailable > 0.05 * requests.total) {
+    return { tone: "soft", title: `${requests.unavailable} of ${requests.total} AI requests failed ${period}`, detail: "Too few failed in the last 24 hours to raise an alert." };
+  }
+  return { tone: "success", title: `The AI is answering${month.budget_rm ? " and within budget" : ""}`, detail: counts };
+}
+
+/** A small share is never rounded down to nothing. */
+export function share(part: number, whole: number) {
+  if (!whole) return "–";
+  return part && part / whole < 0.01 ? "Under 1%" : percent(part / whole);
+}
+
+export function ringgit(value: number) {
+  return value && value < 0.01 ? "Under RM0.01" : `RM${value.toFixed(2)}`;
+}
+
+export function seconds(milliseconds: number | null) {
+  return milliseconds === null ? "–" : `${(milliseconds / 1000).toFixed(1)} s`;
 }
 
 // --- CSV ---
