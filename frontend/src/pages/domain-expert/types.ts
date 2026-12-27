@@ -1,4 +1,5 @@
 export type ModelKey =
+  | "tehran_network"
   | "random_forest"
   | "xgboost"
   | "logistic_regression"
@@ -15,9 +16,11 @@ export type FeatureKey =
   | "cigs_per_day"
   | "bp_meds"
   | "prevalent_stroke"
+  | "prevalent_chd"
   | "prevalent_hyp"
   | "diabetes"
   | "tot_chol"
+  | "hdl"
   | "sys_bp"
   | "dia_bp"
   | "bmi"
@@ -30,6 +33,7 @@ export type HistoryKey =
   | "cigs_per_day"
   | "bp_meds"
   | "prevalent_stroke"
+  | "prevalent_chd"
   | "prevalent_hyp"
   | "diabetes";
 
@@ -77,6 +81,8 @@ export type PredictionResult = {
 
 export type ModelPerformance = {
   model_name: ModelKey;
+  /** Who the results are about: the models come from two studies. */
+  evaluated_on?: string | null;
   accuracy: number;
   precision: number;
   sensitivity_recall: number;
@@ -173,6 +179,7 @@ export type Measurement = {
   weight_kg?: number | null;
   bmi?: number | null;
   tot_chol?: number | null;
+  hdl?: number | null;
   glucose?: number | null;
   notes?: string | null;
   /** Set when the assessment this reading was taken for was marked as entered in error. */
@@ -180,7 +187,7 @@ export type Measurement = {
 };
 
 export type MeasurementInput = Partial<
-  Record<"sys_bp" | "dia_bp" | "heart_rate" | "height_cm" | "weight_kg" | "bmi" | "tot_chol" | "glucose", number>
+  Record<"sys_bp" | "dia_bp" | "heart_rate" | "height_cm" | "weight_kg" | "bmi" | "tot_chol" | "hdl" | "glucose", number>
 > & { source?: Measurement["source"] };
 
 export type PrefillField = {
@@ -211,13 +218,15 @@ export type FactorKey =
   | "blood_pressure"
   | "smoking"
   | "cholesterol"
+  | "hdl"
   | "glucose"
   | "bmi"
   | "heart_rate"
   /** Only when comparing with the average study participant: same-age peers share these. */
   | "age"
   | "sex"
-  | "stroke";
+  | "stroke"
+  | "earlier_disease";
 
 /** Puts an estimate in context. Worked out when the result is opened (server-ml services/estimate_context.py). */
 export type EstimateContext = {
@@ -245,12 +254,12 @@ export type AssessmentRunResponse = {
 
 /** Guideline rules worked out by server-api from the saved inputs (services/clinical_safety.py). */
 export type ClinicalSafety = {
-  /** False when a first-event score does not apply, e.g. after a stroke. */
+  /** False when no percentage is shown: after heart disease or a stroke, or under 30. */
   score_applies: boolean;
-  /** The category to act on: a guideline rule wins over the model's band. */
-  risk_category: RiskLevel;
+  /** The category to act on: a guideline rule wins over the model's band. Null when there is not enough data for one. */
+  risk_category: RiskLevel | null;
   /** Most urgent first. */
-  alerts: { code: string; severity: "urgent" | "warning"; title: string; message: string }[];
+  alerts: { code: string; severity: "urgent" | "warning" | "info"; title: string; message: string }[];
 };
 
 export type ReviewStatus = "draft" | "signed_off";

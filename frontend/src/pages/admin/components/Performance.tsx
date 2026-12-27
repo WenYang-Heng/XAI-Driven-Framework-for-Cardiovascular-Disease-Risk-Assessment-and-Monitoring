@@ -27,7 +27,7 @@ export function PerformanceContent({ data }: { data: PerformanceData }) {
       <Card className="p-6">
         <CardHeader
           title="All models against the targets"
-          subtitle="Measured on the same patients, who were kept out of training."
+          subtitle="Measured on people kept out of training. The Tehran model was tested on a different study, so it cannot be ranked against the others."
         />
         <Table
           label="Model results"
@@ -46,7 +46,7 @@ export function PerformanceContent({ data }: { data: PerformanceData }) {
             They have no pass mark: flagging from 10% finds more events but raises more false alarms than flagging from 20%.
           </p>
           {data.reference ? (
-            <p>For comparison, the published {data.reference.name} score reaches an AUC of {data.reference.test_auc.toFixed(3)} on the same patients.</p>
+            <p>For comparison, the published {data.reference.name} score reaches an AUC of {data.reference.test_auc.toFixed(3)} on the patients the four Framingham models were tested on.</p>
           ) : null}
           <p>Accuracy can look good while events are missed, because most people never have an event. Read it together with sensitivity.</p>
         </div>

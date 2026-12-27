@@ -3,7 +3,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from app.features import FEATURE_COLUMNS
+from app.features import FRAMINGHAM_INPUTS
 from app.main import app
 from app.services import storage
 
@@ -37,13 +37,13 @@ def test_global_shap_requires_a_complete_chart_for_the_current_outcome(tmp_path,
         "samples_explained": 300,
         "feature_importance": [
             {"feature": feature, "mean_abs_shap": 0.01, "rank": rank}
-            for rank, feature in enumerate(FEATURE_COLUMNS, 1)
+            for rank, feature in enumerate(FRAMINGHAM_INPUTS, 1)
         ],
     }
     store(row)
     chart = client.get(url)
     assert chart.status_code == 200
-    assert [entry["feature"] for entry in chart.json()["feature_importance"]] == FEATURE_COLUMNS
+    assert [entry["feature"] for entry in chart.json()["feature_importance"]] == FRAMINGHAM_INPUTS
 
     features = row["feature_importance"]
     for invalid in [
@@ -62,6 +62,6 @@ def test_global_shap_requires_a_complete_chart_for_the_current_outcome(tmp_path,
 
 def test_zero_contributions_are_stored_as_neutral_and_excluded_from_leading_factors():
     rows = storage._normalise_contributions([{"feature": "age", "value": -0.02}], {})
-    assert len(rows) == len(FEATURE_COLUMNS)
+    assert len(rows) == len(FRAMINGHAM_INPUTS)
     assert all(item["direction"] == "neutral" for item in rows if item["feature"] != "age")
     assert [item["feature"] for item in storage._top_features(rows)] == ["age"]

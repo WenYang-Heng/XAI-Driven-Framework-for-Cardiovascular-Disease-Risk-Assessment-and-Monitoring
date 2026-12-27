@@ -13,14 +13,14 @@ const vite = await createServer({
 after(() => vite.close());
 const { agreementText, buildEffects, effectSentence, effectTitle, peopleIn100, scaleMax } = await vite.ssrLoadModule('/src/pages/domain-expert/effects.ts');
 const { ClinicalReview } = await vite.ssrLoadModule('/src/pages/domain-expert/components/ClinicalReview.tsx');
-const { featureMeta } = await vite.ssrLoadModule('/src/pages/domain-expert/constants.ts');
+const { studyOf } = await vite.ssrLoadModule('/src/pages/domain-expert/studies.ts');
 
 // A made-up patient.
 const inputs = {
   sex: 1, age: 58, current_smoker: 1, cigs_per_day: 15, bp_meds: 0, prevalent_stroke: 0, prevalent_hyp: 1, diabetes: 0,
   tot_chol: 247, sys_bp: 148, dia_bp: 92, bmi: 28.4, heart_rate: 60, glucose: 92,
 };
-const contributions = (values) => Object.keys(featureMeta).map((feature) => ({ feature, value: values[feature] ?? 0 }));
+const contributions = (values) => studyOf('logistic_regression').inputs.map((feature) => ({ feature, value: values[feature] ?? 0 }));
 const xai = {
   shap: { base_value: 0.095, final_value: 0.297, contributions: contributions({ age: 0.053, sex: 0.063, sys_bp: 0.04, prevalent_hyp: 0.01, cigs_per_day: 0.02, tot_chol: 0.01, bmi: 0.004, glucose: 0.002 }) },
   lime: { contributions: contributions({ sys_bp: 0.05, prevalent_hyp: 0.017, cigs_per_day: 0.015, tot_chol: -0.002, bmi: -0.023, diabetes: -0.037 }) },
@@ -133,11 +133,11 @@ test('the scale always has room for the estimate and its range', () => {
 });
 
 test('the other models are summed up in one line, and a disagreement names the model', () => {
-  assert.equal(agreementText(agreement), 'All 4 models say high risk.');
+  assert.equal(agreementText(agreement, 'xgboost'), 'All 4 models say high risk.');
   const mixed = { ...agreement, agrees: false, scores: agreement.scores.map((score) => (score.model_name === 'xgboost' ? { ...score, risk_level: 'moderate', risk_score: 0.17 } : score)) };
-  assert.equal(agreementText(mixed), '3 of 4 models say high risk. XGBoost says moderate (17%).');
-  assert.equal(agreementText(null), null);
-  assert.equal(agreementText({ ...agreement, available: false, scores: [] }), null);
+  assert.equal(agreementText(mixed, 'xgboost'), '3 of 4 models say high risk. XGBoost says moderate (17%).');
+  assert.equal(agreementText(null, 'xgboost'), null);
+  assert.equal(agreementText({ ...agreement, available: false, scores: [] }, 'xgboost'), null);
 });
 
 test('the main page shows the estimate, range, reasons and track record without technical numbers', () => {
@@ -204,6 +204,6 @@ test('a guideline category is never softened by a reassuring model figure', () =
 
 test('the printed report keeps the readings, and leaves the closed details out', () => {
   const html = page();
-  assert.match(html, /<div class="hidden print:block">(?:(?!<details).)*Readings used(?:(?!<details).)*6\.4 mmol\/L \(247 mg\/dL\)/s);
+  assert.match(html, /<div class="hidden print:block">(?:(?!<details).)*Readings used(?:(?!<details).)*6\.4 mmol\/L/s);
   assert.match(html, /<details class="[^"]*print:hidden/);
 });

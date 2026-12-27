@@ -160,7 +160,7 @@ def _snapshots() -> list[dict[str, Any]]:
         rows = storage._query_database(
             f"""
             select {", ".join(SNAPSHOT_COLUMNS)} from public.model_metric_snapshots
-            where dataset_name = 'Framingham Heart Study' order by created_at desc limit 2000
+            where dataset_name in ('Framingham Heart Study', 'Tehran Lipid and Glucose Study') order by created_at desc limit 2000
             """
         )
         return rows[::-1]
@@ -202,13 +202,13 @@ async def fairness(model_name: str | None = None) -> dict[str, Any]:
 
 async def drift(days: int) -> dict[str, Any]:
     try:
-        return {"days": days, **await ml_client.compute_drift(_clinician_inputs(_period_start(days)))}
+        return {"days": days, **await ml_client.compute_drift(_clinician_inputs(_period_start(days)), clinical.default_model_name())}
     except httpx.HTTPError as error:
         raise Unavailable("Input drift can't be checked: the model service is not responding.") from error
 
 
 def _clinician_inputs(start: datetime) -> list[dict[str, Any]]:
-    """The 14 model inputs and the day, with nothing that identifies a patient or clinician."""
+    """The model inputs and the day, with nothing that identifies a patient or clinician. Older assessments lack the added inputs."""
     if storage.database_enabled():
         rows = storage._query_database(
             """
@@ -226,7 +226,7 @@ def _clinician_inputs(start: datetime) -> list[dict[str, Any]]:
             if _since(row["created_at"], start) and row["request_id"] not in corrected
         ]
     return [
-        {"day": _local_day(row["created_at"]).isoformat(), **{name: row["input_features"][name] for name in FEATURE_COLUMNS}}
+        {"day": _local_day(row["created_at"]).isoformat(), **{name: row["input_features"].get(name) for name in FEATURE_COLUMNS}}
         for row in rows
     ]
 

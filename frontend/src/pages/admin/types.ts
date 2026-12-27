@@ -20,6 +20,8 @@ type MetricValues = Record<"auc_roc" | "sensitivity_recall" | "specificity", num
 };
 
 export type ModelResult = MetricValues & {
+  /** Who the results are about. Live results only. */
+  evaluated_on?: string | null;
   below_target: TargetMetric[];
   /** Missing from results saved before it was measured. */
   calibration_metrics?: { mean_predicted_risk: number; observed_rate: number } | null;
@@ -78,9 +80,12 @@ export type DriftFeature = {
 };
 
 export type Drift = {
+  model_name: ModelKey;
   days: number;
   training_size: number;
   current_size: number;
+  /** Older assessments without the inputs the Tehran model adds. */
+  left_out: number;
   min_records: number;
   ready: boolean;
   psi_moderate: number;

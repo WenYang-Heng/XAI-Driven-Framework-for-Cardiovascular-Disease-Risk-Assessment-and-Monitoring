@@ -4,6 +4,7 @@ import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Too
 import type { PatientDetail } from '../types';
 import { clinicalActionLabels, featureMeta, historyKeys, measurementKeys } from '../constants';
 import { formatDate, formatFeatureValue, riskPercent } from '../utils';
+import { isLabKey } from '../../../lib/labUnits';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardHeader } from '../../../components/ui/Card';
@@ -26,7 +27,10 @@ export function PatientPage({
   const now = Date.now();
   // Assessments entered in error, or whose score does not apply, are listed below but never plotted.
   const current = assessments.filter((row) => !row.entered_in_error_at && row.outcome === "cvd_10y" && row.safety?.score_applies !== false);
-  const trend = [...current]
+  // Two models can place the same patient differently, so only the latest one's results form a line.
+  const sameModel = current.filter((row) => row.model_name === current[0].model_name);
+  const otherModel = current.length - sameModel.length;
+  const trend = [...sameModel]
     .reverse()
     .map((row) => ({ date: formatDate(row.assessed_at), risk: row.risk_score * 100 }));
 
@@ -74,9 +78,14 @@ export function PatientPage({
           </div>
         ) : (
           <p className="mt-5 rounded-2xl bg-slate-50 p-4 text-sm text-slate-600">
-            {trend.length ? "One assessment so far." : "No comparable 10-year CVD assessments yet."}
+            {trend.length ? `One ${otherModel ? "assessment with this model" : "assessment"} so far.` : "No comparable 10-year CVD assessments yet."}
           </p>
         )}
+        {otherModel ? (
+          <p className="mt-3 text-sm text-slate-600">
+            {otherModel} earlier assessment{otherModel === 1 ? "" : "s"} used a different model and {otherModel === 1 ? "is" : "are"} not plotted.
+          </p>
+        ) : null}
       </Card>
 
       <Card className="p-6">
@@ -147,7 +156,7 @@ export function PatientPage({
                   >
                     <td className="px-4 py-3 text-slate-700">{formatDate(row.measured_at)}</td>
                     {measurementKeys.map((key) => (
-                      <td key={key} className="px-4 py-3 text-slate-600">{row[key] ?? "–"}</td>
+                      <td key={key} className="whitespace-nowrap px-4 py-3 text-slate-600">{isLabKey(key) && row[key] != null ? formatFeatureValue(key, row[key]) : row[key] ?? "–"}</td>
                     ))}
                     <td className="px-4 py-3 text-xs text-slate-500">{row.source.replace("_", " ")}</td>
                   </tr>

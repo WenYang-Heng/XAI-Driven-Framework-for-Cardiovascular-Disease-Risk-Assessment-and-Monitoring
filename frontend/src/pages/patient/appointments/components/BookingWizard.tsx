@@ -34,7 +34,13 @@ type BookingWizardProps = {
   original?: Appointment;
   /** When set, a follow-up suggested from the latest risk assessment. */
   followUp?: FollowUpRequest;
+  /** The patient has no doctor yet: `myDoctor` is the clinician they just chose, as step 1 of 3. */
+  firstBooking?: boolean;
+  /** Back from the date step; defaults to `onExit`. */
+  onBack?: () => void;
   onExit: () => void;
+  /** Called as soon as a booking or reschedule is saved, while the success message shows. */
+  onBooked?: () => void;
   onFinished: () => void;
   /** Called after a booking or reschedule (which also creates or moves reminders), so the Reminders page refreshes. */
   onRemindersChanged?: () => void;
@@ -45,7 +51,10 @@ export function BookingWizard({
   myDoctor,
   original,
   followUp,
+  firstBooking = false,
+  onBack,
   onExit,
+  onBooked,
   onFinished,
   onRemindersChanged,
 }: BookingWizardProps) {
@@ -64,7 +73,7 @@ export function BookingWizard({
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<Appointment | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const availability = useAvailability(userId, visibleMonth);
+  const availability = useAvailability(userId, visibleMonth, original ? undefined : myDoctor.doctor.doctor_id);
   const lastMonth = startOfMonth(addDays(new Date(), myDoctor.policy.booking_window_days));
 
   useEffect(() => {
@@ -97,7 +106,7 @@ export function BookingWizard({
   }
 
   const goBack = () => {
-    if (step === 1) onExit();
+    if (step === 1) (onBack ?? onExit)();
     else setStep(1);
   };
 
@@ -120,6 +129,7 @@ export function BookingWizard({
       const { appointment, reminders } = original
         ? await rescheduleAppointment(userId, original.appointment_id, slot.starts_at)
         : await bookAppointment(userId, {
+            doctor_id: myDoctor.doctor.doctor_id,
             starts_at: slot.starts_at,
             reason: details.reason,
             patient_notes: details.patient_notes,
@@ -136,6 +146,7 @@ export function BookingWizard({
         );
       }
       onRemindersChanged?.();
+      onBooked?.();
       setResult(appointment);
     } catch (reason) {
       if (isAppointmentError(reason, "SLOT_TAKEN")) {
@@ -155,11 +166,11 @@ export function BookingWizard({
     <section className={`mx-auto grid w-full gap-6 ${step === 1 ? "max-w-5xl pb-24 lg:pb-0" : "max-w-2xl"}`} aria-label={original ? "Reschedule appointment" : "Book an appointment"}>
       <LiveRegion message={conflict ?? (availability.loading ? "Loading available times" : "")} />
       <StepHeader
-        step={step}
-        total={2}
+        step={firstBooking ? step + 1 : step}
+        total={firstBooking ? 3 : 2}
         title={original ? `Reschedule: ${STEP_TITLES[step].toLowerCase()}` : STEP_TITLES[step]}
         onBack={goBack}
-        backLabel={step === 1 ? "Back to appointments" : "Previous step"}
+        backLabel={step === 1 && !onBack ? "Back to appointments" : "Previous step"}
         headingRef={headingRef}
       />
 
@@ -192,6 +203,7 @@ export function BookingWizard({
             details={details}
             slot={slot}
             original={original}
+            firstBooking={firstBooking}
             reminderPrefs={reminderPrefs}
             onReminderPrefsChange={setReminderPrefs}
             submitting={submitting}

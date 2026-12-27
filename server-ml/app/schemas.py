@@ -4,7 +4,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, model_validator
 
 
-ModelName = Literal["xgboost", "random_forest", "neural_network", "logistic_regression", "fasterrisk"]
+ModelName = Literal["tehran_network", "xgboost", "random_forest", "neural_network", "logistic_regression", "fasterrisk"]
 
 
 class RiskPredictionRequest(BaseModel):
@@ -23,6 +23,18 @@ class RiskPredictionRequest(BaseModel):
     bmi: float = Field(..., ge=12, le=70, description="Body mass index in kg/m2", examples=[27.5])
     heart_rate: float = Field(..., ge=30, le=200, description="Resting heart rate in bpm", examples=[75])
     glucose: float = Field(..., ge=40, le=500, description="Glucose in mg/dL", examples=[85])
+    # Only the Tehran model uses these two. Assessments saved before 27 December 2026 do not have them.
+    hdl: float | None = Field(None, ge=10, le=200, description="HDL cholesterol in mg/dL", examples=[45])
+    prevalent_chd: Literal[0, 1] | None = Field(None, description="1 = has had heart disease before", examples=[0])
+
+    def missing_extra_inputs(self) -> list[str]:
+        return [name for name in ("hdl", "prevalent_chd") if getattr(self, name) is None]
+
+    @model_validator(mode="after")
+    def tehran_model_needs_both(self) -> "RiskPredictionRequest":
+        if self.model_name == "tehran_network" and self.missing_extra_inputs():
+            raise ValueError(f"tehran_network also needs: {', '.join(self.missing_extra_inputs())}")
+        return self
 
 
 class ModelScore(BaseModel):
@@ -168,7 +180,7 @@ class RiskPredictionResponse(BaseModel):
 
 
 class FactorEffect(BaseModel):
-    factor: Literal["blood_pressure", "smoking", "cholesterol", "glucose", "bmi", "heart_rate"]
+    factor: Literal["blood_pressure", "smoking", "cholesterol", "hdl", "glucose", "bmi", "heart_rate"]
     value: float = Field(..., description="Probability this factor adds to (or takes off) the typical person's estimate")
 
 
@@ -269,6 +281,7 @@ class CutoffMetrics(BaseModel):
 
 class ModelMetricsResponse(BaseModel):
     model_name: ModelName
+    evaluated_on: str = Field(..., description="Who the metrics are about. The studies differ, so models from two studies are not ranked.")
     accuracy: float
     precision: float
     sensitivity_recall: float
@@ -346,9 +359,12 @@ class DriftRecord(BaseModel):
     bmi: float
     heart_rate: float
     glucose: float
+    hdl: float | None = None
+    prevalent_chd: float | None = None
 
 
 class DriftRequest(BaseModel):
+    model_name: ModelName = "logistic_regression"
     records: list[DriftRecord]
 
 
@@ -379,8 +395,10 @@ class DriftWeek(BaseModel):
 
 
 class DriftResponse(BaseModel):
+    model_name: ModelName
     training_size: int
     current_size: int
+    left_out: int = Field(..., description="Assessments saved before one of this model's inputs was asked for")
     min_records: int
     ready: bool
     psi_moderate: float

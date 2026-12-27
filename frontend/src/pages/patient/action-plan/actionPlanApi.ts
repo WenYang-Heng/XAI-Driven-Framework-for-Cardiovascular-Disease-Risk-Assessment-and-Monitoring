@@ -89,16 +89,17 @@ export async function removeActionItem(planId: string, itemId: string, userId: s
   return response.json();
 }
 
-/** No doctor is accepting patients, so nobody can review the plan (409 from request-review). */
-export class NoDoctorAvailableError extends Error {}
+/** The patient has no doctor yet, so they have to choose who reviews the plan (409 from request-review). */
+export class ChooseClinicianError extends Error {}
 
-/** "Ask my doctor to review": idempotent; assigns a doctor first if the patient has none. Returns the plan. */
-export async function requestReview(planId: string) {
+/** "Ask my doctor to review": idempotent. A patient without a doctor passes the clinician they chose. Returns the plan. */
+export async function requestReview(planId: string, doctorId?: string) {
   const response = await fetch(`${API_BASE_URL}/api/action-plans/${encodeURIComponent(planId)}/request-review`, {
     method: "POST",
-    headers: await sessionHeaders(),
+    headers: { "Content-Type": "application/json", ...(await sessionHeaders()) },
+    body: JSON.stringify(doctorId ? { doctor_id: doctorId } : {}),
   });
-  if (response.status === 409) throw new NoDoctorAvailableError("No doctor is available to review plans right now.");
+  if (response.status === 409 && !doctorId) throw new ChooseClinicianError("Choose a clinician first.");
   if (response.status === 401) throw new Error("Your session has expired. Sign in again.");
   if (!response.ok) throw await errorFrom(response, "Unable to ask for a review. Please try again.");
   return response.json();

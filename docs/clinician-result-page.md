@@ -16,14 +16,16 @@ question: why this estimate, and not the estimate of a typical person of the sam
    clinical factor, with one sentence that sums it up. LIME is a tick beside each factor, not a second set of numbers.
 3. **How similar estimates turned out.** People in the study with a similar estimate, and how many had an event.
 4. **Your review.** The risk judgement starts empty, so the model's answer is not suggested to the clinician.
-5. **All readings and technical details.** Closed. Holds the 14 inputs, every model's estimate, how the numbers were
+5. **All readings and technical details.** Closed. Holds all the inputs, every model's estimate, how the numbers were
    worked out, and the full SHAP and LIME comparison.
 
 Shown above the fold when they apply: guideline alerts, an age outside the study's range, and out-of-date readings.
 
 ## How the numbers are worked out
 
-Everything comes from `server-ml/app/services/estimate_context.py`, on the training patients only.
+Everything comes from `server-ml/app/services/estimate_context.py`, using the study the assessment's own model learned from. Typical
+person and factor effects use its training patients. The table describes the Framingham models; for the Tehran model (the default
+since 2026-12-28) there are 5 groups of inputs, and no model range.
 
 | Item | Method |
 |---|---|
@@ -48,9 +50,10 @@ for 15. Rerunning LIME changed 2 of 94 ticks.
 
 ## When something is missing
 
-- Age outside 32 to 70, model service unavailable, or a changed model: the chart uses the SHAP values saved with the
+- Age outside the study's range (32 to 70 Framingham, 30 to 79 Tehran), model service unavailable, or a changed model: the chart uses the SHAP values saved with the
   assessment, starting from the average person in the study, and says so.
-- Previous stroke: the estimate and its explanation stay hidden, as before.
+- Previous stroke or earlier heart disease: shown as high risk, with the estimate and its explanation hidden.
+- Under 30 with the Tehran model: "Not enough data" in place of a percentage. Guideline alerts still show.
 - Category set by a guideline rule: the range, model agreement and similar estimates are hidden, because they would
   make a low model estimate look reassuring.
 
@@ -58,5 +61,5 @@ for 15. Rerunning LIME changed 2 of 94 ticks.
 
 - The points explain the model's estimate. They do not show what treatment would achieve.
 - The model range covers uncertainty in the fitted model, not everything that is unknown about one patient.
-- The peers are mid-20th-century US participants, not Malaysian patients.
+- The peers are study participants from Tehran, or mid-20th-century US ones for the Framingham models, not Malaysian patients.
 - The wording "typical man of the same age" has not been checked with a clinician yet.

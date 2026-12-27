@@ -248,9 +248,9 @@ function NumbersStep({ form, updateField, readOnly = false }: { form: Assessment
         helper="Total cholesterol. Use the category on your health report if you have one."
         value={form.cholesterolCategory}
         options={[
-          ["normal", "Normal", "< 200 mg/dL"],
-          ["above_normal", "Above normal", "200–239 mg/dL"],
-          ["well_above_normal", "Well above normal", "≥ 240 mg/dL"],
+          ["normal", "Normal", "< 5.2 mmol/L"],
+          ["above_normal", "Above normal", "5.2–6.1 mmol/L"],
+          ["well_above_normal", "Well above normal", "≥ 6.2 mmol/L"],
         ]}
         readOnly={readOnly}
         onChange={(value) => {
@@ -263,9 +263,9 @@ function NumbersStep({ form, updateField, readOnly = false }: { form: Assessment
         helper="Fasting blood glucose. These ranges are general guides."
         value={form.glucoseCategory}
         options={[
-          ["normal", "Normal", "< 100 mg/dL"],
-          ["above_normal", "Above normal", "100–125 mg/dL"],
-          ["well_above_normal", "Well above normal", "≥ 126 mg/dL"],
+          ["normal", "Normal", "< 5.6 mmol/L"],
+          ["above_normal", "Above normal", "5.6–6.9 mmol/L"],
+          ["well_above_normal", "Well above normal", "≥ 7.0 mmol/L"],
         ]}
         readOnly={readOnly}
         onChange={(value) => {

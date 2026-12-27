@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { AlertCircle, AlertTriangle, ClipboardList, Loader2 } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, ClipboardList, Info, Loader2 } from 'lucide-react';
 import type { AssessmentDetail, ClinicalSafety, DataSource, ModelPerformance, RiskLevel } from '../types';
 import { sourceLabels } from '../constants';
 import { ageLabel, percent, riskTone } from '../utils';
@@ -150,6 +150,12 @@ export function SelectField({
   );
 }
 
+const alertColors = {
+  urgent: "border-red-300 bg-red-50 text-red-900",
+  warning: "border-amber-300 bg-amber-50 text-amber-900",
+  info: "border-slate-300 bg-slate-50 text-slate-800",
+};
+
 /** Guideline findings that take precedence over the model, shown above the result. */
 export function SafetyAlerts({ safety }: { safety?: ClinicalSafety | null }) {
   if (!safety?.alerts.length) {
@@ -157,20 +163,18 @@ export function SafetyAlerts({ safety }: { safety?: ClinicalSafety | null }) {
   }
   return (
     <div role="alert" className="space-y-3">
-      {safety.alerts.map((alert) => (
-        <div
-          key={alert.code}
-          className={`flex gap-3 rounded-2xl border px-5 py-4 text-sm leading-6 ${
-            alert.severity === "urgent" ? "border-red-300 bg-red-50 text-red-900" : "border-amber-300 bg-amber-50 text-amber-900"
-          }`}
-        >
-          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
-          <div>
-            <p className="font-bold">{alert.title}</p>
-            <p>{alert.message}</p>
+      {safety.alerts.map((alert) => {
+        const Icon = alert.severity === "info" ? Info : AlertTriangle;
+        return (
+          <div key={alert.code} className={`flex gap-3 rounded-2xl border px-5 py-4 text-sm leading-6 ${alertColors[alert.severity]}`}>
+            <Icon className="mt-0.5 h-5 w-5 shrink-0" />
+            <div>
+              <p className="font-bold">{alert.title}</p>
+              <p>{alert.message}</p>
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -254,6 +258,20 @@ export function EmptyState({
       </div>
     </Card>
   );
+}
+
+/** Beside "Run assessment": what still stops it, by field label. */
+export function FormStatus({ missing, toCorrect }: { missing: string[]; toCorrect: string[] }) {
+  const problems = [["Missing", missing], ["Check", toCorrect]] as const;
+  if (!missing.length && !toCorrect.length) {
+    return <p className="flex items-center gap-2 text-sm font-semibold text-emerald-700"><CheckCircle2 className="h-4 w-4" />Ready</p>;
+  }
+  return problems.map(([label, fields]) => (fields.length ? (
+    <p key={label} className="flex items-center gap-2 text-sm font-semibold text-red-700">
+      <AlertTriangle className="h-4 w-4 shrink-0" />
+      {`${label}: ${fields.join(", ")}`}
+    </p>
+  ) : null));
 }
 
 export function LoadingCard({ label = "Loading…" }: { label?: string }) {
@@ -365,7 +383,7 @@ export function ModelPerformancePanel({
     <Card className="p-6">
       <CardHeader
         title="Performance"
-        subtitle={`Test set · flagged = risk ≥ ${percent(performance.decision_threshold ?? 0.2)}`}
+        subtitle={`${performance.evaluated_on ?? "Test set"} · flagged = risk ≥ ${percent(performance.decision_threshold ?? 0.2)}`}
         action={<Badge tone="purple">{modelLabel}</Badge>}
       />
       <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-5">

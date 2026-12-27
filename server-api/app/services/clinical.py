@@ -15,26 +15,32 @@ import httpx
 from fastapi import HTTPException
 
 from app.features import (
+    ADDED_INPUTS,
     FEATURE_COLUMNS,
     HISTORY_FIELDS,
     MEASUREMENT_FIELDS,
     STALE_AFTER_DAYS,
+    TEHRAN_MODEL,
     age_on,
     bmi_from,
     coerce_features,
     days_since,
+    is_complete,
+    model_dataset,
+    model_version,
     validate_features,
 )
 from app.models import ClinicalModelName
-from app.services import clinical_safety, ml_client, storage
+from app.services import appointments, clinical_safety, ml_client, storage
 from app.services.database import database_enabled, get_connection, visit_transaction
 
 
-# Used when the database has no default set. Matches migration 012.
-DEFAULT_MODEL_FALLBACK = "logistic_regression"
+# Used when the database has no default set. Matches the tehran_model migration.
+DEFAULT_MODEL_FALLBACK = TEHRAN_MODEL
 # The FasterRisk score card is a benchmark only (migration 014 retires it), so it is never run or compared here.
 CLINICAL_MODELS = set(get_args(ClinicalModelName))
 MODEL_DISPLAY_NAMES = {
+    TEHRAN_MODEL: "Tehran Model",
     "logistic_regression": "Logistic Regression",
     "random_forest": "Random Forest",
     "xgboost": "XGBoost",
@@ -86,8 +92,8 @@ def list_models() -> list[dict[str, Any]]:
         {
             "model_name": name,
             "display_name": display_name,
-            "model_version": f"framingham-cvd10-{name}",
-            "dataset_name": "Framingham Heart Study",
+            "model_version": model_version(name),
+            "dataset_name": model_dataset(name),
             "is_active": name in CLINICAL_MODELS,
             "is_default": name == _memory_default_model,
         }
@@ -260,7 +266,66 @@ def _with_latest_safety(row: dict[str, Any]) -> dict[str, Any]:
     return {**row, "latest_safety": clinical_safety.assess(features, level) if level else None}
 
 
+def _add_app_patients(clinician_id: str) -> None:
+    """Give every app patient assigned to this doctor (doctor_patient_assignments) a clinical record.
+
+    The assignment is made when a patient first books or asks for a plan review. The record is linked by
+    linked_user_id, so it is made once, stays archived if archived, and follows the patient to a new doctor.
+    """
+    if not database_enabled():
+        linked = {case.get("linked_user_id"): case for case in storage._patient_cases}
+        for patient_id, summary in appointments.patient_summaries(appointments.patient_ids_for_doctor(clinician_id)).items():
+            if patient_id in linked:
+                linked[patient_id]["assigned_clinician_id"] = clinician_id
+                continue
+            storage._patient_cases.append({
+                "patient_case_id": str(uuid4()),
+                "patient_reference_id": _app_patient_reference(),
+                "created_by": None,
+                "assigned_clinician_id": clinician_id,
+                "linked_user_id": patient_id,
+                "case_status": "active",
+                "display_name": (summary.get("full_name") or "").strip() or None,
+                "history_sources": {},
+                "created_at": storage._now(),
+                "updated_at": storage._now(),
+            })
+        return
+
+    pending = storage._query_database(
+        """
+        select a.patient_id, nullif(trim(up.full_name), '') as display_name
+        from public.doctor_patient_assignments a
+        left join public.user_profiles up on up.user_id = a.patient_id
+        left join public.patient_cases pc on pc.linked_user_id = a.patient_id
+        where a.doctor_id = %(clinician_id)s
+          and pc.assigned_clinician_id is distinct from a.doctor_id
+        """,
+        {"clinician_id": clinician_id},
+    )
+    if pending and not storage.get_user_profile(clinician_id):
+        storage._ensure_user_profile_database(clinician_id, "DOMAIN_EXPERT")
+    for row in pending:
+        # Two lists can load at once: the second insert finds the first one's record.
+        storage._query_database(
+            """
+            insert into public.patient_cases
+              (patient_reference_id, assigned_clinician_id, linked_user_id, case_status, display_name)
+            values (%(reference)s, %(clinician_id)s, %(patient_id)s, 'active', %(display_name)s)
+            on conflict (linked_user_id) do update set assigned_clinician_id = excluded.assigned_clinician_id
+            returning patient_case_id
+            """,
+            {**row, "clinician_id": clinician_id, "reference": _app_patient_reference()},
+        )
+
+
+def _app_patient_reference() -> str:
+    """Random, so it reveals no account id and two requests at once only ever conflict on linked_user_id."""
+    return f"APP-{uuid4().hex[:8].upper()}"
+
+
 def list_patients(clinician_id: str, query: str | None = None, archived: bool = False) -> list[dict[str, Any]]:
+    _add_app_patients(clinician_id)
     case_status = "archived" if archived else "active"
     if database_enabled():
         params: dict[str, Any] = {"clinician_id": clinician_id, "case_status": case_status}
@@ -701,7 +766,7 @@ async def assessment_agreement(result_id: str, clinician_id: str) -> dict[str, A
     """Every model's risk for a saved assessment, so the agreement strip can be shown on any visit."""
     assessment = get_assessment(result_id, clinician_id)
     baseline = assessment.get("input_features") or {}
-    if assessment.get("outcome") != "cvd_10y" or set(baseline) != set(FEATURE_COLUMNS):
+    if assessment.get("outcome") != "cvd_10y" or not is_complete(baseline):
         return {"available": False, "scores": [], "spread": None, "agrees": None, "message": None}
     return await _model_agreement(coerce_features(baseline), assessment["model_name"])
 
@@ -715,7 +780,7 @@ async def assessment_context(result_id: str, clinician_id: str) -> dict[str, Any
     baseline = assessment.get("input_features") or {}
     if (
         assessment.get("outcome") != "cvd_10y"
-        or set(baseline) != set(FEATURE_COLUMNS)
+        or not is_complete(baseline)
         or assessment["model_name"] not in CLINICAL_MODELS
         or not assessment["safety"]["score_applies"]
     ):
@@ -734,8 +799,10 @@ async def explain_with_model(result_id: str, clinician_id: str, model_name: str)
     """Score and explain a saved assessment with another model, for side-by-side comparison. Nothing is stored."""
     assessment = get_assessment(result_id, clinician_id)
     baseline = assessment.get("input_features") or {}
-    if assessment.get("outcome") != "cvd_10y" or set(baseline) != set(FEATURE_COLUMNS):
+    if assessment.get("outcome") != "cvd_10y" or not is_complete(baseline):
         raise ValidationFailedError(["Model comparison is only available for confirmed 10-year CVD assessments."])
+    if model_name == TEHRAN_MODEL and not set(ADDED_INPUTS) <= set(baseline):
+        raise ValidationFailedError(["The Tehran model needs HDL cholesterol and earlier heart disease, which this assessment does not have."])
     prediction = await ml_client.predict({**coerce_features(baseline), "model_name": model_name})
     return prediction.model_dump(mode="json")
 
@@ -838,8 +905,8 @@ def _with_safety(row: dict[str, Any]) -> dict[str, Any]:
     return {**row, "safety": clinical_safety.assess(row.get("input_features"), row["risk_level"]) if applies else None}
 
 
-def _risk_category(row: dict[str, Any]) -> str:
-    """The category to act on: a guideline rule wins over the model's band."""
+def _risk_category(row: dict[str, Any]) -> str | None:
+    """The category to act on: a guideline rule wins over the model's band. None: not enough data to put them in a band."""
     return row["safety"]["risk_category"] if row.get("safety") else row["risk_level"]
 
 
@@ -1118,9 +1185,16 @@ def overview(clinician_id: str, today: date | None = None) -> dict[str, Any]:
         if len(visits) < 2:
             continue
         latest, previous = visits[0], visits[1]
-        comparable = latest["safety"]["score_applies"] and previous["safety"]["score_applies"]
+        # Two models can place the same patient differently, so a new model alone is never a rise. A new warning still is.
+        same_model = latest["model_name"] == previous["model_name"]
+        comparable = same_model and latest["safety"]["score_applies"] and previous["safety"]["score_applies"]
         change = float(latest["risk_score"]) - float(previous["risk_score"]) if comparable else 0.0
-        moved_up_a_band = RISK_BAND_ORDER[_risk_category(latest)] > RISK_BAND_ORDER[_risk_category(previous)]
+        bands = [_risk_category(previous), _risk_category(latest)]
+        moved_up_a_band = (
+            None not in bands
+            and (same_model or bool(latest["safety"]["alerts"]))
+            and RISK_BAND_ORDER[bands[1]] > RISK_BAND_ORDER[bands[0]]
+        )
         if moved_up_a_band or change >= RISING_RISK_CHANGE:
             rising_risk.append(
                 {**latest, "previous_risk_score": previous["risk_score"], "previous_risk_level": _risk_category(previous), "change": round(change, 4)}

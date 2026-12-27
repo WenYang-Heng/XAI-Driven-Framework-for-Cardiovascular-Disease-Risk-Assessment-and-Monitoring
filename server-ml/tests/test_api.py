@@ -111,6 +111,7 @@ def test_model_metrics_returns_metrics(monkeypatch):
         "get_model_metrics",
         lambda model_name: ModelMetricsResponse(
             model_name=model_name,
+            evaluated_on="100 made-up people",
             accuracy=0.85,
             precision=0.84,
             sensitivity_recall=0.83,

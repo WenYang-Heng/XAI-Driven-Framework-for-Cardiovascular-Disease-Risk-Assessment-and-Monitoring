@@ -6,10 +6,14 @@ assessment is read, so they also cover older assessments. The stored model outpu
 
 Rules (Malaysian CPG on Primary and Secondary Prevention of CVD 2017, as summarised in Table 1 of
 Wan Ahmad et al., Malays J Med Sci 2023;30(1):67-81):
-- Established CVD (here: a previous stroke): the score does not apply.
+- Established CVD (here: a previous stroke or earlier heart disease): high risk without a score.
 - Very high blood pressure: high risk without a score. The review states "> 180/110"; "at or above" is used
   to match the action plan's safety rule.
 - Diabetes: at least high risk without a score.
+
+One more rule is about the data, not the guideline. Neither study had anyone under 30, so there is no percentage and no
+band below that age, unless a rule above already makes the patient high risk. Assessments saved before 27 December 2026
+(they have no "prevalent_chd") keep the percentage they were shown with.
 
 VERIFY: check these criteria against the CPG itself, which has not been read directly.
 """
@@ -19,10 +23,11 @@ from typing import Any
 
 VERY_HIGH_SYSTOLIC = 180
 VERY_HIGH_DIASTOLIC = 110
+MINIMUM_AGE = 30
 
 
 def assess(features: dict[str, Any] | None, risk_level: str) -> dict[str, Any]:
-    """The risk category to act on, whether the score applies, and why (most urgent first)."""
+    """The risk category to act on (None: not enough data), whether the score applies, and why (most urgent first)."""
     values = features or {}
     systolic, diastolic = values.get("sys_bp") or 0, values.get("dia_bp") or 0
     alerts: list[dict[str, str]] = []
@@ -37,15 +42,17 @@ def assess(features: dict[str, Any] | None, risk_level: str) -> dict[str, Any]:
                 "assess the patient promptly, following your clinic's protocol."
             ),
         })
-    score_applies = values.get("prevalent_stroke") != 1
-    if not score_applies:
+    heart_disease, stroke = values.get("prevalent_chd") == 1, values.get("prevalent_stroke") == 1
+    established = heart_disease or stroke
+    if established:
+        history = "Previous stroke" if not heart_disease else "Earlier heart disease and stroke" if stroke else "Earlier heart disease"
         alerts.append({
             "code": "established_cvd",
             "severity": "warning",
-            "title": "Previous stroke: this score does not apply",
+            "title": f"{history}: high risk without a percentage",
             "message": (
-                "The model estimates the risk of a first event, and this patient already has cardiovascular disease. "
-                "Treat as high risk and follow secondary prevention guidance."
+                "This patient already has cardiovascular disease, so they are at high risk whatever the model estimates. "
+                "Follow secondary prevention guidance."
             ),
         })
     if values.get("diabetes") == 1:
@@ -56,4 +63,16 @@ def assess(features: dict[str, Any] | None, risk_level: str) -> dict[str, Any]:
             "message": "Malaysian guidance places patients with diabetes at high risk or above, whatever the model estimates.",
         })
 
-    return {"score_applies": score_applies, "risk_category": "high" if alerts else risk_level, "alerts": alerts}
+    too_young = values.get("prevalent_chd") is not None and (values.get("age") or MINIMUM_AGE) < MINIMUM_AGE
+    category = "high" if alerts else None if too_young else risk_level
+    if too_young and not established:
+        alerts.append({
+            "code": "not_enough_data",
+            "severity": "info",
+            "title": f"Under {MINIMUM_AGE}: not enough data for a percentage",
+            "message": (
+                f"The study had nobody under {MINIMUM_AGE}, so a 10-year estimate would be a guess. Act on the readings themselves: "
+                "smoking, blood pressure, cholesterol and blood sugar still matter at this age."
+            ),
+        })
+    return {"score_applies": not (established or too_young), "risk_category": category, "alerts": alerts}

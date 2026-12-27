@@ -115,18 +115,18 @@ def _texts(item: dict[str, Any]) -> dict[str, str]:
 
 
 # How each measured factor may be written: the typed units of action_plan_grounding.claims, and the words that say
-# what a number without a unit measures ("your cholesterol was 240").
+# what a number without a unit measures ("your cholesterol was 6.2").
 _MEASURES: dict[str, tuple[frozenset[str], re.Pattern[str]]] = {
     "bp": (frozenset({"bp", "systolic", "mmhg"}), re.compile(r"\b(blood pressure|bp|systolic|reading|top number)\b")),
     "bmi": (frozenset({"bmi"}), re.compile(r"\bbmi\b")),
     "kg": (frozenset({"kg"}), re.compile(r"(?!)")),  # a weight needs its unit
-    "mg/dl": (frozenset({"mg/dl"}), re.compile(r"\bcholesterol\b")),
+    "mmol/l": (frozenset({"mmol/l"}), re.compile(r"\bcholesterol\b")),
     "%": (frozenset({"%"}), re.compile(r"(?!)")),
 }
-_FACTOR_MEASURE = {"blood_pressure": "bp", "bp_urgent": "bp", "weight": "bmi", "cholesterol": "mg/dl", "high_risk": "%"}
+_FACTOR_MEASURE = {"blood_pressure": "bp", "bp_urgent": "bp", "weight": "bmi", "cholesterol": "mmol/l", "high_risk": "%"}
 # "reported" and "estimated": the app's own wording for the patient's inputs ("Estimated BMI about 31.8 from reported height").
 _ABOUT_THE_PATIENT = re.compile(r"\b(your|you|you're|reported|recorded|estimated (?:bmi|risk))\b")
-_OTHER_UNIT = re.compile(r"\s*(?:mmol|kg|cm|g\b|grams?|%|minutes?|steps?|days?)")
+_OTHER_UNIT = re.compile(r"\s*(?:mg|kg|cm|g\b|grams?|%|minutes?|steps?|days?)")
 
 
 def _states_measurement(reason: str, factor_key: str, numeric_terms: list[str]) -> bool:

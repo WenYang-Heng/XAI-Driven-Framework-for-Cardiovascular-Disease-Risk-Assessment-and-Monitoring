@@ -7,7 +7,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from app.features import coerce_features, validate_features
 from app.models import BatchConfirmRequest, BatchPreviewRequest, ClinicalModelName
 from app.services.auth import Clinician
-from app.services import ml_client, storage
+from app.services import clinical_safety, ml_client, storage
 
 
 router = APIRouter(prefix="/api/batch", tags=["batch"])
@@ -116,9 +116,12 @@ async def confirm_batch_upload(upload_id: str, request: BatchConfirmRequest, act
         request_id = None
         result_id = None
         patient_case_id = None
+        safety = None
         if 0 < result.row_number <= len(rows):
+            features = coerce_features(rows[result.row_number - 1])
+            safety = clinical_safety.assess(features, result.risk_level)
             request_payload = {
-                **coerce_features(rows[result.row_number - 1]),
+                **features,
                 "user_id": user_id,
                 "model_name": request.model_name,
                 "patient_reference_id": patient_reference_id,
@@ -161,6 +164,7 @@ async def confirm_batch_upload(upload_id: str, request: BatchConfirmRequest, act
                 "risk_score": result.risk_score,
                 "predicted_class": result.predicted_class,
                 "risk_level": result.risk_level,
+                "safety": safety,
                 "explanation": result.explanation or [],
                 "xai": result.xai.model_dump(mode="json") if result.xai else None,
             }

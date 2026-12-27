@@ -110,7 +110,7 @@ function RaisingFactor({ factor, rank, risk }: { factor: ScoreCardFactor; rank: 
 const CLEAR_LABELS: Record<string, string> = {
   smoking: "Not smoking",
   blood_pressure: "No high blood pressure diagnosis or very high reading",
-  cholesterol: "Total cholesterol below 200 mg/dL",
+  cholesterol: "Total cholesterol below 5.2 mmol/L",
   weight: "BMI below 25",
   glucose: "Blood sugar below the diabetes range",
 };
@@ -174,14 +174,14 @@ function AboutThisScore({ isCurrentCard }: { isCurrentCard: boolean }) {
         <ul className="grid list-disc gap-1.5 px-4 pb-4 pl-9">
           <li>Based on 8 factors from the Framingham Heart Study, a long-running study of heart health.</li>
           <li>Estimates the chance of a heart attack or stroke in the next 10 years. A rough guide, not a precise prediction.</li>
-          <li>Blood sugar counts as high from 126 mg/dL ("well above normal").</li>
+          <li>Blood sugar counts as high from 7.0 mmol/L ("well above normal").</li>
           <li>Activity, diet and alcohol aren't included but still matter. Your action plan covers them, and you can ask the Virtual Care Navigator "what if…" questions about your score.</li>
         </ul>
       ) : (
         <ul className="grid list-disc gap-1.5 px-4 pb-4 pl-9">
           <li>Based on 6 questions from the Framingham Heart Study, a long-running study of heart health.</li>
           <li>Estimates the chance of coronary heart disease in the next 10 years. A rough guide, not a precise prediction.</li>
-          <li>Blood sugar counts as high from 126 mg/dL ("well above normal").</li>
+          <li>Blood sugar counts as high from 7.0 mmol/L ("well above normal").</li>
           <li>Cholesterol, weight and activity aren't included but still matter. Your action plan covers them.</li>
         </ul>
       )}

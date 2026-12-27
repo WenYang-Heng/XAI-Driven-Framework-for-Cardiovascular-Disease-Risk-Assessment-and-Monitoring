@@ -1,9 +1,10 @@
-"""Framingham feature definitions shared by predictions, batch uploads and clinician workflows."""
+"""The clinician inputs, shared by predictions, batch uploads and clinician workflows, and which of them each model reads."""
 
 from datetime import date, datetime
 from typing import Any
 
 
+# How the saved inputs are named. The Tehran model reads the same names, so it did not need a new set.
 FEATURE_SET = "framingham"
 
 FEATURE_COLUMNS = [
@@ -13,14 +14,26 @@ FEATURE_COLUMNS = [
     "cigs_per_day",
     "bp_meds",
     "prevalent_stroke",
+    "prevalent_chd",
     "prevalent_hyp",
     "diabetes",
     "tot_chol",
+    "hdl",
     "sys_bp",
     "dia_bp",
     "bmi",
     "heart_rate",
     "glucose",
+]
+
+# Asked for since the Tehran model became the default. Assessments saved before that have only the Framingham inputs.
+ADDED_INPUTS = ("prevalent_chd", "hdl")
+FRAMINGHAM_INPUTS = [feature for feature in FEATURE_COLUMNS if feature not in ADDED_INPUTS]
+
+TEHRAN_MODEL = "tehran_network"
+# As in server-ml's tehran_network.json. "earlier_disease" is a previous stroke or earlier heart disease.
+TEHRAN_INPUTS = [
+    "sex", "age", "current_smoker", "bp_meds", "diabetes", "tot_chol", "hdl", "sys_bp", "glucose", "earlier_disease",
 ]
 
 # Stable patient history, stored on patient_cases. `age` is derived from date_of_birth.
@@ -30,26 +43,28 @@ HISTORY_FIELDS = [
     "cigs_per_day",
     "bp_meds",
     "prevalent_stroke",
+    "prevalent_chd",
     "prevalent_hyp",
     "diabetes",
 ]
 
 # Per-visit readings, stored on patient_measurements.
 VITAL_FIELDS = ["sys_bp", "dia_bp", "heart_rate", "bmi"]
-LAB_FIELDS = ["tot_chol", "glucose"]
+LAB_FIELDS = ["tot_chol", "hdl", "glucose"]
 MEASUREMENT_FIELDS = VITAL_FIELDS + LAB_FIELDS
 
 # Readings older than this are flagged as stale when pre-filling an assessment.
 STALE_AFTER_DAYS = {**{field: 90 for field in VITAL_FIELDS}, **{field: 365 for field in LAB_FIELDS}}
 
 
-BINARY_FIELDS = {"sex", "current_smoker", "bp_meds", "prevalent_stroke", "prevalent_hyp", "diabetes"}
+BINARY_FIELDS = {"sex", "current_smoker", "bp_meds", "prevalent_stroke", "prevalent_chd", "prevalent_hyp", "diabetes"}
 
 # Inclusive numeric ranges; must match server-ml's RiskPredictionRequest.
 FEATURE_RANGES: dict[str, tuple[float, float]] = {
     "age": (18, 100),
     "cigs_per_day": (0, 100),
     "tot_chol": (80, 700),
+    "hdl": (10, 200),
     "sys_bp": (70, 300),
     "dia_bp": (40, 160),
     "bmi": (12, 70),
@@ -64,14 +79,17 @@ FEATURE_LABELS = {
     "cigs_per_day": "Cigarettes per Day",
     "bp_meds": "On BP Medication",
     "prevalent_stroke": "Previous Stroke",
+    "prevalent_chd": "Earlier Heart Disease",
     "prevalent_hyp": "Hypertension",
     "diabetes": "Diabetes",
     "tot_chol": "Total Cholesterol",
+    "hdl": "HDL Cholesterol",
     "sys_bp": "Systolic BP",
     "dia_bp": "Diastolic BP",
     "bmi": "BMI",
     "heart_rate": "Resting Heart Rate",
     "glucose": "Glucose",
+    "earlier_disease": "Earlier Heart Disease or Stroke",
 }
 
 # Training-set means, used as the drift baseline in admin monitoring.
@@ -86,8 +104,32 @@ TRAINING_MEANS = {
 }
 
 
+def model_inputs(model_name: str) -> list[str]:
+    return TEHRAN_INPUTS if model_name == TEHRAN_MODEL else FRAMINGHAM_INPUTS
+
+
+def model_version(model_name: str) -> str:
+    return f"{'tehran' if model_name == TEHRAN_MODEL else 'framingham'}-cvd10-{model_name}"
+
+
+def model_dataset(model_name: str) -> str:
+    return "Tehran Lipid and Glucose Study" if model_name == TEHRAN_MODEL else "Framingham Heart Study"
+
+
+def input_value(feature: str, values: dict[str, Any]) -> Any:
+    """What a model read for one of its inputs."""
+    if feature == "earlier_disease":
+        return int(values.get("prevalent_stroke") == 1 or values.get("prevalent_chd") == 1)
+    return values.get(feature)
+
+
+def is_complete(saved: dict[str, Any]) -> bool:
+    """A saved assessment with every input of its time, so it can be scored again."""
+    return set(saved) in (set(FEATURE_COLUMNS), set(FRAMINGHAM_INPUTS))
+
+
 def validate_features(values: dict[str, Any]) -> list[str]:
-    """Return human-readable errors for missing or out-of-range Framingham inputs."""
+    """Return human-readable errors for missing or out-of-range inputs."""
     missing = [feature for feature in FEATURE_COLUMNS if values.get(feature) in (None, "")]
     if missing:
         return [f"Missing required fields: {', '.join(missing)}"]
@@ -111,14 +153,17 @@ def validate_features(values: dict[str, Any]) -> list[str]:
 
     if not errors and float(values["current_smoker"]) == 0 and float(values["cigs_per_day"]) > 0:
         errors.append("cigs_per_day must be 0 when current_smoker is 0.")
+    if not errors and float(values["hdl"]) >= float(values["tot_chol"]):
+        errors.append("hdl must be lower than tot_chol, which includes it.")
     return errors
 
 
 def coerce_features(values: dict[str, Any]) -> dict[str, float | int]:
-    """Cast validated inputs to the numeric types server-ml expects."""
+    """Cast validated inputs to the numeric types server-ml expects. Older assessments do not have the added inputs."""
     return {
         feature: int(float(values[feature])) if feature in BINARY_FIELDS or feature == "age" else float(values[feature])
         for feature in FEATURE_COLUMNS
+        if feature in values or feature not in ADDED_INPUTS
     }
 
 

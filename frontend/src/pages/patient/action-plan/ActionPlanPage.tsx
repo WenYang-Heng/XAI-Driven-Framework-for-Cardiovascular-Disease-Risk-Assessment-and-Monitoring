@@ -2,8 +2,11 @@ import { useEffect, useState } from "react";
 import { addDays } from "date-fns";
 import { AlertCircle, ArrowRight, ClipboardList, ListChecks, Loader2, Pill } from "lucide-react";
 import { Button } from "../../../components/ui/Button";
+import { Dialog } from "../../../components/ui/Dialog";
+import type { MyDoctor } from "../../../lib/appointments/appointmentsService";
+import { ChooseClinician } from "../appointments/components/ChooseClinician";
 import { createReminder, deleteReminder } from "../reminders/reminderApi";
-import { fetchActionPlan, generateActionPlan, removeActionItem, requestReview, swapActionItem } from "./actionPlanApi";
+import { ChooseClinicianError, fetchActionPlan, generateActionPlan, removeActionItem, requestReview, swapActionItem } from "./actionPlanApi";
 import { GuidanceCards, relevantGuidance } from "./GuidanceCards";
 import { defaultReminderFor, ItemReminder, remindersFor } from "./ItemReminder";
 import { ActionPlanSkeleton, ActionPlanTable } from "./PlanCard";
@@ -17,7 +20,7 @@ type Message = { tone: "success" | "error"; text: string };
 /** "How to reach your targets" is hidden for now; set to true to show it again. */
 const SHOW_TARGET_GUIDANCE = false;
 
-export function ActionPlanPage({ userId, assessmentId, reminders = [], onRemindersChanged, onBookAppointment, guidanceAssessment }: ActionPlanPageProps) {
+export function ActionPlanPage({ userId, assessmentId, reminders = [], onRemindersChanged, onBookAppointment, onDoctorChosen, guidanceAssessment }: ActionPlanPageProps) {
   const [plan, setPlan] = useState<GeneratedActionPlan | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isLoadingPlan, setIsLoadingPlan] = useState(false);
@@ -28,6 +31,7 @@ export function ActionPlanPage({ userId, assessmentId, reminders = [], onReminde
   const [progress, setProgress] = useState<ProgressLog>({});
   const [requestingReview, setRequestingReview] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
+  const [choosingClinician, setChoosingClinician] = useState(false);
 
   // Logged progress is per user and plan, kept in this browser (see progress.ts).
   useEffect(() => {
@@ -141,16 +145,20 @@ export function ActionPlanPage({ userId, assessmentId, reminders = [], onReminde
     }
   }
 
-  /** "Ask my doctor to review" (and "Ask for another review"): the response is the plan with its new review state. */
-  async function askForReview() {
+  /** "Ask my doctor to review" (and "Ask for another review"): the response is the plan with its new review state.
+   *  A patient without a doctor is asked to choose one first. */
+  async function askForReview(chosen?: MyDoctor) {
     if (!plan || requestingReview) return;
     setRequestingReview(true);
     setReviewError(null);
     try {
-      const data = await requestReview(plan.action_plan_id);
+      const data = await requestReview(plan.action_plan_id, chosen?.doctor.doctor_id);
       setPlan(mapGeneratedActionPlan(data.action_plan));
+      setChoosingClinician(false);
+      if (chosen) onDoctorChosen?.(chosen.doctor.full_name);
     } catch (error) {
-      setReviewError(error instanceof Error ? error.message : "Unable to ask for a review. Please try again.");
+      if (error instanceof ChooseClinicianError) setChoosingClinician(true);
+      else setReviewError(error instanceof Error ? error.message : "Unable to ask for a review. Please try again.");
     } finally {
       setRequestingReview(false);
     }
@@ -181,7 +189,7 @@ export function ActionPlanPage({ userId, assessmentId, reminders = [], onReminde
             reminders={reminders}
             onRemindersChanged={onRemindersChanged}
             requestingReview={requestingReview}
-            reviewError={reviewError}
+            reviewError={choosingClinician ? null : reviewError}
             onRequestReview={() => void askForReview()}
             onBookVisit={
               onBookAppointment
@@ -239,6 +247,27 @@ export function ActionPlanPage({ userId, assessmentId, reminders = [], onReminde
 
       {/* Habits the score does not measure: guidance only, never a number (moved from the retired simulator). */}
       {SHOW_TARGET_GUIDANCE ? <GuidanceCards relevant={relevantGuidance(guidanceAssessment)} /> : null}
+
+      {userId ? (
+        <Dialog
+          open={choosingClinician}
+          onClose={() => {
+            setChoosingClinician(false);
+            setReviewError(null);
+          }}
+          title="Choose your clinician"
+          description="The clinician you choose reviews this plan and becomes your doctor in this app. You can't change them online afterwards."
+          size="lg"
+        >
+          <ChooseClinician
+            userId={userId}
+            actionLabel="Ask for a review"
+            onChoose={(chosen) => void askForReview(chosen)}
+            busy={requestingReview}
+            error={reviewError}
+          />
+        </Dialog>
+      ) : null}
 
       {userId ? (
         <PreferencesQuestionnaire

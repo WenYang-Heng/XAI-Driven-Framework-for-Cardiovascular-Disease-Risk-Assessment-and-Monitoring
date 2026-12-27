@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { CheckCircle2, Lock } from 'lucide-react';
-import type { ClinicalAction, FeatureKey, Review, ReviewInput, RiskLevel } from '../../types';
+import type { ClinicalAction, FeatureKey, ModelKey, Review, ReviewInput, RiskLevel } from '../../types';
 import { clinicalActionLabels, featureMeta } from '../../constants';
+import { driversOf } from '../../studies';
 import { ApiError, clinicianApi } from '../../api';
 import { formatDate, riskLabel } from '../../utils';
 import { Button } from '../../../../components/ui/Button';
@@ -12,6 +13,7 @@ import { SheetSection } from './Sheet';
 export function ReviewForm({
   clinicianId,
   resultId,
+  modelName,
   modelRisk,
   guidelineRisk = null,
   existing,
@@ -19,6 +21,7 @@ export function ReviewForm({
 }: {
   clinicianId: string;
   resultId: string;
+  modelName: ModelKey;
   /** Null when the model's score does not apply to this patient. */
   modelRisk: RiskLevel | null;
   /** Set when a guideline rule decides the category instead of the model. */
@@ -174,7 +177,7 @@ export function ReviewForm({
 
       <p className="mt-6 text-sm font-semibold text-slate-700">Flag drivers that don't make clinical sense</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        {(Object.keys(featureMeta) as FeatureKey[]).map((key) => (
+        {driversOf(modelName).map((key) => (
           <button
             key={key}
             type="button"

@@ -138,14 +138,19 @@ function FollowUpBanner({ latest, onAssess }: { latest: AssessmentListItem; onAs
 }
 
 /** What changed between the two most recent assessments. */
-function SinceLastVisit({ latest, previous }: { latest: AssessmentListItem; previous: AssessmentListItem }) {
+export function SinceLastVisit({ latest, previous }: { latest: AssessmentListItem; previous: AssessmentListItem }) {
   const now = latest.input_features ?? {};
   const before = previous.input_features ?? {};
   const changed = (Object.keys(featureMeta) as FeatureKey[]).filter(
     (key) => now[key] !== undefined && before[key] !== undefined && now[key] !== before[key],
   );
   const change = latest.risk_score - previous.risk_score;
-  const comparable = latest.safety?.score_applies !== false && previous.safety?.score_applies !== false;
+  const notComparable =
+    latest.safety?.score_applies === false || previous.safety?.score_applies === false
+      ? "Scores can't be compared: at least one visit has no percentage that applies to this patient."
+      : latest.model_name !== previous.model_name
+        ? "Scores can't be compared: the two visits used different models."
+        : null;
 
   return (
     <Card className="p-6">
@@ -162,12 +167,12 @@ function SinceLastVisit({ latest, previous }: { latest: AssessmentListItem; prev
             <ArrowRight className="h-4 w-4 text-slate-400" />
             <RiskPill level={latest.risk_level} score={latest.risk_score} safety={latest.safety} />
           </div>
-          {comparable ? (
+          {notComparable ? (
+            <p className="mt-3 text-sm text-slate-600">{notComparable}</p>
+          ) : (
             <p className={`mt-3 text-sm font-bold ${change > 0 ? "text-red-600" : change < 0 ? "text-emerald-600" : "text-slate-600"}`}>
               Model estimate {change > 0 ? "+" : ""}{(change * 100).toFixed(1)} percentage points
             </p>
-          ) : (
-            <p className="mt-3 text-sm text-slate-600">Scores can't be compared: the model does not apply to this patient.</p>
           )}
         </div>
         <div className="space-y-4">

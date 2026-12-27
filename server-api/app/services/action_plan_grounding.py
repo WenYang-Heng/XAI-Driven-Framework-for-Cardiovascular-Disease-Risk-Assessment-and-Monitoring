@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from app.services.action_plan_constraints import PlanConstraints
 from app.services.action_plan_quality import TEXT_FIELDS
+from app.services.lab_units import cholesterol_mmol
 
 
 def v2_enabled() -> bool:
@@ -41,7 +42,7 @@ _NUMBER = re.compile(r"(?<!\w)\d+(?:\.\d+)?(?:\s*/\s*\d+)?")
 _WEEKLY = re.compile(r"\s*(?:(?:this|per|each|every|a) week|weekly|/\s*week)\b")
 _UNIT = re.compile(
     r"\s*-?\s*(?:(?:lower-salt|fibre-rich|extra|sweet|home bp|home blood pressure|home|blood pressure|bp|short|easy|brisk)\s+)?"
-    r"(kg/m[²2]|mg/dl|mmhg|kg|cm|minutes?|mins?|hours?|days?|weeks?|months?|"
+    r"(kg/m[²2]|mmol/l|mg/dl|mmhg|kg|cm|minutes?|mins?|hours?|days?|weeks?|months?|"
     r"meals?|servings?|readings?|drinks?|questions?|floors?|walks?|times?|sessions?)\b|\s*(%)"
 )
 _WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
@@ -49,17 +50,20 @@ _WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven
           "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18,
           "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60}
 _WORD_NUMBER = re.compile(r"\b(" + "|".join(_WORDS) + r")\b")
-_METRICS = {"bp", "mmhg", "bmi", "kg", "mg/dl", "cm", "%"}
-_LABELS = {"blood pressure": "bp", "bp": "bp", "cholesterol": "mg/dl", "height": "cm",
+_METRICS = {"bp", "mmhg", "bmi", "kg", "mmol/l", "mg/dl", "cm", "%"}
+_LABELS = {"blood pressure": "bp", "bp": "bp", "cholesterol": "mmol/l", "height": "cm",
            "weight": "kg", "bmi": "bmi", "risk": "%"}
 _LABEL = re.compile(r"\b(" + "|".join(_LABELS) + r")(?: is| of| about| was|:| reported as)*\s*$")
 
 
 def patient_metrics(inputs: dict, risk_score: float | None) -> frozenset[Quantity]:
     values = set()
-    for field, unit in (("weight", "kg"), ("height_cm", "cm"), ("total_cholesterol", "mg/dl")):
+    for field, unit in (("weight", "kg"), ("height_cm", "cm")):
         if inputs.get(field) is not None:
             values.add(Quantity(unit, f"{inputs[field]:g}"))
+    if inputs.get("total_cholesterol") is not None:
+        mmol = cholesterol_mmol(inputs["total_cholesterol"])
+        values.update(Quantity("mmol/l", value) for value in (f"{mmol:.1f}", f"{mmol:g}"))
     if inputs.get("systolic_bp") and inputs.get("diastolic_bp"):
         values.add(Quantity("bp", f"{inputs['systolic_bp']:g}/{inputs['diastolic_bp']:g}"))
     elif inputs.get("systolic_bp"):

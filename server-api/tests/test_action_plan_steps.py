@@ -222,7 +222,7 @@ def test_no_request_when_every_slot_is_excluded(client, first, transport, monkey
 def test_the_prompts_ask_for_short_steps_and_whole_goals():
     steps_prompt, slots_prompt = ai._system_prompt_steps(), ai._system_prompt_slots()
     assert "about 12 words" in steps_prompt and "over 18 words is rejected" in steps_prompt
-    assert "Never split the goal" in slots_prompt and "mg/dL" in slots_prompt
+    assert "Never split the goal" in slots_prompt and "mmol/L" in slots_prompt and "mg/dL" not in slots_prompt
 
 
 def test_flag_off_keeps_the_old_slots_prompt(monkeypatch):

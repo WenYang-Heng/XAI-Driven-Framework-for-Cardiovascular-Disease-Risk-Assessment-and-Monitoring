@@ -170,6 +170,7 @@ The patient's records:
 
 Response style:
 - Use simple, warm language. Keep most replies under 120 words.
+- Give cholesterol and blood sugar in mmol/L, the unit Malaysian labs report, even when an excerpt uses mg/dL.
 - Use short paragraphs. Use a bullet list ("- ") only for 2-4 parallel tips, and **bold** for at most one or two key phrases.
 - No headings, tables, links or emojis.
 - End with one useful next step when appropriate.

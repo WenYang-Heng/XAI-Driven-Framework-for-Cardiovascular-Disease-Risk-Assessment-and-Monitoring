@@ -1,5 +1,5 @@
-import type { EstimateContext, ModelAgreement, RiskLevel } from '../../types';
-import { agreementText, peopleIn100, scaleMax } from '../../effects';
+import type { EstimateContext, RiskLevel } from '../../types';
+import { peopleIn100, scaleMax } from '../../effects';
 import { riskLabel, riskPercent } from '../../utils';
 
 const bandColors: Record<RiskLevel, string> = {
@@ -11,16 +11,19 @@ const bandColors: Record<RiskLevel, string> = {
 export function EstimateSummary({
   risk,
   level,
+  estimateOf,
   range,
-  agreement,
+  models,
 }: {
   risk: number;
   level: RiskLevel;
+  /** What the percentage counts (studies.ts). */
+  estimateOf: string;
   range: EstimateContext["model_range"];
-  agreement: ModelAgreement | null;
+  /** Whether the other models from the same study agree, in words. */
+  models: string | null;
 }) {
   const rangeText = range ? `Model range ${riskPercent(range.low)} to ${riskPercent(range.high)}.` : null;
-  const models = agreementText(agreement);
   return (
     <div className="grid items-center gap-x-10 gap-y-6 md:grid-cols-2 print:grid-cols-2">
       <div>
@@ -29,7 +32,7 @@ export function EstimateSummary({
           <span className={`rounded-md px-3 py-1 text-base font-semibold ${bandColors[level]}`}>{riskLabel(level)} risk</span>
         </p>
         <p className="mt-4 max-w-[48ch] text-base leading-7 text-slate-700">
-          Estimated chance of a first heart attack or stroke within 10 years: {peopleIn100(risk)} people with these readings.
+          Estimated chance of {estimateOf} within 10 years: {peopleIn100(risk)} people with these readings.
         </p>
       </div>
       <div>

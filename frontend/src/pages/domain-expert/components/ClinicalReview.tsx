@@ -1,10 +1,11 @@
 import { useMemo } from 'react';
-import type { AssessmentDetail, EstimateContext, FeatureKey, ModelAgreement, RiskLevel } from '../types';
+import type { AssessmentDetail, EstimateContext, FeatureKey, ModelAgreement } from '../types';
 import { featureMeta, modelLabels } from '../constants';
-import { formatDate, formatFeatureValue, percent, riskLabel, riskPercent } from '../utils';
+import { formatDate, formatFeatureValue, percent, riskPercent, withLabUnits } from '../utils';
 import { riskDisplay } from '../safety';
 import { explanationMatches } from '../explanations';
-import { buildEffects, effectTitle } from '../effects';
+import { agreementText, buildEffects, effectTitle } from '../effects';
+import { studyOf } from '../studies';
 import { SafetyAlerts } from './Shared';
 import { EffectChart } from './result/EffectChart';
 import { EstimateSummary } from './result/EstimateSummary';
@@ -28,20 +29,21 @@ export function ClinicalReview({
   context: EstimateContext | null;
   onAssessmentChange: (assessment: AssessmentDetail) => void;
 }) {
-  const patientValues = useMemo(
-    () =>
-      Object.fromEntries(
-        Object.entries(assessment.input_features ?? {}).map(([key, value]) => [key, formatFeatureValue(key, value)]),
-      ),
-    [assessment],
-  );
+  const patientValues = useMemo(() => {
+    const inputs = assessment.input_features ?? {};
+    return {
+      ...Object.fromEntries(Object.entries(inputs).map(([key, value]) => [key, formatFeatureValue(key, value)])),
+      earlier_disease: inputs.prevalent_chd === 1 || inputs.prevalent_stroke === 1 ? "Yes" : "No",
+    };
+  }, [assessment]);
 
   if (assessment.outcome !== "cvd_10y") {
     return <OtherOutcome clinicianId={clinicianId} assessment={assessment} onAssessmentChange={onAssessmentChange} />;
   }
 
   const shown = riskDisplay(assessment.risk_level, assessment.risk_score, assessment.safety);
-  const scoreApplies = shown.source !== "not_applicable";
+  const study = studyOf(assessment.model_name);
+  const scoreApplies = shown.source === "model" || shown.source === "guideline";
   const byModel = shown.source === "model";
   const effects = buildEffects(assessment, context);
   const cautions = inputCautions(assessment);
@@ -66,11 +68,14 @@ export function ClinicalReview({
             <EstimateSummary
               risk={assessment.risk_score}
               level={assessment.risk_level}
+              estimateOf={study.estimateOf}
               range={context?.model_range ?? null}
-              agreement={agreement}
+              models={agreementText(agreement, assessment.model_name)}
             />
+          ) : !shown.level ? (
+            <NoCategory />
           ) : (
-            <GuidelineCategory level={shown.level}>
+            <GuidelineCategory>
               {scoreApplies
                 ? `The model alone estimates a 10-year CVD risk of ${riskPercent(assessment.risk_score)}. Do not use this figure to rule out high risk for this patient.`
                 : "The model's estimate and its explanation are hidden because they do not apply to this patient."}
@@ -87,7 +92,7 @@ export function ClinicalReview({
 
         {byModel && context?.available ? (
           <SheetSection title="How did similar estimates turn out?">
-            <TrackRecord record={context.track_record} />
+            <TrackRecord record={context.track_record} hadEvent={study.hadEvent} />
           </SheetSection>
         ) : null}
 
@@ -102,6 +107,7 @@ export function ClinicalReview({
           <ReviewForm
             clinicianId={clinicianId}
             resultId={assessment.result_id}
+            modelName={assessment.model_name}
             modelRisk={scoreApplies ? assessment.risk_level : null}
             guidelineRisk={byModel ? null : shown.level}
             existing={assessment.my_review}
@@ -117,7 +123,7 @@ export function ClinicalReview({
           agreement={byModel ? agreement : null}
           context={byModel || !context ? context : { ...context, model_range: null, track_record: null }}
           showEstimate={scoreApplies}
-          showComparison={scoreApplies && explanationMatches(assessment.xai, assessment.risk_score)}
+          showComparison={scoreApplies && explanationMatches(assessment.xai, assessment.risk_score, assessment.model_name)}
         />
       </Sheet>
     </div>
@@ -125,7 +131,7 @@ export function ClinicalReview({
 }
 
 const fallbackReasons: Partial<Record<NonNullable<EstimateContext["reason"]>, string>> = {
-  age_outside_study: "The study has no people of this age to compare with, so this starts from the average person in the study.",
+  age_outside_study: "The study has too few people of this age to compare with, so this starts from the average person in the study.",
   model_changed: "The model has been retrained since this assessment, so this uses the explanation saved at the time.",
   unavailable: "The same-age comparison could not be loaded, so this starts from the average person in the study.",
 };
@@ -171,7 +177,7 @@ function Reasons({
 
 /** Limits of the inputs that a clinician should see before relying on the number. */
 function inputCautions(assessment: AssessmentDetail) {
-  const outsideStudy = (assessment.explanation ?? []).filter((line) => line.includes("range of the training data"));
+  const outsideStudy = (assessment.explanation ?? []).filter((line) => /range of the training data|in the study were older/.test(line));
   const stale = (Object.keys(featureMeta) as FeatureKey[]).filter((key) => assessment.input_sources?.[key]?.stale);
   const names = stale.map((key) => featureMeta[key].label).map((label) => (/^[A-Z]{2}/.test(label) ? label : label.toLowerCase()));
   return [...outsideStudy, ...(names.length ? [`Out-of-date readings were used: ${names.join(", ")}.`] : [])];
@@ -183,12 +189,24 @@ function NotADiagnosis() {
 }
 
 /** Takes the place of the estimate when a guideline rule, not the model, sets the category. */
-function GuidelineCategory({ level, children }: { level: RiskLevel; children: string }) {
+function GuidelineCategory({ children }: { children: string }) {
   return (
     <div className="border-l-4 border-red-600 pl-5">
-      <p className="text-4xl font-semibold tracking-tight text-red-700">{riskLabel(level)} risk</p>
+      <p className="text-4xl font-semibold tracking-tight text-red-700">High risk</p>
       <p className="mt-1 text-base font-semibold text-slate-900">Set by guideline, not by the model</p>
       <p className="mt-3 max-w-[70ch] text-base leading-7 text-slate-700">{children}</p>
+    </div>
+  );
+}
+
+/** The alert above says why. A missing percentage must not read as a low one. */
+function NoCategory() {
+  return (
+    <div className="border-l-4 border-slate-400 pl-5">
+      <p className="text-4xl font-semibold tracking-tight text-slate-900">Not enough data</p>
+      <p className="mt-3 max-w-[70ch] text-base leading-7 text-slate-700">
+        No percentage or risk category is shown for this patient. This does not mean the risk is low.
+      </p>
     </div>
   );
 }
@@ -214,7 +232,7 @@ function OtherOutcome({
           <NotADiagnosis />
           <p>{assessment.patient?.display_name ?? assessment.patient?.patient_reference_id} · {formatDate(assessment.assessed_at)}</p>
           <p>Stored model output {percent(assessment.risk_score)} · {assessment.risk_level} band</p>
-          {assessment.explanation?.map((line) => <p key={line}>{line}</p>)}
+          {assessment.explanation?.map((line) => <p key={line}>{withLabUnits(line)}</p>)}
           {assessment.xai && (
             <details className="mt-4">
               <summary>Stored SHAP and LIME explanations</summary>
@@ -237,6 +255,7 @@ function OtherOutcome({
         <ReviewForm
           clinicianId={clinicianId}
           resultId={assessment.result_id}
+          modelName={assessment.model_name}
           modelRisk={assessment.risk_level}
           existing={assessment.my_review}
           onSaved={(review) => onAssessmentChange({ ...assessment, my_review: review })}

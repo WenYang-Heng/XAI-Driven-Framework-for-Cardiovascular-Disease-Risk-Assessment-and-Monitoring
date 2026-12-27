@@ -77,14 +77,21 @@ def get_my_doctor(actor: Session) -> dict:
     return {"success": True, **appointments.my_doctor(actor.id)}
 
 
+@router.get("/me/doctors")
+def list_doctors_to_choose(actor: Session) -> dict:
+    return {"success": True, "items": appointments.doctors_to_choose(actor.id)}
+
+
 @router.get("/me/availability")
 def get_my_availability(
     actor: Session,
     range_from: AwareDatetime = Query(..., alias="from"),
     range_to: AwareDatetime = Query(..., alias="to"),
     tz: str | None = Query(None, max_length=64),
+    doctor_id: UUID | None = Query(None),
 ) -> dict:
-    return {"success": True, **appointments.availability(actor.id, range_from, range_to, tz)}
+    chosen_id = str(doctor_id) if doctor_id else None
+    return {"success": True, **appointments.availability(actor.id, range_from, range_to, tz, chosen_id)}
 
 
 @router.get("/me/appointments")
@@ -94,7 +101,7 @@ def list_my_appointments(actor: Session, scope: Literal["upcoming", "past"] = Qu
 
 @router.post("")
 def book_appointment(request: AppointmentBookRequest, actor: Session) -> dict:
-    return {"success": True, **appointments.book(actor.id, request.model_dump())}
+    return {"success": True, **appointments.book(actor.id, {**request.model_dump(), "doctor_id": str(request.doctor_id) if request.doctor_id else None})}
 
 
 @router.post("/{appointment_id}/cancel")
