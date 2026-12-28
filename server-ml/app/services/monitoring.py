@@ -22,13 +22,16 @@ from app.schemas import (
     FairnessResponse,
     ModelName,
 )
-from app.services.dataset import FEATURE_COLUMNS, load_heart_disease_data
+from app.services import tehran_model
+from app.services.dataset import load_heart_disease_data
 from app.services.risk_model import (
+    CHOLESTEROL_MG_PER_MMOL,
     CV_FOLDS,
     FEATURE_LABELS,
     HIGH_RISK_THRESHOLD,
     _build_model,
-    get_evaluation_split,
+    model_inputs,
+    training_inputs,
 )
 
 
@@ -44,9 +47,12 @@ PSI_MODERATE = 0.10
 PSI_SIGNIFICANT = 0.25
 PSI_FLOOR = 1e-4
 
+# The chart names its ranges in mmol/L, like every other lab value people read. The other numbers in the answer stay in mg/dL.
+MG_PER_MMOL = {"tot_chol": CHOLESTEROL_MG_PER_MMOL, "hdl": CHOLESTEROL_MG_PER_MMOL, "glucose": 18.016}
+
 BINARY_LABELS = {
     "sex": ("Female", "Male"),
-    **{name: ("No", "Yes") for name in ("current_smoker", "bp_meds", "prevalent_stroke", "prevalent_hyp", "diabetes")},
+    **{name: ("No", "Yes") for name in ("current_smoker", "bp_meds", "prevalent_stroke", "prevalent_hyp", "diabetes", "earlier_disease")},
 }
 
 
@@ -80,8 +86,12 @@ def compute_fairness(model_name: ModelName) -> FairnessResponse:
     )
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=5)
 def _out_of_fold_predictions(model_name: ModelName) -> pd.DataFrame:
+    if model_name == tehran_model.MODEL_NAME:
+        people = tehran_model.at_risk_people()
+        probability = people["unseen_risk"]
+        return people.assign(actual=people["cvd"], probability=probability, flagged=(probability >= HIGH_RISK_THRESHOLD).astype(int))
     X, y = load_heart_disease_data()
     probability = np.zeros(len(y))
     for train, held_out in StratifiedKFold(CV_FOLDS, shuffle=True, random_state=42).split(X, y):
@@ -142,29 +152,35 @@ def compare_groups(groups: list[tuple[str, pd.DataFrame]]) -> list[FairnessGroup
 
 
 def compute_drift(request: DriftRequest) -> DriftResponse:
-    training = get_evaluation_split()[0]
-    current = pd.DataFrame(
-        [record.model_dump() for record in request.records], columns=["day", *FEATURE_COLUMNS],
-    ).astype({name: float for name in FEATURE_COLUMNS})
+    inputs, training = model_inputs(request.model_name), training_inputs(request.model_name)
+    records = [record.model_dump() for record in request.records]
+    if request.model_name == tehran_model.MODEL_NAME:
+        records = [
+            tehran_model.with_study_inputs(record) for record in records
+            if all(record[name] is not None for name in tehran_model.EXTRA_INPUTS)
+        ]
+    current = pd.DataFrame(records, columns=["day", *inputs]).astype({name: float for name in inputs})
     low, high = training.min(), training.max()
-    outside = (current[FEATURE_COLUMNS] < low) | (current[FEATURE_COLUMNS] > high)
+    outside = (current[inputs] < low) | (current[inputs] > high)
     ready = len(current) >= MIN_DRIFT_RECORDS
 
     features = [
         _feature_drift(name, training[name], current[name], int(outside[name].sum()), ready)
-        for name in FEATURE_COLUMNS
+        for name in inputs
     ]
     features.sort(key=lambda item: item.psi or 0, reverse=True)  # stable: keeps the usual order until PSI is ready
     return DriftResponse(
+        model_name=request.model_name,
         training_size=len(training),
         current_size=len(current),
+        left_out=len(request.records) - len(current),
         min_records=MIN_DRIFT_RECORDS,
         ready=ready,
         psi_moderate=PSI_MODERATE,
         psi_significant=PSI_SIGNIFICANT,
         records_outside_training=int(outside.any(axis=1).sum()),
         features=features,
-        trend=_weekly_means(current),
+        trend=_weekly_means(current, inputs),
     )
 
 
@@ -204,7 +220,8 @@ def _distributions(name: str, training: pd.Series, current: pd.Series) -> tuple[
         # Fifths of the training patients, open-ended so new extremes still land in a bin.
         cuts = np.unique(np.quantile(training, np.linspace(0, 1, 6)))[1:-1]
         edges = [-np.inf, *cuts, np.inf]
-        labels = [f"Under {cuts[0]:.4g}", *(f"{a:.4g} to {b:.4g}" for a, b in zip(cuts, cuts[1:])), f"{cuts[-1]:.4g} and over"]
+        named = [f"{cut / MG_PER_MMOL[name]:.1f}" if name in MG_PER_MMOL else f"{cut:.4g}" for cut in cuts]
+        labels = [f"Under {named[0]}", *(f"{a} to {b}" for a, b in zip(named, named[1:])), f"{named[-1]} and over"]
 
     def shares(values: pd.Series) -> list[float]:
         counts = np.histogram(values, bins=edges)[0]
@@ -219,12 +236,12 @@ def _psi(expected: list[float], actual: list[float]) -> float:
     return round(float(np.sum((now - before) * np.log(now / before))), 4)
 
 
-def _weekly_means(current: pd.DataFrame) -> list[DriftWeek]:
+def _weekly_means(current: pd.DataFrame, inputs: list[str]) -> list[DriftWeek]:
     if current.empty:
         return []
     days = pd.to_datetime(current["day"])
     mondays = (days - pd.to_timedelta(days.dt.weekday, unit="D")).dt.date
     return [
-        DriftWeek(week=week, records=len(rows), means=rows[FEATURE_COLUMNS].mean().round(4).to_dict())
+        DriftWeek(week=week, records=len(rows), means=rows[inputs].mean().round(4).to_dict())
         for week, rows in current.groupby(mondays)
     ]

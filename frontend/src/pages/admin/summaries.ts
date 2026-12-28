@@ -1,6 +1,8 @@
-import { modelLabels } from "../domain-expert/constants";
+import { featureMeta, modelLabels } from "../domain-expert/constants";
+import type { FeatureKey } from "../domain-expert/types";
+import { toMmol } from "../../lib/labUnits";
 import { percent } from "../domain-expert/utils";
-import type { AiAssistant, Drift, FailureReason, FairnessAttribute, Performance, Report, RiskCounts, TargetMetric } from "./types";
+import type { AiAssistant, Drift, DriftFeature, FailureReason, FairnessAttribute, Performance, Report, RiskCounts, TargetMetric } from "./types";
 
 export type Summary = { tone: "success" | "warning" | "soft"; title: string; detail: string };
 
@@ -66,17 +68,28 @@ export function fairnessFindings(attribute: Pick<FairnessAttribute, "groups">): 
   ]);
 }
 
-export function driftSummary(data: Pick<Drift, "ready" | "current_size" | "min_records" | "records_outside_training" | "features">): Summary {
+export function inputLabel(feature: Pick<DriftFeature, "feature" | "label">) {
+  if (feature.feature === "sex") return "Sex (share male)";
+  // "Cigarettes per Day" already says its unit.
+  const unit = feature.feature === "cigs_per_day" ? undefined : featureMeta[feature.feature as FeatureKey]?.unit;
+  return unit ? `${feature.label} (${unit})` : feature.label;
+}
+
+export function driftSummary(data: Pick<Drift, "ready" | "current_size" | "left_out" | "min_records" | "records_outside_training" | "features">): Summary {
+  const leftOut = data.left_out
+    ? ` ${data.left_out} older assessment${data.left_out === 1 ? "" : "s"} without HDL or earlier heart disease ${data.left_out === 1 ? "was" : "were"} left out.`
+    : "";
   const outside = data.records_outside_training
     ? `${data.records_outside_training} of ${data.current_size} assessments had a value outside the range the model learned from, so those estimates are less certain.`
     : data.current_size
       ? "Every value so far is inside the range the model learned from."
       : "Clinician assessments will be compared with the training patients as they come in.";
+  const detail = outside + leftOut;
   if (!data.ready) {
     return {
       tone: data.records_outside_training ? "warning" : "soft",
       title: `Too early to judge: ${data.current_size} of the ${data.min_records} assessments needed`,
-      detail: outside,
+      detail,
     };
   }
   const moved = data.features.filter((item) => item.status === "significant").map((item) => item.label);
@@ -85,7 +98,7 @@ export function driftSummary(data: Pick<Drift, "ready" | "current_size" | "min_r
     title: moved.length
       ? `Clearly different from the training patients: ${list(moved)}`
       : "No input is clearly different from the training patients",
-    detail: outside,
+    detail,
   };
 }
 
@@ -207,10 +220,10 @@ export function reportCsv(report: Report): string {
       ? [
           ["Input drift", "", "Assessments compared", drift.current_size] as Row,
           ...drift.features.flatMap((item): Row[] => [
-            ["Input drift", item.label, "Training average", item.training_mean],
-            ["Input drift", item.label, "Current average", blank(item.current_mean)],
-            ["Input drift", item.label, "Outside training range", item.outside_training],
-            ["Input drift", item.label, "PSI", item.psi ?? "Not enough data"],
+            ["Input drift", inputLabel(item), "Training average", toMmol(item.feature, item.training_mean)],
+            ["Input drift", inputLabel(item), "Current average", item.current_mean === null ? "" : toMmol(item.feature, item.current_mean)],
+            ["Input drift", inputLabel(item), "Outside training range", item.outside_training],
+            ["Input drift", inputLabel(item), "PSI", item.psi ?? "Not enough data"],
           ]),
         ]
       : missing("Input drift")),

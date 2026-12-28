@@ -34,6 +34,7 @@ from app.services.action_plan_factors import (
 )
 from app.services.action_plan_lifestyle import lifestyle_topics
 from app.services.action_plan_pillars import allowed_pillars, default_pillar, resolve_pillar
+from app.services.lab_units import in_mmol
 
 GOAL_FIELDS = ("target", "sessions_per_week", "suggested_days")
 
@@ -576,8 +577,8 @@ def remove_action_item(action_plan_id: str, action_item_id: str, user_id: str) -
     return _decorate(storage.get_action_plan(action_plan_id, user_id) or plan)
 
 
-def request_review(action_plan_id: str, user_id: str) -> dict[str, Any]:
-    """"Ask my doctor to review": queue this plan for the patient's doctor (assigning one if needed).
+def request_review(action_plan_id: str, user_id: str, doctor_id: str | None = None) -> dict[str, Any]:
+    """"Ask my doctor to review": queue this plan for the patient's doctor. A patient without one chooses `doctor_id`.
 
     Idempotent: a plan already waiting keeps its first request time; a reviewed plan is queued again only if the
     patient changed it since the review.
@@ -588,7 +589,7 @@ def request_review(action_plan_id: str, user_id: str) -> dict[str, Any]:
     if not plan:
         raise ActionPlanNotFound("Action plan not found")
     try:
-        appointments.assign_doctor(user_id)
+        appointments.assign_doctor(user_id, doctor_id)
     except appointments.AppointmentError as error:
         raise ActionPlanConflict(error.message) from error
     status = plan.get("review_status") or "not_reviewed"
@@ -929,7 +930,7 @@ def _decorate(plan: dict[str, Any], with_review: bool = True) -> dict[str, Any]:
 
     return {
         **plan,
-        "items": items,
+        "items": in_mmol(items),  # plans written while the app used mg/dL
         "preferences": _saved_preferences(metadata),
         "quality": metadata.get("quality"),
         "constraints": constraints,

@@ -82,25 +82,25 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await card.getByRole("button", { name: /Fine-tune/ }).click();
     await card.getByRole("button", { name: "Pin scenario" }).waitFor({ timeout: 15000 });
     const panel = await card.getByRole("group", { name: "Fine-tune this scenario" }).innerText();
-    check("A", "controls: smoking Quit/Keep, weight kg + BMI, BP steppers + target, cholesterol mg/dL, blood sugar pills",
-      /Quit/.test(panel) && /Keep/.test(panel) && /82 kg · BMI 28\.4/.test(panel) && /Top 130/.test(panel) && /Bottom 85 mmHg/.test(panel) && /Target below 140\/90/.test(panel) && !/with your doctor/.test(panel) && /240 mg\/dL/.test(panel) && /Above normal/.test(panel), panel);
+    check("A", "controls: smoking Quit/Keep, weight kg + BMI, BP steppers + target, cholesterol mmol/L, blood sugar pills",
+      /Quit/.test(panel) && /Keep/.test(panel) && /82 kg · BMI 28\.4/.test(panel) && /Top 130/.test(panel) && /Bottom 85 mmHg/.test(panel) && /Target below 140\/90/.test(panel) && !/with your doctor/.test(panel) && /6\.2 mmol\/L/.test(panel) && /Above normal/.test(panel), panel);
     check("A", "BMI goal 23 and score milestone 25 shown", /Goal: BMI below 23/.test(panel) && /milestone: below 25/.test(panel), panel);
 
     const chatBefore = net.chat.length;
-    // Rapid taps: 5 x cholesterol -10 -> 190 (crosses 200).
-    const minus = card.getByRole("button", { name: "Lower cholesterol by 10 mg/dL" });
+    // Rapid taps: 6 x cholesterol -0.2 mmol/L, 6.2 -> 5.0 (193 mg/dL inside; crosses 5.2).
+    const minus = card.getByRole("button", { name: "Lower cholesterol by 0.2 mmol/L" });
     const simBefore = net.simulate.length;
-    for (let i = 0; i < 5; i += 1) await minus.click({ delay: 0 });
+    for (let i = 0; i < 6; i += 1) await minus.click({ delay: 0 });
     await settle(card);
-    const expected1 = await simulateDirect(BASE, { ...BASE, smoking_status: "no", cigarettes_per_day: undefined, total_cholesterol: 190 });
+    const expected1 = await simulateDirect(BASE, { ...BASE, smoking_status: "no", cigarettes_per_day: undefined, total_cholesterol: 193 });
     const shown1 = await hero(card);
-    check("A", "rapid taps settle on the final value (190 mg/dL) and its server estimate", /190 mg\/dL/.test(await card.innerText()) && shown1 === pct(expected1.scenario.risk_percentage), `${shown1} vs ${expected1.scenario.risk_percentage}`);
-    check("A", "rapid taps debounced (fewer /simulate calls than taps)", net.simulate.length - simBefore < 5, net.simulate.length - simBefore);
+    check("A", "rapid taps settle on the final value (5.0 mmol/L) and its server estimate", /5\.0 mmol\/L/.test(await card.innerText()) && shown1 === pct(expected1.scenario.risk_percentage), `${shown1} vs ${expected1.scenario.risk_percentage}`);
+    check("A", "rapid taps debounced (fewer /simulate calls than taps)", net.simulate.length - simBefore < 6, net.simulate.length - simBefore);
     check("A", "live update sent no chat message", net.chat.length === chatBefore);
     const text1 = await card.innerText();
     const expectedChange = (() => { const w = Math.round(expected1.scenario.risk_percentage) - Math.round(expected1.baseline.risk_percentage); return Math.abs(w); })();
     check("A", "delta in percentage points matches server figures", new RegExp(`${expectedChange} percentage points? lower`).test(text1), text1.slice(0, 200));
-    check("A", "chips synced: Cholesterol 190 mg/dL lever chip", /Cholesterol level: 190 mg\/dL/.test(text1), text1.slice(0, 200));
+    check("A", "chips synced: Cholesterol 5.0 mmol/L lever chip", /Cholesterol level: 5\.0 mmol\/L/.test(text1), text1.slice(0, 200));
     const g1 = await gridCounts(card);
     const nowP = Math.round(expected1.baseline.risk_percentage), newP = Math.round(expected1.scenario.risk_percentage);
     check("A", "10x10 grid counts match (filled = new, rings = reduced, rest grey)", g1.total === 100 && g1.event === newP && g1.reduced === nowP - newP && g1.none === 100 - nowP, JSON.stringify(g1));
@@ -110,14 +110,14 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     let delayed = false;
     await page.route("**/patient-assessments/simulate", async (route) => {
       const body = JSON.parse(route.request().postData());
-      if (body.scenario.total_cholesterol === 180 && !delayed) { delayed = true; await new Promise((r) => setTimeout(r, 1500)); }
+      if (body.scenario.total_cholesterol === 186 && !delayed) { delayed = true; await new Promise((r) => setTimeout(r, 1500)); }
       await route.continue({ url: route.request().url() }).catch(() => {});
     });
-    await minus.click(); await page.waitForTimeout(260); // 180 in flight (delayed)
-    await minus.click(); // 170
+    await minus.click(); await page.waitForTimeout(260); // 4.8 (186) in flight (delayed)
+    await minus.click(); // 4.6 (178)
     await settle(card); await page.waitForTimeout(1600);
-    const expected2 = await simulateDirect(BASE, { ...BASE, smoking_status: "no", cigarettes_per_day: undefined, total_cholesterol: 170 });
-    check("A", "late answer for an older tap is ignored (shows 170 mg/dL estimate)", (await hero(card)) === pct(expected2.scenario.risk_percentage) && /170 mg\/dL/.test(await card.innerText()), await hero(card));
+    const expected2 = await simulateDirect(BASE, { ...BASE, smoking_status: "no", cigarettes_per_day: undefined, total_cholesterol: 178 });
+    check("A", "late answer for an older tap is ignored (shows the 4.6 mmol/L estimate)", (await hero(card)) === pct(expected2.scenario.risk_percentage) && /4\.6 mmol\/L/.test(await card.innerText()), await hero(card));
     await page.unroute("**/patient-assessments/simulate");
     await page.screenshot({ path: path.join(SHOTS, "ft_1440_live.png") });
 
@@ -127,7 +127,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     await card.getByRole("button", { name: /^Pin$/ }).click();
     await drawer.getByRole("button", { name: /Compare \(2\)/ }).click();
     const cmp = await page.locator('section[aria-label="Compare pinned results"]').innerText();
-    check("A", "fine-tuned scenario pinned into Compare (2), no chat call", /Scenario A/i.test(cmp) && /Scenario B/i.test(cmp) && cmp.includes(tunedLabel) && /Cholesterol level: 170 mg\/dL/.test(cmp) && net.chat.length === chatBefore, cmp.slice(0, 300));
+    check("A", "fine-tuned scenario pinned into Compare (2), no chat call", /Scenario A/i.test(cmp) && /Scenario B/i.test(cmp) && cmp.includes(tunedLabel) && /Cholesterol level: 4\.6 mmol\/L/.test(cmp) && net.chat.length === chatBefore, cmp.slice(0, 300));
     await page.screenshot({ path: path.join(SHOTS, "ft_1440_compare.png") });
     await page.getByRole("button", { name: "Close compare" }).click();
 

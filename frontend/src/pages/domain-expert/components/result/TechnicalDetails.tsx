@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { AssessmentDetail, EstimateContext, FeatureKey, ModelAgreement } from '../../types';
 import { featureMeta, modelLabels } from '../../constants';
+import { studyOf, TEHRAN_MODEL, type Study } from '../../studies';
 import { riskLabel, riskPercent, withLabUnits } from '../../utils';
 import { SourceTag } from '../Shared';
 import { ExplanationComparison } from '../ExplanationComparison';
@@ -41,7 +42,7 @@ export function TechnicalDetails({
           </Part>
         ) : null}
         {showEstimate && agreement?.available ? <Part title="Each model's estimate"><ModelTable agreement={agreement} /></Part> : null}
-        {showEstimate && context?.available ? <Part title="How these numbers were worked out"><Methods context={context} /></Part> : null}
+        {showEstimate && context?.available ? <Part title="How these numbers were worked out"><Methods context={context} study={studyOf(assessment.model_name)} /></Part> : null}
         {showComparison ? (
           <Part title="Technical comparison: SHAP and LIME">
             <ExplanationComparison clinicianId={clinicianId} assessment={assessment} patientValues={patientValues} />
@@ -52,10 +53,13 @@ export function TechnicalDetails({
   );
 }
 
+/** Older assessments were never asked for these, so they are left out instead of shown as blanks. */
+const addedInputs: FeatureKey[] = ["prevalent_chd", "hdl"];
+
 export function Readings({ assessment, patientValues }: { assessment: AssessmentDetail; patientValues: Record<string, string> }) {
   return (
     <dl className="grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3 print:grid-cols-3">
-      {(Object.keys(featureMeta) as FeatureKey[]).map((key) => {
+      {(Object.keys(featureMeta) as FeatureKey[]).filter((key) => patientValues[key] || !addedInputs.includes(key)).map((key) => {
         const source = assessment.input_sources?.[key];
         return (
           <div key={key} className="border-b border-slate-100 py-2.5">
@@ -80,6 +84,7 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
 
 function ModelTable({ agreement }: { agreement: ModelAgreement }) {
   return (
+    <>
     <table className="w-full max-w-md text-left text-sm">
       <thead className="text-xs text-slate-500">
         <tr>
@@ -98,10 +103,17 @@ function ModelTable({ agreement }: { agreement: ModelAgreement }) {
         ))}
       </tbody>
     </table>
+    {agreement.scores.some((score) => score.model_name === TEHRAN_MODEL) ? (
+      <p className="mt-3 max-w-[80ch] text-sm leading-6 text-slate-600">
+        The Tehran model and the other four come from different studies. The Tehran model counts more kinds of heart disease, so it often
+        reads higher.
+      </p>
+    ) : null}
+    </>
   );
 }
 
-function Methods({ context }: { context: EstimateContext }) {
+function Methods({ context, study }: { context: EstimateContext; study: Study }) {
   const { peers, model_range: range, track_record: record } = context;
   return (
     <ul className="list-disc space-y-1 pl-5 text-sm leading-6 text-slate-700">
@@ -118,8 +130,8 @@ function Methods({ context }: { context: EstimateContext }) {
           uncertainty in the model, not everything that is unknown about one patient.
         </li>
       ) : null}
-      {record ? <li>Similar estimates: made by models that had not seen those participants. The outcome is a first heart attack, fatal coronary heart disease or stroke.</li> : null}
-      <li>The study took place in the United States in the mid-20th century, so its participants may differ from this patient.</li>
+      {record ? <li>Similar estimates: made by models that had not seen those participants. The outcome is {study.outcome}.</li> : null}
+      <li>{study.setting}</li>
     </ul>
   );
 }

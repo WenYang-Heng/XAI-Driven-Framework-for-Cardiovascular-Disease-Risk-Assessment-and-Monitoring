@@ -44,7 +44,8 @@ export function FollowUpPrompt({
 }: {
   userId: string;
   assessment: AssessmentHistoryItem;
-  doctorName: string;
+  /** null until the patient has chosen a clinician. */
+  doctorName: string | null;
   onBook: (followUp: FollowUpRequest) => void;
 }) {
   const [dismissedId, setDismissedId] = useState(() => readDismissed(userId));
@@ -82,7 +83,7 @@ export function FollowUpPrompt({
         </h3>
         <p className="text-sm leading-6 text-slate-700">
           Your latest assessment{assessedOn ? ` (${format(new Date(assessedOn), "d MMM yyyy")})` : ""} estimated a{" "}
-          <strong>{followUp.level}</strong> cardiovascular risk. Consider {rule.verb} with {doctorName} {rule.window} to talk it
+          <strong>{followUp.level}</strong> cardiovascular risk. Consider {rule.verb}{doctorName ? ` with ${doctorName}` : ""} {rule.window} to talk it
           through.
         </p>
         {isHigh ? (

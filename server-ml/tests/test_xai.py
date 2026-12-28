@@ -119,7 +119,7 @@ def test_invalid_shap_is_never_substituted_or_saved_as_success(monkeypatch, fail
             return np.zeros((1, 13))
         return np.full((1, 14), np.nan if failure == "nonfinite" else 0.0)
 
-    monkeypatch.setattr(risk, "_kernel_shap_explainer", lambda model: SimpleNamespace(
+    monkeypatch.setattr(risk, "_kernel_shap_explainer", lambda model, background: SimpleNamespace(
         expected_value=0.5, shap_values=broken,
     ))
     response = TestClient(app).post("/predict", json=LOW)
@@ -134,9 +134,9 @@ def test_invalid_shap_is_never_substituted_or_saved_as_success(monkeypatch, fail
 def test_invalid_lime_weights_are_rejected(monkeypatch, last):
     weights = [(i, 0) for i in range(13)] + last
     fake = SimpleNamespace(explain_instance=lambda **kwargs: SimpleNamespace(local_exp={1: weights}))
-    monkeypatch.setattr(risk, "_lime_explainer", lambda: fake)
+    monkeypatch.setattr(risk, "_lime_explainer", lambda background: fake)
     with pytest.raises(ValueError):
-        risk._build_lime_explanation(None, pd.DataFrame([LOW], columns=risk.FEATURE_COLUMNS))
+        risk._build_lime_explanation("logistic_regression", None, pd.DataFrame([LOW], columns=risk.FEATURE_COLUMNS))
 
 
 def test_previous_outcome_model_cannot_be_explained_as_current(tmp_path, monkeypatch):

@@ -16,9 +16,11 @@ or a prescription.
 The doctor is the one in `doctor_patient_assignments` (migration 017, the same table appointments use). Every
 clinician endpoint checks that the signed-in doctor is assigned to the patient.
 
-**Known limitation:** `patient_cases.assigned_clinician_id` (clinician-created records from `main`) is not used.
-`patient_cases.linked_user_id` is not read anywhere in server-api, so a doctor's Patients page does not show
-app patients, and the review queue is a separate list.
+Opening the doctor's Patients page gives each assigned app patient a clinical record (`patient_cases`, matched by
+`linked_user_id`), so they are listed there too (`_add_app_patients` in `services/clinical.py`).
+
+**Known limitation:** that record starts with the patient's name only. Their own check-ins are not copied into it, and
+a record the doctor had already typed in for the same person is not merged with it.
 
 ## Data (migration `018_action_plan_review.sql`)
 
@@ -84,7 +86,7 @@ Applied in `build_constraints` (`action_plan_constraints.py`), most important fi
   - They carry over into each regenerated plan, count towards pillar coverage, and are never dropped by the item cap.
 - **Patient changes after a review:** swapping or removing an unlocked item keeps the review and its snapshot, and sets `modified_since_review`.
 - **Before any review:** patients see the plan straight away, labelled "Draft · Not yet reviewed by a doctor".
-  "Ask my doctor to review" is idempotent and assigns a doctor first if the patient has none (same rule as booking).
+  "Ask my doctor to review" is idempotent. A patient without a doctor chooses a clinician first (same rule as booking).
 
 ## Phase 2 behaviour (implemented)
 
@@ -128,7 +130,7 @@ Applied in `build_constraints` (`action_plan_constraints.py`), most important fi
 - Swapping or removing an unlocked item after a review sets `modified_since_review` and keeps the review.
 
 **Ask my doctor:**
-- Assigns a doctor if the patient has none (`appointments.assign_doctor`, same rule as booking). It returns 409 if no doctor is available.
+- A patient without a doctor sends the clinician they chose as `doctor_id`, which is saved as their doctor (`appointments.assign_doctor`, same rule as booking). It returns 409 if the choice is missing or that clinician isn't taking new patients.
 - A plan that is already waiting keeps its first request time.
 - A reviewed plan is queued again only if the patient changed it since the review.
 

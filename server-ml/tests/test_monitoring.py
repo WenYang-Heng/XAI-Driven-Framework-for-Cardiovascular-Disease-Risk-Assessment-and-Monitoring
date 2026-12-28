@@ -146,3 +146,10 @@ def test_no_records_is_an_empty_answer_not_an_error():
     assert body["ready"] is False
     assert body["trend"] == []
     assert feature(body, "sys_bp")["current_mean"] is None
+
+
+def test_lab_ranges_on_the_chart_are_named_in_mmol():
+    labels = [bin_["label"] for bin_ in feature(drift(training_records(1)), "tot_chol")["distribution"]]
+
+    assert labels == ["Under 5.2", "5.2 to 5.8", "5.8 to 6.3", "6.3 to 7.0", "7.0 and over"]
+    assert feature(drift(training_records(1)), "bmi")["distribution"][0]["label"].startswith("Under 22")

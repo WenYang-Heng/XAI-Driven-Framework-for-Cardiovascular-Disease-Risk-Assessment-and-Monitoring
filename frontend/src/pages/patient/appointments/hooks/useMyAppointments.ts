@@ -8,12 +8,13 @@ import {
 } from "../../../../lib/appointments/appointmentsService";
 
 type MyAppointments = {
-  myDoctor: MyDoctor;
+  /** null until the patient has chosen a clinician. */
+  myDoctor: MyDoctor | null;
   upcoming: Appointment[];
   past: Appointment[];
 };
 
-/** Assigned doctor plus upcoming and past sessions, loaded in parallel. */
+/** The patient's doctor plus upcoming and past sessions, loaded in parallel. */
 export function useMyAppointments(userId: string) {
   const [data, setData] = useState<MyAppointments | null>(null);
   const [error, setError] = useState<string | null>(null);

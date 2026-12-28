@@ -17,6 +17,7 @@ from app.services.action_plan_constraints import build_constraints
 from app.services.action_plan_factors import bp_follow_up, bp_reading, same_encounter_bp
 from app.services.action_plan_quality import blocked_food_pattern
 from app.services.chatbot_numbers import patient_now
+from app.services.lab_units import in_mmol
 
 
 class Unavailable(Exception):
@@ -138,7 +139,7 @@ def factors_of(check_in: dict[str, Any]) -> list[dict[str, Any]]:
     explanation = check_in.get("explanation")
     card = explanation.get("score_card") if isinstance(explanation, dict) else None
     factors = card.get("factors") if isinstance(card, dict) else None
-    return sorted((item for item in factors or [] if item.get("applies")), key=lambda item: -(item.get("weight") or 0))
+    return sorted((in_mmol(item) for item in factors or [] if item.get("applies")), key=lambda item: -(item.get("weight") or 0))
 
 
 def reminder_moments_today(reminder: dict[str, Any], now: datetime | None = None) -> datetime | None:

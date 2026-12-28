@@ -56,9 +56,9 @@ async def get_fairness(model_name: str) -> dict[str, Any]:
         return response.json()
 
 
-async def compute_drift(records: list[dict[str, Any]]) -> dict[str, Any]:
+async def compute_drift(records: list[dict[str, Any]], model_name: str) -> dict[str, Any]:
     async with httpx.AsyncClient(timeout=60) as client:
-        response = await client.post(f"{SERVER_ML_BASE_URL}/monitoring/drift", json={"records": records})
+        response = await client.post(f"{SERVER_ML_BASE_URL}/monitoring/drift", json={"model_name": model_name, "records": records})
         response.raise_for_status()
         return response.json()
 

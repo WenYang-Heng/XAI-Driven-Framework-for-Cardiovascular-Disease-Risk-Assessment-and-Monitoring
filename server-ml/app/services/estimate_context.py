@@ -2,7 +2,8 @@
 
 Compared with a typical person of the same age and sex, which clinical factors move the estimate? How far would the
 estimate move if the model had been trained on other patients? How did similar estimates turn out?
-Everything uses the training patients only.
+Everything uses the training patients only. For the Tehran model it uses everyone aged 30 or over in that study without earlier
+disease, and similar estimates come from models that never saw the person's family.
 """
 
 from functools import lru_cache
@@ -22,8 +23,7 @@ from app.schemas import (
     RiskPredictionRequest,
     TrackRecord,
 )
-from app.services import risk_model
-from app.services.dataset import FEATURE_COLUMNS
+from app.services import risk_model, tehran_model
 
 
 # Inputs a clinician reads as one factor. Age and sex are shared with the peers, and nobody in the study data had had a stroke.
@@ -35,6 +35,14 @@ FACTORS = {
     "bmi": ["bmi"],
     "heart_rate": ["heart_rate"],
 }
+# The study did not record the other inputs. Earlier disease is shared with the peers: nobody compared here has it.
+TEHRAN_FACTORS = {
+    "blood_pressure": ["sys_bp", "bp_meds"],
+    "smoking": ["current_smoker"],
+    "cholesterol": ["tot_chol"],
+    "hdl": ["hdl"],
+    "glucose": ["glucose", "diabetes"],
+}
 
 PEER_AGE_WINDOWS = (3, 5)
 MIN_PEERS = 30
@@ -44,17 +52,18 @@ REFITS = 300
 
 def get_estimate_context(request: RiskPredictionRequest) -> EstimateContext:
     model = risk_model.get_model(request.model_name)
-    patient = pd.DataFrame([risk_model._feature_payload(request)], columns=FEATURE_COLUMNS).astype(float)
+    patient = risk_model.input_frame(request).astype(float)
     risk_score = round(float(model.predict_proba(patient)[0][1]), 4)
 
-    min_age, max_age = risk_model.TRAINING_AGE_RANGE
+    min_age, max_age = risk_model.age_range(request.model_name)
     if not min_age <= request.age <= max_age:
         return EstimateContext(
             available=False, reason="age_outside_study", model_name=request.model_name, risk_score=risk_score,
         )
 
-    peers = peers_for(request.sex, request.age)
-    typical_risk, effects = factor_effects(model, patient, peers)
+    peers = peers_for(request.sex, request.age, request.model_name)
+    factors = TEHRAN_FACTORS if request.model_name == tehran_model.MODEL_NAME else FACTORS
+    typical_risk, effects = factor_effects(model, patient, peers, factors)
     if not np.isclose(typical_risk + sum(effects.values()), risk_score, atol=6e-5, rtol=0):
         raise ValueError("Factor effects do not add up to this estimate.")
 
@@ -77,23 +86,28 @@ def get_estimate_context(request: RiskPredictionRequest) -> EstimateContext:
     )
 
 
-def peers_for(sex: int, age: int) -> pd.DataFrame:
-    """Training patients of the same sex and similar age, each given exactly this age."""
-    X_train, _, _, _ = risk_model.get_evaluation_split()
+def peers_for(sex: int, age: int, model_name: str = "logistic_regression") -> pd.DataFrame:
+    """People in the model's study of the same sex and similar age, each given exactly this age."""
+    if model_name == tehran_model.MODEL_NAME:
+        people = tehran_model.without_earlier_disease()[risk_model.model_inputs(model_name)]
+    else:
+        people = risk_model.get_evaluation_split()[0]
     for window in PEER_AGE_WINDOWS:
-        peers = X_train[(X_train["sex"] == sex) & X_train["age"].between(age - window, age + window)]
+        peers = people[(people["sex"] == sex) & people["age"].between(age - window, age + window)]
         if len(peers) >= MIN_PEERS:
             break
     return peers.assign(age=float(age))
 
 
-def factor_effects(model: Any, patient: pd.DataFrame, peers: pd.DataFrame) -> tuple[float, dict[str, float]]:
+def factor_effects(
+    model: Any, patient: pd.DataFrame, peers: pd.DataFrame, factors: dict[str, list[str]] = FACTORS,
+) -> tuple[float, dict[str, float]]:
     """The peers' average estimate and each factor's exact Shapley value, in probability units.
 
-    With 6 factors there are only 64 combinations, so none has to be sampled.
+    With 5 or 6 factors there are at most 64 combinations, so none has to be sampled.
     """
-    names = list(FACTORS)
-    columns = [[FEATURE_COLUMNS.index(feature) for feature in FACTORS[name]] for name in names]
+    names, features = list(factors), list(patient.columns)
+    columns = [[features.index(feature) for feature in factors[name]] for name in names]
     combinations = list(product([False, True], repeat=len(names)))
     values = patient.to_numpy(dtype=float)[0]
     rows = np.repeat(peers.to_numpy(dtype=float)[None], len(combinations), axis=0)
@@ -102,7 +116,7 @@ def factor_effects(model: Any, patient: pd.DataFrame, peers: pd.DataFrame) -> tu
             if own_value:
                 rows[index][:, factor_columns] = values[factor_columns]
 
-    frame = pd.DataFrame(rows.reshape(-1, len(FEATURE_COLUMNS)), columns=FEATURE_COLUMNS)
+    frame = pd.DataFrame(rows.reshape(-1, len(features)), columns=features)
     averages = model.predict_proba(frame)[:, 1].reshape(len(combinations), -1).mean(axis=1)
     average = dict(zip(combinations, averages.astype(float), strict=True))
 
@@ -155,10 +169,9 @@ def similar_window(risk_score: float) -> tuple[int, int]:
 
 def _track_record(model_name: str, risk_score: float) -> TrackRecord | None:
     low, high = (percentage / 100 for percentage in similar_window(risk_score))
-    estimates = risk_model.held_out_estimates(model_name)
+    outcomes, estimates = risk_model.held_out_results(model_name)
     similar = (estimates >= low) & (estimates <= high)
     people = int(similar.sum())
     if people < MIN_SIMILAR:
         return None
-    _, _, y_train, _ = risk_model.get_evaluation_split()
-    return TrackRecord(low=low, high=high, people=people, events=int(y_train.to_numpy()[similar].sum()))
+    return TrackRecord(low=low, high=high, people=people, events=int(outcomes[similar].sum()))

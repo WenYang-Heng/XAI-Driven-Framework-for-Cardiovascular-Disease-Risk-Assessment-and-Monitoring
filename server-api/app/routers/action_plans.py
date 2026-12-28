@@ -8,7 +8,7 @@ import sys
 
 from fastapi import APIRouter, HTTPException, Query
 
-from app.models import ActionPlanGenerateRequest, ActionPlanItemRequest
+from app.models import ActionPlanGenerateRequest, ActionPlanItemRequest, ActionPlanReviewRequest
 from app.services import action_plan_service, ai_usage_limit
 from app.services.action_plan_allocation import UNBUILDABLE_MESSAGE, PlanUnbuildable
 from app.services.action_plan_service import ActionPlanConflict, ActionPlanForbidden, ActionPlanNotFound
@@ -86,10 +86,11 @@ def remove_action_item(action_plan_id: str, action_item_id: str, actor: Session,
 
 
 @router.post("/{action_plan_id}/request-review")
-def request_review(action_plan_id: str, actor: Session) -> dict:
-    """"Ask my doctor to review": queues the plan for the patient's doctor (assigning one if needed). Idempotent."""
+def request_review(action_plan_id: str, actor: Session, request: ActionPlanReviewRequest | None = None) -> dict:
+    """"Ask my doctor to review": queues the plan for the patient's doctor. Without one, `doctor_id` is their choice. Idempotent."""
+    doctor_id = str(request.doctor_id) if request and request.doctor_id else None
     try:
-        action_plan = action_plan_service.request_review(action_plan_id, actor.id)
+        action_plan = action_plan_service.request_review(action_plan_id, actor.id, doctor_id)
     except ActionPlanNotFound as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except ActionPlanConflict as error:

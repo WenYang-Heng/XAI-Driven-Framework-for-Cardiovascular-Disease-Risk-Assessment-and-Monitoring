@@ -18,8 +18,8 @@ from app.models import (
     PatientSimulationWarning,
 )
 from app.services import score_card
-from app.services.chatbot_what_if import Chip, parse
-from app.services.patient_targets import BMI_GOAL, CARD_CUT_OFFS, weight_for_bmi
+from app.services.chatbot_what_if import CHOLESTEROL_CHIP, Chip, parse
+from app.services.patient_targets import BMI_GOAL, CARD_CUT_OFFS, CHOLESTEROL_CUT_OFF, GLUCOSE_CUT_OFF, weight_for_bmi
 
 LEVER_LABELS = {
     "smoking": "Stop smoking",
@@ -226,9 +226,9 @@ def _unchanged_reason(lever: str, baseline: PatientAssessmentRequest, scenario: 
     elif lever == "blood_pressure":
         rule = "Your bottom number is already below 100, the only blood pressure cut-off this score uses" if low else "For blood pressure readings, this score only changes when the bottom number goes below 100"
     elif lever == "cholesterol":
-        rule = "Your cholesterol is already below 200 mg/dL, the only cholesterol cut-off this score uses" if low else "For cholesterol, this score only changes when the total goes below 200 mg/dL"
+        rule = f"Your cholesterol is already below {CHOLESTEROL_CUT_OFF}, the only cholesterol cut-off this score uses" if low else f"For cholesterol, this score only changes when the total goes below {CHOLESTEROL_CUT_OFF}"
     else:
-        rule = "Your blood sugar is already below 126 mg/dL, the only blood sugar cut-off this score uses" if low else "For blood sugar, this score only changes when it goes below 126 mg/dL"
+        rule = f"Your blood sugar is already below {GLUCOSE_CUT_OFF}, the only blood sugar cut-off this score uses" if low else f"For blood sugar, this score only changes when it goes below {GLUCOSE_CUT_OFF}"
     return f"{rule}, so this doesn't move the number. {NOT_HARMLESS if worse else STILL_HELPS[lever]}"
 
 
@@ -277,7 +277,7 @@ def score_line_chips(baseline: PatientAssessmentRequest | None) -> list[ChatbotC
                 else Chip("Reach a healthy weight", "What if I get to a healthy weight?")
             )
         if inputs["totChol"] >= CARD_CUT_OFFS["cholesterol"]:
-            items.append(Chip("Cholesterol below 200 mg/dL", "What if my cholesterol drops below 200?"))
+            items.append(CHOLESTEROL_CHIP)
         if inputs["glucose"] >= CARD_CUT_OFFS["glucose"] and baseline.diabetes_history != "yes":
             items.append(Chip("Blood sugar out of the diabetes range", "What if my blood sugar is normal?"))
     items.append(Chip("See the best I could reach", "What's the best I could reach?"))
@@ -289,7 +289,7 @@ STACK_LABELS = {
     "smoking": "+ Quit smoking",
     "blood_pressure": "+ Bottom BP below 100",
     "weight": "+ Weight milestone",
-    "cholesterol": "+ Cholesterol below 200",
+    "cholesterol": f"+ {CHOLESTEROL_CHIP.label}",
     "glucose": "+ Blood sugar normal",
 }
 CHIP_LEVER = {
@@ -297,7 +297,7 @@ CHIP_LEVER = {
     "What if my bottom blood pressure number drops below 100?": "blood_pressure",
     "What if I reach BMI 24.9?": "weight",
     "What if I get to a healthy weight?": "weight",
-    "What if my cholesterol drops below 200?": "cholesterol",
+    CHOLESTEROL_CHIP.message: "cholesterol",
     "What if my blood sugar is normal?": "glucose",
 }
 

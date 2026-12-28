@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import type { AssessmentDetail, FeatureContribution, FeatureKey, ModelKey, PredictionResult } from '../types';
-import { comparisonModels, featureMeta, modelLabels } from '../constants';
+import type { AssessmentDetail, FeatureContribution, ModelKey, PredictionResult } from '../types';
+import { comparisonModels, featureLabels, modelLabels } from '../constants';
+import { studyOf, TEHRAN_MODEL, type ModelInput } from '../studies';
 import { ApiError, clinicianApi } from '../api';
 import { riskPercent } from '../utils';
 import { compareDirection, deriveAgreement, explanationMatches } from '../explanations';
@@ -37,8 +38,11 @@ export function ExplanationComparison({
         xai: assessment.xai,
       }
     : null;
-  // Older assessments may name the retired score card, which has no tab: start on the default model instead.
-  const [selected, setSelected] = useState<ModelKey>(comparisonModels.includes(assessment.model_name) ? assessment.model_name : comparisonModels[0]);
+  // The Tehran model needs two inputs that older assessments do not have.
+  const { hdl, prevalent_chd } = assessment.input_features ?? {};
+  const models = comparisonModels.filter((model) => model !== TEHRAN_MODEL || (hdl != null && prevalent_chd != null));
+  // Older assessments may name the retired score card, which has no tab: start on the first model instead.
+  const [selected, setSelected] = useState<ModelKey>(models.includes(assessment.model_name) ? assessment.model_name : models[0]);
   const [loaded, setLoaded] = useState<Partial<Record<ModelKey, Loaded>>>(own ? { [assessment.model_name]: { status: "ready", prediction: own } } : {});
 
   useEffect(() => {
@@ -60,7 +64,7 @@ export function ExplanationComparison({
         Compares two explanation methods across the models, input by input. You do not need it to read the result above.
       </p>
       <div className="flex flex-wrap gap-2">
-        {comparisonModels.map((model) => {
+        {models.map((model) => {
           const item = loaded[model];
           return (
             <button
@@ -87,7 +91,7 @@ export function ExplanationComparison({
           </p>
         ) : state.status === "error" ? (
           <p className="rounded-2xl bg-red-50 p-4 text-sm text-red-700">{state.error.message}</p>
-        ) : state.prediction.model_name !== selected || !explanationMatches(state.prediction.xai, state.prediction.risk_score) ? (
+        ) : state.prediction.model_name !== selected || !explanationMatches(state.prediction.xai, state.prediction.risk_score, selected) ? (
           <p className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-800">This explanation could not be verified for the selected model.</p>
         ) : (
           <ComparisonView prediction={state.prediction} patientValues={patientValues} />
@@ -100,7 +104,7 @@ export function ExplanationComparison({
 function ComparisonView({ prediction, patientValues }: { prediction: PredictionResult; patientValues: Record<string, string> }) {
   const shap = byFeature(prediction.xai.shap.contributions);
   const lime = byFeature(prediction.xai.lime.contributions);
-  const features = (Object.keys(featureMeta) as FeatureKey[]).sort((a, b) => Math.abs(shap[b] ?? 0) - Math.abs(shap[a] ?? 0));
+  const features = [...studyOf(prediction.model_name).inputs].sort((a, b) => Math.abs(shap[b] ?? 0) - Math.abs(shap[a] ?? 0));
   const shapTop = topFeatures(shap);
   const limeTop = topFeatures(lime);
   const overlap = shapTop.filter((feature) => limeTop.includes(feature)).length;
@@ -147,7 +151,7 @@ function ComparisonView({ prediction, patientValues }: { prediction: PredictionR
               return (
                 <tr key={feature} className={inTop ? "" : "text-slate-400"}>
                   <td className="px-4 py-3">
-                    <p className={`font-semibold ${inTop ? "text-slate-900" : ""}`}>{featureMeta[feature].label}</p>
+                    <p className={`font-semibold ${inTop ? "text-slate-900" : ""}`}>{featureLabels[feature]}</p>
                     <p className="text-xs text-slate-500">{patientValues[feature] ?? "–"}</p>
                   </td>
                   <td className="px-4 py-3"><DivergingBar value={s} max={maxShap} label={signedNumber.format(s * 100)} highlight={shapTop.includes(feature)} /></td>
@@ -200,11 +204,11 @@ function DivergingBar({ value, max, label, highlight }: { value: number; max: nu
 }
 
 function byFeature(contributions: FeatureContribution[]) {
-  return Object.fromEntries(contributions.map((item) => [item.feature, item.value])) as Partial<Record<FeatureKey, number>>;
+  return Object.fromEntries(contributions.map((item) => [item.feature, item.value])) as Partial<Record<ModelInput, number>>;
 }
 
-function topFeatures(values: Partial<Record<FeatureKey, number>>) {
-  return (Object.keys(values) as FeatureKey[]).filter((feature) => values[feature] !== 0)
+function topFeatures(values: Partial<Record<ModelInput, number>>) {
+  return (Object.keys(values) as ModelInput[]).filter((feature) => values[feature] !== 0)
     .sort((a, b) => Math.abs(values[b] ?? 0) - Math.abs(values[a] ?? 0)).slice(0, TOP_N);
 }
 

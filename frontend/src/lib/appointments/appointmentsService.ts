@@ -101,9 +101,29 @@ async function mock<T>(run: () => T): Promise<T> {
   return structuredClone(run());
 }
 
-function doctorForPatient(state: MockState, userId: string): Doctor {
+function assignedDoctor(state: MockState, userId: string): Doctor | undefined {
   const assignment = state.assignments.find((item) => item.patient_id === userId);
-  return state.doctors.find((doctor) => doctor.doctor_id === assignment?.doctor_id) ?? state.doctors[0];
+  return state.doctors.find((doctor) => doctor.doctor_id === assignment?.doctor_id);
+}
+
+/** The patient's doctor, or the one they chose if they have none yet. */
+function doctorForPatient(state: MockState, userId: string, chosenId?: string): Doctor {
+  const doctor = assignedDoctor(state, userId) ?? state.doctors.find((item) => item.doctor_id === chosenId);
+  if (!doctor) throw new AppointmentError("INVALID_INPUT", "Choose a clinician first.");
+  return doctor;
+}
+
+function withPolicy(state: MockState, doctor: Doctor): MyDoctor {
+  const { settings } = scheduleFor(state, doctor.doctor_id);
+  return {
+    doctor,
+    policy: {
+      slot_minutes: settings.slot_minutes,
+      booking_window_days: settings.booking_window_days,
+      cancel_cutoff_hours: settings.cancel_cutoff_hours,
+      min_notice_minutes: settings.min_notice_minutes,
+    },
+  };
 }
 
 /** Any signed-in domain expert acts as the first demo doctor unless their id is a demo doctor id. */
@@ -227,38 +247,42 @@ function mockSchedule(state: MockState, doctorUserId: string, from: string, to: 
 
 // ---------- Patient ----------
 
-export async function getMyDoctor(userId: string): Promise<MyDoctor> {
+/** The patient's doctor, or null until they have chosen one. */
+export async function getMyDoctor(userId: string): Promise<MyDoctor | null> {
   if (!isMockAppointments) {
-    const { doctor, policy } = await api<MyDoctor>("/me/doctor");
-    return { doctor, policy };
+    const { doctor, policy } = await api<MyDoctor | { doctor: null; policy: null }>("/me/doctor");
+    return doctor ? { doctor, policy } : null;
   }
   return mock(() => {
     const state = getState();
-    const doctor = doctorForPatient(state, userId);
-    const { settings } = scheduleFor(state, doctor.doctor_id);
-    return {
-      doctor,
-      policy: {
-        slot_minutes: settings.slot_minutes,
-        booking_window_days: settings.booking_window_days,
-        cancel_cutoff_hours: settings.cancel_cutoff_hours,
-        min_notice_minutes: settings.min_notice_minutes,
-      },
-    };
+    const doctor = assignedDoctor(state, userId);
+    return doctor ? withPolicy(state, doctor) : null;
   });
 }
 
-/** Open slots in [from, to), grouped by date in the browser's timezone, plus the first bookable slot. */
-export async function getAvailability(userId: string, from: string, to: string): Promise<Availability> {
+/** Clinicians accepting new patients, for a patient who has no doctor yet. */
+export async function listCliniciansToChoose(userId: string): Promise<MyDoctor[]> {
+  if (!isMockAppointments) return (await api<{ items: MyDoctor[] }>("/me/doctors")).items;
+  return mock(() => {
+    const state = getState();
+    return state.doctors.filter((doctor) => doctor.doctor_id !== userId).map((doctor) => withPolicy(state, doctor));
+  });
+}
+
+/**
+ * Open slots in [from, to), grouped by date in the browser's timezone, plus the first bookable slot. A patient
+ * without a doctor passes the clinician they are considering.
+ */
+export async function getAvailability(userId: string, from: string, to: string, doctorId?: string): Promise<Availability> {
   if (!isMockAppointments) {
     const { days, first_available } = await api<Availability>("/me/availability", {
-      query: { from, to, tz: browserTimeZone() },
+      query: { from, to, tz: browserTimeZone(), ...(doctorId ? { doctor_id: doctorId } : {}) },
     });
     return { days, first_available };
   }
   return mock(() => {
     const state = getState();
-    const doctor = doctorForPatient(state, userId);
+    const doctor = doctorForPatient(state, userId, doctorId);
     const { settings } = scheduleFor(state, doctor.doctor_id);
     const now = new Date();
     const windowEnd = new Date(now.getTime() + (settings.booking_window_days + 1) * 24 * HOUR);
@@ -269,14 +293,15 @@ export async function getAvailability(userId: string, from: string, to: string):
 }
 
 /**
- * Books a slot. server-api re-checks it (SLOT_TAKEN if it has gone), assigns the patient's doctor on their first
- * booking and creates the chosen reminders in the same transaction. Demo mode creates no reminders.
+ * Books a slot. server-api re-checks it (SLOT_TAKEN if it has gone), saves the chosen clinician as the
+ * patient's doctor on their first booking and creates the chosen reminders in the same transaction. Demo mode creates no reminders.
  */
 export async function bookAppointment(userId: string, input: BookingInput): Promise<BookingResult> {
   if (!isMockAppointments) {
     const { appointment, reminders } = await api<BookingResult>("", {
       method: "POST",
       body: {
+        doctor_id: input.doctor_id,
         starts_at: input.starts_at,
         reason: input.reason,
         patient_notes: input.patient_notes || null,
@@ -289,7 +314,7 @@ export async function bookAppointment(userId: string, input: BookingInput): Prom
   }
   return mock(() => {
     const state = getState();
-    const doctor = doctorForPatient(state, userId);
+    const doctor = doctorForPatient(state, userId, input.doctor_id);
     const reason = input.reason.trim();
     if (!reason) throw new AppointmentError("INVALID_INPUT", "Add a short reason for the visit.");
     const slot = assertSlotOpen(state, doctor, input.starts_at);
