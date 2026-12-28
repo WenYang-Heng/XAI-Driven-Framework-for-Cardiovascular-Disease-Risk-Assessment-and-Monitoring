@@ -17,7 +17,7 @@ RUN if [ "$(dpkg --print-architecture)" = amd64 ]; then sed -i 's/^xgboost==/xgb
     && python -m pip install --no-deps fasterrisk==0.1.10
 COPY server-ml/app ./app
 COPY server-ml/scripts/save_global_shap.py ./scripts/
-# Build all five artifacts once. The four clinical models also supply the demo charts.
+# Build all five Framingham artifacts once. The Tehran model is already saved. The five clinical models also supply the demo charts.
 RUN python -c "from app.services.risk_model import get_model; get_model('fasterrisk')" \
     && python scripts/save_global_shap.py --local
 USER 10001:10001

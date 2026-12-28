@@ -18,6 +18,7 @@ from typing import Any
 from app.models import ActionPlanPreferences
 from app.services.action_plan_goals import WEEK_ORDER, tidy_goal
 from app.services.action_plan_pillars import FACTOR_PILLARS, PILLARS, allowed_pillars
+from app.services.lab_units import in_mmol
 
 KEY_VERSION = 1
 # Bump when templates, allocation or checks change what a plan would contain for the same inputs.
@@ -134,7 +135,7 @@ def reusable_items(
         helps = extra.get("helps_with") or []
         if not locked and not set(helps) <= barriers:
             return None, "invalid_barriers"
-        candidate = {**{field: row.get(field) for field in CONTENT_FIELDS}, "factor_key": factor_key, "pillar": pillar,
+        candidate = {**{field: in_mmol(row.get(field)) for field in CONTENT_FIELDS}, "factor_key": factor_key, "pillar": pillar,
                      "template_id": extra.get("template_id")}
         if not _valid_goal(extra.get("goal"), session_cap(candidate)):
             return None, "invalid_goal"

@@ -15,10 +15,10 @@ CARD_LINES = [
     ("age", 50, "Age 50 or older", 4),
     ("cigsPerDay", 10, "Smokes 10+ cigarettes a day", 2),
     ("prevalentHyp", 1, "Diagnosed with hypertension", 3),
-    ("totChol", 200, "Total cholesterol 200 mg/dL or higher", 2),
+    ("totChol", 200, "Total cholesterol 5.2 mmol/L or higher", 2),
     ("diaBP", 100, "Diastolic BP 100 mmHg or higher", 3),
     ("BMI", 25, "BMI 25 or higher (overweight)", 2),
-    ("glucose", 126, "Glucose 126 mg/dL or higher", 5),
+    ("glucose", 126, "Glucose 7.0 mmol/L or higher", 5),
 ]
 
 

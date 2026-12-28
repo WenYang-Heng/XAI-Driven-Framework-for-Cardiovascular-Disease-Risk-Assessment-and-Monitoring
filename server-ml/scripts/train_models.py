@@ -10,10 +10,10 @@ sys.path.insert(0, str(PROJECT_ROOT))
 import httpx
 
 from app.schemas import ModelName
-from app.services.dataset import DATASET_NAME
-from app.services.risk_model import MODEL_ARTIFACT_DIR, MODEL_VERSION_PREFIX, get_model_metrics, train_and_save_model
+from app.services.risk_model import MODEL_ARTIFACT_DIR, get_model_metrics, model_dataset, model_version, train_and_save_model
 
 
+# The Tehran model is trained and saved by scripts/save_tehran_model.py.
 MODEL_NAMES: tuple[ModelName, ...] = (
     "xgboost",
     "random_forest",
@@ -31,8 +31,8 @@ def _supabase_settings() -> tuple[str, str]:
 def _metrics_payload(model_name: ModelName) -> dict[str, Any]:
     metrics = get_model_metrics(model_name).model_dump(mode="json")
     return {
-        "model_version": f"{MODEL_VERSION_PREFIX}-{model_name}",
-        "dataset_name": DATASET_NAME,
+        "model_version": model_version(model_name),
+        "dataset_name": model_dataset(model_name),
         "accuracy": metrics["accuracy"],
         "precision": metrics["precision"],
         "sensitivity_recall": metrics["sensitivity_recall"],

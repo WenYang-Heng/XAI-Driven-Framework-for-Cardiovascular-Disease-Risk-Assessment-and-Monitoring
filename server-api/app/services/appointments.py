@@ -256,55 +256,32 @@ def _ensure_doctor(doctor_id: str) -> dict[str, Any]:
     return doctor
 
 
-def _first_accepting_doctor(patient_id: str) -> str | None:
-    if database_enabled():
-        rows = _q(
-            """
-            select user_id from public.doctor_profiles
-            where accepting_new_patients and user_id <> %(patient_id)s
-            order by created_at, user_id
-            limit 1
-            """,
-            patient_id=patient_id,
-        )
-        return rows[0]["user_id"] if rows else None
-    candidates = [
-        profile for profile in _doctors.values()
-        if profile["accepting_new_patients"] and profile["user_id"] != patient_id
-    ]
-    candidates.sort(key=lambda profile: (profile["created_at"], profile["user_id"]))
-    return candidates[0]["user_id"] if candidates else None
+def _clinician_directory() -> str:
+    """Accounts whose current Auth role is clinician. A restricted server can use a private directory of clinician IDs
+    and creation times. It needs no access to passwords, emails or any other Auth columns."""
+    if os.getenv("CARDIOXAI_CLINICIAN_DIRECTORY") == "limited":
+        return "select id, created_at from cardioxai_backend.clinician_directory"
+    return "select id, created_at from auth.users where raw_app_meta_data ->> 'role' = 'DOMAIN_EXPERT'"
 
 
-def _unset_up_clinician(patient_id: str) -> str | None:
-    """A clinician account that has never been set up as a doctor (the role comes from Supabase app_metadata)."""
+def _accepting_doctor_ids(patient_id: str) -> list[str]:
+    """Clinicians a new patient can choose: everyone who hasn't turned new patients off, including clinicians who
+    haven't opened their Schedule yet (they get the default profile and hours when first listed)."""
     if database_enabled():
-        # A restricted server can use a private directory of clinician IDs and creation
-        # times. It needs no access to passwords, emails or any other Auth columns.
-        directory = (
-            "select id, created_at from cardioxai_backend.clinician_directory"
-            if os.getenv("CARDIOXAI_CLINICIAN_DIRECTORY") == "limited"
-            else "select id, created_at from auth.users where raw_app_meta_data ->> 'role' = 'DOMAIN_EXPERT'"
-        )
         rows = _q(
             f"""
-            select u.id as user_id from ({directory}) u
-            where u.id <> %(patient_id)s
-              and not exists (select 1 from public.doctor_profiles dp where dp.user_id = u.id)
-            order by u.created_at, u.id
-            limit 1
+            select u.id as user_id from ({_clinician_directory()}) u
+            left join public.doctor_profiles dp on dp.user_id = u.id
+            where coalesce(dp.accepting_new_patients, true) and u.id <> %(patient_id)s
+            order by u.id
             """,
             patient_id=patient_id,
         )
-        return rows[0]["user_id"] if rows else None
-    return next(
-        (
-            profile["user_id"] for profile in storage._profiles
-            if profile.get("role") == "DOMAIN_EXPERT"
-            and profile["user_id"] != patient_id
-            and profile["user_id"] not in _doctors
-        ),
-        None,
+        return [str(row["user_id"]) for row in rows]
+    clinicians = {profile["user_id"] for profile in storage._profiles if profile.get("role") == "DOMAIN_EXPERT"}
+    return sorted(
+        user_id for user_id in clinicians | set(_doctors)
+        if user_id != patient_id and (user_id not in _doctors or _doctors[user_id]["accepting_new_patients"])
     )
 
 
@@ -341,22 +318,27 @@ def _assign(patient_id: str, doctor_id: str) -> str:
     return assigned
 
 
-def _doctor_for_patient(patient_id: str, *, assign: bool) -> dict[str, Any]:
-    """The patient's assigned doctor; otherwise the first doctor taking new patients (saved only when `assign`)."""
-    doctor_id = _assigned_doctor(patient_id)
-    if doctor_id is None:
-        doctor_id = _first_accepting_doctor(patient_id)
-        if doctor_id is None:
-            doctor_id = _unset_up_clinician(patient_id)
-            if doctor_id is not None:
-                _ensure_doctor(doctor_id)
-        if doctor_id is None:
-            raise AppointmentError("NOT_FOUND", "No doctor is taking new patients yet. Please try again later.")
-        if assign:
-            doctor_id = _assign(patient_id, doctor_id)
-    doctor = _doctor(doctor_id)
-    if doctor is None:  # an assignment always points at a doctor profile; settings are created with it
-        doctor = _ensure_doctor(doctor_id)
+def _doctor_for_patient(patient_id: str, chosen_id: str | None) -> dict[str, Any]:
+    """The patient's doctor, or the one they chose if they have none yet (not saved here: see `_assign_chosen`)."""
+    assigned_id = _assigned_doctor(patient_id)
+    if assigned_id is not None:
+        if chosen_id not in (None, str(assigned_id)):
+            raise AppointmentError("NOT_ALLOWED", "You already have a doctor, so you can't choose a different one here.")
+        # An assignment always points at a doctor profile; its settings are created with it.
+        return _doctor(assigned_id) or _ensure_doctor(assigned_id)
+    if chosen_id is None:
+        raise AppointmentError("INVALID_INPUT", "Choose a clinician first.")
+    if chosen_id not in _accepting_doctor_ids(patient_id):
+        raise AppointmentError("NOT_ALLOWED", "This clinician isn't taking new patients. Please choose another.")
+    return _doctor(chosen_id) or _ensure_doctor(chosen_id)
+
+
+def _assign_chosen(patient_id: str, chosen_id: str | None) -> dict[str, Any]:
+    """The patient's doctor, saving their choice if they had none. The choice is permanent."""
+    doctor = _doctor_for_patient(patient_id, chosen_id)
+    if _assign(patient_id, str(doctor["user_id"])) != str(doctor["user_id"]):
+        # Two first bookings at once with different clinicians: the first one saved wins.
+        raise AppointmentError("NOT_ALLOWED", "You already have a doctor, so you can't choose a different one here.")
     return doctor
 
 
@@ -901,13 +883,13 @@ def assigned_doctor_id(patient_id: str) -> str | None:
     return _assigned_doctor(patient_id)
 
 
-def assign_doctor(patient_id: str) -> str:
-    """The patient's doctor, assigning the first doctor taking new patients if there is none (same as booking).
+def assign_doctor(patient_id: str, chosen_id: str | None = None) -> str:
+    """The patient's doctor, saving the one they chose if they have none yet (same rules as booking).
 
-    Raises AppointmentError("NOT_FOUND") when no doctor is available.
+    Raises AppointmentError when they still have to choose, or the choice isn't possible.
     """
     with _unit():
-        return str(_doctor_for_patient(patient_id, assign=True)["user_id"])
+        return str(_assign_chosen(patient_id, chosen_id)["user_id"])
 
 
 def patient_ids_for_doctor(doctor_id: str) -> list[str]:
@@ -938,16 +920,31 @@ def doctor_display_name(doctor_id: str) -> str:
 
 
 def my_doctor(patient_id: str) -> dict[str, Any]:
+    """The assigned doctor and their booking rules; both None until the patient has chosen one."""
     with _unit():
-        doctor = _doctor_for_patient(patient_id, assign=False)
+        if _assigned_doctor(patient_id) is None:
+            return {"doctor": None, "policy": None}
+        doctor = _doctor_for_patient(patient_id, None)
         return {"doctor": _doctor_out(doctor), "policy": _policy_out(doctor)}
 
 
-def availability(patient_id: str, range_from: datetime, range_to: datetime, display_time_zone: str | None) -> dict[str, Any]:
+def doctors_to_choose(patient_id: str) -> list[dict[str, Any]]:
+    """Clinicians accepting new patients, by name, with their booking rules."""
+    with _unit():
+        doctors = [_doctor(doctor_id) or _ensure_doctor(doctor_id) for doctor_id in _accepting_doctor_ids(patient_id)]
+        # "Your doctor" (the usual stand-in for a missing name) would be wrong before the patient has chosen.
+        named = [{**doctor, "full_name": (doctor["full_name"] or "").strip() or "Clinician (name not added)"} for doctor in doctors]
+        named.sort(key=lambda doctor: (doctor["full_name"].lower(), str(doctor["user_id"])))
+        return [{"doctor": _doctor_out(doctor), "policy": _policy_out(doctor)} for doctor in named]
+
+
+def availability(
+    patient_id: str, range_from: datetime, range_to: datetime, display_time_zone: str | None, chosen_id: str | None = None
+) -> dict[str, Any]:
     start, end = _check_range(range_from, range_to)
     zone = _zone(display_time_zone)
     with _unit():
-        doctor = _doctor_for_patient(patient_id, assign=False)
+        doctor = _doctor_for_patient(patient_id, chosen_id)
         days = _open_days(doctor, start, end, zone)
         now = _now()
         upcoming = _open_days(doctor, now, now + timedelta(days=doctor["booking_window_days"] + 1), zone)
@@ -980,9 +977,7 @@ def book(patient_id: str, request: dict[str, Any]) -> dict[str, Any]:
     if not reason:
         raise AppointmentError("INVALID_INPUT", "Add a short reason for the visit.")
     with _unit():
-        doctor = _doctor_for_patient(patient_id, assign=True)
-        if str(doctor["user_id"]) == patient_id:
-            raise AppointmentError("NOT_ALLOWED", "You can't book an appointment with yourself.")
+        doctor = _assign_chosen(patient_id, request.get("doctor_id"))
         _lock_doctor(doctor["user_id"])
         slot = _assert_slot_open(doctor, request["starts_at"])
         appointment = _insert_appointment(

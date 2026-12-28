@@ -6,15 +6,16 @@ The goal is what the patient aims for; the cut-off is where a line of the 8-rule
 
 from dataclasses import dataclass
 
+from app.services.lab_units import cholesterol_text, glucose_text
+
 # 8-rule patient card cut-offs (server-ml/app/score_cards/framingham.json; checked by a test).
+# Cholesterol and glucose are in mg/dL, the card's own unit; patients read them in mmol/L (5.2 and 7.0).
 CARD_CUT_OFFS = {"diastolic": 100.0, "bmi": 25.0, "cholesterol": 200.0, "glucose": 126.0, "cigarettes": 10.0}
+CHOLESTEROL_CUT_OFF = cholesterol_text(CARD_CUT_OFFS["cholesterol"])
+GLUCOSE_CUT_OFF = glucose_text(CARD_CUT_OFFS["glucose"])
 
 # Malaysian BMI goal (below 23 kg/m²); the card's own cut-off is 25.
 BMI_GOAL = 23.0
-
-# mg/dL per mmol/L.
-CHOLESTEROL_MG_PER_MMOL = 38.67
-GLUCOSE_MG_PER_MMOL = 18.0
 
 
 @dataclass(frozen=True)

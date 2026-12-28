@@ -139,6 +139,12 @@ export const clinicianApi = {
       body: JSON.stringify({ clinician_id: clinicianId, ...payload }),
     }).then((body) => body.patient),
 
+  setDateOfBirth: (clinicianId: string, patientCaseId: string, dateOfBirth: string) =>
+    request<{ patient: Patient }>(`/api/clinician/patients/${patientCaseId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ clinician_id: clinicianId, date_of_birth: dateOfBirth }),
+    }).then((body) => body.patient),
+
   patient: (clinicianId: string, patientCaseId: string) =>
     request<PatientDetail>(`/api/clinician/patients/${patientCaseId}?${query({ clinician_id: clinicianId })}`),
 

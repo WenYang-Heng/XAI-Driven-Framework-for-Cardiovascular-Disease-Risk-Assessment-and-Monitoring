@@ -2,7 +2,7 @@ import type { EstimateContext } from '../../types';
 import { percent } from '../../utils';
 
 /** How often people in the study with a similar estimate went on to have an event. */
-export function TrackRecord({ record }: { record: EstimateContext["track_record"] }) {
+export function TrackRecord({ record, hadEvent }: { record: EstimateContext["track_record"]; hadEvent: string }) {
   if (!record) {
     return (
       <p className="mt-1 text-base leading-7 text-slate-700">
@@ -16,7 +16,7 @@ export function TrackRecord({ record }: { record: EstimateContext["track_record"
     <div className="mt-1 grid items-center gap-x-10 gap-y-4 md:grid-cols-2 print:grid-cols-2">
       <p className="max-w-[48ch] text-base leading-7 text-slate-700">
         In the study, {record.people} people had an estimate between {percent(record.low)} and {percent(record.high)}. Of these,{" "}
-        {record.events} ({underOne ? "under 1" : inHundred}%) had a heart attack or stroke within 10 years.
+        {record.events} ({underOne ? "under 1" : inHundred}%) {hadEvent} within 10 years.
       </p>
       <div>
         <div role="img" aria-label={`${inHundred} of 100 dots are filled`} className="grid w-fit grid-cols-[repeat(20,0.625rem)] gap-1">

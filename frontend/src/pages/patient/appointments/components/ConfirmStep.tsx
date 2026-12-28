@@ -13,6 +13,8 @@ type ConfirmStepProps = {
   details: VisitDetails;
   slot: Slot;
   original?: Appointment;
+  /** The patient has no doctor yet, so this booking makes the chosen clinician theirs. */
+  firstBooking?: boolean;
   reminderPrefs: ReminderPrefs;
   onReminderPrefsChange: (prefs: ReminderPrefs) => void;
   submitting: boolean;
@@ -28,6 +30,7 @@ export function ConfirmStep({
   details,
   slot,
   original,
+  firstBooking = false,
   reminderPrefs,
   onReminderPrefsChange,
   submitting,
@@ -70,6 +73,13 @@ export function ConfirmStep({
             You can reschedule or cancel online up to {policy.cancel_cutoff_hours} hours before the session.
           </p>
         )}
+
+        {firstBooking ? (
+          <Notice className="mt-4">
+            {doctor.full_name} becomes your doctor in this app when you confirm, and can see your appointments, risk estimates and action plans. You
+            can&apos;t change your doctor online afterwards.
+          </Notice>
+        ) : null}
 
         {original ? (
           <p className="mt-3 flex items-start gap-2 text-sm text-slate-500">

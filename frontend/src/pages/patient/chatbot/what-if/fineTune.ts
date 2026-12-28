@@ -1,3 +1,4 @@
+import { toMgdl, toMmol } from "../../../../lib/labUnits";
 import { sessionFetch } from "../../../../lib/supabase";
 import { API_BASE_URL } from "../../../domain-expert/constants";
 import { BMI_GOAL, bpTargetFor, weightForBmi } from "../../action-plan/targets";
@@ -19,8 +20,9 @@ export type Intake = Record<string, unknown>;
 export const WEIGHT_STEP_KG = 2;
 export const DIASTOLIC_STEP = 5;
 export const SYSTOLIC_STEP = 5;
-export const CHOLESTEROL_STEP = 10;
-// Same bounds as the chat's lever validation, so a tuned scenario is always accepted back.
+/** mmol/L, the unit on screen. */
+export const CHOLESTEROL_STEP = 0.2;
+// Same bounds as the chat's lever validation (cholesterol in mg/dL), so a tuned scenario is always accepted back.
 export const RANGES = {
   weight: [30, 250],
   systolic: [70, 260],
@@ -36,6 +38,13 @@ export const CATEGORY_LABELS: Record<string, string> = {
 export const WEIGHT_GROUP_LABELS: Record<string, string> = { healthy: "Healthy", overweight: "Overweight", obese: "Obese" };
 
 const round1 = (value: number) => Math.round(value * 10) / 10;
+
+/** Cholesterol (mg/dL) one step up or down on the mmol/L scale the patient sees, or null at the end of the range. */
+export function stepCholesterol(mgdl: number, sign: number): number | null {
+  const next = Math.round(toMgdl("tot_chol", String(round1(toMmol("tot_chol", mgdl) + sign * CHOLESTEROL_STEP))));
+  return next >= RANGES.cholesterol[0] && next <= RANGES.cholesterol[1] ? next : null;
+}
+
 const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
 const str = (value: unknown) => (typeof value === "string" && value ? value : null);
 

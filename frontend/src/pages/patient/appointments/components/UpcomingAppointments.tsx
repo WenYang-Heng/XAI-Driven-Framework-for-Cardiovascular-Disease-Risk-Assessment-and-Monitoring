@@ -5,8 +5,9 @@ import { AppointmentCard } from "./AppointmentCard";
 
 type UpcomingAppointmentsProps = {
   appointments: Appointment[];
-  doctor: Doctor;
-  cutoffHours: number;
+  /** Both null when the patient has no doctor (not chosen yet, or removed by an administrator). */
+  doctor: Doctor | null;
+  cutoffHours: number | null;
   onReschedule: (appointment: Appointment) => void;
   onCancel: (appointment: Appointment) => void;
 };
@@ -15,8 +16,14 @@ export function UpcomingAppointments({ appointments, doctor, cutoffHours, onResc
   if (appointments.length === 0) {
     return (
       <EmptyState icon={CalendarPlus} title="No upcoming appointments">
-        Choose <strong className="font-semibold text-slate-700">Book a session</strong> to pick a time with {doctor.full_name} and
-        review your heart health together.
+        {doctor ? (
+          <>
+            Choose <strong className="font-semibold text-slate-700">Book a session</strong> to pick a time with {doctor.full_name} and
+            review your heart health together.
+          </>
+        ) : (
+          "Choose a clinician first, then pick a time to review your heart health together."
+        )}
       </EmptyState>
     );
   }
@@ -29,7 +36,7 @@ export function UpcomingAppointments({ appointments, doctor, cutoffHours, onResc
           appointment={appointment}
           doctor={doctor}
           cutoffHours={cutoffHours}
-          onReschedule={() => onReschedule(appointment)}
+          onReschedule={doctor ? () => onReschedule(appointment) : undefined}
           onCancel={() => onCancel(appointment)}
         />
       ))}

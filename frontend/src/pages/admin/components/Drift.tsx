@@ -4,10 +4,10 @@ import {
 } from "recharts";
 import { Badge } from "../../../components/ui/Badge";
 import { Card, CardHeader } from "../../../components/ui/Card";
-import { featureMeta } from "../../domain-expert/constants";
-import type { FeatureKey } from "../../domain-expert/types";
+import { modelLabels } from "../../domain-expert/constants";
 import { percent } from "../../domain-expert/utils";
-import { driftSummary } from "../summaries";
+import { isLabKey, toMmol } from "../../../lib/labUnits";
+import { driftSummary, inputLabel } from "../summaries";
 import type { Drift as DriftData, DriftFeature } from "../types";
 import { useAdminData } from "../useAdminData";
 import { CHART, Choice, Loadable, PERIODS, SummaryNotice, Table, formatDate, legendText } from "./parts";
@@ -34,17 +34,11 @@ export function Drift() {
   );
 }
 
-function inputLabel(feature: DriftFeature) {
-  if (feature.feature === "sex") return "Sex (share male)";
-  // "Cigarettes per Day" already says its unit.
-  const unit = feature.feature === "cigs_per_day" ? undefined : featureMeta[feature.feature as FeatureKey].unit;
-  return unit ? `${feature.label} (${unit})` : feature.label;
-}
-
 /** Averages of yes/no inputs are the share who answered yes (for sex, the share who are male). */
 function average(feature: DriftFeature, value: number | null) {
   if (value === null) return "–";
-  return feature.kind === "binary" ? percent(value) : value.toFixed(feature.feature === "bmi" ? 1 : 0);
+  if (feature.kind === "binary") return percent(value);
+  return toMmol(feature.feature, value).toFixed(feature.feature === "bmi" || isLabKey(feature.feature) ? 1 : 0);
 }
 
 const range = (feature: DriftFeature) => {
@@ -59,7 +53,7 @@ export function DriftContent({ data }: { data: DriftData }) {
       <Card className="p-6">
         <CardHeader
           title="Clinician inputs against the training patients"
-          subtitle={`${data.current_size} assessments in the last ${data.days} days, compared with ${data.training_size.toLocaleString("en")} training patients.`}
+          subtitle={`${data.current_size} assessments in the last ${data.days} days, compared with ${data.training_size.toLocaleString("en")} people the ${modelLabels[data.model_name]} learned from.`}
         />
         <Table label="Input drift" head={["Input", "Training average", "Average here", "Range in training", "Outside that range", "PSI", "Result"]}>
           {data.features.map((feature) => {

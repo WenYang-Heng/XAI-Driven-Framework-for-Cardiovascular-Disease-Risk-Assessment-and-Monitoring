@@ -1,16 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { AlertTriangle, CheckCircle2, Play } from 'lucide-react';
+import { AlertTriangle, Play } from 'lucide-react';
 import type { AssessmentRunResponse, FeatureKey, HistoryKey, MeasurementInput, Prefill } from '../types';
 import { featureMeta, historyKeys } from '../constants';
 import { ApiError, clinicianApi } from '../api';
-import { formatFeatureValue } from '../utils';
+import { formatFeatureValue, hdlProblem } from '../utils';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardHeader } from '../../../components/ui/Card';
-import { ErrorBanner, LoadingCard, SelectField, SourceTag, TextField } from './Shared';
-import { LabUnitToggle } from './LabUnitToggle';
-import { fromMgdl, isLabKey, toMgdl, type LabUnit } from '../labUnits';
+import { ErrorBanner, FormStatus, LoadingCard, SelectField, SourceTag, TextField } from './Shared';
+import { LAB_UNIT, toMgdl, toMmol, typedLimits } from '../../../lib/labUnits';
 
-type ReadingKey = "sys_bp" | "dia_bp" | "heart_rate" | "height_cm" | "weight_kg" | "tot_chol" | "glucose";
+type ReadingKey = "sys_bp" | "dia_bp" | "heart_rate" | "height_cm" | "weight_kg" | "tot_chol" | "hdl" | "glucose";
 
 const vitalFields: { key: ReadingKey; label: string; unit: string; feature?: FeatureKey }[] = [
   { key: "sys_bp", label: "Systolic BP", unit: "mmHg", feature: "sys_bp" },
@@ -20,9 +19,11 @@ const vitalFields: { key: ReadingKey; label: string; unit: string; feature?: Fea
   { key: "weight_kg", label: "Weight", unit: "kg" },
 ];
 const labFields: { key: ReadingKey; label: string; unit: string; feature: FeatureKey }[] = [
-  { key: "tot_chol", label: "Total cholesterol", unit: "mg/dL", feature: "tot_chol" },
-  { key: "glucose", label: "Glucose", unit: "mg/dL", feature: "glucose" },
+  { key: "tot_chol", label: "Total cholesterol", unit: LAB_UNIT, feature: "tot_chol" },
+  { key: "hdl", label: "HDL cholesterol", unit: LAB_UNIT, feature: "hdl" },
+  { key: "glucose", label: "Glucose", unit: LAB_UNIT, feature: "glucose" },
 ];
+// In the units the model uses: cholesterol and glucose are typed in mmol/L and converted.
 const readingRanges: Record<ReadingKey, [number, number]> = {
   sys_bp: [70, 300],
   dia_bp: [40, 160],
@@ -30,6 +31,7 @@ const readingRanges: Record<ReadingKey, [number, number]> = {
   height_cm: [100, 250],
   weight_kg: [25, 300],
   tot_chol: [80, 700],
+  hdl: [10, 200],
   glucose: [40, 500],
 };
 
@@ -49,9 +51,10 @@ export function AssessmentForm({
   const [loadError, setLoadError] = useState<ApiError | null>(null);
   const [readings, setReadings] = useState<Partial<Record<ReadingKey, string>>>({});
   const [history, setHistory] = useState<Partial<Record<HistoryKey, string>>>({});
+  // Asked for only when the record has none: a patient who joined through the app starts without one.
+  const [dateOfBirth, setDateOfBirth] = useState("");
   const [historyConfirmed, setHistoryConfirmed] = useState(false);
   const [visitLabel, setVisitLabel] = useState("");
-  const [labUnit, setLabUnit] = useState<LabUnit>("mg/dL");
   const [submitError, setSubmitError] = useState<ApiError | null>(null);
   const [isRunning, setIsRunning] = useState(false);
 
@@ -94,12 +97,18 @@ export function AssessmentForm({
       .filter(([, value]) => value !== "")
       .map(([key, value]) => {
         const [low, high] = readingRanges[key];
-        const number = toMgdl(key, value, labUnit);
-        const shown = (limit: number) => fromMgdl(key, limit, labUnit);
-        return [key, Number.isFinite(number) && number >= low && number <= high ? null : `Enter a value between ${shown(low)} and ${shown(high)}.`];
+        const number = toMgdl(key, value);
+        const [lowest, highest] = typedLimits(key, [low, high]);
+        return [key, Number.isFinite(number) && number >= low && number <= high ? null : `Enter a value between ${lowest} and ${highest}.`];
       })
       .filter(([, message]) => message),
   ) as Partial<Record<ReadingKey, string>>;
+  // Today's value, or the last one it is run with.
+  const labValue = (key: "tot_chol" | "hdl") => (readings[key] ? toMgdl(key, readings[key]) : prefill.fields[key].value);
+  const hdlTooHigh = hdlProblem(labValue("tot_chol"), labValue("hdl"));
+  if (hdlTooHigh && !readingErrors.tot_chol) {
+    readingErrors.hdl ??= hdlTooHigh;
+  }
 
   const providedToday = new Set<FeatureKey>([
     ...(Object.entries(readings) as [ReadingKey, string][])
@@ -107,6 +116,7 @@ export function AssessmentForm({
       .flatMap(([key]) => (key === "height_cm" || key === "weight_kg" ? [] : [key as FeatureKey])),
     ...(bmiPreview ? (["bmi"] as FeatureKey[]) : []),
     ...historyKeys.filter((key) => history[key] !== ""),
+    ...(dateOfBirth ? (["age"] as FeatureKey[]) : []),
   ]);
   const stillMissing = prefill.missing.filter((key) => !providedToday.has(key));
   const staleNotUpdated = prefill.stale.filter((key) => !providedToday.has(key));
@@ -125,7 +135,7 @@ export function AssessmentForm({
     const measurement: MeasurementInput = Object.fromEntries(
       (Object.entries(readings) as [ReadingKey, string][])
         .filter(([, value]) => value !== "")
-        .map(([key, value]) => [key, toMgdl(key, value, labUnit)]),
+        .map(([key, value]) => [key, toMgdl(key, value)]),
     );
     const sendHistory = historyConfirmed || historyChanged;
     try {
@@ -142,6 +152,9 @@ export function AssessmentForm({
       if (lastSubmission.current?.inputs !== inputs) {
         lastSubmission.current = { inputs, id: crypto.randomUUID() };
       }
+      if (dateOfBirth) {
+        await clinicianApi.setDateOfBirth(clinicianId, patientCaseId, dateOfBirth);
+      }
       const result = await clinicianApi.runAssessment(clinicianId, patientCaseId, {
         ...payload, submission_id: lastSubmission.current.id,
       });
@@ -154,14 +167,13 @@ export function AssessmentForm({
 
   const readingField = (field: { key: ReadingKey; label: string; unit: string; feature?: FeatureKey }) => {
     const previous = field.feature ? prefill.fields[field.feature] : null;
-    const lab = isLabKey(field.key);
-    const lastShown = previous?.value !== null && previous?.value !== undefined ? fromMgdl(field.key, previous.value, labUnit) : null;
+    const lastShown = previous?.value !== null && previous?.value !== undefined ? toMmol(field.key, previous.value) : null;
     return (
       <TextField
         key={field.key}
         label={field.label}
         type="number"
-        unit={lab ? labUnit : field.unit}
+        unit={field.unit}
         value={readings[field.key] ?? ""}
         onChange={(value) => setReadings((current) => ({ ...current, [field.key]: value }))}
         placeholder={lastShown !== null ? `Last: ${lastShown}` : "Required"}
@@ -169,9 +181,7 @@ export function AssessmentForm({
         validationTone={readingErrors[field.key] ? "error" : previous?.stale && !readings[field.key] ? "warning" : undefined}
         helperText={
           readings[field.key]
-            ? <span className="text-xs font-semibold text-emerald-700">
-                New reading today{lab && labUnit === "mmol/L" && !readingErrors[field.key] ? ` (= ${toMgdl(field.key, readings[field.key] as string, labUnit)} mg/dL)` : ""}
-              </span>
+            ? <span className="text-xs font-semibold text-emerald-700">New reading today</span>
             : previous ? <SourceTag source={previous.source} daysOld={previous.days_old} stale={previous.stale} /> : undefined
         }
       />
@@ -195,10 +205,7 @@ export function AssessmentForm({
               ? <span className="font-semibold text-red-600">not recorded. Enter height and weight.</span>
               : <>{formatFeatureValue("bmi", prefill.fields.bmi.value)} <SourceTag source={prefill.fields.bmi.source} daysOld={prefill.fields.bmi.days_old} stale={prefill.fields.bmi.stale} /></>}
         </p>
-        <div className="mt-6 flex items-center justify-between gap-3">
-          <h3 className="text-sm font-bold text-slate-900">Lab results</h3>
-          <LabUnitToggle unit={labUnit} onChange={setLabUnit} />
-        </div>
+        <h3 className="mt-6 text-sm font-bold text-slate-900">Lab results</h3>
         <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{labFields.map(readingField)}</div>
       </Card>
 
@@ -208,6 +215,9 @@ export function AssessmentForm({
           subtitle="Confirm with the patient"
         />
         <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {prefill.missing.includes("age") ? (
+            <TextField label="Date of birth" type="date" value={dateOfBirth} onChange={setDateOfBirth} />
+          ) : null}
           {historyKeys.map((key) =>
             key === "cigs_per_day" ? (
               <TextField
@@ -260,17 +270,10 @@ export function AssessmentForm({
           </div>
         </div>
         <div className="mt-4 space-y-2 text-sm">
-          {stillMissing.length ? (
-            <p className="flex items-center gap-2 font-semibold text-red-700">
-              <AlertTriangle className="h-4 w-4" />
-              Missing: {stillMissing.map((key) => featureMeta[key].label).join(", ")}
-            </p>
-          ) : (
-            <p className="flex items-center gap-2 font-semibold text-emerald-700">
-              <CheckCircle2 className="h-4 w-4" />
-              Ready
-            </p>
-          )}
+          <FormStatus
+            missing={stillMissing.filter((key) => !(key in readingErrors)).map((key) => featureMeta[key].label)}
+            toCorrect={[...vitalFields, ...labFields].filter(({ key }) => readingErrors[key]).map(({ label }) => label)}
+          />
           {staleNotUpdated.length ? (
             <p className="flex items-center gap-2 text-amber-700">
               <AlertTriangle className="h-4 w-4" />

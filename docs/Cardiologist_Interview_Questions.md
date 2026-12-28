@@ -55,8 +55,8 @@
 *Show slide 12: every cut-off comes from a guideline.*
 
 9. ★ For Malaysian patients, should BMI use the **Asian cut-offs (23 and 27.5)** instead of WHO's 25 and 30?
-10. Our glucose value may **not be a fasting reading**. Is using the ADA fasting cut-offs (100 and 126 mg/dL) acceptable, with a stated limitation?
-11. Do Malaysian labs report cholesterol and glucose in **mmol/L** (we support both)? Is **total cholesterol** enough, or would you expect LDL or HDL?
+10. Our glucose value may **not be a fasting reading**. Is using the ADA fasting cut-offs (5.6 and 7.0 mmol/L) acceptable, with a stated limitation?
+11. Do Malaysian labs report cholesterol and glucose in **mmol/L** (the app uses only this unit)? Is **total cholesterol** enough, or would you expect LDL or HDL?
 12. Which values should trigger an **"urgent: seek care"** warning instead of a score (for example systolic BP ≥ 180)?
 
 ## Part 4: Accuracy (5 min)

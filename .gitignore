@@ -40,6 +40,8 @@ temp/
 models/
 data/
 datasets/
+# Restricted survey data (CHARLS terms: do not share)
+CHARLS*/
 artifacts/
 mlruns/
 

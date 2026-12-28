@@ -1,5 +1,5 @@
 import { featureLabels, featureMeta } from "./constants";
-import { fromMgdl, isLabKey } from "./labUnits";
+import { isLabKey, LAB_UNIT, toMmol } from "../../lib/labUnits";
 import type { FeatureContribution, FeatureKey } from "./types";
 
 export function riskLabel(level?: string | null) {
@@ -69,14 +69,19 @@ export function formatFeatureValue(feature: string, value: number | null | undef
     return value === 1 ? (meta.yes ?? "Yes") : (meta.no ?? "No");
   }
   if (isLabKey(feature)) {
-    return `${fromMgdl(feature, value, "mmol/L").toFixed(1)} mmol/L (${value} mg/dL)`;
+    return `${toMmol(feature, value).toFixed(1)} ${LAB_UNIT}`;
   }
   return meta.unit ? `${value} ${meta.unit}` : String(value);
 }
 
-/** Saved model comments quote cholesterol in mg/dL only; show the patient's value in both units. */
+/** HDL is counted in total cholesterol. The API refuses the pair too. */
+export function hdlProblem(totalCholesterol?: number | null, hdl?: number | null) {
+  return totalCholesterol && hdl && hdl >= totalCholesterol ? "Must be lower than total cholesterol, which includes it." : null;
+}
+
+/** Model comments saved before the app moved to mmol/L quote cholesterol in the old unit. */
 export function withLabUnits(comment: string) {
-  return comment.replace(/^(Total cholesterol of )([\d.]+) mg\/dL/, (_, start, value) => start + formatFeatureValue("tot_chol", Number(value)));
+  return comment.replace(/([\d.]+) mg\/dL/g, (_, value) => formatFeatureValue("tot_chol", Number(value)));
 }
 
 export function formatDate(value?: string | null) {

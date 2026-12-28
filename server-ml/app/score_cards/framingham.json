@@ -35,7 +35,7 @@
     {
       "field": "totChol",
       "threshold": 200,
-      "label": "Total cholesterol 200 mg/dL or higher",
+      "label": "Total cholesterol 5.2 mmol/L or higher",
       "points": 2
     },
     {
@@ -53,7 +53,7 @@
     {
       "field": "glucose",
       "threshold": 126,
-      "label": "Glucose 126 mg/dL or higher",
+      "label": "Glucose 7.0 mmol/L or higher",
       "points": 5
     }
   ],

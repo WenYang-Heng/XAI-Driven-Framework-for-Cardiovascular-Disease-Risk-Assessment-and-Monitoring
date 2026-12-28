@@ -33,9 +33,9 @@ python3 deploy/lightsail/deploy.py --dry-run
 python3 deploy/lightsail/deploy.py "$IP" --key "$KEY"
 ```
 
-The dry run is offline. To test the packaging rules separately, run `python3 -m unittest discover -s deploy/lightsail`. On first connection, check the SSH host fingerprint before accepting it. The deployment command uses SSH, installs [Docker Engine and Compose](https://docs.docker.com/engine/install/ubuntu/) on a fresh Ubuntu server, and builds the app there. You only need Python 3, SSH and curl on your Mac. Keep the terminal open for the build. The first build trains the five models and calculates four global SHAP charts.
+The dry run is offline. To test the packaging rules separately, run `python3 -m unittest discover -s deploy/lightsail`. On first connection, check the SSH host fingerprint before accepting it. The deployment command uses SSH, installs [Docker Engine and Compose](https://docs.docker.com/engine/install/ubuntu/) on a fresh Ubuntu server, and builds the app there. You only need Python 3, SSH and curl on your Mac. Keep the terminal open for the build. The first build trains the five Framingham models and calculates five global SHAP charts. The Tehran model is already trained.
 
-The upload includes application source, the Framingham teaching CSV and the patient score card. It reads only the project URL and publishable key from `frontend/.env.local`. Your private SSH key, local backend environment, model backups, reports and Git history stay on your Mac. No AWS access keys are needed.
+The upload includes application source, the Framingham teaching CSV, the Tehran model with its reduced study table (CC BY 4.0) and the patient score card. It reads only the project URL and publishable key from `frontend/.env.local`. Your private SSH key, local backend environment, model backups, reports and Git history stay on your Mac. No AWS access keys are needed.
 
 ## GitHub Actions and releases
 
@@ -61,7 +61,7 @@ The first build can take tens of minutes while it computes the charts on 300 exa
 
 A timer on the server can release for you. Every 5 minutes it looks at `main`. If there is a new commit and its push run passed, the server downloads it, builds it with [setup.sh](setup.sh) and checks scoring, the login page and the API. If any of this fails, the previous containers come back. GitHub needs no key and no port has to be opened.
 
-**Merging into `main` is the release.** Keep daily work on `dev-wy`. Apply any new Supabase migration before merging, because the timer does not touch the database.
+**Merging into `main` is the release.** Keep daily work on `dev-wy`. Apply any new Supabase migration before merging, because the timer does not touch the database. The Tehran model has two: apply `20261228020000_tehran_model.sql` before merging, and `20261228020100_tehran_model_default.sql` once the release is live. The older version cannot run the new default.
 
 Install once after a normal release, from the project folder on your Mac. This leaves the timer off:
 

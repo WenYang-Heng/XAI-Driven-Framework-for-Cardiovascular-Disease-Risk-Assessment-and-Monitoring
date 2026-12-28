@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Database, ShieldCheck } from 'lucide-react';
 import type { GlobalShapExplanation, ModelKey, ModelPerformance } from '../types';
 import { modelLabels } from '../constants';
+import { studyOf, TEHRAN_MODEL } from '../studies';
 import { ApiError, modelApi } from '../api';
 import { Card } from '../../../components/ui/Card';
 import { MetricCard, ModelPerformancePanel } from './Shared';
@@ -17,7 +18,7 @@ export function ModelEvidence() {
   useEffect(() => {
     let current = true;
     async function load() {
-      const model = await modelApi.list().then((body) => body.default_model).catch(() => "logistic_regression" as ModelKey);
+      const model = await modelApi.list().then((body) => body.default_model).catch(() => TEHRAN_MODEL);
       if (!current) {
         return;
       }
@@ -38,22 +39,20 @@ export function ModelEvidence() {
   }, []);
 
   const modelLabel = defaultModel ? modelLabels[defaultModel] : "Loading…";
+  const study = studyOf(defaultModel ?? TEHRAN_MODEL);
 
   return (
     <div className="space-y-6">
       <div className="grid gap-4 md:grid-cols-2">
         <MetricCard icon={ShieldCheck} label="Model in use" value={modelLabel} detail="Set by admin" tone="purple" />
-        <MetricCard icon={Database} label="Trained on" value="Framingham Heart Study" detail="3,730 adults · 10-year CVD" tone="slate" />
+        <MetricCard icon={Database} label="Trained on" value={study.name} detail={study.trainedOn} tone="slate" />
       </div>
       <ModelPerformancePanel modelLabel={modelLabel} performance={performance} isLoading={isLoading} error={metricsError} />
       <GlobalShapPanel globalShap={globalShap} isLoading={isLoading} />
       <Card className="p-6 text-sm leading-6 text-slate-600">
         <h3 className="text-base font-bold text-slate-950">Known limitations</h3>
         <ul className="mt-3 list-disc space-y-1 pl-5">
-          <li>Trained on a mid-20th-century US cohort that is predominantly white. Calibration may differ in other populations.</li>
-          <li>Covers ages 32–70. Estimates outside that range are extrapolations and are flagged as such.</li>
-          <li>Predicts a first heart attack, coronary death or stroke. Angina, heart failure and other vascular disease are not counted, and the estimate does not apply to patients who have already had a stroke.</li>
-          <li>Does not use HDL cholesterol, family history or ethnicity, which established risk scores include.</li>
+          {study.limitations.map((item) => <li key={item}>{item}</li>)}
         </ul>
       </Card>
     </div>

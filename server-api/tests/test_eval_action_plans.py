@@ -200,7 +200,7 @@ def test_numbers_keep_source_pairs_units_and_goal_targets():
     assert not number_errors("Your BP was 145/92 mmHg. The guideline threshold is 140/90 mmHg.", allowed)
     assert not number_errors("Your BMI is 31.8 kg/m2. Walk for ten minutes 3 times a week.", allowed)
     for text in ("Your reading is 140/90 mmHg.", "Your BP was 145/90.", "The threshold is 145/92 mmHg.",
-                 "Your cholesterol is 92 mg/dL.", "Your cholesterol is 92 kg.", "Walk for 92 minutes.",
+                 "Your cholesterol is 92 mmol/L.", "Your cholesterol is 92 mg/dL.", "Your cholesterol is 92 kg.", "Walk for 92 minutes.",
                  "Walk for 15 minutes.", "Walk three times daily.", "Walk for 10 hours.", "Add 123.4."):
         assert number_errors(text, allowed), text
     missing = allowlist({}, None, reference, goal)

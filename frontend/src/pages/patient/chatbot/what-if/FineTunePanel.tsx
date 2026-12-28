@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Lock, MessageCircleQuestion, Minus, Pin, Plus, RotateCcw } from "lucide-react";
+import { cholesterolText, LAB_UNIT } from "../../../../lib/labUnits";
 import { BMI_GOAL, CARD_CUT_OFFS, bmiFor, bpTargetFor } from "../../action-plan/targets";
 import {
   CATEGORY_LABELS,
@@ -10,6 +11,7 @@ import {
   WEIGHT_GROUP_LABELS,
   WEIGHT_STEP_KG,
   savedValues,
+  stepCholesterol,
 } from "./fineTune";
 import type { FineTune } from "./useFineTune";
 
@@ -172,16 +174,16 @@ export function FineTunePanel({ tune, danger, busy, canPin, onPin, onAsk }: Fine
         </Row>
 
         {mgdl !== null ? (
-          <Row title="Cholesterol" note={`Score milestone: below ${CARD_CUT_OFFS.cholesterol} mg/dL.`}>
+          <Row title="Cholesterol" note={`Score milestone: below ${cholesterolText(CARD_CUT_OFFS.cholesterol)}.`}>
             <Stepper
               label="cholesterol"
-              value={<>{mgdl} mg/dL</>}
-              decrease={`Lower cholesterol by ${CHOLESTEROL_STEP} mg/dL`}
-              increase={`Raise cholesterol by ${CHOLESTEROL_STEP} mg/dL`}
+              value={cholesterolText(mgdl)}
+              decrease={`Lower cholesterol by ${CHOLESTEROL_STEP} ${LAB_UNIT}`}
+              increase={`Raise cholesterol by ${CHOLESTEROL_STEP} ${LAB_UNIT}`}
               stepLabel={`${CHOLESTEROL_STEP}`}
-              canDecrease={mgdl - CHOLESTEROL_STEP >= RANGES.cholesterol[0]}
-              canIncrease={mgdl + CHOLESTEROL_STEP <= RANGES.cholesterol[1]}
-              onStep={(sign) => setLever("cholesterol", { mgdl: clamp(mgdl + sign * CHOLESTEROL_STEP, RANGES.cholesterol) })}
+              canDecrease={stepCholesterol(mgdl, -1) !== null}
+              canIncrease={stepCholesterol(mgdl, 1) !== null}
+              onStep={(sign) => setLever("cholesterol", { mgdl: stepCholesterol(mgdl, sign) ?? mgdl })}
             />
           </Row>
         ) : (

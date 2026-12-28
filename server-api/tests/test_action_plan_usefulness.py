@@ -80,7 +80,7 @@ def test_personal_value_is_not_applicable_without_terms():
     assert usefulness.check_personal_value(item(reason="Anything."), []) == ("not_applicable", None)
 
 
-MEASURED_INPUT = {"systolic_bp": 145, "diastolic_bp": 92, "weight": 92, "height_cm": 170, "total_cholesterol": 240}  # BMI 31.8
+MEASURED_INPUT = {"systolic_bp": 145, "diastolic_bp": 92, "weight": 92, "height_cm": 170, "total_cholesterol": 240}  # BMI 31.8, 6.2 mmol/L
 
 
 @pytest.mark.parametrize("factor_key, reason, expected", [
@@ -92,9 +92,9 @@ MEASURED_INPUT = {"systolic_bp": 145, "diastolic_bp": 92, "weight": 92, "height_
     ("blood_pressure", "Your reading was 145/92 mmHg.", "pass"), ("blood_pressure", "Your systolic reading is 145.", "pass"),
     ("blood_pressure", "Your reading was 140/90.", "fail"), ("blood_pressure", "Walk 145 steps.", "fail"),
     ("blood_pressure", "Your plan has 145 steps for blood pressure.", "fail"),
-    ("cholesterol", "Your cholesterol is 240 mg/dL.", "pass"), ("cholesterol", "Your total cholesterol was 240.", "pass"),
-    ("cholesterol", "Your cholesterol is 200 mg/dL.", "fail"), ("cholesterol", "Your cholesterol is 240 mmol/L.", "fail"),
-    ("cholesterol", "Eat 240 grams of oats.", "fail"),
+    ("cholesterol", "Your cholesterol is 6.2 mmol/L.", "pass"), ("cholesterol", "Your total cholesterol was 6.2.", "pass"),
+    ("cholesterol", "Your cholesterol is 5.2 mmol/L.", "fail"), ("cholesterol", "Your cholesterol is 6.2 mg/dL.", "fail"),
+    ("cholesterol", "Your cholesterol is 240 mg/dL.", "fail"), ("cholesterol", "Eat 6.2 grams of oats.", "fail"),
     ("high_risk", "Your estimated risk is about 24%.", "pass"), ("high_risk", "An estimated 24% of people smoke.", "fail"),
 ])
 def test_only_the_patients_own_measurement_counts(factor_key, reason, expected):
@@ -102,10 +102,10 @@ def test_only_the_patients_own_measurement_counts(factor_key, reason, expected):
     assert usefulness.check_personal_value(item(factor_key=factor_key, reason=reason), terms)[0] == expected
 
 
-def test_the_terms_sent_to_the_slot_writer_did_not_change():
+def test_the_terms_sent_to_the_slot_writer():
     assert personal_terms("weight", {}, MEASURED_INPUT) == [
         "31.8", "bmi 32", "bmi of 32", "bmi about 32", "92 kg", "92kg", "overweight", "obese", "obesity", "above a healthy weight"]
-    assert personal_terms("cholesterol", {}, MEASURED_INPUT) == ["240", "high cholesterol", "raised cholesterol"]
+    assert personal_terms("cholesterol", {}, MEASURED_INPUT) == ["6.2", "high cholesterol", "raised cholesterol"]
 
 
 def test_a_number_inside_another_number_does_not_count():

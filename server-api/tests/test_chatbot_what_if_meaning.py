@@ -8,6 +8,7 @@ import pytest
 
 from app.services import chatbot_rag_service
 from app.services.chatbot_what_if import clarification_chips, parse, resolve_relative, to_scenario
+from app.services.lab_units import cholesterol_text
 from tests.test_chatbot_what_if import baseline
 from tests.test_chatbot_what_if_endpoint import ai, ask, fake_ml, history, signed_in  # noqa: F401 (fixtures)
 
@@ -36,6 +37,7 @@ SCORED = [
     ("What if my cholesterol drops by 20 mg/dL?", {"total_cholesterol": 220.0}),
     ("What if my cholesterol drops by 20?", {"total_cholesterol": 220.0}),
     ("What if my cholesterol goes up by 1 mmol/L?", {"total_cholesterol": 279.0}),
+    ("What if my cholesterol drops by 1?", {"total_cholesterol": 201.0}),  # mmol/L, the app's unit
     ("What if my cholesterol is 10% lower?", {"total_cholesterol": 216.0}),
     ("What if my systolic drops by 10?", {"systolic_bp": 155.0}),
     ("What if my bottom number goes down by 10?", {"diastolic_bp": 94.0}),
@@ -84,7 +86,7 @@ NOT_SCORED = [
     "What if I stop my medication and quit smoking?", "What if I stop taking my blood pressure medicine?", "What if I take statins and lose 5 kg?",
     # unclear
     "What if my weight changes?", "What if my cholesterol changes by 20?", "What if my blood pressure drops by 10?", "What if I lose 5 to 10 kg?",
-    "What if my weight is 70?", "What if my blood sugar drops by 10%?", "What if I lose 5 kg and gain 3 kg?", "What if my cholesterol drops by 1?",
+    "What if my weight is 70?", "What if my blood sugar drops by 10%?", "What if I lose 5 kg and gain 3 kg?",
     "What if I only smoke 2 sticks?", "What if I turn 60?", "What if I get diabetes?", "What if I had 3 kg of rice a week?",
 ]
 
@@ -131,7 +133,7 @@ FIRST_RUN_SET = [
     ('What if I lose 5 kg in 3 months?', {'weight': 77.0}),
     ('What if my cholesterol is 190 and my HDL is 60?', {'total_cholesterol': 190.0}),
     ('What if I am no longer a smoker?', NO_SMOKING),
-    ('What if I got my cholesterol under 5 mmol/L?', {'total_cholesterol': 192.0}),
+    ('What if I got my cholesterol under 5 mmol/L?', {'total_cholesterol': 189.0}),
     ("What if I can't quit smoking?", None),
     ('What if I fail to lose weight?', None),
     ("What if quitting doesn't work and I keep on smoking?", None),
@@ -257,7 +259,7 @@ def test_a_relative_change_is_shown_as_the_value_it_became(signed_in, history, f
     saved = history[0]["total_cholesterol"]
     body = ask("What if my cholesterol is reduced by 10%?")
     assert body["what_if"]["levers"] == {"cholesterol": {"mgdl": float(round(saved * 0.9))}}  # what follow-ups build on
-    assert body["what_if"]["changes"][0]["to_value"] == f"{round(saved * 0.9)} mg/dL"
+    assert body["what_if"]["changes"][0]["to_value"] == cholesterol_text(saved * 0.9)
 
 
 def test_a_card_says_what_was_left_out(signed_in, history, fake_ml, ai):  # noqa: F811

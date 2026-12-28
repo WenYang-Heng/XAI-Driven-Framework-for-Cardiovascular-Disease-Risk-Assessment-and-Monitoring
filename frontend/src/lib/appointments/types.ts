@@ -89,6 +89,7 @@ export type BookingPolicy = Pick<
   "slot_minutes" | "booking_window_days" | "cancel_cutoff_hours" | "min_notice_minutes"
 >;
 
+/** A clinician with their booking rules: the patient's own doctor, or one they can choose. */
 export type MyDoctor = {
   doctor: Doctor;
   policy: BookingPolicy;
@@ -102,6 +103,8 @@ export type Availability = {
 export type ReminderOffset = "day" | "hour";
 
 export type BookingInput = {
+  /** The clinician being booked. For a first booking this is the patient's choice, and it is permanent. */
+  doctor_id: string;
   starts_at: string;
   reason: string;
   patient_notes?: string;
