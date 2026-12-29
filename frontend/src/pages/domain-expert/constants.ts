@@ -69,6 +69,9 @@ export const historyKeys: HistoryKey[] = [
   "diabetes",
 ];
 
+/** Only the Framingham models read these, so they are asked for only when one of those is the default model. */
+export const framinghamOnly: FeatureKey[] = ["cigs_per_day", "prevalent_hyp", "bmi", "heart_rate"];
+
 export const measurementKeys = ["sys_bp", "dia_bp", "heart_rate", "bmi", "tot_chol", "hdl", "glucose"] as const;
 
 export const sourceLabels: Record<DataSource, string> = {

@@ -21,6 +21,7 @@ from app.schemas import (
     FairnessGroup,
     FairnessResponse,
     ModelName,
+    own_inputs,
 )
 from app.services import tehran_model
 from app.services.dataset import load_heart_disease_data
@@ -153,12 +154,12 @@ def compare_groups(groups: list[tuple[str, pd.DataFrame]]) -> list[FairnessGroup
 
 def compute_drift(request: DriftRequest) -> DriftResponse:
     inputs, training = model_inputs(request.model_name), training_inputs(request.model_name)
+    # An assessment made with another model may lack what this one reads.
+    needed = own_inputs(request.model_name)
     records = [record.model_dump() for record in request.records]
+    records = [record for record in records if all(record[name] is not None for name in needed)]
     if request.model_name == tehran_model.MODEL_NAME:
-        records = [
-            tehran_model.with_study_inputs(record) for record in records
-            if all(record[name] is not None for name in tehran_model.EXTRA_INPUTS)
-        ]
+        records = [tehran_model.with_study_inputs(record) for record in records]
     current = pd.DataFrame(records, columns=["day", *inputs]).astype({name: float for name in inputs})
     low, high = training.min(), training.max()
     outside = (current[inputs] < low) | (current[inputs] > high)

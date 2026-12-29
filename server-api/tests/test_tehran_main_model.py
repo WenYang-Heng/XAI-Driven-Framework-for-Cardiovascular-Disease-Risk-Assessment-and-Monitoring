@@ -21,12 +21,18 @@ TEHRAN_INPUTS = {
 }
 NEW = {"sex": 1, "age": 58, "prevalent_stroke": 0, "prevalent_chd": 0, "diabetes": 0, "sys_bp": 128, "dia_bp": 82, "hdl": 45}
 BEFORE = {name: value for name, value in NEW.items() if name not in ("prevalent_chd", "hdl")}
+# What the form asks: the study's ten inputs (its one question on earlier disease is two), and diastolic pressure for the
+# very-high-blood-pressure warning.
+ASKED = {"sex", "age", "current_smoker", "bp_meds", "prevalent_stroke", "prevalent_chd", "diabetes", "tot_chol", "hdl", "sys_bp", "dia_bp", "glucose"}
+NOT_ASKED = {"cigs_per_day", "prevalent_hyp", "bmi", "heart_rate"}
+SHORT = {name: value for name, value in QUICK_FEATURES.items() if name in ASKED}
+SHORT_READINGS = {name: value for name, value in TODAY_READINGS.items() if name in ASKED}
 
 
 @pytest.fixture(autouse=True)
 def tehran_by_default(monkeypatch, in_memory_backend):  # noqa: F811
     monkeypatch.setattr(clinical, "_memory_default_model", clinical.DEFAULT_MODEL_FALLBACK)
-    sent = {"score": 0.04, "predict": [], "scores": [], "context": []}
+    sent = {"score": 0.04, "predict": [], "context": []}
 
     async def predict(payload):
         sent["predict"].append(payload)
@@ -40,17 +46,11 @@ def tehran_by_default(monkeypatch, in_memory_backend):  # noqa: F811
                  "lime": {"contributions": contributions}, "summary": []},
         )
 
-    async def scores(values):
-        sent["scores"].append(values)
-        names = ["tehran_network"] if "hdl" in values else []
-        return [{"model_name": name, "risk_score": 0.1, "risk_level": "moderate"} for name in [*names, "logistic_regression"]]
-
     async def context(payload):
         sent["context"].append(payload)
         return {"available": True, "risk_score": sent["score"]}
 
     monkeypatch.setattr(ml_client, "predict", predict)
-    monkeypatch.setattr(ml_client, "predict_scores", scores)
     monkeypatch.setattr(ml_client, "predict_context", context)
     return sent
 
@@ -70,11 +70,11 @@ def _as_saved_before(result_id: str) -> None:
     result = next(row for row in storage._results if row["result_id"] == result_id)
     result.update(model_name="logistic_regression", model_version="framingham-cvd10-logistic_regression")
     request = next(row for row in storage._requests if row["request_id"] == result["request_id"])
-    request["input_features"] = {k: v for k, v in request["input_features"].items() if k not in ("hdl", "prevalent_chd")}
+    request["input_features"] = {name: request["input_features"].get(name, QUICK_FEATURES[name]) for name in features.FRAMINGHAM_INPUTS}
 
 
 # --- the model ---
-def test_the_tehran_model_is_the_default_and_the_others_stay_for_comparison():
+def test_the_tehran_model_is_the_default_and_the_others_can_still_be_chosen():
     assert clinical.DEFAULT_MODEL_FALLBACK == "tehran_network"
     models = {model["model_name"]: model for model in clinical.list_models()}
     assert models["tehran_network"]["is_default"] and models["tehran_network"]["is_active"]
@@ -85,17 +85,87 @@ def test_the_tehran_model_is_the_default_and_the_others_stay_for_comparison():
     assert clinical.CLINICAL_MODELS >= {"tehran_network", "logistic_regression", "random_forest", "xgboost", "neural_network"}
 
 
-def test_a_new_assessment_sends_and_saves_all_sixteen_inputs(tehran_by_default):
-    case = _create_patient(prevalent_chd=0)["patient_case_id"]
+def test_a_new_assessment_runs_only_this_model_and_saves_only_what_was_used(tehran_by_default):
+    case = _create_patient(prevalent_chd=0)["patient_case_id"]  # their record also has cigarettes and hypertension
     result = _assess(case, measurement={**TODAY_READINGS, "hdl": 42})
 
-    sent = tehran_by_default["predict"][0]
+    [sent] = tehran_by_default["predict"]
     assert sent["model_name"] == "tehran_network"
     assert (sent["hdl"], sent["prevalent_chd"]) == (42, 0)
+    assert set(sent) == {*ASKED, "model_name"}
+    assert "model_agreement" not in result
     detail = _get(f"assessments/{result['result_id']}")["assessment"]
-    assert set(detail["input_features"]) == set(features.FEATURE_COLUMNS) and len(features.FEATURE_COLUMNS) == 16
+    assert set(detail["input_features"]) == set(detail["input_sources"]) == ASKED
     assert detail["outcome"] == "cvd_10y"
     assert detail["input_sources"]["hdl"]["source"] == "clinician"
+
+
+# --- the form asks only for what the model in use needs ---
+def test_an_assessment_does_not_need_what_the_model_does_not_read(tehran_by_default):
+    case = _create_patient(cigs_per_day=None, prevalent_hyp=None)["patient_case_id"]
+    asked = _get(f"patients/{case}/prefill")
+    assert set(asked["fields"]) == ASKED
+    assert set(asked["missing"]) == set(SHORT_READINGS)
+    saved = _assess(case, measurement=SHORT_READINGS)
+    assert saved["inputs"]["ready"] is True
+    assert set(tehran_by_default["predict"][0]) == {*ASKED, "model_name"}
+    quick = client.post("/api/clinician/assessments", json={"clinician_id": CLINICIAN, "features": SHORT})
+    assert quick.status_code == 201, quick.text
+    for result_id in (saved["result_id"], quick.json()["result_id"]):
+        assert set(_get(f"assessments/{result_id}")["assessment"]["input_features"]) == ASKED
+        assert _get(f"assessments/{result_id}/context")["context"]["available"] is True
+
+
+def test_an_old_reading_the_model_does_not_read_is_not_reported_as_out_of_date():
+    case = _create_patient()["patient_case_id"]
+    client.post(f"/api/clinician/patients/{case}/measurements", params={"clinician_id": CLINICIAN},
+                json={"bmi": 31, "heart_rate": 72, "tot_chol": 200, "measured_at": "2020-01-01T00:00:00Z"})
+    assert _get(f"patients/{case}/prefill")["stale"] == ["tot_chol"]
+
+
+def test_diastolic_pressure_is_still_asked_for_and_still_warns():
+    values = {name: value for name, value in SHORT.items() if name != "dia_bp"}
+    response = client.post("/api/clinician/assessments", json={"clinician_id": CLINICIAN, "features": values})
+    assert response.status_code == 422 and "dia_bp" in response.text
+    result = client.post("/api/clinician/assessments", json={"clinician_id": CLINICIAN, "features": {**SHORT, "dia_bp": 115}}).json()
+    assert _codes(_get(f"assessments/{result['result_id']}")["assessment"]["safety"]) == ["very_high_blood_pressure"]
+
+
+def test_the_quick_form_can_ask_which_inputs_to_show(monkeypatch):
+    answer = _get("assessment-inputs")
+    assert (answer["model_name"], set(answer["inputs"])) == ("tehran_network", ASKED)
+    monkeypatch.setattr(clinical, "_memory_default_model", "logistic_regression")
+    answer = _get("assessment-inputs")
+    assert set(answer["inputs"]) == {*features.FEATURE_COLUMNS} - {"hdl"}
+
+
+def test_a_fallback_model_asks_for_its_own_inputs_instead_of_guessing_them(tehran_by_default, monkeypatch):
+    monkeypatch.setattr(clinical, "_memory_default_model", "logistic_regression")
+    case = _create_patient(cigs_per_day=None, prevalent_hyp=None)["patient_case_id"]
+    response = client.post(f"/api/clinician/patients/{case}/assessments", json={"clinician_id": CLINICIAN, "measurement": SHORT_READINGS})
+    assert response.status_code == 422
+    assert response.json()["detail"] == ["Missing required fields: cigs_per_day, prevalent_hyp, bmi, heart_rate"]
+    assert set(_get(f"patients/{case}/prefill")["missing"]) >= NOT_ASKED
+    assert tehran_by_default["predict"] == []
+    # Earlier heart disease is still asked, because the rule for it holds whichever model is used.
+    without_hdl = {name: value for name, value in QUICK_FEATURES.items() if name != "hdl"}
+    assert client.post("/api/clinician/assessments", json={"clinician_id": CLINICIAN, "features": without_hdl}).status_code == 201
+    without_chd = {name: value for name, value in QUICK_FEATURES.items() if name != "prevalent_chd"}
+    assert client.post("/api/clinician/assessments", json={"clinician_id": CLINICIAN, "features": without_chd}).status_code == 422
+
+
+def test_someone_who_stopped_smoking_has_no_cigarette_count_left_on_their_record():
+    case = _create_patient(current_smoker=1, cigs_per_day=20)["patient_case_id"]
+    _assess(case, measurement=SHORT_READINGS, history={"current_smoker": 0})
+    patient = _get(f"patients/{case}")["patient"]
+    assert (patient["current_smoker"], patient["cigs_per_day"]) == (0, 0)
+
+
+@pytest.mark.parametrize("path", ["agreement", "explain"])
+def test_the_model_comparison_is_gone(path):
+    result_id = _quick().json()["result_id"]
+    call = client.get if path == "agreement" else client.post
+    assert call(f"/api/clinician/assessments/{result_id}/{path}", params={"clinician_id": CLINICIAN}).status_code == 404
 
 
 def test_saved_reasons_are_about_the_models_own_ten_inputs():
@@ -142,6 +212,17 @@ def test_earlier_heart_disease_is_yes_or_no():
     with pytest.raises(ValidationError):
         PatientHistory(prevalent_chd=2)
     assert _quick(prevalent_chd=2).status_code == 422
+
+
+def test_a_direct_prediction_needs_what_its_own_model_reads(tehran_by_default):
+    PredictionRequest(**SHORT)
+    for name in sorted(NOT_ASKED):
+        with pytest.raises(ValidationError):
+            PredictionRequest(**{key: value for key, value in QUICK_FEATURES.items() if key != name}, model_name="logistic_regression")
+    response = client.post("/api/predictions", json={**QUICK_FEATURES, "model_name": "tehran_network"})
+    assert response.status_code == 200, response.text
+    assert set(tehran_by_default["predict"][0]) == {*ASKED, "model_name"}
+    assert set(storage._requests[-1]["input_features"]) == ASKED
 
 
 def test_a_direct_prediction_needs_both():
@@ -240,27 +321,41 @@ def test_a_batch_file_without_the_new_columns_says_which_are_missing():
     assert "hdl" in row["errors"][0] and "prevalent_chd" in row["errors"][0]
 
 
+def test_a_batch_file_needs_only_what_its_model_reads(monkeypatch):
+    from app.models import BatchPredictionResponse
+
+    async def batch(content, file_name, file_type, model_name):
+        row = {"status": "success", "risk_score": 0.04, "risk_level": "low", "predicted_class": 0, "model_version": TEHRAN_VERSION}
+        return BatchPredictionResponse(model_name=model_name, summary={"total_rows": 1, "successful_rows": 1, "failed_rows": 0},
+                                       results=[{"row_number": 1, **row}])
+
+    monkeypatch.setattr(ml_client, "predict_batch_bytes", batch)
+
+    def send(person, model_name):
+        text = ",".join(person) + "\n" + ",".join(str(value) for value in person.values())
+        choice = {"model_name": model_name, "patient_reference_mode": "auto_generate"}
+        upload = client.post("/api/batch/uploads", data=choice, files={"file": ("people.csv", text, "text/csv")}).json()["upload_id"]
+        [row] = client.post(f"/api/batch/uploads/{upload}/preview", json={"upload_id": upload, **choice}).json()["rows"]
+        return upload, choice, row
+
+    # A blank or odd value in a column the model does not read is ignored, like any other extra column.
+    for person in (SHORT, {**SHORT, "bmi": "", "heart_rate": 9999}):
+        upload, choice, row = send(person, "tehran_network")
+        assert row["status"] == "valid", row["errors"]
+        [done] = client.post(f"/api/batch/uploads/{upload}/confirm", json=choice).json()["results"]
+        assert set(_get(f"assessments/{done['result_id']}")["assessment"]["input_features"]) == ASKED
+    assert send(SHORT, "logistic_regression")[2]["errors"] == ["Missing required fields: cigs_per_day, prevalent_hyp, bmi, heart_rate"]
+
+
 # --- assessments saved before the change ---
-def test_older_assessments_are_still_compared_and_explained(tehran_by_default):
+def test_an_older_assessment_is_put_in_context_with_its_own_model_and_inputs(tehran_by_default):
     result_id = _quick().json()["result_id"]
     _as_saved_before(result_id)
 
-    agreement = _get(f"assessments/{result_id}/agreement")["agreement"]
-    assert [score["model_name"] for score in agreement["scores"]] == ["logistic_regression"]
-    assert set(tehran_by_default["scores"][-1]) == set(features.FRAMINGHAM_INPUTS)
     assert _get(f"assessments/{result_id}/context")["context"]["available"] is True
-    explained = client.post(f"/api/clinician/assessments/{result_id}/explain",
-                            json={"clinician_id": CLINICIAN, "model_name": "random_forest"})
-    assert explained.status_code == 200
-
-
-def test_the_tehran_model_cannot_explain_an_older_assessment():
-    result_id = _quick().json()["result_id"]
-    _as_saved_before(result_id)
-    response = client.post(f"/api/clinician/assessments/{result_id}/explain",
-                           json={"clinician_id": CLINICIAN, "model_name": "tehran_network"})
-    assert response.status_code == 422
-    assert "HDL" in response.text
+    [sent] = tehran_by_default["context"]
+    assert set(sent) == {*features.FRAMINGHAM_INPUTS, "model_name"}
+    assert sent["model_name"] == "logistic_regression"
 
 
 def test_a_change_of_model_is_not_reported_as_rising_risk(tehran_by_default):

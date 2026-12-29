@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ClipboardPlus } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { AssessmentListItem, PatientDetail } from '../types';
-import { clinicalActionLabels, featureMeta, historyKeys, measurementKeys, sourceLabels } from '../constants';
+import { clinicalActionLabels, featureMeta, framinghamOnly, historyKeys, measurementKeys, sourceLabels } from '../constants';
 import { ageLabel, formatDate, formatFeatureValue, riskPercent } from '../utils';
 import { isLabKey } from '../../../lib/labUnits';
 import { Badge } from '../../../components/ui/Badge';
@@ -120,7 +120,7 @@ function RiskOverTime({ assessments }: { assessments: AssessmentListItem[] }) {
 
 function MedicalHistory({ patient }: { patient: PatientDetail["patient"] }) {
   const now = Date.now();
-  const facts = historyKeys.map((key) => {
+  const facts = historyKeys.filter((key) => !framinghamOnly.includes(key) || patient[key] != null).map((key) => {
     const source = patient.history_sources?.[key];
     const days = source?.updated_at ? Math.floor((now - Date.parse(source.updated_at)) / 86_400_000) : null;
     const age = ageLabel(days);
@@ -177,11 +177,12 @@ function Assessments({ rows }: { rows: AssessmentListItem[] }) {
 const readingSources = { clinician: "Clinician", lab: "Lab", self_reported: "Self-reported", imported: "Imported" };
 
 function Readings({ rows }: { rows: PatientDetail["measurements"] }) {
+  const columns = measurementKeys.filter((key) => !framinghamOnly.includes(key) || rows.some((row) => row[key] != null));
   return (
     <section>
       <h2 className="mb-3 text-lg font-semibold text-slate-950">Readings</h2>
       {rows.length ? (
-        <DataTable label="Readings" head={["Date", ...measurementKeys.map((key) => featureMeta[key].label), "Source"]}>
+        <DataTable label="Readings" head={["Date", ...columns.map((key) => featureMeta[key].label), "Source"]}>
           {rows.map((row) => (
             <tr
               key={row.measurement_id}
@@ -189,7 +190,7 @@ function Readings({ rows }: { rows: PatientDetail["measurements"] }) {
               className={row.entered_in_error_at ? "opacity-60 [&>td]:line-through" : ""}
             >
               <td className="whitespace-nowrap px-4 py-3">{formatDate(row.measured_at)}</td>
-              {measurementKeys.map((key) => (
+              {columns.map((key) => (
                 <td key={key} className="whitespace-nowrap px-4 py-3 tabular-nums">{isLabKey(key) && row[key] != null ? formatFeatureValue(key, row[key]) : row[key] ?? "–"}</td>
               ))}
               <td className="px-4 py-3">{readingSources[row.source] ?? row.source}</td>

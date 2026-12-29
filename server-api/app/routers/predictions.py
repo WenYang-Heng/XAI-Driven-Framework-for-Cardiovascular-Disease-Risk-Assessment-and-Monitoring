@@ -1,6 +1,7 @@
 import httpx
 from fastapi import APIRouter, HTTPException
 
+from app.features import coerce_features
 from app.models import DomainExpertFeedbackRequest, PredictionRequest
 from app.services.auth import Clinician
 from app.services import clinical, ml_client, storage
@@ -11,18 +12,12 @@ router = APIRouter(prefix="/api/predictions", tags=["predictions"])
 
 @router.post("")
 async def create_prediction(request: PredictionRequest, actor: Clinician) -> dict:
-    request_payload = request.model_dump(mode="json")
-    request_payload["user_id"] = actor.own_id(request.user_id)
-    ml_payload = {
-        key: value
-        for key, value in request_payload.items()
-        if key
-        not in {
-            "user_id",
-            "patient_reference_id",
-            "assessment_date",
-            "visit_label",
-        }
+    features = coerce_features(request.model_dump(mode="json"), request.model_name)
+    ml_payload = {**features, "model_name": request.model_name}
+    request_payload = {
+        **ml_payload,
+        **request.model_dump(mode="json", include={"patient_reference_id", "assessment_date", "visit_label"}),
+        "user_id": actor.own_id(request.user_id),
     }
 
     try:

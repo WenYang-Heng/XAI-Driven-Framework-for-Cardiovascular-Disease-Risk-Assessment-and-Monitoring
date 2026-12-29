@@ -11,14 +11,17 @@ import { LAB_UNIT, toMgdl, toMmol, typedLimits } from '../../../lib/labUnits';
 
 type ReadingKey = "sys_bp" | "dia_bp" | "heart_rate" | "height_cm" | "weight_kg" | "tot_chol" | "hdl" | "glucose";
 
-const vitalFields: { key: ReadingKey; label: string; unit: string; feature?: FeatureKey }[] = [
+/** Height and weight are typed for the BMI, so they have no value of their own to reuse. */
+type ReadingField = { key: ReadingKey; label: string; unit: string; feature?: FeatureKey };
+
+const vitalFields: ReadingField[] = [
   { key: "sys_bp", label: "Systolic BP", unit: "mmHg", feature: "sys_bp" },
   { key: "dia_bp", label: "Diastolic BP", unit: "mmHg", feature: "dia_bp" },
   { key: "heart_rate", label: "Resting heart rate", unit: "bpm", feature: "heart_rate" },
   { key: "height_cm", label: "Height", unit: "cm" },
   { key: "weight_kg", label: "Weight", unit: "kg" },
 ];
-const labFields: { key: ReadingKey; label: string; unit: string; feature: FeatureKey }[] = [
+const labFields: ReadingField[] = [
   { key: "tot_chol", label: "Total cholesterol", unit: LAB_UNIT, feature: "tot_chol" },
   { key: "hdl", label: "HDL cholesterol", unit: LAB_UNIT, feature: "hdl" },
   { key: "glucose", label: "Glucose", unit: LAB_UNIT, feature: "glucose" },
@@ -35,22 +38,45 @@ const readingRanges: Record<ReadingKey, [number, number]> = {
   glucose: [40, 500],
 };
 
-export function AssessmentForm({
-  clinicianId,
-  patientCaseId,
-  onCompleted,
-  onCancel,
-}: {
+type FormProps = {
   clinicianId: string;
   patientCaseId: string;
   onCompleted: (result: AssessmentRunResponse) => void;
   onCancel: () => void;
-}) {
-  const lastSubmission = useRef<{ inputs: string; id: string } | null>(null);
+};
+
+export function AssessmentForm(props: FormProps) {
+  const { clinicianId, patientCaseId } = props;
   const [prefill, setPrefill] = useState<Prefill | null>(null);
   const [loadError, setLoadError] = useState<ApiError | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    clinicianApi
+      .prefill(clinicianId, patientCaseId)
+      .then((body) => current && setPrefill(body))
+      .catch((caught: ApiError) => current && setLoadError(caught));
+    return () => {
+      current = false;
+    };
+  }, [clinicianId, patientCaseId]);
+
+  if (loadError) {
+    return <ErrorBanner message={loadError.message} details={loadError.details} />;
+  }
+  return prefill ? <AssessmentFields {...props} prefill={prefill} /> : <LoadingCard label="Loading the patient's latest values…" />;
+}
+
+/** Asks for what the default model needs (the keys of `prefill.fields`), starting from the patient's record. */
+export function AssessmentFields({ clinicianId, patientCaseId, onCompleted, onCancel, prefill }: FormProps & { prefill: Prefill }) {
+  const askedHistory = historyKeys.filter((key) => prefill.fields[key]);
+  // Height and weight are there to work out the BMI.
+  const isAsked = ({ feature = "bmi" }: ReadingField) => Boolean(prefill.fields[feature]);
+  const lastSubmission = useRef<{ inputs: string; id: string } | null>(null);
   const [readings, setReadings] = useState<Partial<Record<ReadingKey, string>>>({});
-  const [history, setHistory] = useState<Partial<Record<HistoryKey, string>>>({});
+  const [history, setHistory] = useState<Partial<Record<HistoryKey, string>>>(() =>
+    Object.fromEntries(askedHistory.map((key) => [key, String(prefill.fields[key]?.value ?? "")])),
+  );
   // Asked for only when the record has none: a patient who joined through the app starts without one.
   const [dateOfBirth, setDateOfBirth] = useState("");
   const [historyConfirmed, setHistoryConfirmed] = useState(false);
@@ -58,39 +84,11 @@ export function AssessmentForm({
   const [submitError, setSubmitError] = useState<ApiError | null>(null);
   const [isRunning, setIsRunning] = useState(false);
 
-  useEffect(() => {
-    let current = true;
-    clinicianApi
-      .prefill(clinicianId, patientCaseId)
-      .then((body) => {
-        if (!current) {
-          return;
-        }
-        setPrefill(body);
-        setHistory(
-          Object.fromEntries(
-            historyKeys.map((key) => [key, body.fields[key].value === null ? "" : String(body.fields[key].value)]),
-          ),
-        );
-      })
-      .catch((caught: ApiError) => current && setLoadError(caught));
-    return () => {
-      current = false;
-    };
-  }, [clinicianId, patientCaseId]);
-
   const bmiPreview = useMemo(() => {
     const height = Number(readings.height_cm);
     const weight = Number(readings.weight_kg);
     return height && weight ? Math.round((weight / (height / 100) ** 2) * 10) / 10 : null;
   }, [readings.height_cm, readings.weight_kg]);
-
-  if (loadError) {
-    return <ErrorBanner message={loadError.message} details={loadError.details} />;
-  }
-  if (!prefill) {
-    return <LoadingCard label="Loading the patient's latest values…" />;
-  }
 
   const readingErrors = Object.fromEntries(
     (Object.entries(readings) as [ReadingKey, string][])
@@ -104,7 +102,7 @@ export function AssessmentForm({
       .filter(([, message]) => message),
   ) as Partial<Record<ReadingKey, string>>;
   // Today's value, or the last one it is run with.
-  const labValue = (key: "tot_chol" | "hdl") => (readings[key] ? toMgdl(key, readings[key]) : prefill.fields[key].value);
+  const labValue = (key: "tot_chol" | "hdl") => (readings[key] ? toMgdl(key, readings[key]) : prefill.fields[key]?.value);
   const hdlTooHigh = hdlProblem(labValue("tot_chol"), labValue("hdl"));
   if (hdlTooHigh && !readingErrors.tot_chol) {
     readingErrors.hdl ??= hdlTooHigh;
@@ -115,13 +113,13 @@ export function AssessmentForm({
       .filter(([key, value]) => value !== "" && !readingErrors[key])
       .flatMap(([key]) => (key === "height_cm" || key === "weight_kg" ? [] : [key as FeatureKey])),
     ...(bmiPreview ? (["bmi"] as FeatureKey[]) : []),
-    ...historyKeys.filter((key) => history[key] !== ""),
+    ...askedHistory.filter((key) => history[key] !== ""),
     ...(dateOfBirth ? (["age"] as FeatureKey[]) : []),
   ]);
   const stillMissing = prefill.missing.filter((key) => !providedToday.has(key));
   const staleNotUpdated = prefill.stale.filter((key) => !providedToday.has(key));
-  const historyChanged = historyKeys.some(
-    (key) => history[key] !== "" && String(prefill.fields[key].value ?? "") !== history[key],
+  const historyChanged = askedHistory.some(
+    (key) => history[key] !== "" && String(prefill.fields[key]?.value ?? "") !== history[key],
   );
 
   async function submit(event: FormEvent) {
@@ -143,7 +141,7 @@ export function AssessmentForm({
         measurement: Object.keys(measurement).length ? { ...measurement, source: "clinician" as const } : undefined,
         history: sendHistory
           ? (Object.fromEntries(
-              historyKeys.filter((key) => history[key] !== "").map((key) => [key, Number(history[key])]),
+              askedHistory.filter((key) => history[key] !== "").map((key) => [key, Number(history[key])]),
             ) as Partial<Record<HistoryKey, number>>)
           : undefined,
         visit_label: visitLabel.trim() || undefined,
@@ -165,7 +163,8 @@ export function AssessmentForm({
     }
   }
 
-  const readingField = (field: { key: ReadingKey; label: string; unit: string; feature?: FeatureKey }) => {
+  const bmi = prefill.fields.bmi;
+  const readingField = (field: ReadingField) => {
     const previous = field.feature ? prefill.fields[field.feature] : null;
     const lastShown = previous?.value !== null && previous?.value !== undefined ? toMmol(field.key, previous.value) : null;
     return (
@@ -196,17 +195,19 @@ export function AssessmentForm({
           title="Today's readings"
           subtitle="Blank fields reuse the last value"
         />
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{vitalFields.map(readingField)}</div>
-        <p className="mt-3 text-xs text-slate-500">
-          BMI:{" "}
-          {bmiPreview
-            ? <strong className="text-slate-800">{bmiPreview} kg/m² (from today's height and weight)</strong>
-            : prefill.fields.bmi.value === null
-              ? <span className="font-semibold text-red-600">not recorded. Enter height and weight.</span>
-              : <>{formatFeatureValue("bmi", prefill.fields.bmi.value)} <SourceTag source={prefill.fields.bmi.source} daysOld={prefill.fields.bmi.days_old} stale={prefill.fields.bmi.stale} /></>}
-        </p>
+        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{vitalFields.filter(isAsked).map(readingField)}</div>
+        {bmi ? (
+          <p className="mt-3 text-xs text-slate-500">
+            BMI:{" "}
+            {bmiPreview
+              ? <strong className="text-slate-800">{bmiPreview} kg/m² (from today's height and weight)</strong>
+              : bmi.value === null
+                ? <span className="font-semibold text-red-600">not recorded. Enter height and weight.</span>
+                : <>{formatFeatureValue("bmi", bmi.value)} <SourceTag source={bmi.source} daysOld={bmi.days_old} stale={bmi.stale} /></>}
+          </p>
+        ) : null}
         <h3 className="mt-6 text-sm font-bold text-slate-900">Lab results</h3>
-        <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{labFields.map(readingField)}</div>
+        <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{labFields.filter(isAsked).map(readingField)}</div>
       </Card>
 
       <Card className="p-6">
@@ -218,7 +219,7 @@ export function AssessmentForm({
           {prefill.missing.includes("age") ? (
             <TextField label="Date of birth" type="date" value={dateOfBirth} onChange={setDateOfBirth} />
           ) : null}
-          {historyKeys.map((key) =>
+          {askedHistory.map((key) =>
             key === "cigs_per_day" ? (
               <TextField
                 key={key}
@@ -227,7 +228,7 @@ export function AssessmentForm({
                 value={history[key] ?? ""}
                 onChange={(value) => setHistory((current) => ({ ...current, [key]: value }))}
                 disabled={history.current_smoker === "0"}
-                helperText={<SourceTag source={prefill.fields[key].source} daysOld={prefill.fields[key].days_old} />}
+                helperText={<SourceTag source={prefill.fields[key]?.source} daysOld={prefill.fields[key]?.days_old} />}
               />
             ) : (
               <SelectField
@@ -242,7 +243,7 @@ export function AssessmentForm({
                   }))
                 }
                 options={key === "sex" ? [["1", "Male"], ["0", "Female"]] : [["1", "Yes"], ["0", "No"]]}
-                helperText={<SourceTag source={prefill.fields[key].source} daysOld={prefill.fields[key].days_old} />}
+                helperText={<SourceTag source={prefill.fields[key]?.source} daysOld={prefill.fields[key]?.days_old} />}
               />
             ),
           )}

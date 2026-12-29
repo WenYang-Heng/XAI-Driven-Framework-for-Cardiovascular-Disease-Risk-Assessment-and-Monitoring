@@ -25,8 +25,9 @@ def effects(result):
 @pytest.mark.parametrize("model_name", CLINICAL_MODELS)
 def test_effects_add_up_from_a_typical_person_to_the_estimate(model_name):
     result = explain(model_name)
-    predicted = risk.score_all_models(RiskPredictionRequest(**MAN)).scores
-    assert result.risk_score == next(item.risk_score for item in predicted if item.model_name == model_name)
+    request = RiskPredictionRequest(model_name=model_name, **MAN)
+    estimate = risk.get_model(model_name).predict_proba(risk.input_frame(request))[0][1]
+    assert result.risk_score == round(float(estimate), 4)
     assert result.peers.typical_risk + sum(effects(result).values()) == pytest.approx(result.risk_score, abs=0.00006)
 
 

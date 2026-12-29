@@ -7,45 +7,42 @@ from pydantic import BaseModel, Field, model_validator
 ModelName = Literal["tehran_network", "xgboost", "random_forest", "neural_network", "logistic_regression", "fasterrisk"]
 
 
+# Every model reads the other inputs. An assessment may leave out what its own model does not read.
+ONLY_TEHRAN = ("hdl", "prevalent_chd")
+ONLY_FRAMINGHAM = ("cigs_per_day", "prevalent_hyp", "bmi", "heart_rate")
+
+
+def own_inputs(model_name: ModelName) -> tuple[str, ...]:
+    return ONLY_TEHRAN if model_name == "tehran_network" else ONLY_FRAMINGHAM
+
+
 class RiskPredictionRequest(BaseModel):
     model_name: ModelName = Field("logistic_regression", description="ML model to use for prediction")
     sex: Literal[0, 1] = Field(..., description="1 = male; 0 = female", examples=[1])
     age: int = Field(..., ge=18, le=100, examples=[55])
     current_smoker: Literal[0, 1] = Field(..., description="1 = currently smokes", examples=[1])
-    cigs_per_day: float = Field(..., ge=0, le=100, description="Cigarettes smoked per day", examples=[10])
     bp_meds: Literal[0, 1] = Field(..., description="1 = on blood pressure medication", examples=[0])
     prevalent_stroke: Literal[0, 1] = Field(..., description="1 = previous stroke", examples=[0])
-    prevalent_hyp: Literal[0, 1] = Field(..., description="1 = diagnosed hypertension", examples=[1])
     diabetes: Literal[0, 1] = Field(..., description="1 = diabetic", examples=[0])
     tot_chol: float = Field(..., ge=80, le=700, description="Total cholesterol in mg/dL", examples=[240])
     sys_bp: float = Field(..., ge=70, le=300, description="Systolic blood pressure in mmHg", examples=[145])
     dia_bp: float = Field(..., ge=40, le=160, description="Diastolic blood pressure in mmHg", examples=[90])
-    bmi: float = Field(..., ge=12, le=70, description="Body mass index in kg/m2", examples=[27.5])
-    heart_rate: float = Field(..., ge=30, le=200, description="Resting heart rate in bpm", examples=[75])
     glucose: float = Field(..., ge=40, le=500, description="Glucose in mg/dL", examples=[85])
-    # Only the Tehran model uses these two. Assessments saved before 27 December 2026 do not have them.
+    # ONLY_FRAMINGHAM
+    cigs_per_day: float | None = Field(None, ge=0, le=100, description="Cigarettes smoked per day", examples=[10])
+    prevalent_hyp: Literal[0, 1] | None = Field(None, description="1 = diagnosed hypertension", examples=[1])
+    bmi: float | None = Field(None, ge=12, le=70, description="Body mass index in kg/m2", examples=[27.5])
+    heart_rate: float | None = Field(None, ge=30, le=200, description="Resting heart rate in bpm", examples=[75])
+    # ONLY_TEHRAN
     hdl: float | None = Field(None, ge=10, le=200, description="HDL cholesterol in mg/dL", examples=[45])
     prevalent_chd: Literal[0, 1] | None = Field(None, description="1 = has had heart disease before", examples=[0])
 
-    def missing_extra_inputs(self) -> list[str]:
-        return [name for name in ("hdl", "prevalent_chd") if getattr(self, name) is None]
-
     @model_validator(mode="after")
-    def tehran_model_needs_both(self) -> "RiskPredictionRequest":
-        if self.model_name == "tehran_network" and self.missing_extra_inputs():
-            raise ValueError(f"tehran_network also needs: {', '.join(self.missing_extra_inputs())}")
+    def model_has_its_own_inputs(self) -> "RiskPredictionRequest":
+        missing = [name for name in own_inputs(self.model_name) if getattr(self, name) is None]
+        if missing:
+            raise ValueError(f"{self.model_name} also needs: {', '.join(missing)}")
         return self
-
-
-class ModelScore(BaseModel):
-    model_name: ModelName
-    risk_score: float = Field(..., ge=0, le=1)
-    risk_level: Literal["low", "moderate", "high"]
-    total_points: int | None = None
-
-
-class ModelScoresResponse(BaseModel):
-    scores: list[ModelScore]
 
 
 class FeatureContribution(BaseModel):
@@ -342,23 +339,23 @@ class FairnessResponse(BaseModel):
 
 
 class DriftRecord(BaseModel):
-    """One assessment's inputs, with no patient identifiers."""
+    """One assessment's inputs, with no patient identifiers. What its model did not read may be missing."""
 
     day: date
     sex: float
     age: float
     current_smoker: float
-    cigs_per_day: float
     bp_meds: float
     prevalent_stroke: float
-    prevalent_hyp: float
     diabetes: float
     tot_chol: float
     sys_bp: float
     dia_bp: float
-    bmi: float
-    heart_rate: float
     glucose: float
+    cigs_per_day: float | None = None
+    prevalent_hyp: float | None = None
+    bmi: float | None = None
+    heart_rate: float | None = None
     hdl: float | None = None
     prevalent_chd: float | None = None
 
