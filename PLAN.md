@@ -13,7 +13,7 @@ Last updated: 2026-12-30 · Branch: `dev-wy`
 | 1. Fix local environment | Done | 100% |
 | 2. Reminder notifications | In-app notifications and scheduled Gmail emails verified live; email schedule paused by choice (re-enable before demos) | 95% |
 | 3. Lifestyle simulator on Framingham | Backend, tests and eval done; page UI superseded by 3b; CPG figures verified and report section drafted | 100% |
-| 3b. Chatbot what-if and Lifestyle Simulator | Redesigned 2026-12-23 (compact result card, full-panel simulator, Scenario A and B); layout of the chat and simulator redesigned 2026-12-24 on the owner's brief and pictures; features frozen. Left: the usability pilot | 98% |
+| 3b. Chatbot what-if and Lifestyle Simulator | On the Tehran model since 2026-12-30. Redesigned 2026-12-23 (compact result card, full-panel simulator, Scenario A and B); layout of the chat and simulator redesigned 2026-12-24 on the owner's brief and pictures; features frozen. Left: the usability pilot | 98% |
 | 4. Appointments backend | Phases 1–3 done; booking flow and hours/time-off editor browser-checked on the live DB | 98% |
 | 5. Action plan accuracy (clinician review) | Offline baseline, Commit 2 (number check), 3a (allocation), 3b (grounded templates, evidence mapping) 4 (writer checks, paraphrases), 5 (goals kept on New plan) and 6, 6a, 6b (new first steps only, review fixes) done. Evaluated on `gpt-6-luna` (dev + held-out) and browser-checked; slots + `ACTION_PLAN_V2_ENABLED` on in the local `.env` as a documented exception (repairs 9.8%, target 5%). Code defaults unchanged. | 99% |
 | 6. Chatbot guideline corpus | Hybrid search + eval done; 6 PDFs missing | 85% |
@@ -289,21 +289,26 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 
 ## Next actions
 
-**Handover, 2026-12-23 (night).** The Lifestyle Simulator is finished and frozen. `dev-wy` is pushed (`de09835`) and GitHub's whole run passed, release images included. The viva period starts 2027-01-04, so evidence, report and slides come before features.
+**Handover, 2026-12-30.** Patients now use the clinicians' Tehran model. `dev-wy` is pushed (`03ad70b`) and all of GitHub's checks passed, database tests and release rehearsal included. **Not merged into `main`, not live, and the live database is unchanged.** The viva period starts 2027-01-04, so report, slides and demo come before features.
 
-**2026-12-24:** `main` merged into `dev-wy` on this computer and tested (session log). Restart server-ml before using the Model page: a process started earlier keeps the old neural network in memory.
+**Start here, in this order**
+1. **Before running the app on the live database:** apply `20261230120000_patient_tehran_inputs.sql` (ask the owner first), or set `PATIENT_RISK_MODEL=fasterrisk_score_card` in `server-api/.env` to keep the old card. Otherwise a patient check-in can't be saved. To try the new version without any database: `docs/qa/qa_server.py` with `QA_PORT=8000`.
+2. **Short real-AI check** of the new version (review 2, phase B: three chat questions and one plan). Needs the owner's yes and an RM limit; the reviewer suggested at most USD 0.25.
+3. **Booking and clinician pages** have not been opened since `main` was merged: the saved password of the test clinician account is refused. The owner gives a working one or clicks through.
+4. **Merge into `main` only after 1 to 3.** It can release to the live site by itself.
+5. **Report, viva Q&A and slides** still describe the score card in most places. `docs/report-sections-fyp2.md` starts with the change; the Q&A document and the slides are not updated.
 
-0. **Clinician UAT with the cardiologist, planned Thursday 2026-12-24:** prepare the task checklist, short guide and survey (SUS for NFR-03 plus feedback), add made-up patients and a rehearsed clinician login on the live site (it has no patients yet). Checklist drafted (2026-12-22, "UAT checklist" tab; the plain-language copy was removed from the doc); survey drafted (2026-12-24: SUS, 1 to 5 ratings and feedback, "UAT survey" tab in the shared-review Google Doc); Domain Expert guide written (2026-12-24, "UAT guide: Domain Expert" tab; steps tried on a local copy, not on the live site). Patient and Administrator guides wait. Before the session, the live site also needs a patient linked to this clinician with a plan waiting for review, a booked appointment and clinic hours. Confirm the live site shows the display fixes logged below.
-**Patients move to the Tehran model (owner's decision, 2026-12-30; needed before the viva).** The patient side has to give the same result as the clinician side, from exact readings. Built and committed locally on 2026-12-30, **not pushed**.
+**Clinician UAT with the cardiologist (planned for 2026-12-24; its outcome is not recorded here, ask the owner):** prepare the task checklist, short guide and survey (SUS for NFR-03 plus feedback), add made-up patients and a rehearsed clinician login on the live site (it has no patients yet). Checklist drafted (2026-12-22, "UAT checklist" tab; the plain-language copy was removed from the doc); survey drafted (2026-12-24: SUS, 1 to 5 ratings and feedback, "UAT survey" tab in the shared-review Google Doc); Domain Expert guide written (2026-12-24, "UAT guide: Domain Expert" tab; steps tried on a local copy, not on the live site). Patient and Administrator guides wait. Before the session, the live site also needs a patient linked to this clinician with a plan waiting for review, a booked appointment and clinic hours. Confirm the live site shows the display fixes logged below.
+**Patients move to the Tehran model (owner's decision, 2026-12-30; needed before the viva).** The patient side has to give the same result as the clinician side, from exact readings. Finished and pushed on 2026-12-30.
 
 - [x] 1 and 2. Scoring, storage, form, result page and history; review 1 approved with corrections, all made
 - [x] 3. Lifestyle Simulator and what-if chat: smoking, top blood pressure number, total cholesterol and fasting glucose; weight, activity and alcohol get advice and no number; no "best achievable"
 - [x] 4. Other chat answers and the action plan
 - [x] 5. Tehran is the default. The score card's code and tests stay as a rollback (`PATIENT_RISK_MODEL=fasterrisk_score_card`) and to show older results; remove them after the viva
 - [x] **Owner's review 2:** architecture approved; four defects fixed on 2026-12-30 (wrong history named under 30, rollback writing new columns, half-saved check-ins, health history sent to the plan AI)
-- [ ] Short verification of those fixes by the owner, then push
+- [x] Pushed on the owner's yes; GitHub's checks passed
 
-**Next, in order**
+**Other open work**
 1. **Done 2026-12-24:** `dev-wy` pushed (`6d89074`), GitHub's whole run passed, automatic release tests included.
 2. **No new tag for now (owner, 2026-12-24):** ask before creating any. The study still needs one fixed version, so note the commit used. The participant sheet now says what goes to OpenAI (checked against the code, approved by the owner).
 3. **Reminder bug: fixed 2026-12-24.** A new plan removes reminders for actions of earlier plans; "I forget" now asks "Would you like reminders for these actions?" and sets nothing without a yes. Appointment, recheck and the patient's own reminders stay. Left as it is: an old plan's "check your risk again" reminder stays, so setting one on the new plan gives two.
@@ -317,7 +322,6 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 **Waiting for the owner**
 - The supervisor's answer on ethics and consent (the study can't start without it), the exact viva slot and the upload deadline.
 - **Live site or laptop for the demo?** The guideline search index is not in Git, so it is not in the release images: the live chat answers without guideline sources. The repository is public and the index holds text from the guideline PDFs, so don't just commit it.
-- The overall factor chart is missing in the live database: the clinician Model page says "Not generated yet". `python scripts/save_global_shap.py` in `server-ml` writes it there (a live write: ask first). Do it after the merge, for the retrained model.
 - A clinician has not read: the high-risk rules marked `VERIFY` in `clinical_safety.py`; the 20% cut-off (43 of 67 test events are below it); "see a doctor within one week" for 190/115 without symptoms; the emergency and self-harm wording in both languages; the excerpts in `patient_education.json`. The owner decided no kit is needed for the cardiologist session planned for 2026-12-24.
 - To ask Yen Hua Shen: migration `20261221155333_domain_expert_applications.sql` is not in the live database the local `.env` uses. Apply it before a release; not applied by us.
 
@@ -325,7 +329,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - **Merging into `main` can release to the live site:** a server timer takes any new `main` commit whose push run passed (`deploy/lightsail/README.md` on `main`). Turn the timer off before a user test or demo.
 - Only files in `deploy/lightsail/Dockerfile.dockerignore` reach the images. A missing data file stops the API there and nowhere else; `test_deploy.py` now checks this.
 
-**Simulator** (frozen: only real defects; the owner reopened the layout on 2026-12-24)
+**Simulator** (reopened once on 2026-12-30 to move it to the Tehran model, now frozen again: only real defects; the owner reopened the layout on 2026-12-24)
 
 | Commit | What |
 |---|---|
@@ -335,7 +339,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 
 - `isWorse` (`fineTune.ts`) and `health_direction` (server) share `server-api/tests/worse_cases.json`: change both together.
 - Left out by the owner: dedicated presets, a third scenario, duplicating a scenario.
-- The two plan documents (`docs/chatbot-lifestyle-simulator-implementation-plan.md`, `docs/chatbot-education-and-simulator-architecture.md`) are the owner's: leave them uncommitted and unchanged.
+- Three plan documents (`docs/chatbot-lifestyle-simulator-implementation-plan.md`, `docs/chatbot-education-and-simulator-architecture.md`, `docs/patient-lab-inputs-and-tehran-architecture.md`) are the owner's: leave them uncommitted and unchanged.
 
 **Chatbot** (commits 9 to 15a, details in `docs/chatbot-implementation-plan.md`). The owner tried it and found the answers and suggested questions improved; 15a (`17bdf61`) was never approved by name.
 
@@ -346,7 +350,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - **Evaluation:** 75 of 125 on tag `user-study-v1.0`, final; it does not describe the current chat. Never edit `results.json`, `cases.json`, `PROTOCOL.md` or `run.py` in `docs/evaluation/chatbot/`. 115 of 125 is regression evidence only.
 - **The owner's design** (`docs/chatbot-education-and-simulator-architecture.md`, not committed; leave it as it is): the button, teaching, suggestions and evidence check are built. Not built: its larger restructuring (11b) and a viewer for guideline passages. After the viva, if at all.
 
-**Way of working (owner, 2026-12-23):** one review round per commit; only wrong numbers, safety, data or broken functions block. Commit only after a yes, push only when asked, no paid AI calls without approval and an RM limit. The action-plan generator is frozen.
+**Way of working (owner, 2026-12-23, changed 2026-12-30):** big changes get two review checkpoints instead of one per commit, with local commits in between; only wrong numbers, safety, data or broken functions block. Commit only after a yes, push only when asked, no paid AI calls without approval and an RM limit. The action-plan generator is frozen.
 
 **To run the current code:** server-ml (8001), server-api (8000), then `npm run dev` in `frontend` (5173). Restart after changes; reload is not reliable. It uses the live database.
 
@@ -358,6 +362,8 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - Faster: run the test files in 4 or 5 parts at the same time (about a minute for both modes); every part must pass.
 - Browser QA (fake AI, in memory, no email): needs server-ml (8001) and vite (5173). Start one fresh `docs/qa/qa_server.py` per script, each with its own `QA_PORT`, then run `QA_PORT=<port> node docs/qa/<script>.cjs`; they can run together. Scripts: `plan_review_qa` (29), `ft_qa` (34, adjusting on the card), `session_qa`, `emergency_qa`, `what_if_meaning_qa`, `numbers_qa`, `routing_qa`, `records_qa`, `conversation_qa`, `editor_qa` (the Lifestyle Simulator), `result_card_qa` and `start_qa` (set `WIDTH`), `plan_reminders_qa` (set `WIDTH`), `patient_pages_qa` (set `WIDTH`; one width after the other and not next to other scripts, because it logs out). All need a fresh server. Stop the servers afterwards.
 - Chatbot evaluation runner: needs a clean checkout of the tag (`git worktree add --detach <folder> user-study-v1.0`), the git-ignored `server-api/app/knowledge/index` copied into it, and that folder's server-ml on port 8201. `run.py --app <folder> --practice` checks the setup. The real run refuses to repeat while `results.json` exists.
+- `patient_tehran_qa` and `tehran_what_if_qa` (set `WIDTH`) are for the current model. Start `qa_server.py` with `PATIENT_RISK_MODEL=fasterrisk_score_card` for the older patient scripts.
+- A real throwaway Postgres on Windows: npm `embedded-postgres`, then `.github/scripts/prepare_postgres.py` on an empty `cardioxai_ci` database at 127.0.0.1.
 - Database tests that are normally skipped need a throwaway Postgres (`CARDIOXAI_TEST_DATABASE_URL`, database `cardioxai_ci`); GitHub runs most of them on every push. Never point them at the live database.
 - `qa_server.py` switches: `/qa/chat/good|suggests|cites|numbers|reversed|down` (fake chat answers) and `/qa/storage/up|down` (database outage).
 
