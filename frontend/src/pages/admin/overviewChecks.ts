@@ -1,6 +1,6 @@
 import { aiSummary, driftSummary, fairnessFindings, list, MIN_AI_REQUESTS, performanceSummary } from "./summaries";
 import type { AdminTab } from "./tabs";
-import type { AiAssistant, Drift, Fairness, Overview, Performance } from "./types";
+import type { Fairness, Overview, Performance } from "./types";
 
 /** `action`: someone has to do something. `check`: worth looking into, nothing is broken. `early`: too little data to judge. */
 export type CheckStatus = "action" | "check" | "unavailable" | "early" | "checking" | "ok";

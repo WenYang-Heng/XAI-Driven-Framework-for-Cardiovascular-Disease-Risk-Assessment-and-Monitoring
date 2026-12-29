@@ -9,13 +9,11 @@ import type {
   FeatureKey,
   HistoryKey,
   MeasurementInput,
-  ModelAgreement,
   ModelKey,
   Overview,
   Patient,
   PatientDetail,
   PatientListItem,
-  PredictionResult,
   Prefill,
   Review,
   ReviewInput,
@@ -89,21 +87,10 @@ export const clinicianApi = {
       body: JSON.stringify({ clinician_id: clinicianId, patient_case_id: patientCaseId }),
     }).then((body) => body.assessment),
 
-  agreement: (clinicianId: string, resultId: string) =>
-    request<{ agreement: ModelAgreement }>(
-      `/api/clinician/assessments/${resultId}/agreement?${query({ clinician_id: clinicianId })}`,
-    ).then((body) => body.agreement),
-
   context: (clinicianId: string, resultId: string) =>
     request<{ context: EstimateContext }>(
       `/api/clinician/assessments/${resultId}/context?${query({ clinician_id: clinicianId })}`,
     ).then((body) => body.context),
-
-  explain: (clinicianId: string, resultId: string, modelName: ModelKey) =>
-    request<{ prediction: PredictionResult }>(`/api/clinician/assessments/${resultId}/explain`, {
-      method: "POST",
-      body: JSON.stringify({ clinician_id: clinicianId, model_name: modelName }),
-    }).then((body) => body.prediction),
 
   listPatients: (clinicianId: string, q?: string, archived = false) =>
     request<{ items: PatientListItem[] }>(

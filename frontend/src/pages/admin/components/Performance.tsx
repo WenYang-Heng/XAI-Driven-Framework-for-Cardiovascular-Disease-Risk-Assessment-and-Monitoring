@@ -1,10 +1,12 @@
+import { ChevronDown } from "lucide-react";
 import { Badge } from "../../../components/ui/Badge";
 import { Card, CardHeader } from "../../../components/ui/Card";
 import { Notice } from "../../../components/ui/Notice";
 import { modelLabels } from "../../domain-expert/constants";
+import { TEHRAN_MODEL } from "../../domain-expert/studies";
 import { percent } from "../../domain-expert/utils";
-import { performanceFacts } from "../performanceFacts";
-import { performanceSummary } from "../summaries";
+import { moreFacts, performanceFacts } from "../performanceFacts";
+import { list, performanceSummary } from "../summaries";
 import type { ModelResult, Performance as PerformanceData } from "../types";
 import { useAdminData } from "../useAdminData";
 import { Loadable, SummaryNotice, Table, formatDateTime } from "./parts";
@@ -14,46 +16,32 @@ export function Performance() {
   return <Loadable data={data} error={error} onRetry={reload}>{(performance) => <PerformanceContent data={performance} />}</Loadable>;
 }
 
-export function PerformanceContent({ data }: { data: PerformanceData }) {
+export function PerformanceContent({ data, inReport = false }: {
+  data: PerformanceData;
+  /** The report covers the default model only. */
+  inReport?: boolean;
+}) {
   const summary = performanceSummary(data);
-  const isDefault = (model: ModelResult) => model.model_name === data.default_model;
-  const defaultModel = data.models.find(isDefault);
-  const models = [...data.models].sort((a, b) => Number(isDefault(b)) - Number(isDefault(a)));
+  const defaultModel = data.models.find((model) => model.model_name === data.default_model);
+  const others = data.models.filter((model) => model !== defaultModel);
+  const history = data.history.filter((row) => row.model_name === data.default_model);
   return (
     <div className="space-y-6">
       {data.source === "saved" ? (
         <Notice tone="warning">The model service is not responding. These are the last saved results, from {formatDateTime(data.measured_at)}.</Notice>
       ) : null}
       {summary ? <SummaryNotice summary={summary} /> : null}
-      {defaultModel ? <DefaultModel data={data} model={defaultModel} /> : null}
+      {defaultModel ? <DefaultModel data={data} model={defaultModel} /> : (
+        <Notice tone="warning">There are no results for the {modelLabels[data.default_model]}, the clinicians&apos; default.</Notice>
+      )}
 
-      <Card className="p-6">
-        <CardHeader
-          title="All models"
-          subtitle="Measured on people kept out of training. The Tehran model was tested on a different study, so it cannot be ranked against the others."
-        />
-        <Table label="Results of all models" head={["Model", "AUC", "Average risk: predicted / happened", "Sensitivity at 10% / 20%", "Specificity at 10% / 20%", "Accuracy"]}>
-          {models.map((model) => <ModelRow key={model.model_name} model={model} isDefault={isDefault(model)} />)}
-        </Table>
-        <div className="mt-4 max-w-[80ch] space-y-2 text-sm leading-6 text-slate-600">
-          <p>
-            Flagging from 10% finds more events but raises more false alarms than flagging from 20%. Accuracy can look good while
-            events are missed, because most people never have an event.
-          </p>
-          {data.reference ? (
-            <p>For comparison, the published {data.reference.name} score reaches an AUC of {data.reference.test_auc.toFixed(3)} on the patients the four Framingham models were tested on.</p>
-          ) : null}
-        </div>
-      </Card>
-
-      {data.history.length ? (
+      {history.length ? (
         <Card className="p-6">
-          <CardHeader title="Changes over time" subtitle="Results only change when a model is retrained, so only changes are listed." />
-          <Table label="Changes over time" head={["Recorded", "Model", "AUC", "Sensitivity at 20%", "Specificity at 20%", "Accuracy"]}>
-            {data.history.map((row) => (
-              <tr key={`${row.model_name}-${row.created_at}`}>
+          <CardHeader title="Changes over time" subtitle="Results only change when the model is retrained, so only changes are listed." />
+          <Table label="Changes over time" head={["Recorded", "AUC", "Sensitivity at 20%", "Specificity at 20%", "Accuracy"]}>
+            {history.map((row) => (
+              <tr key={row.created_at}>
                 <td className="px-4 py-3">{formatDateTime(row.created_at)}</td>
-                <td className="px-4 py-3 font-semibold text-slate-900">{modelLabels[row.model_name] ?? row.model_name}</td>
                 <td className="px-4 py-3">{row.auc_roc.toFixed(3)}</td>
                 <td className="px-4 py-3">{percent(row.sensitivity_recall)}</td>
                 <td className="px-4 py-3">{percent(row.specificity)}</td>
@@ -63,7 +51,42 @@ export function PerformanceContent({ data }: { data: PerformanceData }) {
           </Table>
         </Card>
       ) : null}
+
+      {others.length && !inReport ? <OtherModels data={data} models={others} /> : null}
     </div>
+  );
+}
+
+/** Closed until asked for: clinicians no longer use these, but older assessments were scored by them. */
+function OtherModels({ data, models }: { data: PerformanceData; models: ModelResult[] }) {
+  return (
+    <Card>
+      <details className="group">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-[inherit] p-6 hover:bg-slate-50 [&::-webkit-details-marker]:hidden">
+          <span>
+            {/* After going back to an older default, the Tehran model is in this list too. */}
+            <span className="block text-lg font-bold text-slate-950">{data.default_model === TEHRAN_MODEL ? "Earlier models" : "Other models"}</span>
+            <span className="mt-1 block text-sm text-slate-600">{list(models.map((model) => modelLabels[model.model_name]))}</span>
+          </span>
+          <ChevronDown aria-hidden="true" className="h-5 w-5 shrink-0 text-slate-500 motion-safe:transition group-open:rotate-180" />
+        </summary>
+        <div className="px-6 pb-6">
+          <p className="max-w-[80ch] text-sm leading-6 text-slate-600">
+            Clinicians do not see these models on new assessments. Assessments they scored earlier still open with their results. Models from
+            different studies were tested on different people, so they cannot be ranked against each other.
+          </p>
+          <Table label="Results of the other models" head={["Model", "AUC", "Average risk: predicted / happened", "Sensitivity at 10% / 20%", "Specificity at 10% / 20%", "Accuracy"]}>
+            {models.map((model) => <ModelRow key={model.model_name} model={model} />)}
+          </Table>
+          {data.reference ? (
+            <p className="mt-4 max-w-[80ch] text-sm leading-6 text-slate-600">
+              For comparison, the published {data.reference.name} score reaches an AUC of {data.reference.test_auc.toFixed(3)} on the patients the
+              four Framingham models were tested on.
+            </p>
+          ) : null}
+        </div>
+      </details>
+    </Card>
   );
 }
 
@@ -76,7 +99,7 @@ function DefaultModel({ data, model }: { data: PerformanceData; model: ModelResu
         subtitle={model.evaluated_on ? `Tested on ${model.evaluated_on}.` : undefined}
       />
       <ul className="mt-5 divide-y divide-slate-100 border-y border-slate-200 text-sm">
-        {performanceFacts(data, model).map((fact) => (
+        {[...performanceFacts(data, model), ...moreFacts(model)].map((fact) => (
           <li key={fact.id} className="grid gap-x-6 gap-y-2 py-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] sm:items-center">
             <div>
               <p className="font-semibold text-slate-950">{fact.label}</p>
@@ -99,13 +122,11 @@ function DefaultModel({ data, model }: { data: PerformanceData; model: ModelResu
   );
 }
 
-function ModelRow({ model, isDefault }: { model: ModelResult; isDefault: boolean }) {
+function ModelRow({ model }: { model: ModelResult }) {
   const calibration = model.calibration_metrics;
   return (
     <tr>
-      <th scope="row" className="px-4 py-3 font-semibold text-slate-950">
-        {modelLabels[model.model_name]} {isDefault ? <Badge tone="cyan" className="ml-1">Default</Badge> : null}
-      </th>
+      <th scope="row" className="px-4 py-3 font-semibold text-slate-950">{modelLabels[model.model_name]}</th>
       <td className="px-4 py-3">{model.auc_roc.toFixed(3)} <TargetBadge missed={model.below_target.includes("auc_roc")} /></td>
       <td className="px-4 py-3">
         {calibration

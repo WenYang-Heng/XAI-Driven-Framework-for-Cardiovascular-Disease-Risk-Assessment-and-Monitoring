@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { Ban, Link2, PenLine, Printer, Search } from 'lucide-react';
-import type { AssessmentDetail, EstimateContext, ModelAgreement, PatientListItem } from '../types';
+import type { AssessmentDetail, EstimateContext, PatientListItem } from '../types';
 import { modelLabels } from '../constants';
 import { ApiError, clinicianApi } from '../api';
 import { useClinician } from '../ClinicianContext';
@@ -18,15 +18,12 @@ import { ErrorBanner, LoadingCard, ReasonPanel, ReviewStatusBadge } from '../com
 export function AssessmentResultPage() {
   const { assessmentId = "" } = useParams();
   const { clinicianId } = useClinician();
-  // Discard model tabs, reviews, agreement scores and the comparison before rendering another assessment.
+  // Discard the review and the comparison before rendering another assessment.
   return <AssessmentResult key={`${clinicianId}:${assessmentId}`} clinicianId={clinicianId} assessmentId={assessmentId} />;
 }
 
 function AssessmentResult({ clinicianId, assessmentId }: { clinicianId: string; assessmentId: string }) {
-  const location = useLocation();
-  const passedAgreement = (location.state as { agreement?: ModelAgreement } | null)?.agreement ?? null;
   const [assessment, setAssessment] = useState<AssessmentDetail | null>(null);
-  const [agreement, setAgreement] = useState<ModelAgreement | null>(passedAgreement);
   const [context, setContext] = useState<EstimateContext | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [isLinking, setIsLinking] = useState(false);
@@ -35,7 +32,6 @@ function AssessmentResult({ clinicianId, assessmentId }: { clinicianId: string; 
   useEffect(() => {
     let current = true;
     setAssessment(null);
-    setAgreement(passedAgreement);
     setContext(null);
     setError(null);
     clinicianApi
@@ -46,13 +42,10 @@ function AssessmentResult({ clinicianId, assessmentId }: { clinicianId: string; 
       .context(clinicianId, assessmentId)
       .then((body) => current && setContext(body))
       .catch(() => current && setContext({ available: false, reason: "unavailable", peers: null, model_range: null, track_record: null }));
-    if (!passedAgreement) {
-      clinicianApi.agreement(clinicianId, assessmentId).then((body) => current && setAgreement(body)).catch(() => undefined);
-    }
     return () => {
       current = false;
     };
-  }, [clinicianId, assessmentId, passedAgreement]);
+  }, [clinicianId, assessmentId]);
 
   const patient = assessment?.patient ?? null;
   const name = patient ? patient.display_name || patient.patient_reference_id : "Quick assessment";
@@ -139,7 +132,7 @@ function AssessmentResult({ clinicianId, assessmentId }: { clinicianId: string; 
           }}
         />
       ) : null}
-      <ClinicalReview clinicianId={clinicianId} assessment={assessment} agreement={agreement} context={context} onAssessmentChange={setAssessment} />
+      <ClinicalReview clinicianId={clinicianId} assessment={assessment} context={context} onAssessmentChange={setAssessment} />
       {isMarking ? (
         <ReasonPanel
           title="Mark this assessment as entered in error"

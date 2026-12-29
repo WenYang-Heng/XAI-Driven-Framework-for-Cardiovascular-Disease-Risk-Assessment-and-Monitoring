@@ -1,130 +1,51 @@
-import { useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
-import type { AssessmentDetail, FeatureContribution, ModelKey, PredictionResult } from '../types';
-import { comparisonModels, featureLabels, modelLabels } from '../constants';
-import { studyOf, TEHRAN_MODEL, type ModelInput } from '../studies';
-import { ApiError, clinicianApi } from '../api';
+import type { AssessmentDetail, FeatureContribution, XaiExplanation } from '../types';
+import { featureLabels } from '../constants';
+import { studyOf, type ModelInput } from '../studies';
 import { riskPercent } from '../utils';
-import { compareDirection, deriveAgreement, explanationMatches } from '../explanations';
+import { compareDirection, deriveAgreement } from '../explanations';
 import { Badge } from '../../../components/ui/Badge';
 
 const TOP_N = 5;
 const signedNumber = new Intl.NumberFormat('en-US', { signDisplay: 'exceptZero', maximumSignificantDigits: 3 });
 
-type Loaded = { status: "ready"; prediction: PredictionResult } | { status: "loading" } | { status: "error"; error: ApiError };
-
 /**
- * Side-by-side SHAP and LIME for every model on one patient. The assessment's own model needs no request;
- * other models are scored on demand from the saved inputs and cached while the page is open.
+ * SHAP and LIME side by side, for the model that made the assessment.
  * Sits in the closed technical details: it compares methods, and the main result already explains the estimate.
  */
 export function ExplanationComparison({
-  clinicianId,
   assessment,
   patientValues,
 }: {
-  clinicianId: string;
-  assessment: AssessmentDetail;
+  /** Its explanation has been checked with explanationMatches. */
+  assessment: AssessmentDetail & { xai: XaiExplanation };
   patientValues: Record<string, string>;
 }) {
-  const own: PredictionResult | null = assessment.xai
-    ? {
-        model_name: assessment.model_name,
-        risk_score: assessment.risk_score,
-        predicted_class: assessment.predicted_class,
-        risk_level: assessment.risk_level,
-        explanation: assessment.explanation ?? [],
-        model_version: assessment.model_version ?? "",
-        xai: assessment.xai,
-      }
-    : null;
-  // The Tehran model needs two inputs that older assessments do not have.
-  const { hdl, prevalent_chd } = assessment.input_features ?? {};
-  const models = comparisonModels.filter((model) => model !== TEHRAN_MODEL || (hdl != null && prevalent_chd != null));
-  // Older assessments may name the retired score card, which has no tab: start on the first model instead.
-  const [selected, setSelected] = useState<ModelKey>(models.includes(assessment.model_name) ? assessment.model_name : models[0]);
-  const [loaded, setLoaded] = useState<Partial<Record<ModelKey, Loaded>>>(own ? { [assessment.model_name]: { status: "ready", prediction: own } } : {});
-
-  useEffect(() => {
-    if (loaded[selected]) {
-      return;
-    }
-    setLoaded((current) => ({ ...current, [selected]: { status: "loading" } }));
-    clinicianApi
-      .explain(clinicianId, assessment.result_id, selected)
-      .then((prediction) => setLoaded((current) => ({ ...current, [selected]: { status: "ready", prediction } })))
-      .catch((error: ApiError) => setLoaded((current) => ({ ...current, [selected]: { status: "error", error } })));
-  }, [clinicianId, assessment.result_id, selected, loaded]);
-
-  const state = loaded[selected];
-
-  return (
-    <div>
-      <p className="mb-4 max-w-[80ch] text-sm leading-6 text-slate-600">
-        Compares two explanation methods across the models, input by input. You do not need it to read the result above.
-      </p>
-      <div role="group" aria-label="Model" className="flex w-fit max-w-full flex-wrap gap-1 rounded-xl bg-slate-200/60 p-1">
-        {models.map((model) => {
-          const item = loaded[model];
-          return (
-            <button
-              key={model}
-              type="button"
-              aria-pressed={selected === model}
-              onClick={() => setSelected(model)}
-              className={`flex min-h-10 items-center gap-2 rounded-lg px-4 text-sm font-semibold transition focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-200 ${
-                selected === model ? "bg-white text-slate-950 shadow-sm" : "text-slate-600 hover:text-slate-950"
-              }`}
-            >
-              {modelLabels[model]}
-              {model === assessment.model_name ? <span className="text-xs font-normal">(used)</span> : null}
-              {item?.status === "ready" ? <span className="text-xs font-normal">{resultLabel(item.prediction)}</span> : null}
-            </button>
-          );
-        })}
-      </div>
-
-      <div className="mt-6">
-        {!state || state.status === "loading" ? (
-          <p className="flex items-center gap-2 rounded-2xl bg-slate-50 p-4 text-sm text-slate-600">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            Loading {modelLabels[selected]}…
-          </p>
-        ) : state.status === "error" ? (
-          <p className="rounded-2xl bg-red-50 p-4 text-sm text-red-700">{state.error.message}</p>
-        ) : state.prediction.model_name !== selected || !explanationMatches(state.prediction.xai, state.prediction.risk_score, selected) ? (
-          <p className="rounded-2xl bg-amber-50 p-4 text-sm text-amber-800">This explanation could not be verified for the selected model.</p>
-        ) : (
-          <ComparisonView prediction={state.prediction} patientValues={patientValues} />
-        )}
-      </div>
-    </div>
-  );
-}
-
-function ComparisonView({ prediction, patientValues }: { prediction: PredictionResult; patientValues: Record<string, string> }) {
-  const shap = byFeature(prediction.xai.shap.contributions);
-  const lime = byFeature(prediction.xai.lime.contributions);
-  const features = [...studyOf(prediction.model_name).inputs].sort((a, b) => Math.abs(shap[b] ?? 0) - Math.abs(shap[a] ?? 0));
+  const { xai, risk_score: risk, risk_level: riskLevel } = assessment;
+  const shap = byFeature(xai.shap.contributions);
+  const lime = byFeature(xai.lime.contributions);
+  const features = [...studyOf(assessment.model_name).inputs].sort((a, b) => Math.abs(shap[b] ?? 0) - Math.abs(shap[a] ?? 0));
   const shapTop = topFeatures(shap);
   const limeTop = topFeatures(lime);
   const overlap = shapTop.filter((feature) => limeTop.includes(feature)).length;
   const rankCorrelation = spearman(features.map((f) => Math.abs(shap[f] ?? 0)), features.map((f) => Math.abs(lime[f] ?? 0)));
-  const { level, matchCount, comparable } = deriveAgreement(prediction.xai);
+  const { level, matchCount, comparable } = deriveAgreement(xai);
   const compared = Math.min(shapTop.length, limeTop.length);
   const maxShap = Math.max(...features.map((f) => Math.abs(shap[f] ?? 0)), 1e-9);
   const maxLime = Math.max(...features.map((f) => Math.abs(lime[f] ?? 0)), 1e-9);
 
   return (
     <div className="space-y-5">
+      <p className="max-w-[80ch] text-sm leading-6 text-slate-600">
+        Compares two explanation methods input by input. You do not need it to read the result above.
+      </p>
       <div className="grid gap-3 md:grid-cols-4">
-        <Summary label="Estimated 10-year risk" value={riskPercent(prediction.risk_score)} tone={prediction.risk_level === "high" ? "red" : prediction.risk_level === "moderate" ? "amber" : "green"} />
+        <Summary label="Estimated 10-year risk" value={riskPercent(risk)} tone={riskLevel === "high" ? "red" : riskLevel === "moderate" ? "amber" : "green"} />
         <Summary label={`Top-${TOP_N} factors shared`} value={compared ? `${overlap} of ${compared}` : "–"} />
         <Summary label="Rank agreement" value={rankCorrelation?.toFixed(2) ?? "–"} hint="Spearman correlation of absolute contributions" />
         <Summary label="Same direction" value={comparable ? `${matchCount} of ${comparable}` : "–"} tone={level === "High" ? "green" : level === "Moderate" ? "amber" : level === "Low" ? "red" : undefined} />
       </div>
       <p className="text-sm leading-6 text-slate-600">
-        SHAP starts at {riskPercent(prediction.xai.shap.base_value)}, the average estimate for a reference group, and shows how many percentage points
+        SHAP starts at {riskPercent(xai.shap.base_value)}, the average estimate for a reference group, and shows how many percentage points
         each input adds or takes off.
       </p>
       <p className="rounded-2xl bg-slate-50 p-4 text-sm leading-6 text-slate-600">
@@ -173,11 +94,6 @@ function ComparisonView({ prediction, patientValues }: { prediction: PredictionR
       <p className="text-xs text-slate-500">Right bars raise the estimate and left bars lower it. Direction counts exclude pairs where either absolute value is below 0.005 (0.5 percentage points for SHAP).</p>
     </div>
   );
-}
-
-/** High-risk yes/no with the model probability. */
-function resultLabel(prediction: PredictionResult) {
-  return `${prediction.risk_level} · ${riskPercent(prediction.risk_score)}`;
 }
 
 function Summary({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: "green" | "amber" | "red" }) {
