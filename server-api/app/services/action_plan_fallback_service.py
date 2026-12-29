@@ -102,13 +102,12 @@ def generate_fallback_plan(
     carried: list[dict[str, Any]] | None = None,
 ) -> ActionPlanPayload:
     preferences = preferences or {}
-    risk_category = assessment.get("risk_category") or "moderate"
     first_pass = _select_templates(assessment, assessment_input, preferences, constraints)
     items = finalise_items(
         [dict(item) for item in first_pass], assessment, assessment_input, preferences, constraints, carried
     )
     return ActionPlanPayload(
-        title=f"{risk_category.title()} Risk Action Plan",
+        title=plan_title(assessment.get("risk_category")),
         summary=_summary(first_pass),
         items=items,
         disclaimer=DISCLAIMER,
@@ -1229,6 +1228,11 @@ def last_resort_item(pillar: Pillar, preferences: dict[str, Any] | None = None, 
     goal = items[pillar]
     item.update(target=goal["target"], sessions_per_week=goal["sessions_per_week"], suggested_days=list(goal["suggested_days"]))
     return _finish(item, f"last_resort:{pillar}", "general", pillar, preferences, constraints)
+
+
+def plan_title(risk_category: str | None) -> str:
+    """Under 30 there is no category, and the plan must not name one."""
+    return f"{risk_category.title()} Risk Action Plan" if risk_category else "Heart Health Action Plan"
 
 
 def _summary(items: list[dict[str, Any]]) -> str:

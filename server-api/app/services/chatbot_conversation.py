@@ -12,7 +12,7 @@ from typing import Any
 from app.models import ChatbotHistoryMessage
 from app.services import chatbot_lookups, chatbot_teaching
 from app.services.chatbot_numbers import check_in_date
-from app.services.chatbot_records import Records, Unavailable, factors_of, is_current_score, moment_of
+from app.services.chatbot_records import Records, Unavailable, factors_of, is_current_score, moment_of, tehran_of
 from app.services.chatbot_router import asks_about_mine, is_bare_follow_up, normalise, split_parts
 from app.services.chatbot_what_if_view import percent_label, whole
 
@@ -66,6 +66,8 @@ def facts(topic: str, name: str | None, records: Records, message: str, page: di
         latest = records.latest
         if latest is None or not is_current_score(latest) or records.limits.urgent:
             return None
+        if topic == "risk" and latest.get("risk_score") is None:
+            return None  # no percentage: the app says why in fixed words
         return _risk_facts(name, records, latest, page) if topic == "risk" else _plan_facts(name, records, message)
     except Unavailable:
         return None
@@ -75,15 +77,20 @@ def _risk_facts(name: str | None, records: Records, latest: dict[str, Any], page
     percentage = float(latest["risk_score"]) * 100
     known: dict[str, Any] = {
         "check_in": check_in_date(moment_of(latest)),
-        "estimated_risk": f"{percent_label(percentage)} chance of a heart attack or stroke in the next 10 years",
+        "estimated_risk": f"{percent_label(percentage)} chance of {'coronary heart disease or a stroke' if tehran_of(latest) else 'a heart attack or stroke'} in the next 10 years",
         "in_people": f"about {whole(percentage)} in 100 people with similar answers",
-        "group": chatbot_lookups.BANDS.get(str(latest.get("risk_category"))),
+        "group": "High, set by a rule and not by the percentage" if tehran_of(latest) and latest.get("risk_category") == "high" and percentage < 20 else chatbot_lookups.BANDS.get(str(latest.get("risk_category"))),
         "raising_it_biggest_first": _their_factors(latest),
         "not_raising_it": _other_factors(latest),
         "not_entered": list(latest.get("missing_inputs") or []),
         "note": "An estimate, not a diagnosis.",
     }
-    if opened := chatbot_lookups._opened_check_in(records, page):
+    if model := tehran_of(latest):
+        known["compared_with"] = "a typical person of the same age and sex" + (f", whose estimate is {percent_label(float(model['typical_risk']) * 100)}" if model.get("typical_risk") is not None else "")
+        known["not_part_of_the_estimate"] = "weight, activity, diet and alcohol"
+        if explained := chatbot_lookups._explained(latest):
+            known["about_their_category"] = explained
+    if (opened := chatbot_lookups._opened_check_in(records, page)) and opened.get("risk_score") is not None:
         known["older_check_in_open_on_the_page"] = f"{percent_label(float(opened['risk_score']) * 100)} on {check_in_date(moment_of(opened))}; use the latest one for decisions about today"
     if name == "risk_change":
         known["compared_with_before"] = chatbot_lookups.answer("risk_change", records, {}, "")
@@ -103,8 +110,9 @@ def _plan_facts(name: str | None, records: Records, message: str) -> dict[str, A
         "saved_actions_most_important_first": [_action_facts(item, records.latest or {}) for item in items],
         "doctor_review": "reviewed" if review.get("status") not in (None, "not_reviewed") else "requested, waiting" if review.get("requested_at") else "not reviewed yet",
         "raising_their_estimate_biggest_first": _their_factors(records.latest or {}),
-        "estimated_risk": percent_label(float((records.latest or {})["risk_score"]) * 100),
     }
+    if (score := (records.latest or {}).get("risk_score")) is not None:
+        known["estimated_risk"] = percent_label(float(score) * 100)
     if told := _their_answers(records.plan):
         known["what_they_told_the_app"] = told
     if len(items) < len(ranked):
@@ -133,6 +141,8 @@ def _their_factors(latest: dict[str, Any]) -> list[dict[str, Any]]:
 
 def _other_factors(latest: dict[str, Any]) -> list[str]:
     """What the score looked at that does not raise it: "Cholesterol: normal (under 5.2 mmol/L)", or "not entered"."""
+    if model := tehran_of(latest):
+        return [f"{item['label']}: {item['reading']}" for item in model.get("factors") or [] if not item.get("applies") and item.get("key") != "hdl"]
     explanation = latest.get("explanation")
     card = explanation.get("score_card") if isinstance(explanation, dict) else None
     others = [item for item in (card or {}).get("factors") or [] if not item.get("applies") and item.get("label")]
@@ -143,7 +153,7 @@ def _value(key: str, latest: dict[str, Any]) -> str | None:
     name = _MEASURED.get(key)
     value = chatbot_lookups.reading_text(name, latest) if name else None
     if value and name == "cholesterol":
-        return f"{value} ({chatbot_teaching.TOTAL_ONLY})"
+        return f"{value} ({chatbot_teaching.TOTAL_ONLY if latest.get('hdl_cholesterol') is None else chatbot_teaching.TOTAL_AND_HDL})"
     return f"BMI {value}" if value and name == "bmi" else value
 
 

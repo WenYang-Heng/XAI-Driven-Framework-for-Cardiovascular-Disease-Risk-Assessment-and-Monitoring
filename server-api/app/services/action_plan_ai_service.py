@@ -625,6 +625,13 @@ def _sources_for_refs(refs: list[str], by_ref: dict[str, dict[str, Any]]) -> lis
 
 
 def _assessment_context(assessment: dict[str, Any]) -> dict[str, Any]:
+    model = (assessment.get("explanation") or {}).get("risk_model") if isinstance(assessment.get("explanation"), dict) else None
+    if model:  # the reasons by name; readings the plan may quote come with the health inputs
+        return {
+            "risk_score": assessment.get("risk_score"),
+            "risk_category": assessment.get("risk_category"),
+            "raising_the_estimate_biggest_first": [factor["label"] for factor in model.get("factors") or [] if factor.get("applies")],
+        }
     return {
         "risk_score": assessment.get("risk_score"),
         "risk_category": assessment.get("risk_category"),
@@ -635,13 +642,20 @@ def _assessment_context(assessment: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+# Identifiers, and answers the plan's rules already use: the writer needs neither the exact glucose or HDL nor the health history.
+_NOT_FOR_THE_PLAN = {
+    "assessment_id", "assessment_input_id", "user_id", "created_at", "updated_at",
+    "hdl_cholesterol", "fasting_glucose", "bp_medication", "earlier_heart_disease", "earlier_stroke",
+}
+
+
 def _input_context(assessment_input: dict[str, Any]) -> dict[str, Any]:
     # Only the health inputs; identifiers, timestamps and internal keys ("_...") are not needed by the model.
     # Cholesterol is saved in mg/dL and given in mmol/L, the unit the plan must use.
     return {
         key: cholesterol_text(value) if key == "total_cholesterol" and value is not None else value
         for key, value in assessment_input.items()
-        if key not in {"assessment_id", "assessment_input_id", "user_id", "created_at", "updated_at"} and not key.startswith("_")
+        if key not in _NOT_FOR_THE_PLAN and not key.startswith("_")
     }
 
 

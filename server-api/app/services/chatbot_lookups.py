@@ -11,18 +11,19 @@ from typing import Any
 from app.services import chatbot_records as records_module
 from app.services.action_plan_factors import same_encounter_bp
 from app.services.chatbot_numbers import check_in_date, patient_now, to_patient_time
-from app.services.chatbot_records import Limits, Records, Unavailable, factors_of, is_current_score, moment_of
+from app.services import patient_model
+from app.services.chatbot_records import Limits, Records, Unavailable, factors_of, is_comparable, is_current_score, moment_of, tehran_of
 from app.services.chatbot_router import normalise, route
 from app.services.chatbot_teaching import OWN_LIPID_PART
 from app.services.chatbot_what_if_view import describe_change, percent_label, whole
-from app.services.lab_units import cholesterol_text
+from app.services.lab_units import cholesterol_text, glucose_text
 from app.services.patient_targets import BMI_GOAL, bmi_for, bp_target_for
 
 # ---------- which question ----------
 
 _MY = r"(?:my|the)"
 _RESULT = r"(?:risk|risk score|score|results?|estimate|percentage|check-?in|assessment|risk result|risk estimate|heart risk)"
-_READING = r"(?:bmi|blood pressure|bp|cholesterol|weight|blood sugar|glucose|height)"
+_READING = r"(?:bmi|blood pressure|bp|cholesterol|weight|blood sugar|blood glucose|glucose|height)"
 _PLAN = r"(?:action )?plan"
 _PATTERNS: tuple[tuple[str, str], ...] = (
     ("today", r"^(?!.*\b(?:remind me to|set|bp|blood pressure|measured?|ate|eat|walked|feel\w*|pain)\b).*(?:\b(?:do|doing|plan|planned|list|tasks?|actions?|goals?|looks? like|supposed|meant|schedule\w*)\b.*\btoday\b|\btoday\b.*\b(?:do|doing|plan|planned|list|tasks?|actions?|goals?|supposed|meant)\b)"),
@@ -31,7 +32,7 @@ _PATTERNS: tuple[tuple[str, str], ...] = (
     ("why_risk", rf"\bbehind (?:my|this|the) (?:\w+ )?(?:risk|score|estimate|result)\b|^why\b.*\bmy (?:risk|score|estimate)\b|\b(?:affects?|raises?|matters?)\b.*\bmy (?:risk|score|estimate)\b.*\b(?:most|more)\b|\bwhy (?:is|am|was|do) (?:{_MY} )?(?:\w+ )?(?:risk|score|estimate|percentage|i)\b.*\b(?:high|moderate|low|level|category|group|this|so|raised|risk)\b"
                  rf"|\b(?:what|which) (?:is|are|was) (?:my (?:main |top |biggest |changeable )*risk factors?|(?:raising|pushing|increasing|driving|causing|affecting|making) my (?:risk|score|estimate)(?: up)?)\b|\bwhat (?:makes|made|raises|raised|causes|caused|contributes? to|contributed to) my (?:risk|score|estimate)\b|\bwhat's (?:raising|pushing|increasing|driving|making|affecting) my (?:risk|score|estimate)\b|\bmy (?:main|top|biggest) risk (?:factors?|drivers?)\b|\bwhich of my habits\b"),
     ("missing", r"\bmissing (?:values?|inputs?|answers?|information)\b.*\b(?:should i|do i|are|did i)\b|\bwhat (?:is|did i leave|values? (?:are|is)) (?:missing|out)\b|\b(?:should|do) i\b.*\bmissing (?:values?|inputs?)\b"),
-    ("my_reading", rf"\b(?:what|which|show|tell|pull|check|see|remind)\b.*\b{_READING}\b.*\b(?:i (?:gave|put|entered|keyed|key in|typed|reported|had)|did i|last (?:time|check-?in)|come out|came out|on record|saved)\b|\b(?:what|whats|what's|tell me|show me|remind me of)\b(?: (?:is|was|are|were|about))?(?: me)? my (?:last |latest |current |saved |recorded )?(?:total )?{_READING}(?: (?:reading|level|number|value|result))?s?(?: (?:now|today|last time|at my last check-?in|was|is))?[\s?.!]*$|\bremind me what my {_READING} (?:is|was)\b|\bwhat {_READING} did i (?:enter|put|give|report)\b|^my (?:last|latest|current|saved)? ?{_READING}(?: (?:reading|level))?(?: (?:from|at|in) (?:my |the )?(?:last|latest) .*)?[\s?.!]*$|^is my {_READING}(?: (?:reading|level))? (?:too )?(?:high|low|normal|healthy|ok|okay|good|bad)[\s?.!]*$"),
+    ("my_reading", rf"\b(?:what|which|show|tell|pull|check|see|remind)\b.*\b{_READING}\b.*\b(?:i (?:gave|put|entered|keyed|key in|typed|reported|had)|did i|last (?:time|check-?in)|come out|came out|on record|saved)\b|\b(?:what|whats|what's|tell me|show me|remind me of)\b(?: (?:is|was|are|were|about))?(?: me)? my (?:(?:last|latest|current|saved|recorded|actual|fasting) )*(?:total )?{_READING}(?: (?:reading|level|number|value|result))?s?(?: (?:now|today|last time|at my last check-?in|was|is))?[\s?.!]*$|\bremind me what my {_READING} (?:is|was)\b|\bwhat {_READING} did i (?:enter|put|give|report)\b|^my (?:last|latest|current|saved)? ?{_READING}(?: (?:reading|level))?(?: (?:from|at|in) (?:my |the )?(?:last|latest) .*)?[\s?.!]*$|^is my {_READING}(?: (?:reading|level))? (?:too )?(?:high|low|normal|healthy|ok|okay|good|bad)[\s?.!]*$"),
     ("my_lipid_part", OWN_LIPID_PART),
     ("progress", rf"\b(?:am i|i am|i'm) (?:progressing|doing with (?:my|the) {_PLAN}|on track)\b|\bhow (?:am i doing|(?:is|'s) my progress)\b|\bmy progress\b|\b(?:have|did) i (?:completed?|finish(?:ed)?|done|do|met|meet|reach(?:ed)?)\b.*\b(?:goals?|actions?|tasks?|plan)\b|\bhow many (?:goals?|actions?|tasks?)\b.*\b(?:done|completed?|finished)\b"),
     ("doctor", r"\b(?:what|did|has|have|does)\b.*\b(?:doctor|dr|clinician)\b(?: \w+){0,2} (?:recommend\w*|say|said|advise\w*|suggest\w*|tell|told|want me|approv\w*|review\w*|leave|left|add\w*|write|written|note\w*|change\w*|check(?:ed)?)\b|\b(?:notes?|instructions?|advice|recommendations?) (?:from|by) (?:my |the )?(?:doctor|dr)\b|\b(?:doctor|dr)'?s? (?:notes?|instructions?|advice|recommendations?|review)\b|\bplan (?:been )?(?:reviewed|approved)\b"),
@@ -100,6 +101,16 @@ NO_CHECK_IN = (
     "You don't have a risk score yet. To get one, take the risk assessment: it asks about your age, blood pressure, "
     "cholesterol, smoking and weight, and you can choose 'Not sure' for values you don't know."
 )
+NO_TEHRAN_CHECK_IN = (
+    "You don't have a risk score yet. To get one, take the risk assessment. It asks for exact values: your blood pressure, and total "
+    "cholesterol, HDL cholesterol and fasting glucose from a blood test, together with your age, smoking and health history."
+)
+
+
+def no_check_in() -> str:
+    return NO_TEHRAN_CHECK_IN if patient_model.uses_tehran() else NO_CHECK_IN
+
+
 NOT_A_DIAGNOSIS = "This is an estimate, not a diagnosis."
 BANDS = {"low": "low (under 10%)", "moderate": "moderate (10% to under 20%)", "high": "high (20% or more)"}
 SAFETY_FACTORS = ("bp_urgent", "high_risk", "activity_safety")
@@ -169,10 +180,35 @@ def stated_reading_text(systolic: float | None, diastolic: float | None, someone
     return None
 
 
+def _explained(latest: dict[str, Any]) -> str:
+    """The messages shown with a Tehran result (diabetes, earlier disease, age): why the category or the percentage is what it is."""
+    return " ".join(alert["message"] for alert in (tehran_of(latest) or {}).get("alerts") or [] if alert.get("code") != "very_high_blood_pressure")
+
+
+def _no_percentage(records: Records, latest: dict[str, Any]) -> str:
+    high = "Your risk category is High. " if latest.get("risk_category") == "high" else ""
+    return _with_safety(records, f"Your latest check-in, on {check_in_date(moment_of(latest))}, has no percentage. {high}{_explained(latest)}")
+
+
+def _tehran_result(latest: dict[str, Any], percentage: float) -> str:
+    people = "fewer than 1" if percentage < 0.5 else f"about {whole(percentage)}"
+    group = BANDS.get(str(latest.get("risk_category")), "estimated")
+    if latest.get("risk_category") == "high" and percentage < 20:
+        group = "High"  # from a rule, so not "20% or more"
+    explained = _explained(latest)
+    return (
+        f"Your latest check-in, on {check_in_date(moment_of(latest))}, estimated a {percent_label(percentage)} chance of coronary heart disease, such as a heart "
+        f"attack, or a stroke in the next 10 years: {people} in 100 people with similar answers. Your risk category is {group}. "
+        f"{explained + ' ' if explained else ''}{NOT_A_DIAGNOSIS}"
+    )
+
+
 def _latest_risk(records: Records, page_context: dict[str, Any], _message: str) -> str:
     latest = records.latest
     if latest is None:
-        return NO_CHECK_IN
+        return no_check_in()
+    if latest.get("risk_score") is None:
+        return _no_percentage(records, latest)
     percentage = float(latest["risk_score"]) * 100
     date = check_in_date(moment_of(latest))
     if not is_current_score(latest):
@@ -180,6 +216,8 @@ def _latest_risk(records: Records, page_context: dict[str, Any], _message: str) 
             f"Your latest check-in{f', on {date},' if date else ''} gave {percent_label(percentage)}, but it was scored by an older version of this score. "
             "Please take the risk assessment again for a current estimate."
         )
+    elif tehran_of(latest):
+        reply = _tehran_result(latest, percentage)
     else:
         people = "Fewer than 1" if percentage < 0.5 else f"About {whole(percentage)}"
         reply = (
@@ -187,7 +225,7 @@ def _latest_risk(records: Records, page_context: dict[str, Any], _message: str) 
             f"That is in the {BANDS.get(str(latest.get('risk_category')), 'estimated')} group: {people[0].lower() + people[1:]} in 100 people with similar answers would have one. {NOT_A_DIAGNOSIS}"
         )
     opened = _opened_check_in(records, page_context)
-    if opened:
+    if opened and opened.get("risk_score") is not None:
         reply += f"\n\nThe past check-in you have open, from {check_in_date(moment_of(opened))}, gave {percent_label(float(opened['risk_score']) * 100)}. Use the latest one for decisions about today."
     return _with_safety(records, reply)
 
@@ -208,10 +246,12 @@ def _same_moment(saved: Any, sent: str) -> bool:
 def _risk_change(records: Records, _page: dict[str, Any], _message: str) -> str:
     latest = records.latest
     if latest is None:
-        return NO_CHECK_IN
+        return no_check_in()
+    if latest.get("risk_score") is None:
+        return f"{_no_percentage(records, latest)}\n\nSo there is no change in your estimate to show."
     if not is_current_score(latest):
         return "Your latest check-in was scored by an older version of this score, so it can't be compared. Please take the risk assessment again."
-    earlier = next((item for item in records.check_ins[1:] if is_current_score(item)), None)
+    earlier = next((item for item in records.check_ins[1:] if is_comparable(latest, item)), None)
     if earlier is None:
         note = " Your earlier ones used an older version of this score, which can't be compared." if len(records.check_ins) > 1 else ""
         return f"You have one check-in with the current score, so there is nothing to compare it with yet.{note} Take the assessment again after a few weeks to see a change."
@@ -242,10 +282,14 @@ def _labels(earlier: dict[str, Any], latest: dict[str, Any]) -> tuple[str, str]:
 def _why_risk(records: Records, _page: dict[str, Any], _message: str) -> str:
     latest = records.latest
     if latest is None:
-        return NO_CHECK_IN
+        return no_check_in()
+    if latest.get("risk_score") is None:
+        return _no_percentage(records, latest)
     factors = factors_of(latest)
     if not is_current_score(latest):
         return "Your latest check-in was scored by an older version of this score. Please take the risk assessment again to see what is raising your estimate."
+    if model := tehran_of(latest):
+        return _with_safety(records, _tehran_reasons(latest, model, factors))
     if not factors:
         return _with_safety(records, "None of the factors this score uses are raising your estimate in your latest check-in.")
     lines = "\n".join(f"- {item['label']}{' (you can change this)' if item.get('changeable') else ''}" for item in factors)
@@ -256,10 +300,22 @@ def _why_risk(records: Records, _page: dict[str, Any], _message: str) -> str:
     )
 
 
+def _tehran_reasons(latest: dict[str, Any], model: dict[str, Any], factors: list[dict[str, Any]]) -> str:
+    estimate = percent_label(float(latest["risk_score"]) * 100)
+    typical = f" ({percent_label(float(model['typical_risk']) * 100)})" if model.get("typical_risk") is not None else ""
+    if factors:
+        lines = "\n".join(f"- {item['label']}: {item['reading'][0].lower() + item['reading'][1:]}" for item in factors)
+        found = f"These raise your {estimate} estimate above that of a typical person of your age and sex{typical}, biggest first:\n\n{lines}\n\n"
+    else:
+        found = f"No individual factor stands out as a major contributor to your {estimate} estimate. "
+    explained = _explained(latest)
+    return f"{found}Your age and sex are part of the estimate too. {explained + ' ' if explained else ''}This explains the estimate, not the cause of any illness."
+
+
 def _missing(records: Records, _page: dict[str, Any], _message: str) -> str:
     latest = records.latest
     if latest is None:
-        return NO_CHECK_IN
+        return no_check_in()
     names = {"cholesterol": "total cholesterol", "diastolic_bp": "the bottom blood pressure number", "bmi": "height or weight", "glucose": "blood sugar",
              "hypertension_diagnosis": "whether a doctor has told you that you have high blood pressure", "cigarettes_per_day": "how many cigarettes a day"}
     missing = [names.get(str(item), str(item).replace("_", " ")) for item in latest.get("missing_inputs") or []]
@@ -287,6 +343,8 @@ def reading_text(name: str, check_in: dict[str, Any]) -> str | None:
         ranges = {"normal": "normal (under 5.2 mmol/L)", "above_normal": "above normal (5.2 to 6.1 mmol/L)", "well_above_normal": "well above normal (6.2 mmol/L or more)"}
         return cholesterol_text(total) if total else ranges.get(str(check_in.get("cholesterol_category")))
     if name == "glucose":
+        if check_in.get("fasting_glucose") is not None:
+            return f"{glucose_text(check_in['fasting_glucose'])} (fasting)"
         ranges = {"normal": "normal (under 5.6 mmol/L fasting)", "above_normal": "above normal (5.6 to 6.9 mmol/L fasting)", "well_above_normal": "well above normal (7.0 mmol/L or more fasting)"}
         return ranges.get(str(check_in.get("glucose_category")))
     if name == "weight":
@@ -313,12 +371,20 @@ def _cholesterol_range(total: float) -> str:
     return "That is above normal (5.2 to 6.1 mmol/L)." if total >= 200 else "That is in the normal range (under 5.2 mmol/L)."
 
 
-def _my_lipid_part(records: Records, _page: dict[str, Any], _message: str) -> str:
-    """"Is my LDL high?": the check-in has one number for all cholesterol, which must not pass for LDL."""
+def _my_lipid_part(records: Records, _page: dict[str, Any], message: str) -> str:
+    """"Is my LDL high?": the check-in has one number for all cholesterol, which must not pass for LDL. A Tehran check-in has HDL too:
+    it is read back without calling it good or bad, because no cut-off for it has been agreed."""
     latest = records.latest
+    hdl = latest.get("hdl_cholesterol") if latest else None
+    if hdl is not None and re.search(r"\bhdl\b|good cholesterol", normalise(message)):
+        return _with_safety(records, (
+            f"Your HDL cholesterol was {cholesterol_text(hdl)} in your check-in on {check_in_date(moment_of(latest))}. It is part of your estimate. What it means for you "
+            "depends on your other results, so please go through it with your clinic."
+        ))
     total = reading_text("cholesterol", latest) if latest else None
-    saved = f" It has your total cholesterol: {total} on {check_in_date(moment_of(latest))}. That is not the same thing, and it can't tell you your LDL or HDL." if latest and total else ""
-    return _with_safety(records, f"I don't have that number: the check-in does not ask for LDL, HDL or triglycerides.{saved} A blood test called a lipid profile measures each of them, and a clinic can go through it with you.")
+    saved = f" It has your total cholesterol: {total} on {check_in_date(moment_of(latest))}. That is not the same thing, and it can't tell you your LDL{'' if hdl is not None else ' or HDL'}." if latest and total else ""
+    not_asked = "LDL or triglycerides" if hdl is not None else "LDL, HDL or triglycerides"
+    return _with_safety(records, f"I don't have that number: the check-in does not ask for {not_asked}.{saved} A blood test called a lipid profile measures each of them, and a clinic can go through it with you.")
 
 
 def _my_reading(records: Records, _page: dict[str, Any], message: str) -> str:

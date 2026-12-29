@@ -7,6 +7,7 @@ Thresholds follow the Malaysian Hypertension CPG 2018 where it gives one (Table 
 from dataclasses import dataclass, replace
 from typing import Any
 
+from app.features import TEHRAN_MODEL
 from app.services.lab_units import cholesterol_mmol, cholesterol_text, in_mmol
 
 # Order = default priority when a plan has to be cut down to five items.
@@ -42,7 +43,7 @@ def flagged_factors(assessment: dict[str, Any], assessment_input: dict[str, Any]
         found["high_risk"] = RiskFactor(
             "high_risk",
             "High estimated risk",
-            "The screening model estimated a high cardiovascular risk.",
+            _why_high(assessment, assessment_input),
             "assess global cardiovascular risk and arrange follow-up with a healthcare provider",
         )
 
@@ -236,6 +237,10 @@ def shap_drivers(assessment: dict[str, Any]) -> dict[str, RiskDriver]:
     xai = explanation.get("xai") if isinstance(explanation, dict) else None
     if isinstance(xai, dict) and xai.get("method") == "SCORE_CARD":
         return _score_card_drivers(explanation)
+    if isinstance(xai, dict) and xai.get("method") == "PEER_COMPARISON":
+        # The Tehran model's reasons, biggest first. HDL has no plan factor of its own.
+        raising = [factor for factor in xai.get("top_factors") or [] if factor.get("feature") in FACTOR_ORDER]
+        return {factor["feature"]: RiskDriver(rank=rank, label=factor["user_friendly_label"], importance_percentage=None) for rank, factor in enumerate(raising, start=1)}
     if not isinstance(xai, dict) or xai.get("method") != "SHAP":
         return {}
 
@@ -350,6 +355,16 @@ def bp_reading(assessment_input: dict[str, Any]) -> str | None:
     return f"{systolic:g}/{diastolic:g} mmHg" if diastolic is not None else f"{systolic:g} mmHg systolic"
 
 
+def _why_high(assessment: dict[str, Any], assessment_input: dict[str, Any]) -> str:
+    """The category can come from a rule (clinical_safety.py) instead of the estimate."""
+    if "yes" in (assessment_input.get("earlier_heart_disease"), assessment_input.get("earlier_stroke")):
+        return "Reported an earlier heart condition or stroke."
+    score = _number(assessment.get("risk_score"))
+    if assessment.get("prediction_method") == TEHRAN_MODEL and (score is None or score < 0.2):
+        return "The app places reported diabetes in its high risk category." if assessment_input.get("diabetes_history") == "yes" else "A very high blood pressure reading puts this check-in in the high risk category."
+    return "The screening model estimated a high cardiovascular risk."
+
+
 def _blood_pressure_detail(assessment_input: dict[str, Any]) -> str | None:
     systolic = _number(assessment_input.get("systolic_bp"))
     diastolic = _number(assessment_input.get("diastolic_bp"))
@@ -367,6 +382,8 @@ def _blood_pressure_detail(assessment_input: dict[str, Any]) -> str | None:
         return f"Blood pressure reported as {_words(category)} (no exact reading)."
     if assessment_input.get("diagnosed_hypertension") == "yes":
         return "Reports a previous diagnosis of high blood pressure."
+    if assessment_input.get("bp_medication") == "yes":
+        return "Takes blood pressure medicine."
     return None
 
 

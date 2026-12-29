@@ -224,7 +224,7 @@ Response style:
 - Use short paragraphs. Use a bullet list ("- ") only for 2-4 parallel tips, and **bold** for at most one or two key phrases.
 - No headings, tables, links or emojis.
 - End every reply, except WHAT-IF ADVICE, with one extra last line holding two or three questions the user may want to ask next, exactly like this: [[First question? | Second question? | Third question?]]
-  Write them as the user would say them, under 60 characters each, following on from this reply and what they care about. Only ask what this app can answer: their result, their plan, a what-if such as "What if I lose 5 kg?", or heart health. No medicine, no request for you to do something for them, nothing they already asked. Never mention this line.
+  Write them as the user would say them, under 60 characters each, following on from this reply and what they care about. Only ask what this app can answer: their result, their plan, a what-if such as "What if I quit smoking?", or heart health. No medicine, no request for you to do something for them, nothing they already asked. Never mention this line.
 - End the reply itself with one useful next step, or one short question that helps them go on. Not both, and not every time.
 """.strip()
 

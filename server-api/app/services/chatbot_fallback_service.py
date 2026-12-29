@@ -1,5 +1,6 @@
 from typing import Any
 
+from app.services import chatbot_lookups, patient_model
 from app.services.chatbot_numbers import check_in_date
 
 
@@ -73,10 +74,21 @@ LDL_NOT_KNOWN_REPLY = (
 )
 
 
+def ldl_not_known_reply() -> str:
+    if not patient_model.uses_tehran():
+        return LDL_NOT_KNOWN_REPLY
+    return (
+        "Your check-in asks for total and HDL cholesterol, not LDL (\"bad\") cholesterol, and I don't judge how your HDL is. Your clinic can go through "
+        "your lipid test with you. I can explain what they are and how they affect your arteries, or read back the values you have saved."
+    )
+
+
 def no_result_reply(status: str) -> str:
     """A question about the patient's own result when there is none, or it can't be loaded."""
     if status == "unavailable":
         return "I can't load your saved results right now, so I can't talk about your score. Please try again in a few minutes."
+    if patient_model.uses_tehran():
+        return chatbot_lookups.NO_TEHRAN_CHECK_IN
     return (
         "You don't have a risk score yet. To get one, take the risk assessment: it asks about your age, blood pressure, "
         "cholesterol, smoking and weight, and you can choose 'Not sure' for values you don't know."
@@ -125,6 +137,11 @@ def generate_fallback_reply(
         )
 
     if any(term in lowered for term in ["missing", "unknown", "don't know", "dont know", "not sure"]):
+        if patient_model.uses_tehran():
+            return (
+                "The assessment needs exact values, so please don't guess. A clinic or pharmacy can measure your blood pressure, and a blood test gives your "
+                "total cholesterol, HDL cholesterol and fasting glucose. Come back when you have them; your earlier results stay saved."
+            )
         return (
             "If you do not know a value such as blood pressure or cholesterol, you can choose 'I'm not sure'. "
             "The estimate may be less accurate, but you can still use the app and update the value later."

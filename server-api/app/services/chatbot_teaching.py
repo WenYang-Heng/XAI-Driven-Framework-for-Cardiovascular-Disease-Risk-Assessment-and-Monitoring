@@ -37,6 +37,7 @@ def is_concept(message: str) -> bool:
 # ---------- total cholesterol, LDL and HDL ----------
 
 TOTAL_ONLY = "total cholesterol; their LDL and HDL are not known"
+TOTAL_AND_HDL = "total cholesterol; their LDL is not known, and the app reads their HDL back itself"
 _LIPID_PART = r"(?:ldl|hdl|triglycerides?|(?:bad|good) cholesterol)"
 OWN_LIPID_PART = rf"^(?:is|are|was|were) my {_LIPID_PART}\b|\bwhat(?:'s| is| was| are)? my (?:\w+ )?{_LIPID_PART}(?: (?:level|number|reading|value|result))?s?[\s?.!]*$|\bdo i have (?:high|low|normal) {_LIPID_PART}\b"
 _ABOUT_LIPID_PART = re.compile(rf"\b{_LIPID_PART}\b")

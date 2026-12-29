@@ -195,6 +195,8 @@ _PATH = (
     (r"\b(?:blood sugar|glucose|diabet\w*)\b", "How does blood sugar affect my heart?", "Is my blood sugar raising my risk?", None, "Which action helps my blood sugar most?", "How can I eat less sugar?"),
 )
 _LEARN, _MINE, _TRY, _ACT, _TIP = 1, 2, 3, 4, 5
+# The Tehran model has no weight, so these lead nowhere there.
+ABOUT_WEIGHT_IN_THE_SCORE = ("Is my weight raising my risk?", "What if I lose 5 kg?")
 # More to learn about each of them, in the same order. The first also explains the saved value ("is mine high?").
 _MORE = (
     ["How does the heart recover after quitting smoking?"],

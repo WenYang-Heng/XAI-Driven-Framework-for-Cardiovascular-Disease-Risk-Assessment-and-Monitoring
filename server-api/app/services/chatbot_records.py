@@ -145,8 +145,22 @@ def tehran_of(check_in: dict[str, Any]) -> dict[str, Any] | None:
     return model if isinstance(model, dict) and check_in.get("prediction_method") == TEHRAN_MODEL else None
 
 
+def is_comparable(latest: dict[str, Any], earlier: dict[str, Any]) -> bool:
+    """Both have an estimate made by the same version of the same model."""
+    if None in (latest.get("risk_score"), earlier.get("risk_score")) or not is_current_score(earlier):
+        return False
+    versions = [(tehran_of(item) or {}).get("model_version") for item in (latest, earlier)]
+    return versions[0] == versions[1]
+
+
 def factors_of(check_in: dict[str, Any]) -> list[dict[str, Any]]:
-    """The score's factors that raise this estimate, biggest first."""
+    """The factors that raise this estimate, biggest first. For the Tehran model: above that of a typical person of the same age and
+    sex. HDL is not marked as something they can change, because no simple change sets it."""
+    if model := tehran_of(check_in):
+        return [
+            {**item, "changeable": item.get("key") != "hdl", "risk_if_changed": None, "change_hint": None}
+            for item in sorted(model.get("factors") or [], key=lambda item: -(item.get("weight") or 0)) if item.get("applies")
+        ]
     explanation = check_in.get("explanation")
     card = explanation.get("score_card") if isinstance(explanation, dict) else None
     factors = card.get("factors") if isinstance(card, dict) else None

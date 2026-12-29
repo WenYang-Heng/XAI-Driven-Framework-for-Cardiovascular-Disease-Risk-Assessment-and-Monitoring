@@ -788,9 +788,15 @@ def _patient_context(records: Records, found: Route, asked: str) -> dict[str, An
         if latest is None or not is_current_score(latest):
             return {"patient": {"check_in": "none with the current score"}} if found.intent in {"assessment", "action_plan"} else {}
         date = check_in_date(moment_of(latest))
+        tehran = tehran_of(latest)
         if found.intent == "assessment" and found.search:
             factors = [item["label"] for item in factors_of(latest) if item.get("changeable")]
             return {"patient": {"check_in": date, "risk_factors_they_can_change": factors[:4]}}
+        if found.intent == "assessment" and tehran:
+            known = {"check_in": date, "group": latest.get("risk_category"), "about_their_result": chatbot_lookups._explained(latest) or None}
+            if latest.get("risk_score") is not None:
+                known["estimated_risk"] = chatbot_what_if_view.percent_label(float(latest["risk_score"]) * 100)
+            return {"patient": {key: value for key, value in known.items() if value}}
         if found.intent == "assessment":
             return {"patient": {
                 "check_in": date, "estimated_risk": chatbot_what_if_view.percent_label(float(latest["risk_score"]) * 100),
@@ -806,7 +812,7 @@ def _patient_context(records: Records, found: Route, asked: str) -> dict[str, An
             names = chatbot_lookups.asked_readings(asked) or (["cholesterol"] if chatbot_teaching.about_lipid_part(asked) else [])
             readings = {name: value for name in names if (value := chatbot_lookups.reading_text(name, latest))}
             if "cholesterol" in readings:
-                readings["cholesterol"] += f" ({chatbot_teaching.TOTAL_ONLY})"
+                readings["cholesterol"] += f" ({chatbot_teaching.TOTAL_AND_HDL if tehran else chatbot_teaching.TOTAL_ONLY})"
             return {"patient": {"check_in": date, **readings}} if readings else {}
     except Unavailable as error:
         return {"patient": {"unavailable": f"their saved {error.what} could not be loaded"}} if found.intent in {"assessment", "action_plan"} else {}
@@ -1061,7 +1067,7 @@ def _fallback_reply(turn: PreparedTurn) -> str:
     if turn.limits is not None and turn.limits.urgent:
         return chatbot_lookups.safety_text(turn.limits) or ""
     if turn.claimed_ldl and not turn.record_text:
-        return chatbot_fallback_service.LDL_NOT_KNOWN_REPLY
+        return chatbot_fallback_service.ldl_not_known_reply()
     if turn.record_text or turn.backup:
         return turn.record_text or turn.backup or ""
     if turn.route and turn.route.intent in {"app_help", "appointment"}:
@@ -1252,6 +1258,9 @@ def _suggestions(turn: PreparedTurn, refused: bool = False, unrecognised: bool =
         fixed = chatbot_suggestions.fixed(about, turn.message, turn.records, turn.topic, turn.asked)
         if not fixed and intent in _PAGE_QUESTIONS_AFTER:
             fixed = turn.suggested_questions
+
+    if patient_model.uses_tehran():
+        fixed = [question for question in fixed if question not in chatbot_suggestions.ABOUT_WEIGHT_IN_THE_SCORE]
 
     subject = turn.message if chatbot_suggestions.names_a_subject(turn.message) or not turn.topic else turn.topic
     known, factors = _known_figures(turn), chatbot_suggestions.factors_raising_it(turn.records)

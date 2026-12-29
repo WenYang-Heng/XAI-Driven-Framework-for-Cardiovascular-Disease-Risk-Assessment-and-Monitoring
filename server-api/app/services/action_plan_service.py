@@ -114,7 +114,7 @@ async def generate_action_plan(
     if grounding.v2_enabled():
         # What decides this plan; an explicit regeneration with the same key keeps the saved goals (Commit 5).
         metadata["plan_key"] = action_plan_reuse.plan_key(
-            assessment, preferences, constraints, metadata["care_directive"], score_card.card_version_of(assessment)
+            assessment, preferences, constraints, metadata["care_directive"], score_card.card_version_of(assessment) or _model_version(assessment)
         )
         metadata["plan_key_version"] = action_plan_reuse.KEY_VERSION
         metadata["based_on"] = {"plan": previous.get("action_plan_id") if previous else None,
@@ -433,9 +433,8 @@ def _generate_slots(
         for item in merged
     ]
     items = [item for item in items if item is not None]  # an exercise item removed when exercise is off
-    risk_category = assessment.get("risk_category") or "moderate"
     payload = ActionPlanPayload(
-        title=f"{risk_category.title()} Risk Action Plan",
+        title=action_plan_fallback_service.plan_title(assessment.get("risk_category")),
         summary=action_plan_fallback_service._summary(items),
         items=[ActionPlanItemPayload(**item) for item in items],
         disclaimer=action_plan_fallback_service.DISCLAIMER,
@@ -963,6 +962,12 @@ def _review_state(plan: dict[str, Any], metadata: dict[str, Any], with_review: b
         "doctor_note": directive.get("doctor_note"),
         "clearance_suspended": bool(doctor_limits.get("clearance_suspended")),
     }
+
+
+def _model_version(assessment: dict[str, Any]) -> str | None:
+    explanation = assessment.get("explanation")
+    model = explanation.get("risk_model") if isinstance(explanation, dict) else None
+    return f"{model['model_name']} {model.get('model_version') or 'no percentage'}" if model else None
 
 
 def _reassessment(plan: dict[str, Any], metadata: dict[str, Any]) -> dict[str, Any] | None:
