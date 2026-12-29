@@ -4,7 +4,7 @@ import { featureMeta, modelLabels } from '../constants';
 import { formatDate, formatFeatureValue, percent, riskPercent, withLabUnits } from '../utils';
 import { riskDisplay } from '../safety';
 import { buildEffects, effectTitle, limeSentence } from '../effects';
-import { studyOf } from '../studies';
+import { driversOf, studyOf } from '../studies';
 import { SafetyAlerts } from './Shared';
 import { EffectChart } from './result/EffectChart';
 import { EstimateSummary } from './result/EstimateSummary';
@@ -170,8 +170,10 @@ function Reasons({
 /** Limits of the inputs that a clinician should see before relying on the number. */
 function inputCautions(assessment: AssessmentDetail) {
   const outsideStudy = (assessment.explanation ?? []).filter((line) => /range of the training data|in the study were older/.test(line));
-  const stale = (Object.keys(featureMeta) as FeatureKey[]).filter((key) => assessment.input_sources?.[key]?.stale);
-  const names = stale.map((key) => featureMeta[key].label).map((label) => (/^[A-Z]{2}/.test(label) ? label : label.toLowerCase()));
+  // Diastolic pressure counts even when the model does not read it: the very high blood pressure warning does.
+  const used = new Set<FeatureKey>([...driversOf(assessment.model_name), "dia_bp"]);
+  const stale = (Object.keys(featureMeta) as FeatureKey[]).filter((key) => used.has(key) && assessment.input_sources?.[key]?.stale);
+  const names = stale.map((key) => featureMeta[key].label).map((label) => (/^[A-Z]{2}/.test(label) ? label : `${label.charAt(0).toLowerCase()}${label.slice(1)}`));
   return [...outsideStudy, ...(names.length ? [`Out-of-date readings were used: ${names.join(", ")}.`] : [])];
 }
 

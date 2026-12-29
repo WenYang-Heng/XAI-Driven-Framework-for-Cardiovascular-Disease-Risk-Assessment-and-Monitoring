@@ -8,7 +8,6 @@ from app.schemas import (
     ModelMetricsListResponse,
     ModelMetricsResponse,
     ModelName,
-    ModelScoresResponse,
     RiskPredictionRequest,
     RiskPredictionResponse,
     ScoreCardResponse,
@@ -22,7 +21,6 @@ from app.services.risk_model import (
     get_score_card,
     list_models,
     predict_risk,
-    score_all_models,
 )
 
 
@@ -35,11 +33,6 @@ def predict(request: RiskPredictionRequest) -> RiskPredictionResponse:
         return predict_risk(request)
     except ExplanationError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
-
-
-@router.post("/predict/scores", response_model=ModelScoresResponse)
-def predict_scores(request: RiskPredictionRequest) -> ModelScoresResponse:
-    return score_all_models(request)
 
 
 @router.post("/predict/context", response_model=EstimateContext)

@@ -42,11 +42,7 @@ def test_visit_commit_retry_and_history_in_postgres(monkeypatch):
                                         "lime": {"contributions": []}, "summary": []},
                                   model_version="framingham-cvd10-logistic_regression")
 
-    async def scores(_):
-        return []
-
     monkeypatch.setattr(ml_client, "predict", predict)
-    monkeypatch.setattr(ml_client, "predict_scores", scores)
     insert = storage._insert
 
     async def interrupted(table, data):

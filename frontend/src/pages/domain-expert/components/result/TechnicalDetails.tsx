@@ -48,18 +48,16 @@ export function TechnicalDetails({
   );
 }
 
-/** Older assessments were never asked for these, so they are left out instead of shown as blanks. */
-const addedInputs: FeatureKey[] = ["prevalent_chd", "hdl"];
-
+/** What the assessment was given. Each model asks its own questions, so one that was not asked is left out, not shown blank. */
 export function Readings({ assessment, patientValues }: { assessment: AssessmentDetail; patientValues: Record<string, string> }) {
   return (
     <dl className="grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3 print:grid-cols-3">
-      {(Object.keys(featureMeta) as FeatureKey[]).filter((key) => patientValues[key] || !addedInputs.includes(key)).map((key) => {
+      {(Object.keys(featureMeta) as FeatureKey[]).filter((key) => patientValues[key]).map((key) => {
         const source = assessment.input_sources?.[key];
         return (
           <div key={key} className="border-b border-slate-100 py-2.5">
             <dt className="text-xs text-slate-500">{featureMeta[key].label}</dt>
-            <dd className="text-sm font-medium text-slate-900">{patientValues[key] ?? "–"}</dd>
+            <dd className="text-sm font-medium text-slate-900">{patientValues[key]}</dd>
             <dd><SourceTag source={source?.source} stale={source?.stale} /></dd>
           </div>
         );

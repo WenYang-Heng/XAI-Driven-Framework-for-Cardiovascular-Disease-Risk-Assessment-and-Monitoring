@@ -77,7 +77,7 @@ export function inputLabel(feature: Pick<DriftFeature, "feature" | "label">) {
 
 export function driftSummary(data: Pick<Drift, "ready" | "current_size" | "left_out" | "min_records" | "records_outside_training" | "features">): Summary {
   const leftOut = data.left_out
-    ? ` ${data.left_out} older assessment${data.left_out === 1 ? "" : "s"} without HDL or earlier heart disease ${data.left_out === 1 ? "was" : "were"} left out.`
+    ? ` ${data.left_out} assessment${data.left_out === 1 ? "" : "s"} made with another model ${data.left_out === 1 ? "was" : "were"} left out because ${data.left_out === 1 ? "it lacks" : "they lack"} an input this one reads.`
     : "";
   const outside = data.records_outside_training
     ? `${data.records_outside_training} of ${data.current_size} assessments had a value outside the range the model learned from, so those estimates are less certain.`

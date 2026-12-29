@@ -52,8 +52,18 @@ different people, so their results cannot be ranked, and a clinician cannot act 
 | Admin fairness, data drift and report | The default model only |
 
 The Framingham models stay in the ML service: older assessments were scored by them, and logistic regression is the one to go back to.
-The API still returns the other models' estimates with each assessment; no page shows them. The patient side is separate and keeps
-its Framingham score card.
+A new assessment runs only the model in use. The patient side is separate and keeps its Framingham score card.
+
+## What the assessment form asks
+
+Only what the model in use needs. For the Tehran model that is 12 questions: age, sex, smoking, blood pressure medicine, diabetes,
+earlier heart disease, previous stroke, systolic and diastolic pressure, total cholesterol, HDL and glucose. The study's model has 10
+inputs; earlier heart disease and stroke are two questions for one of them, and diastolic pressure is there for the very high blood
+pressure warning, not for the percentage.
+
+Cigarettes per day, diagnosed hypertension, height and weight (BMI) and heart rate are no longer asked, because an answer that changes
+nothing suggests to the clinician that it was used. They come back by themselves if an admin makes a Framingham model the default. The
+patient record still shows them where they were recorded.
 
 ## Sources
 

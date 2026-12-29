@@ -7,7 +7,7 @@ CardioXAI is a final-year project on explainable cardiovascular risk assessment 
 ## Follow one assessment
 
 1. **Sign in and choose a patient.** Sign in at `/login` with a domain-expert account. From `/home`, open **Patients** and select a record, or create a patient with their date of birth and medical history.
-2. **Start a visit.** Select **New assessment** on the patient record. The API fills in the latest available vitals and lab results and shows their sources. Vitals older than 90 days and labs older than 365 days are flagged. Confirm the history, enter any missing readings, and run the assessment. For a one-off assessment, use the quick option under `/assessments/new` and enter all 16 inputs. You can link the result to a patient record later.
+2. **Start a visit.** Select **New assessment** on the patient record. The API fills in the latest available vitals and lab results and shows their sources. Vitals older than 90 days and labs older than 365 days are flagged. Confirm the history, enter any missing readings, and run the assessment. For a one-off assessment, use the quick option under `/assessments/new` and enter the values by hand. The form asks only for what the model in use needs. You can link the result to a patient record later.
 3. **Read the result.** The application API sends the inputs to the ML service. The Tehran model is the default. The result page shows the estimated probability, risk band and the SHAP factors behind it. A technical comparison, closed by default, shows SHAP next to LIME. The API saves the input snapshot and result so the clinician can reopen the visit.
 4. **Record the decision.** Save a draft review, or select the clinical action and sign off. A review can include a follow-up date. The patient record shows the assessment timeline, and the home page surfaces pending reviews, rising risk, and follow-ups. If an assessment was recorded incorrectly, mark it as entered in error with a reason. It stays in the record for audit.
 
@@ -24,7 +24,7 @@ CardioXAI is a final-year project on explainable cardiovascular risk assessment 
 | Layer | Where to start | Responsibility |
 | --- | --- | --- |
 | React frontend | [Role routing](frontend/src/App.jsx) · [Clinician API calls](frontend/src/pages/domain-expert/api.ts) | Restores the Supabase Auth session, opens the role's workspace, and submits a visit to the application API. |
-| Application API | [Clinician routes](server-api/app/routers/clinician.py) · [Assessment workflow](server-api/app/services/clinical.py) | Assembles the 16 inputs, calls the ML service, and saves results and clinical reviews. |
+| Application API | [Clinician routes](server-api/app/routers/clinician.py) · [Assessment workflow](server-api/app/services/clinical.py) | Assembles the model's inputs, calls the ML service, and saves results and clinical reviews. |
 | ML service | [Dataset](server-ml/app/services/dataset.py) · [Prediction and explanations](server-ml/app/services/risk_model.py) | The default clinical model was trained on the Tehran Lipid and Glucose Study. Logistic regression, random forest, XGBoost and a neural network, trained on the Framingham teaching data, are kept for older assessments and as a fallback; admins find their results under **Earlier models**. FasterRisk powers the separate general-user score card. |
 | Postgres | [Schema migrations](supabase/migrations) | Stores patient cases, measurements, prediction requests and results, review decisions, and activity logs. The clinician workflow uses a direct database connection for persistence. |
 

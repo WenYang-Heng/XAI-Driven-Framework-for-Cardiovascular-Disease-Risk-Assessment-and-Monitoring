@@ -127,7 +127,7 @@ Frontend stack: React 19, TypeScript/TSX, Vite, Tailwind CSS v4, `lucide-react`,
 ### Single prediction flow
 
 1.  Frontend sends `POST /api/predictions`.
-2.  `routers/predictions.py` separates application metadata (`user_id`, patient reference, assessment date, visit label) from the 16 model features.
+2.  `routers/predictions.py` separates application metadata (`user_id`, patient reference, assessment date, visit label) from the model features.
 3.  `services/ml_client.py` sends the feature payload to `server-ml`.
 4.  `services/storage.py` persists the request/result and related identifiers.
 5.  The API returns the prediction and request/result/patient-case identifiers.
@@ -163,7 +163,9 @@ Supported `model_name` keys: `tehran_network` (default on the clinician side), `
 
 ### Shared 16-feature input contract
 
-Keep names and categorical encodings consistent across frontend forms, batch templates, `server-api`, `server-ml`, and stored input features. The API and saved records use mg/dL; people read and type only mmol/L. `server-api/app/features.py` is the source of truth for limits.
+Keep names and categorical encodings consistent across frontend forms, batch templates, `server-api`, `server-ml`, and stored input features. The API and saved records use mg/dL; people read and type only mmol/L. `server-api/app/features.py` is the source of truth for limits and for which inputs each model needs (`required_inputs`).
+
+An assessment asks for, sends and saves only the inputs its model needs: 12 for Tehran, 15 for the Framingham models (all but `hdl`). `dia_bp` and `prevalent_chd` are always needed, because the safety rules read them. A missing input is refused, never guessed. The clinician form gets its list from the API (`prefill` or `GET /api/clinician/assessment-inputs`); do not hard-code it.
 
 | Field              | Meaning / accepted values                  | Used by            |
 | ------------------ | ------------------------------------------ | ------------------ |
@@ -173,18 +175,18 @@ Keep names and categorical encodings consistent across frontend forms, batch tem
 | `cigs_per_day`     | Cigarettes per day                         | Framingham         |
 | `bp_meds`          | On blood pressure medicine, 0/1            | both               |
 | `prevalent_stroke` | Previous stroke, 0/1                       | both               |
-| `prevalent_chd`    | Earlier heart disease, 0/1                 | Tehran             |
+| `prevalent_chd`    | Earlier heart disease, 0/1                 | Tehran, safety rule |
 | `prevalent_hyp`    | Diagnosed hypertension, 0/1                | Framingham         |
 | `diabetes`         | 0/1                                        | both               |
 | `tot_chol`         | Total cholesterol, mg/dL                   | both               |
 | `hdl`              | HDL cholesterol, mg/dL, below `tot_chol`   | Tehran             |
 | `sys_bp`           | Systolic blood pressure                    | both               |
-| `dia_bp`           | Diastolic blood pressure                   | Framingham         |
+| `dia_bp`           | Diastolic blood pressure                   | Framingham, warning rule |
 | `bmi`              | Body mass index                            | Framingham         |
 | `heart_rate`       | Resting heart rate                         | Framingham         |
 | `glucose`          | Blood glucose, mg/dL                       | both               |
 
-`prevalent_chd` and `hdl` are missing from assessments saved before 2026-12-28. The Tehran model reads `prevalent_chd` and `prevalent_stroke` as one input, `earlier_disease`.
+`prevalent_chd` and `hdl` are missing from assessments saved before 2026-12-28; the four Framingham-only inputs are missing from Tehran assessments saved since the form was shortened (2026-12-29). The Tehran model reads `prevalent_chd` and `prevalent_stroke` as one input, `earlier_disease`.
 
 Prediction response includes `risk_score` (0–1), `predicted_class` (0/1), `risk_level` (`low`/`moderate`/`high`), model version, explanation text, and XAI data. Risk thresholds live in `server-ml/app/services/risk_model.py`; read the implementation before changing/documenting them.
 

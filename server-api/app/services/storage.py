@@ -199,7 +199,7 @@ async def log_failed_prediction(user_id: str, error: Exception, role: str = "DOM
 
 
 def _feature_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    return {key: payload[key] for key in FEATURE_COLUMNS}
+    return {key: payload[key] for key in FEATURE_COLUMNS if payload.get(key) is not None}
 
 
 def _assessment_date(value: str | None) -> str:
@@ -562,7 +562,7 @@ async def save_prediction(
         "patient_case_id": patient_case_id,
         "model_id": model_id,
         "model_name": request_payload["model_name"],
-        # age/sex keep their legacy columns; the full Framingham snapshot lives in input_features.
+        # age/sex keep their legacy columns; everything the model was given lives in input_features.
         "age": input_features["age"],
         "sex": input_features["sex"],
         "feature_set": FEATURE_SET,

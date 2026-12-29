@@ -63,7 +63,7 @@ test('model comments saved before the change are shown in mmol/L', () => {
 });
 
 test('the clinician form asks for labs in mmol/L, with no unit to choose', () => {
-  const html = renderToStaticMarkup(createElement(QuickAssessmentForm, { clinicianId: 'c', onCompleted() {}, onCancel() {} }));
+  const html = renderToStaticMarkup(createElement(QuickAssessmentForm, { clinicianId: 'c', inputs: ['tot_chol', 'hdl', 'glucose', 'sys_bp'], onCompleted() {}, onCancel() {} }));
   assert.equal(html.match(/mmol\/L/g).length, 3); // one beside each lab field
   assert.doesNotMatch(html, /mg\/dL/);
 });
