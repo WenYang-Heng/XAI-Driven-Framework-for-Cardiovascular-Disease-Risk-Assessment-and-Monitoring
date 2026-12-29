@@ -75,7 +75,11 @@ export const clinicianApi = {
       })}`,
     ).then((body) => body.items),
 
-  runQuickAssessment: (clinicianId: string, features: Record<FeatureKey, number>, visitLabel?: string) =>
+  /** What the default model needs, for a form without a patient to pre-fill it from. */
+  assessmentInputs: (clinicianId: string) =>
+    request<{ inputs: FeatureKey[] }>(`/api/clinician/assessment-inputs?${query({ clinician_id: clinicianId })}`).then((body) => body.inputs),
+
+  runQuickAssessment: (clinicianId: string, features: Partial<Record<FeatureKey, number>>, visitLabel?: string) =>
     request<AssessmentRunResponse>("/api/clinician/assessments", {
       method: "POST",
       body: JSON.stringify({ clinician_id: clinicianId, features, visit_label: visitLabel }),

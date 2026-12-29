@@ -6,7 +6,7 @@ import pytest
 from fastapi import Header
 from fastapi.testclient import TestClient
 
-from app.features import FEATURE_COLUMNS, validate_features
+from app.features import FEATURE_COLUMNS, required_inputs, validate_features
 from app.main import app
 from app.models import ModelMetricsResponse, PredictionResponse
 from app.services import auth, clinical, ml_client, storage
@@ -63,16 +63,7 @@ def in_memory_backend(monkeypatch):
             },
         )
 
-    async def fake_scores(features: dict) -> list[dict]:
-        return [
-            {"model_name": "logistic_regression", "risk_score": 0.24, "risk_level": "high"},
-            {"model_name": "random_forest", "risk_score": 0.21, "risk_level": "high"},
-            {"model_name": "xgboost", "risk_score": 0.09, "risk_level": "low"},
-            {"model_name": "neural_network", "risk_score": 0.22, "risk_level": "high"},
-        ]
-
     monkeypatch.setattr(ml_client, "predict", fake_predict)
-    monkeypatch.setattr(ml_client, "predict_scores", fake_scores)
     return calls
 
 
@@ -117,7 +108,7 @@ def test_prefill_reports_missing_readings_and_derives_age():
     body = response.json()
     assert response.status_code == 200
     assert body["ready"] is False
-    assert set(body["missing"]) == {"sys_bp", "dia_bp", "bmi", "heart_rate", "tot_chol", "hdl", "glucose"}
+    assert set(body["missing"]) == {"sys_bp", "dia_bp", "bmi", "heart_rate", "tot_chol", "glucose"}
     assert body["fields"]["age"]["value"] >= 58
     assert body["fields"]["current_smoker"]["source"] == "self_reported"
 
@@ -127,14 +118,13 @@ def test_assessment_uses_default_model_and_records_sources(in_memory_backend):
 
     body = _assess(patient["patient_case_id"])
 
-    sent = in_memory_backend[0]
+    [sent] = in_memory_backend  # no other model is run
     assert sent["model_name"] == "logistic_regression"
-    assert set(sent) == {*FEATURE_COLUMNS, "model_name"}
+    assert set(sent) == {*required_inputs("logistic_regression"), "model_name"}
     assert sent["bmi"] == 28.7
     assert body["inputs"]["ready"] is True
     assert body["inputs"]["fields"]["sys_bp"]["source"] == "clinician"
-    assert body["model_agreement"]["agrees"] is False
-    assert "disagree" in body["model_agreement"]["message"]
+    assert "model_agreement" not in body
     stored = storage._requests[0]
     assert stored["feature_set"] == "framingham"
     assert stored["input_sources"]["current_smoker"]["source"] == "self_reported"
@@ -173,7 +163,7 @@ def test_old_lab_results_are_flagged_stale():
     ).json()
 
     assert body["ready"] is True
-    assert set(body["stale"]) == {"tot_chol", "hdl", "glucose"}
+    assert set(body["stale"]) == {"tot_chol", "glucose"}
 
 
 def test_review_flow_moves_assessment_through_worklist():
@@ -305,26 +295,7 @@ def test_validate_features_catches_inconsistent_smoking():
         "cigs_per_day": 10,
     }
 
-    assert validate_features(values) == ["cigs_per_day must be 0 when current_smoker is 0."]
-
-
-def test_models_in_same_band_agree_even_with_wide_spread(monkeypatch):
-    async def same_band_scores(features: dict) -> list[dict]:
-        return [
-            {"model_name": "logistic_regression", "risk_score": 0.43, "risk_level": "high"},
-            {"model_name": "random_forest", "risk_score": 0.32, "risk_level": "high"},
-            {"model_name": "xgboost", "risk_score": 0.42, "risk_level": "high"},
-            {"model_name": "neural_network", "risk_score": 0.50, "risk_level": "high"},
-        ]
-
-    monkeypatch.setattr(ml_client, "predict_scores", same_band_scores)
-    patient = _create_patient()
-
-    agreement = _assess(patient["patient_case_id"])["model_agreement"]
-
-    assert agreement["agrees"] is True
-    assert agreement["spread"] == 0.18
-    assert agreement["message"] is None
+    assert validate_features(values, "logistic_regression") == ["cigs_per_day must be 0 when current_smoker is 0."]
 
 
 QUICK_FEATURES = {
@@ -381,20 +352,6 @@ def test_quick_assessment_can_be_linked_to_a_patient_once():
         json={"clinician_id": CLINICIAN, "patient_case_id": patient["patient_case_id"]},
     )
     assert again.status_code == 409
-
-
-def test_explain_scores_saved_inputs_with_another_model(in_memory_backend):
-    body = _quick_assess()
-
-    response = client.post(
-        f"/api/clinician/assessments/{body['result_id']}/explain",
-        json={"clinician_id": CLINICIAN, "model_name": "xgboost"},
-    )
-
-    assert response.status_code == 200, response.text
-    assert response.json()["prediction"]["model_name"] == "xgboost"
-    assert in_memory_backend[-1]["model_name"] == "xgboost"
-    assert in_memory_backend[-1]["glucose"] == 90
 
 
 def test_history_filters_by_review_status_and_patient():
@@ -601,17 +558,6 @@ def test_assessment_cannot_use_the_retired_score_card():
     assert _rejects_model_name(response), response.text
 
 
-def test_saved_assessment_cannot_be_explained_with_the_score_card():
-    body = _quick_assess()
-
-    response = client.post(
-        f"/api/clinician/assessments/{body['result_id']}/explain",
-        json={"clinician_id": CLINICIAN, "model_name": "fasterrisk"},
-    )
-
-    assert _rejects_model_name(response), response.text
-
-
 def test_prediction_api_rejects_the_score_card():
     response = client.post("/api/predictions", json={**QUICK_FEATURES, "model_name": "fasterrisk"})
 
@@ -631,22 +577,6 @@ def test_score_card_is_not_offered_as_an_active_model():
     active = [item["model_name"] for item in items if item["is_active"]]
     assert "fasterrisk" not in active
     assert "logistic_regression" in active
-
-
-def test_model_agreement_leaves_out_the_score_card(monkeypatch):
-    async def scores_with_card(features: dict) -> list[dict]:
-        return [
-            {"model_name": "logistic_regression", "risk_score": 0.24, "risk_level": "high"},
-            {"model_name": "fasterrisk", "risk_score": 0.05, "risk_level": "low"},
-        ]
-
-    monkeypatch.setattr(ml_client, "predict_scores", scores_with_card)
-    patient = _create_patient()
-
-    agreement = _assess(patient["patient_case_id"])["model_agreement"]
-
-    assert [score["model_name"] for score in agreement["scores"]] == ["logistic_regression"]
-    assert agreement["agrees"] is True
 
 
 def test_score_card_endpoint_is_gone():
@@ -752,8 +682,8 @@ def test_legacy_outcome_stays_readable_and_out_of_comparisons():
     assert detail["outcome"] == "unknown"
     assert clinical.overview(CLINICIAN)["rising_risk"] == []
     assert [r["outcome"] for r in clinical.patient_timeline(patient["patient_case_id"])] == ["cvd_10y", "unknown"]
-    assert client.get(f"/api/clinician/assessments/{first['result_id']}/agreement",
-                      params={"clinician_id": CLINICIAN}).json()["agreement"]["available"] is False
+    assert client.get(f"/api/clinician/assessments/{first['result_id']}/context",
+                      params={"clinician_id": CLINICIAN}).json()["context"]["available"] is False
 
 
 # --- What puts an estimate in context: typical person, model range, similar estimates ---
@@ -796,7 +726,7 @@ def test_context_is_worked_out_from_the_saved_inputs_and_model(ml_context):
     assert response.json()["context"] == CONTEXT
     assert calls[0]["model_name"] == "logistic_regression"
     assert calls[0]["sys_bp"] == TODAY_READINGS["sys_bp"]
-    assert set(calls[0]) == {*FEATURE_COLUMNS, "model_name"}
+    assert set(calls[0]) == {*required_inputs("logistic_regression"), "model_name"}
 
 
 def test_context_is_left_out_when_the_model_has_changed_since_the_assessment(ml_context):

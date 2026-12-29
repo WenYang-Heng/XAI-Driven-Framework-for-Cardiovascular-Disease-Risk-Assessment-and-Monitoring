@@ -90,6 +90,40 @@ def test_the_two_new_inputs_are_needed_for_this_model_only(missing):
     assert client.post("/predict", json={**values, "model_name": "logistic_regression"}).status_code == 200
 
 
+FRAMINGHAM_ONLY_INPUTS = ("cigs_per_day", "prevalent_hyp", "bmi", "heart_rate")
+SHORT = {name: value for name, value in MAN.items() if name not in FRAMINGHAM_ONLY_INPUTS}
+
+
+def short(**changes):
+    return RiskPredictionRequest(**{"model_name": "tehran_network", **SHORT, **changes})
+
+
+def test_the_inputs_this_model_does_not_read_can_be_left_out():
+    assert risk.predict_risk(short()).risk_score == predict().risk_score
+    assert risk.predict_risk(short()).xai == predict().xai
+    assert estimate_context.get_estimate_context(short()) == context()
+    assert client.post("/predict", json={**SHORT, "model_name": "tehran_network"}).status_code == 200
+
+
+@pytest.mark.parametrize("model_name", ["logistic_regression", "random_forest", "xgboost", "neural_network", "fasterrisk"])
+def test_a_framingham_model_refuses_instead_of_guessing_what_is_missing(model_name):
+    response = client.post("/predict", json={**SHORT, "model_name": model_name})
+    assert response.status_code == 422
+    assert all(name in response.text for name in FRAMINGHAM_ONLY_INPUTS)
+
+
+def test_diastolic_pressure_is_always_needed():
+    # The estimate does not use it, but the rule for very high blood pressure does.
+    values = {name: value for name, value in SHORT.items() if name != "dia_bp"}
+    assert client.post("/predict", json={**values, "model_name": "tehran_network"}).status_code == 422
+
+
+def test_notes_do_not_mention_what_was_not_recorded():
+    notes = risk.predict_risk(short()).explanation
+    assert "Current smoking is a modifiable factor that raises cardiovascular risk." in notes
+    assert not any("None" in note or "BMI" in note or "cigarettes" in note for note in notes)
+
+
 def test_framingham_models_ignore_the_two_new_inputs():
     before = risk.predict_risk(RiskPredictionRequest(**FRAMINGHAM_ONLY))
     after = risk.predict_risk(RiskPredictionRequest(**{**MAN, "hdl": 25, "prevalent_chd": 1}))
@@ -105,15 +139,15 @@ def test_notes_on_the_readings():
     assert "isn't enough data to estimate 10-year risk under age 30" in young and "extrapolation" not in young
 
 
-# --- All models together ---
+# --- Only the model that is asked for ---
 
 
-def test_every_model_scores_a_new_assessment_and_the_tehran_model_skips_an_old_one():
-    new = client.post("/predict/scores", json=MAN).json()["scores"]
-    old = client.post("/predict/scores", json=FRAMINGHAM_ONLY).json()["scores"]
-    assert new[0]["model_name"] == "tehran_network"
-    assert [item["model_name"] for item in old] == [item["model_name"] for item in new[1:]]
-    assert old == new[1:]
+@pytest.mark.parametrize("path", ["/predict/scores", "/api/v1/predict/scores"])
+def test_there_is_no_way_to_run_every_model_at_once(path):
+    assert client.post(path, json=MAN).status_code == 404
+
+
+# --- Batch files ---
 
 
 def test_batch_rows_need_the_two_new_columns_for_this_model_only():
@@ -122,6 +156,16 @@ def test_batch_rows_need_the_two_new_columns_for_this_model_only():
     assert predict_batch(pd.DataFrame([FRAMINGHAM_ONLY]), "logistic_regression").results[0].status == "success"
     failed = predict_batch(pd.DataFrame([FRAMINGHAM_ONLY]), "tehran_network").results[0]
     assert failed.status == "failed" and "hdl, prevalent_chd" in failed.error_message
+
+
+def test_a_batch_file_needs_only_the_columns_its_model_reads():
+    done = predict_batch(pd.DataFrame([SHORT]), "tehran_network").results[0]
+    assert done.status == "success" and done.risk_score == predict().risk_score
+    # Columns this model does not read are ignored, blank or not.
+    spare = predict_batch(pd.DataFrame([{**MAN, "bmi": None, "heart_rate": 9999}]), "tehran_network").results[0]
+    assert spare.status == "success" and spare.risk_score == done.risk_score
+    failed = predict_batch(pd.DataFrame([{**SHORT, "hdl": 42}]), "logistic_regression").results[0]
+    assert failed.status == "failed" and "cigs_per_day, prevalent_hyp, bmi, heart_rate" in failed.error_message
 
 
 # --- Context ---
@@ -193,6 +237,14 @@ def test_drift_leaves_out_assessments_saved_before_the_new_inputs():
     assert (result.current_size, result.left_out) == (1, 2)
     everyone = monitoring.compute_drift(DriftRequest(records=records))
     assert (everyone.current_size, everyone.left_out) == (3, 0)
+
+
+def test_drift_counts_a_record_only_when_it_has_every_input_the_model_reads():
+    records = [{**inputs, "day": "2026-12-29"} for inputs in (MAN, SHORT, dict.fromkeys(FRAMINGHAM_ONLY_INPUTS) | SHORT)]
+    tehran_result = monitoring.compute_drift(DriftRequest(model_name="tehran_network", records=records))
+    assert (tehran_result.current_size, tehran_result.left_out) == (3, 0)
+    framingham_result = monitoring.compute_drift(DriftRequest(records=records))
+    assert (framingham_result.current_size, framingham_result.left_out) == (1, 2)
 
 
 @pytest.mark.parametrize("group,row", [

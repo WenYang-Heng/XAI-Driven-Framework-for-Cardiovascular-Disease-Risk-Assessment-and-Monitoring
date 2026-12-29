@@ -15,7 +15,6 @@ import httpx
 from fastapi import HTTPException
 
 from app.features import (
-    ADDED_INPUTS,
     FEATURE_COLUMNS,
     HISTORY_FIELDS,
     MEASUREMENT_FIELDS,
@@ -28,6 +27,7 @@ from app.features import (
     is_complete,
     model_dataset,
     model_version,
+    required_inputs,
     validate_features,
 )
 from app.models import ClinicalModelName
@@ -37,7 +37,7 @@ from app.services.database import database_enabled, get_connection, visit_transa
 
 # Used when the database has no default set. Matches the tehran_model migration.
 DEFAULT_MODEL_FALLBACK = TEHRAN_MODEL
-# The FasterRisk score card is a benchmark only (migration 014 retires it), so it is never run or compared here.
+# The FasterRisk score card is a benchmark only (migration 014 retires it), so it is never run here.
 CLINICAL_MODELS = set(get_args(ClinicalModelName))
 MODEL_DISPLAY_NAMES = {
     TEHRAN_MODEL: "Tehran Model",
@@ -454,12 +454,18 @@ def list_measurements(patient_case_id: str) -> list[dict[str, Any]]:
 # PRE-FILL
 # =========================
 def prefill(patient_case_id: str, clinician_id: str | None = None) -> dict[str, Any]:
-    """Assemble every model input from the profile and latest readings, with provenance and staleness."""
+    """What the model in use needs, from the profile and latest readings, with provenance and staleness."""
     patient = get_patient(patient_case_id, clinician_id)
-    return _assemble_inputs(patient, list_measurements(patient_case_id))
+    return _assemble_inputs(patient, list_measurements(patient_case_id), default_model_name())
 
 
-def _assemble_inputs(patient: dict, measurements: list[dict]) -> dict:
+def assessment_inputs() -> dict[str, Any]:
+    """What the form asks for. A patient's prefill has the same list, with the values already known."""
+    model_name = default_model_name()
+    return {"model_name": model_name, "inputs": required_inputs(model_name)}
+
+
+def _assemble_inputs(patient: dict, measurements: list[dict], model_name: str) -> dict:
     patient_case_id = patient["patient_case_id"]
     now = datetime.now(UTC)
     sources = patient.get("history_sources") or {}
@@ -502,7 +508,7 @@ def _assemble_inputs(patient: dict, measurements: list[dict]) -> dict:
             "stale": days_old is not None and days_old > STALE_AFTER_DAYS[field],
         }
 
-    ordered = {feature: fields[feature] for feature in FEATURE_COLUMNS}
+    ordered = {feature: fields[feature] for feature in required_inputs(model_name)}
     missing = [feature for feature, item in ordered.items() if item["value"] is None]
     return {
         "patient_case_id": patient_case_id,
@@ -572,23 +578,24 @@ async def run_assessment(patient_case_id: str, payload: dict[str, Any]) -> dict[
         raise ConflictError("Restore this patient before running a new assessment.")
 
     history = {field: value for field, value in (payload.get("history") or {}).items() if value is not None}
+    if history.get("current_smoker") == 0 and patient.get("cigs_per_day"):
+        history.setdefault("cigs_per_day", 0)  # the form may not ask, and someone who stopped should not keep an old count
     changes = {}
     if history:
         changes = {**history, "history_sources": _history_sources(history, "clinician_verified", patient.get("history_sources")),
                    "updated_at": storage._now()}
     record = _measurement_record(patient_case_id, {**(payload.get("measurement") or {}), "recorded_by": clinician_id})
     readings = list_measurements(patient_case_id)
-    inputs = _assemble_inputs({**patient, **changes}, ([record] if record else []) + readings)
+    model_name = payload.get("model_name") or default_model_name()
+    inputs = _assemble_inputs({**patient, **changes}, ([record] if record else []) + readings, model_name)
     original_update = patient.get("updated_at")
     values = {feature: item["value"] for feature, item in inputs["fields"].items()}
-    errors = validate_features(values)
+    errors = validate_features(values, model_name)
     if errors:
         raise ValidationFailedError(errors)
 
-    features = coerce_features(values)
-    model_name = payload.get("model_name") or default_model_name()
+    features = coerce_features(values, model_name)
     prediction = await _predict(clinician_id, {**features, "model_name": model_name})
-    agreement = await _model_agreement(features, model_name)
 
     input_sources = {
         feature: {key: item[key] for key in ("source", "recorded_at", "stale")}
@@ -629,7 +636,6 @@ async def run_assessment(patient_case_id: str, payload: dict[str, Any]) -> dict[
             "patient_reference_id": patient_reference_id,
             "model_name": model_name,
             "prediction": prediction,
-            "model_agreement": agreement,
             "inputs": inputs,
         }
         if key["submission_id"]:
@@ -647,37 +653,6 @@ async def _predict(clinician_id: str, payload: dict[str, Any]) -> dict[str, Any]
     except (httpx.HTTPError, HTTPException) as error:
         await storage.log_failed_prediction(clinician_id, error)
         raise
-
-
-async def _model_agreement(features: dict[str, Any], model_name: str) -> dict[str, Any]:
-    try:
-        scores = await ml_client.predict_scores(features)
-    except httpx.HTTPError:
-        return {"available": False, "scores": [], "spread": None, "agrees": None, "message": None}
-
-    scores = [score for score in scores if score["model_name"] in CLINICAL_MODELS]
-    if not scores:
-        return {"available": False, "scores": [], "spread": None, "agrees": None, "message": None}
-
-    values = [score["risk_score"] for score in scores]
-    spread = round(max(values) - min(values), 4)
-    levels = {score["risk_level"] for score in scores}
-    # The risk band drives the clinical action, so only a band disagreement is flagged;
-    # within-band spread is reported but expected (models diverge most at high risk).
-    agrees = len(levels) == 1
-    message = None
-    if not agrees:
-        message = (
-            f"Models disagree: scores range from {min(values):.0%} to {max(values):.0%}"
-            f" across the {', '.join(sorted(levels))} risk bands. Review the inputs and drivers carefully."
-        )
-    return {
-        "available": True,
-        "scores": [{**score, "is_selected": score["model_name"] == model_name} for score in scores],
-        "spread": spread,
-        "agrees": agrees,
-        "message": message,
-    }
 
 
 def get_assessment(result_id: str, clinician_id: str | None = None) -> dict[str, Any]:
@@ -719,14 +694,13 @@ def get_assessment(result_id: str, clinician_id: str | None = None) -> dict[str,
 async def run_quick_assessment(payload: dict[str, Any]) -> dict[str, Any]:
     """Assess hand-entered values without a patient profile; it can be linked to a patient later."""
     clinician_id = payload["clinician_id"]
-    errors = validate_features(payload["features"])
+    model_name = default_model_name()
+    errors = validate_features(payload["features"], model_name)
     if errors:
         raise ValidationFailedError(errors)
 
-    features = coerce_features(payload["features"])
-    model_name = default_model_name()
+    features = coerce_features(payload["features"], model_name)
     prediction = await _predict(clinician_id, {**features, "model_name": model_name})
-    agreement = await _model_agreement(features, model_name)
     entered = {"source": "clinician", "recorded_at": storage._now(), "stale": False}
     request_id, result_id, _, _ = await storage.save_prediction(
         {**features, "user_id": clinician_id, "model_name": model_name, "visit_label": payload.get("visit_label")},
@@ -741,7 +715,6 @@ async def run_quick_assessment(payload: dict[str, Any]) -> dict[str, Any]:
         "patient_reference_id": None,
         "model_name": model_name,
         "prediction": prediction,
-        "model_agreement": agreement,
         "inputs": None,
     }
 
@@ -762,15 +735,6 @@ async def link_assessment(result_id: str, clinician_id: str, patient_case_id: st
     return get_assessment(result_id, clinician_id)
 
 
-async def assessment_agreement(result_id: str, clinician_id: str) -> dict[str, Any]:
-    """Every model's risk for a saved assessment, so the agreement strip can be shown on any visit."""
-    assessment = get_assessment(result_id, clinician_id)
-    baseline = assessment.get("input_features") or {}
-    if assessment.get("outcome") != "cvd_10y" or not is_complete(baseline):
-        return {"available": False, "scores": [], "spread": None, "agrees": None, "message": None}
-    return await _model_agreement(coerce_features(baseline), assessment["model_name"])
-
-
 async def assessment_context(result_id: str, clinician_id: str) -> dict[str, Any]:
     """Puts a saved estimate in context (docs/clinician-result-page.md). Worked out on request; nothing is stored."""
     def left_out(reason: str) -> dict[str, Any]:
@@ -780,31 +744,21 @@ async def assessment_context(result_id: str, clinician_id: str) -> dict[str, Any
     baseline = assessment.get("input_features") or {}
     if (
         assessment.get("outcome") != "cvd_10y"
-        or not is_complete(baseline)
         or assessment["model_name"] not in CLINICAL_MODELS
+        or not is_complete(baseline, assessment["model_name"])
         or not assessment["safety"]["score_applies"]
     ):
         return left_out("not_applicable")
     try:
-        context = await ml_client.predict_context({**coerce_features(baseline), "model_name": assessment["model_name"]})
+        context = await ml_client.predict_context(
+            {**coerce_features(baseline, assessment["model_name"]), "model_name": assessment["model_name"]}
+        )
     except httpx.HTTPError:
         return left_out("unavailable")
     # Scores are stored to four decimals. A different one means the model was retrained since this assessment.
     if abs(context["risk_score"] - float(assessment["risk_score"])) > 0.00005:
         return left_out("model_changed")
     return context
-
-
-async def explain_with_model(result_id: str, clinician_id: str, model_name: str) -> dict[str, Any]:
-    """Score and explain a saved assessment with another model, for side-by-side comparison. Nothing is stored."""
-    assessment = get_assessment(result_id, clinician_id)
-    baseline = assessment.get("input_features") or {}
-    if assessment.get("outcome") != "cvd_10y" or not is_complete(baseline):
-        raise ValidationFailedError(["Model comparison is only available for confirmed 10-year CVD assessments."])
-    if model_name == TEHRAN_MODEL and not set(ADDED_INPUTS) <= set(baseline):
-        raise ValidationFailedError(["The Tehran model needs HDL cholesterol and earlier heart disease, which this assessment does not have."])
-    prediction = await ml_client.predict({**coerce_features(baseline), "model_name": model_name})
-    return prediction.model_dump(mode="json")
 
 
 # =========================

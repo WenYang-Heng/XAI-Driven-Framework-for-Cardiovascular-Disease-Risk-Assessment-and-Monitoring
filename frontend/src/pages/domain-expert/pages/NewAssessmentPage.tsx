@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Check, ChevronRight, Search, UserPlus, Zap } from 'lucide-react';
-import type { AssessmentRunResponse, PatientDetail, PatientListItem } from '../types';
+import type { AssessmentRunResponse, FeatureKey, PatientDetail, PatientListItem } from '../types';
 import { ApiError, clinicianApi } from '../api';
 import { useClinician } from '../ClinicianContext';
 import { formatDate, patientFacts, patientName } from '../utils';
@@ -14,7 +14,7 @@ import { ErrorBanner, LoadingCard, RiskPill } from '../components/Shared';
 /**
  * /assessments/new                 step 1: choose who is being assessed
  * /assessments/new?patient=:id     step 2: inputs for that patient (pre-filled from their record)
- * /assessments/new?mode=quick      step 2: all inputs by hand, no patient
+ * /assessments/new?mode=quick      step 2: every input by hand, no patient
  * Running the assessment goes to /assessments/:id (step 3).
  */
 export function NewAssessmentPage() {
@@ -67,7 +67,7 @@ export function NewAssessmentPage() {
             </button>
           </div>
           {quick ? (
-            <QuickAssessmentForm clinicianId={clinicianId} onCompleted={onCompleted} onCancel={() => navigate(-1)} />
+            <QuickAssessment clinicianId={clinicianId} onCompleted={onCompleted} onCancel={() => navigate(-1)} />
           ) : (
             <AssessmentForm
               key={patientId}
@@ -81,6 +81,27 @@ export function NewAssessmentPage() {
       )}
     </>
   );
+}
+
+function QuickAssessment({ clinicianId, ...actions }: { clinicianId: string; onCompleted: (result: AssessmentRunResponse) => void; onCancel: () => void }) {
+  const [inputs, setInputs] = useState<FeatureKey[] | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    clinicianApi
+      .assessmentInputs(clinicianId)
+      .then((keys) => current && setInputs(keys))
+      .catch((caught: ApiError) => current && setError(caught));
+    return () => {
+      current = false;
+    };
+  }, [clinicianId]);
+
+  if (error) {
+    return <ErrorBanner message={error.message} details={error.details} />;
+  }
+  return inputs ? <QuickAssessmentForm clinicianId={clinicianId} inputs={inputs} {...actions} /> : <LoadingCard label="Loading the form…" />;
 }
 
 function Steps({ step }: { step: number }) {

@@ -98,6 +98,8 @@ The prediction endpoint supports six model names:
 
 Use `model_name` in the prediction request body to choose the model. If omitted, the service uses `logistic_regression`. The app always sends a name: the default chosen by the admin.
 
+Each request runs one model and needs only that model's inputs. `hdl` and `prevalent_chd` are required for the Tehran model; `cigs_per_day`, `prevalent_hyp`, `bmi` and `heart_rate` for the Framingham ones. A missing input is an error, never a guess. Batch files follow the same rule by column.
+
 ### Tehran model (the clinician default)
 
 `tehran_network` is the average of five small networks (`app/services/tehran_model.py`). Each input can only move the estimate in its known direction: for example, a higher blood pressure never lowers the risk.
@@ -378,7 +380,7 @@ The card is the whole model, so the explanation is exact. Test AUC 0.735 (logist
 | `app/routers/framingham.py` | API endpoints |
 
 - `GET /monitoring/fairness/{model_name}`: results by sex and age group for the admin page, from 5-fold predictions on the training study
-- `POST /monitoring/drift`: compares recent clinician inputs with the training patients (PSI, values outside the training range)
+- `POST /monitoring/drift`: compares recent clinician inputs with the training patients (PSI, values outside the training range). Assessments without one of the model's inputs are left out and counted
 - `GET /framingham/score-card`: lines and points, a total-points-to-risk table, metrics
 - `POST /predict/context`: puts one estimate in context: a typical person of the same age and sex, what each group of inputs adds or takes off, the range from 300 refits (logistic regression only) and how similar estimates turned out. Methods: `docs/clinician-result-page.md`
 - `POST /framingham/predict`: total points, risk, risk level (low < 10%, moderate 10-20%, high >= 20%) and a line-by-line breakdown. Each line that applies also has `risk_if_not_applied`, the exact estimate without that line (used for "what if" messages).
