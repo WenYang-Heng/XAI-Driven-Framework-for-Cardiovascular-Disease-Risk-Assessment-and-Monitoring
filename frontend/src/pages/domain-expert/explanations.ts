@@ -30,11 +30,13 @@ export function compareDirection(shap?: number, lime?: number): AgreementStatus 
 
 export function deriveAgreement(xai: XaiExplanation) {
   const lime = new Map(xai.lime.contributions.map(({ feature, value }) => [feature, value]));
-  const results = xai.shap.contributions.map(({ feature, value }) => compareDirection(value, lime.get(feature)));
-  const matchCount = results.filter((result) => result === "Match").length;
-  const comparable = matchCount + results.filter((result) => result === "Conflict").length;
-  if (!comparable) return { level: "Unavailable", matchCount, comparable };
+  const withStatus = (status: AgreementStatus) =>
+    xai.shap.contributions.filter(({ feature, value }) => compareDirection(value, lime.get(feature)) === status).map(({ feature }) => feature);
+  const matchCount = withStatus("Match").length;
+  const conflicts = withStatus("Conflict");
+  const comparable = matchCount + conflicts.length;
+  if (!comparable) return { level: "Unavailable", matchCount, comparable, conflicts };
   const ratio = matchCount / comparable;
   const level = ratio >= 0.75 ? "High" : ratio >= 0.4 ? "Moderate" : "Low";
-  return { level, matchCount, comparable };
+  return { level, matchCount, comparable, conflicts };
 }

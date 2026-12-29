@@ -1,8 +1,129 @@
 # Explaining the neural network
 
-Which explanation (XAI) methods suit the neural network trained on the Tehran study, which papers support them, and how each did when tested on it. The model is described in [CVD_Dataset_Options.md](CVD_Dataset_Options.md): 13 inputs, one hidden layer of 16 neurons, adults 40+ with raised blood sugar. It is an experiment and is not in the app. A newer 9-input Tehran model has the directions built in; see "Built" below.
+Which explanation (XAI) methods suit the neural network trained on the Tehran study, which papers support them, and how each did when tested on it.
+
+- **The model in the app** (since 28 December 2026) is covered first, in "The Tehran model in the app".
+- **Everything after that** is about an earlier experiment: 13 inputs, one hidden layer of 16 neurons, adults 40+ with raised blood sugar. It is described in [CVD_Dataset_Options.md](CVD_Dataset_Options.md) and is not in the app.
 
 **Every method here explains the model. None of them shows what causes disease.**
+
+## The Tehran model in the app
+
+Checked on 28 December 2026.
+
+**It is a neural network:** the average of five small networks. Each has 10 inputs, one hidden layer of 4 neurons and a direct path from the inputs to the output. Every input can only act in its known direction: HDL lowers the estimate and the rest raise it. Two facts decide which XAI methods suit it: the directions are fixed, and there are five networks to compare.
+
+### Do SHAP and LIME work on it?
+
+120 held-out people were explained.
+
+| Method | Result | Use it for |
+|---|---|---|
+| **SHAP** | Same as exact SHAP: no measurable error, same top 3 for everyone. Adds up to the estimate within 0.005 points | Main explanation |
+| **LIME** | Same direction as exact SHAP in 99.9% of cases, but the same top 3 inputs for only 36% of people | Direction only, never ranking |
+
+**Fixed on 28 December 2026: the LIME column on the result page was misleading.** It said "differs" at least once for 49 of 151 held-out people (52 of 583 rows), but input by input, against the same reference group, none of the 52 was a real conflict. The points compared the patient with people of the same age and sex, while LIME used the whole study, and LIME weights were added up inside a group. One sentence now replaces the column. It compares SHAP and LIME input by input against the same people.
+
+### What makes an explanation meaningful
+
+The closest study asked 15 heart clinicians to compare three methods for one patient ([Haas et al. 2026](https://doi.org/10.3389/frai.2026.1830201), peer reviewed; heart failure, not 10-year risk):
+
+- **SHAP bars came first** (average rank 1.26), what-if second (2.20) and rule-style reasons last (2.53, "too superficial").
+- They asked for normal ranges and cut-offs, factors they can influence, and a short overview with detail on request.
+- What-if needs limits: some suggestions were impossible or could be read as treatment advice.
+
+[Ter-Minassian et al. 2023](https://arxiv.org/abs/2306.14698) add that SHAP's reference group should match the clinical question. So a method is judged here on four things: is it true to the model, does it point the right way, does it answer a question clinicians ask, and is it short?
+
+**The result page fails the second one.** Its points start from people of the same age and sex. Many of them also have high readings, so a raised reading can be shown as *lowering* the risk. Among 200 held-out people this happened to 83 with limits of 140 mmHg, 5.2 and 5.6 mmol/L (glucose 55, total cholesterol 31, systolic pressure 9). With 7.0 for glucose it was 36. The bars are correct for the question "why is this different from a typical person?", but a clinician can read them as "this cholesterol is fine".
+
+### Best method found: SHAP measured from the patient's own targets
+
+**Question it answers:** how much of this estimate comes from readings above their target?
+
+The reference is the same patient with smoking stopped and with systolic pressure, total cholesterol and glucose brought down to their limits. Readings already within the limits stay as they are. Age, sex, HDL, medicine, diabetes and earlier disease do not change. SHAP then shares out the difference.
+
+A made-up man of 58 (smoker, 148 mmHg, total cholesterol 6.0, HDL 1.1, glucose 5.8 mmol/L), with limits of 140 mmHg, 5.2 and 5.6 mmol/L:
+
+| | Points |
+|---|---|
+| Estimate with all four at their limits | 15.8% |
+| Smoking | +11.5 |
+| Total cholesterol 6.0 (limit 5.2) | +4.7 |
+| Systolic pressure 148 (limit 140) | +2.2 |
+| Glucose 5.8 (limit 5.6) | +0.3 |
+| **This patient's estimate** | **34.5%** |
+
+| Check on 465 held-out people without earlier disease, aged 30 to 79 | Result |
+|---|---|
+| Points the right way | Always. No reading above its limit can lower the estimate, because every direction in the model is fixed. The smallest effect found was 0 |
+| Adds up to the estimate | Exactly |
+| Short | At 20% or more (175 people), 1 or 2 readings matter for 125 of them (a point or more) |
+| Useful | Their estimate is 33.8% on average, and 15.3 points of it come from the four readings. At the limits, 109 of the 175 fall below 20% |
+| Steady | The top reading is the same in all five networks for 81%. Other sensible limits keep it for 92% to 95% |
+| Fast | 0.1 ms |
+
+**Why it suits this model in particular.** [Chen 2023](https://arxiv.org/abs/2309.13246) proves that SHAP from one fixed reference keeps the direction of an input the model can only use one way. That does not hold for a model without fixed directions. [Albini et al. 2022](https://arxiv.org/abs/2110.14270) also argue for choosing the reference to match the action a person could take.
+
+**Limits:**
+
+- It describes the model, not the effect of treatment. Use "linked to", not "caused by" or "would fall to".
+- The limits must be confirmed by a clinician. 140 mmHg is in the Malaysian Hypertension CPG 2018 and 5.2 mmol/L is already used in the app. 5.6 mmol/L is the study's line for raised blood sugar. Lower targets for diabetes are not included.
+- HDL is left out, because raising it is not a treatment goal in this app.
+
+### Newer methods tried on it
+
+100 held-out people without earlier disease, 37 of them at 20% or more, unless stated.
+
+| Method | What it adds | Result on this model | Verdict |
+|---|---|---|---|
+| Guaranteed reasons (abductive explanation) | The few readings that keep the estimate at 20% or more, whatever the others are within the study's usual range | 3 to 5 of 10 inputs were enough for 35 of the 37. 4,000 random tries per person never broke one. 0.5 ms | **Report only.** Correct and new for this kind of model, but clinicians ranked this style last. Below 20% it needs 6 to 9 inputs |
+| **What-if with a margin** (robust counterfactual) | The change that brings the estimate below 20% in all five networks | 177 people at 20% or more: one realistic target was enough for 86, and for 68 in all five networks. A change found exactly at the line held in all five for only 1 of 69 | **Add second**, on request and shown as a range |
+| **Spread of the five networks** | How sure the model is of this estimate | Average range 2.8 points, largest 12.3. For 5% of people the networks fall on both sides of 20%. The top input is the same in all five for 78% | **Add third**, as one line. The page shows no range for this model now |
+| Larger reference group | Steadier SHAP values | 1,500 people instead of 100 moves a value by 1.2 points at most; top 3 the same for 96% | Optional |
+| Risk age ("your risk is that of an 80-year-old") | One easy number | No answer for all 175 people at 20% or more: the matching age is above 79, where the study has little data | Rejected |
+| Ten curves in place of the network | The whole model on one page | Wrong by 5.5 points on average and 31 at most | Rejected |
+| Pairs of inputs | Inputs that act together | The strongest pair adds 2.2 points on average, 5.5 at most | Not needed |
+| Explanations written by AI | Easier reading | Not tried. Papers report many unfaithful texts without checks | Not advised |
+
+**Example, a made-up man of 58:** smoker, 148 mmHg systolic, total cholesterol 6.0, HDL 1.1 and glucose 5.8 mmol/L. The estimate is 34.5%, and 33.2% to 36.2% across the five networks.
+
+- **Guaranteed reasons:** sex, age, smoking, total cholesterol and systolic pressure alone keep it at 23.3% or more.
+- **What-if:** the model gives 28.5% with 130 mmHg, 23.1% as a non-smoker and 18.6% with both (17.6% to 19.8% across the five).
+
+Rules if these are built:
+
+- Write "the model's estimate would be", never "treatment would lower the risk to".
+- Never suggest stopping blood pressure medicine, although the model gives a lower estimate without it.
+- The range used for guaranteed reasons is the study's 1st to 99th percentile. Say so, because the guarantee does not hold outside it.
+- The spread of the five networks shows training differences only. It is not a confidence interval.
+
+### Papers for these methods
+
+| Use it to support | Paper | What it says | Read |
+|---|---|---|---|
+| **What clinicians find meaningful** | Haas, Högemann, Thomas. *Frontiers in Artificial Intelligence* 2026;9. [doi](https://doi.org/10.3389/frai.2026.1830201) | 15 heart clinicians: SHAP first, what-if second, rules last. They wanted normal ranges and factors they can influence | Part |
+| **SHAP from targets: right direction** | Chen. 2023, **preprint**. [arXiv 2309.13246](https://arxiv.org/abs/2309.13246) | For models with fixed directions, SHAP from one fixed reference keeps those directions. Integrated Gradients does not for each person | Part |
+| **SHAP from targets: choice of reference** | Albini, Long, Dervovic, Magazzeni, CF-SHAP. *FAccT* 2022. [arXiv 2110.14270](https://arxiv.org/abs/2110.14270) | The reference needs care when people will act on the result; uses what-if examples as the reference | Abstract |
+| Same, in clinical work | Ter-Minassian et al. 2023, **preprint**. [arXiv 2306.14698](https://arxiv.org/abs/2306.14698) | The reference group should be tailored to the clinical question | Full |
+| Words beside the chart | Rago et al. 2025, listed for *PAIS* 2025. [arXiv 2408.17401](https://arxiv.org/abs/2408.17401) | Format mattered more than method: people understood text better than a SHAP chart | Abstract |
+| **Guaranteed reasons, method** | Marques-Silva et al. *ICML* 2021. [arXiv 2106.00154](https://arxiv.org/abs/2106.00154) | When directions are fixed, a guaranteed reason needs only about 2 model calls per input | Part |
+| Same, for neural networks | El Harzli, Cuenca Grau, Horrocks. *IJCAI* 2023. [arXiv 2205.09901](https://arxiv.org/abs/2205.09901) | The smallest such reasons can be found quickly for monotonic networks with smooth activations | Abstract |
+| **Same, for Framingham** | Bezerra et al. 2026, **preprint**. [arXiv 2602.22149](https://arxiv.org/abs/2602.22149) | Guaranteed reasons for the published Framingham score on 22,000 made-up cases. Nearly 77% needed five or more inputs. No neural network, real patients or clinicians | Part |
+| Same, heart disease data | Sonna, Grastien. February 2026. [arXiv 2602.13985](https://arxiv.org/abs/2602.13985) | Uses guaranteed reasons to check whether models rely on what clinicians call critical. Includes a one-layer network | Summary |
+| Newest work on guarantees | Refaeli et al. November 2026, listed as accepted at *NeurIPS* 2026. [arXiv 2611.11224](https://arxiv.org/abs/2611.11224) | Proven explanations for neural additive models | Part |
+| **What-if that holds across models** | Turbal, Voitsitska, Semenova, ElliCE. *NeurIPS* 2025. [arXiv 2602.07674](https://arxiv.org/abs/2602.07674) | What-if changes that stay valid across many nearly equal models | Part |
+| What-if shown as a range | Röber et al. 2026, **preprint**. [arXiv 2604.09573](https://arxiv.org/abs/2604.09573) | 236 online participants pricing houses. Ranges cut errors; single values and SHAP-style lists did not. Not medical | Part |
+| **Spread of the networks** | Mikriukov, Montavon, Höhne. 2026, **preprint**. [arXiv 2603.29915](https://arxiv.org/abs/2603.29915) | Where a model is unsure, its explanation is less stable too | Part |
+| Why exact SHAP | Hwang et al. *NeurIPS* 2026 (datasets track). [arXiv 2601.12654](https://arxiv.org/abs/2601.12654) | Repeating sampled SHAP can change even the top input. Exact SHAP has no sampling | Abstract |
+| Keep SHAP as the main view | Brown et al. 2026, **preprint** (also listed below). [medRxiv](https://www.medrxiv.org/content/10.64898/2026.06.30.26356761v1.full) | 39 clinicians: feature effects had the most influence (0.59, against 0.21 for what-if and 0.23 for rules). 46% wanted several types | Part |
+| Closest heart risk tool | Atique et al., pCARE-CV. *AI* 2026;7(12):530. [doi](https://doi.org/10.3390/ai7120530) | SHAP plus what-if for heart risk. CatBoost, mostly synthetic patients, no clinicians | Summary |
+| No AI-written text without checks | He, Martens. 2026, **preprint**. [arXiv 2603.20003](https://arxiv.org/abs/2603.20003) | About 31 of 100 AI-written explanations were unfaithful before checking | Part |
+
+**Possible contribution:** to our knowledge, no paper explains a cardiovascular neural network by SHAP measured from the patient's own treatment limits, with a guaranteed direction. None was found for guaranteed reasons on such a network either; the closest uses the Framingham score itself. This was not a systematic search.
+
+These were one-off checks and are not part of a script in the project.
+
+# Earlier experiment: the 13-input network
 
 ## Answer
 

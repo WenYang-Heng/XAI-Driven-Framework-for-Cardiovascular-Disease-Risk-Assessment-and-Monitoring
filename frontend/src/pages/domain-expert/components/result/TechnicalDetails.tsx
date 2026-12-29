@@ -123,7 +123,7 @@ function Methods({ context, study }: { context: EstimateContext; study: Study })
           patient&apos;s exact age. The points are SHAP values for groups of inputs, and add up from that person to this patient.
         </li>
       ) : null}
-      <li>LIME tick: uses the general study sample, not the same-age group. Only its direction is compared.</li>
+      <li>LIME cross-check: SHAP and LIME for each input, both starting from the general study sample and not the same-age group. Only the direction is compared.</li>
       {range ? (
         <li>
           Model range: the middle 95% of estimates after fitting the model {range.refits} times on resampled study participants. It covers
@@ -132,6 +132,7 @@ function Methods({ context, study }: { context: EstimateContext; study: Study })
       ) : null}
       {record ? <li>Similar estimates: made by models that had not seen those participants. The outcome is {study.outcome}.</li> : null}
       <li>{study.setting}</li>
+      {study.credit ? <li>{study.credit}</li> : null}
     </ul>
   );
 }

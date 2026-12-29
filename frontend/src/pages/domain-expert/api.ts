@@ -7,13 +7,10 @@ import type {
   AssessmentRunResponse,
   EstimateContext,
   FeatureKey,
-  GlobalShapExplanation,
   HistoryKey,
   MeasurementInput,
   ModelAgreement,
   ModelKey,
-  ModelPerformance,
-  ModelSummary,
   Overview,
   Patient,
   PatientDetail,
@@ -183,11 +180,4 @@ export const clinicianApi = {
       method: "PUT",
       body: JSON.stringify({ clinician_id: clinicianId, ...payload }),
     }).then((body) => body.review),
-};
-
-export const modelApi = {
-  list: () => request<{ items: ModelSummary[]; default_model: ModelKey }>("/api/admin/models"),
-  metrics: (modelName: ModelKey) => request<ModelPerformance>(`/api/models/${modelName}/metrics`),
-  globalShap: (modelName: ModelKey) => request<GlobalShapExplanation>(`/api/models/${modelName}/global-shap`),
-  allMetrics: () => request<{ metrics: ModelPerformance[] }>("/api/models/metrics").then((body) => body.metrics),
 };

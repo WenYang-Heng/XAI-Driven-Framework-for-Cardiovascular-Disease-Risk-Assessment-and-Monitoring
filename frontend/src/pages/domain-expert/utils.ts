@@ -1,6 +1,6 @@
-import { featureLabels, featureMeta } from "./constants";
+import { featureMeta } from "./constants";
 import { isLabKey, LAB_UNIT, toMmol } from "../../lib/labUnits";
-import type { FeatureContribution, FeatureKey } from "./types";
+import type { FeatureKey } from "./types";
 
 export function riskLabel(level?: string | null) {
   if (!level) {
@@ -44,17 +44,6 @@ export function riskPercent(risk?: number | null) {
   return BAND_CUTOFFS.some((cutoff) => risk < cutoff && whole >= cutoff * 100)
     ? `${(Math.floor(risk * 1000) / 10).toFixed(1)}%`
     : `${whole}%`;
-}
-
-export function sortedByMagnitude(contributions: FeatureContribution[] = []) {
-  return [...contributions].sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
-}
-
-export function displayContributions(contributions: FeatureContribution[] = []) {
-  return contributions.map((item) => ({
-    ...item,
-    featureLabel: featureLabels[item.feature] ?? item.feature,
-  }));
 }
 
 export function formatFeatureValue(feature: string, value: number | null | undefined) {

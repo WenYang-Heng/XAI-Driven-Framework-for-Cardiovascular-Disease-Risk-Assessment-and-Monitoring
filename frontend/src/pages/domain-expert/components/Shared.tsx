@@ -1,8 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { AlertCircle, AlertTriangle, CheckCircle2, ClipboardList, Info, Loader2 } from 'lucide-react';
-import type { AssessmentDetail, ClinicalSafety, DataSource, ModelPerformance, RiskLevel } from '../types';
+import type { AssessmentDetail, ClinicalSafety, DataSource, RiskLevel } from '../types';
 import { sourceLabels } from '../constants';
-import { ageLabel, percent, riskTone } from '../utils';
+import { ageLabel, riskTone } from '../utils';
 import { riskDisplay } from '../safety';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
@@ -52,7 +52,6 @@ export function TextField({
   onChange,
   type = "text",
   unit,
-  step,
   placeholder,
   helperText,
   validationMessage,
@@ -64,7 +63,6 @@ export function TextField({
   onChange: (value: string) => void;
   type?: string;
   unit?: string;
-  step?: string;
   placeholder?: string;
   helperText?: ReactNode;
   validationMessage?: string;
@@ -85,7 +83,8 @@ export function TextField({
         <input
           className="min-h-12 w-full bg-transparent px-4 text-sm font-medium text-slate-900 outline-none"
           type={type}
-          step={step}
+          // Otherwise the browser allows only whole steps, and pressing Enter after 8.4 is refused.
+          step={type === "number" ? "any" : undefined}
           placeholder={placeholder}
           value={value}
           disabled={disabled}
@@ -350,67 +349,6 @@ export function ReasonPanel({
           <Button type="button" variant="ghost" onClick={onCancel} disabled={isSaving}>Cancel</Button>
         </div>
       </form>
-    </Card>
-  );
-}
-
-export function ModelPerformancePanel({
-  modelLabel,
-  performance,
-  isLoading,
-  error,
-}: {
-  modelLabel: string;
-  performance: ModelPerformance | null;
-  isLoading: boolean;
-  error: string | null;
-}) {
-  if (!performance) {
-    return isLoading ? <LoadingCard label="Loading model metrics…" /> : <ErrorBanner message={error ?? "Model metrics are unavailable."} />;
-  }
-
-  const confusion = performance.confusion_matrix;
-  const cv = performance.cross_validation;
-  const metrics: [string, string, string][] = [
-    ["AUC-ROC", performance.auc_roc.toFixed(2), cv ? `CV ${cv.auc_roc_mean.toFixed(2)} ± ${cv.auc_roc_std.toFixed(2)}` : "Test set"],
-    ["Brier score", performance.brier_score?.toFixed(3) ?? "–", "Lower is better"],
-    ["Sensitivity", percent(performance.sensitivity_recall), ""],
-    ["Specificity", percent(performance.specificity), ""],
-    ["Precision", percent(performance.precision), ""],
-  ];
-
-  return (
-    <Card className="p-6">
-      <CardHeader
-        title="Performance"
-        subtitle={`${performance.evaluated_on ?? "Test set"} · flagged = risk ≥ ${percent(performance.decision_threshold ?? 0.2)}`}
-        action={<Badge tone="purple">{modelLabel}</Badge>}
-      />
-      <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-        {metrics.map(([label, value, detail]) => (
-          <div key={label} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-            <p className="text-xs font-bold uppercase tracking-wide text-slate-500">{label}</p>
-            <p className="mt-2 text-2xl font-bold text-slate-950">{value}</p>
-            {detail ? <p className="mt-1 text-xs leading-5 text-slate-500">{detail}</p> : null}
-          </div>
-        ))}
-      </div>
-      <div className="mt-6 max-w-xl">
-        <div className="rounded-[20px] border border-slate-200 p-4">
-          <h3 className="text-sm font-bold text-slate-950">Confusion matrix (test set)</h3>
-          <div className="mt-4 grid grid-cols-[110px_1fr_1fr] overflow-hidden rounded-2xl border border-slate-200 text-center text-sm">
-            <div className="bg-slate-100 p-3" />
-            <div className="bg-slate-100 p-3 font-bold text-slate-600">Not flagged</div>
-            <div className="bg-slate-100 p-3 font-bold text-slate-600">Flagged</div>
-            <div className="bg-slate-100 p-3 font-bold text-slate-600">No CVD event</div>
-            <div className="bg-emerald-50 p-4 font-bold text-emerald-700">{confusion.true_negative}</div>
-            <div className="bg-red-50 p-4 font-bold text-red-700">{confusion.false_positive}</div>
-            <div className="bg-slate-100 p-3 font-bold text-slate-600">CVD event in 10 yrs</div>
-            <div className="bg-red-50 p-4 font-bold text-red-700">{confusion.false_negative}</div>
-            <div className="bg-emerald-50 p-4 font-bold text-emerald-700">{confusion.true_positive}</div>
-          </div>
-        </div>
-      </div>
     </Card>
   );
 }

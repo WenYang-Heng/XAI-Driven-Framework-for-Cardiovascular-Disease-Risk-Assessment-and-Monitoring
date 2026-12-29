@@ -85,7 +85,7 @@ test('LIME numbers appear only in the technical comparison, with a note on why t
   const [result, comparison] = page({ xai: conflictingExplanation() }).split('Technical comparison: SHAP and LIME');
   // The points come from SHAP, which adds up to the estimate. LIME only says whether it points the same way.
   assert.match(result, /\+15\.0/);
-  assert.match(result, /differs/);
+  assert.match(result, /It differs for /);
   assert.doesNotMatch(result, /local weight/);
   assert.match(comparison, /LIME asks a different question/);
   assert.match(comparison, /a condition the patient does not have/);
