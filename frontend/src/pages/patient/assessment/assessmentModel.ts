@@ -1,7 +1,8 @@
 /** A number that was not entered is NaN. */
 export type AssessmentForm = {
   age: number;
-  sex: "female" | "male";
+  /** Empty until it is answered (the Tehran questions start without answers). */
+  sex: "female" | "male" | "";
   heightCm: number;
   bpInputType: "exact" | "category" | "unknown";
   systolicBp: number;
@@ -15,12 +16,20 @@ export type AssessmentForm = {
   glucoseInputType: "exact" | "category" | "unknown";
   glucose: number;
   glucoseCategory: "normal" | "above_normal" | "well_above_normal";
-  smoking: "no" | "yes";
+  smoking: "no" | "yes" | "";
   /** Asked only when smoking is "yes". */
   cigarettesPerDay: "under_10" | "10_or_more";
-  activity: "no" | "yes";
+  activity: "no" | "yes" | "";
   weightKg: number;
-  alcoholIntake: "yes" | "no";
+  alcoholIntake: "yes" | "no" | "";
+  // Asked for the Tehran model (checkIn.ts). Readings as typed, in mmol/L.
+  totalCholesterolMmol: number;
+  hdlMmol: number;
+  glucoseMmol: number;
+  bpMedication: "yes" | "no" | "";
+  diabetes: "yes" | "no" | "";
+  heartDisease: "yes" | "no" | "";
+  stroke: "yes" | "no" | "";
 };
 
 type NumberKey = "age" | "heightCm" | "weightKg" | "systolicBp" | "diastolicBp";

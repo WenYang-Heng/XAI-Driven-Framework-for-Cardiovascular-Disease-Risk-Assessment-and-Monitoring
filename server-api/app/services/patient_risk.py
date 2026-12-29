@@ -172,7 +172,7 @@ def _alert(code: str, values: dict[str, Any]) -> dict[str, str]:
         return {
             "severity": "warning",
             "title": "You count as high risk because of diabetes",
-            "message": "Malaysian guidance places people with diabetes at high risk, whatever the estimate says. Go through this result with your doctor.",
+            "message": "Malaysian guidance places people with diabetes at high risk. Go through this result with your doctor.",
         }
     if code == "not_enough_data":
         return {

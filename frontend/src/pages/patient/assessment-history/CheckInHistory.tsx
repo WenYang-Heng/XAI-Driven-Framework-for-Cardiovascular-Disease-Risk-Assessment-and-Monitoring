@@ -3,7 +3,8 @@ import { useState } from "react";
 import { Line, LineChart, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Badge } from "../../../components/ui/Badge";
 import { Card, CardHeader } from "../../../components/ui/Card";
-import { currentCardVersion, isComparable, isScoreCardMethod, methodTag, wholePercent } from "../risk-explorer/scoreCard";
+import { comparisonKey, isComparable, methodTag, newestKey } from "../risk-explorer/comparison";
+import { wholePercent } from "../risk-explorer/scoreCard";
 import type { AssessmentHistoryItem } from "./AssessmentHistoryPage";
 
 type CheckInHistoryProps = {
@@ -16,11 +17,11 @@ type CheckInHistoryProps = {
 /**
  * Past assessments, shaped for people who take only a few: a small trend only once there are 3+ comparable
  * results, and a compact list.
- * Only results from the current score are compared; older-model results are listed but tagged.
+ * Only results from the newest method are compared; the others are listed but tagged.
  */
 export function CheckInHistory({ items, onView, onDelete }: CheckInHistoryProps) {
-  const version = currentCardVersion(items);
-  const comparable = items.filter((item) => isComparable(item, version));
+  const newest = newestKey(items);
+  const comparable = items.filter((item) => isComparable(item, newest) && item.risk_score !== null);
 
   return (
     <>
@@ -106,16 +107,16 @@ function EndLabel({ x, y, value, show }: { x?: number | string; y?: number | str
 
 function CheckInList({ items, onView, onDelete }: CheckInHistoryProps) {
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
-  const version = currentCardVersion(items);
+  const newest = newestKey(items);
 
   return (
     <Card className="p-6">
       <CardHeader title="All check-ins" subtitle="Newest first." />
       <ul className="mt-4 grid gap-2">
         {items.map((item, index) => {
-          const tag = methodTag(item, version);
-          const previous = tag ? undefined : items.slice(index + 1).find((other) => isComparable(other, version));
-          const percent = isScoreCardMethod(item.prediction_method)
+          const tag = methodTag(item, newest);
+          const previous = tag || item.risk_score === null ? undefined : items.slice(index + 1).find((other) => isComparable(other, newest) && other.risk_score !== null);
+          const percent = comparisonKey(item)
             ? wholePercent(Number(item.risk_score))
             : Math.round(Number(item.risk_score) * 1000) / 10;
           const confirming = confirmingId === item.assessment_id;
@@ -132,8 +133,8 @@ function CheckInList({ items, onView, onDelete }: CheckInHistoryProps) {
               </div>
 
               <div className="col-start-1 row-start-2 flex items-center gap-2 sm:col-start-auto sm:row-start-auto">
-                <span className="text-lg font-bold text-slate-950">{percent}%</span>
-                <Badge tone={levelTone(item.risk_category)}>{levelLabel(item.risk_category)}</Badge>
+                {item.risk_score === null ? null : <span className="text-lg font-bold text-slate-950">{percent}%</span>}
+                <Badge tone={levelTone(item.risk_category)}>{item.risk_score === null && item.risk_category ? `${levelLabel(item.risk_category)} risk` : levelLabel(item.risk_category)}</Badge>
               </div>
 
               <div className="col-start-1 row-start-3 text-sm text-slate-500 sm:col-start-auto sm:row-start-auto">
@@ -209,12 +210,12 @@ function dateOf(item: AssessmentHistoryItem) {
   return item.assessed_at ?? item.created_at;
 }
 
-function levelLabel(level?: string) {
-  return level === "high" ? "High" : level === "moderate" ? "Moderate" : level === "low" ? "Low" : "Pending";
+function levelLabel(level?: string | null) {
+  return level === "high" ? "High" : level === "moderate" ? "Moderate" : level === "low" ? "Low" : "Not enough data";
 }
 
-function levelTone(level?: string): "green" | "amber" | "red" {
-  return level === "high" ? "red" : level === "moderate" ? "amber" : "green";
+function levelTone(level?: string | null): "green" | "amber" | "red" | "slate" {
+  return level === "high" ? "red" : level === "moderate" ? "amber" : level === "low" ? "green" : "slate";
 }
 
 function formatDate(value?: string) {

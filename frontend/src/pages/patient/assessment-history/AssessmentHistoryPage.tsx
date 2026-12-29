@@ -2,10 +2,13 @@ import { ArrowRight } from "lucide-react";
 import { Button } from "../../../components/ui/Button";
 import { Card } from "../../../components/ui/Card";
 import { BestAchievableCard } from "../risk-explorer/BestAchievableCard";
+import { EstimateCard } from "../risk-explorer/EstimateCard";
+import { ReasonsCard } from "../risk-explorer/ReasonsCard";
 import { RiskScoreCard } from "../risk-explorer/RiskScoreCard";
 import { ScoreCardFactors } from "../risk-explorer/ScoreCardFactors";
 import { TopRiskFactors } from "../risk-explorer/TopRiskFactors";
 import { isScoreCardMethod, scoreCardOf, type ScoreCardExplanation } from "../risk-explorer/scoreCard";
+import { tehranOf, type TehranExplanation } from "../risk-explorer/tehranResult";
 import type { RiskFactor } from "../risk-explorer/types";
 import { CheckInHistory } from "./CheckInHistory";
 
@@ -13,8 +16,9 @@ export type AssessmentHistoryItem = {
   assessment_id: string;
   created_at?: string;
   assessed_at?: string;
-  risk_score: number;
-  risk_category: "low" | "moderate" | "high";
+  /** Null when no percentage applies; the category is null too when there is not enough data for one. */
+  risk_score: number | null;
+  risk_category: "low" | "moderate" | "high" | null;
   confidence_level: "low" | "medium" | "high";
   prediction_method?: string;
   /** Which score card scored it (null when not a score card); only results with the same version are compared. */
@@ -35,8 +39,12 @@ export type AssessmentHistoryItem = {
   cholesterol_input_type?: string;
   total_cholesterol?: number | null;
   cholesterol_category?: string | null;
-  glucose_input_type?: string | null;
-  glucose?: number | null;
+  /** mg/dL, like total_cholesterol. Only on check-ins for the Tehran model, like the three answers below. */
+  hdl_cholesterol?: number | null;
+  fasting_glucose?: number | null;
+  bp_medication?: string | null;
+  earlier_heart_disease?: string | null;
+  earlier_stroke?: string | null;
   glucose_category?: string | null;
   diabetes_history?: string | null;
   smoking_status?: string | null;
@@ -63,6 +71,8 @@ export type PatientExplanation =
       };
       /** Present when scored by the FasterRisk score (see risk-explorer/scoreCard.ts). */
       score_card?: ScoreCardExplanation;
+      /** Present when scored by the Tehran model. */
+      risk_model?: TehranExplanation;
       disclaimer?: string;
     };
 
@@ -104,6 +114,7 @@ export function AssessmentHistoryPage({
 }: AssessmentHistoryPageProps) {
   const current = items.find((item) => item.assessment_id === selectedAssessmentId) ?? items[0];
   const scoreCard = current && isScoreCardMethod(current.prediction_method) ? scoreCardOf(current.explanation) : null;
+  const tehran = current ? tehranOf(current.explanation) : null;
 
   if (isAssessmentHistoryLoading) {
     return (
@@ -150,15 +161,17 @@ export function AssessmentHistoryPage({
       ) : (
         <>
           <div className="grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
-            <RiskScoreCard
+            {tehran ? <EstimateCard item={current} model={tehran} /> : null}
+            {tehran ? <ReasonsCard item={current} model={tehran} /> : null}
+            {tehran ? null : <RiskScoreCard
               risk={Number(current.risk_score ?? 0)}
-              level={current.risk_category}
+              level={current.risk_category ?? "low"}
               isScoreCard={Boolean(scoreCard)}
               outcome={scoreCard?.outcome}
               cardVersion={scoreCard?.card_version}
               lastAssessedAt={current.assessed_at ?? current.created_at}
-            />
-            {scoreCard ? (
+            />}
+            {tehran ? null : scoreCard ? (
               <ScoreCardFactors card={scoreCard} risk={Number(current.risk_score ?? 0)} />
             ) : (
               <TopRiskFactors factors={riskFactors} />

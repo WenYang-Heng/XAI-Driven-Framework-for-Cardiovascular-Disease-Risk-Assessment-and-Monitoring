@@ -47,24 +47,3 @@ export function scoreCardOf(explanation: unknown): ScoreCardExplanation | null {
 export function wholePercent(risk: number) {
   return Math.round(risk * 100);
 }
-
-type VersionedResult = { prediction_method?: string | null; score_card_version?: string | null };
-
-/** Card version of the newest score-card result: only results from this card are compared. */
-export function currentCardVersion(items: VersionedResult[]): string | null {
-  const latest = items.find((item) => isScoreCardMethod(item.prediction_method));
-  return latest ? (latest.score_card_version ?? null) : null;
-}
-
-/** Scored by the same card as `version`, so the two estimates can be compared. */
-export function isComparable(item: VersionedResult, version: string | null) {
-  return isScoreCardMethod(item.prediction_method) && (item.score_card_version ?? null) === version;
-}
-
-/** Tag shown next to results that were not scored by the current score. */
-export function methodTag(item: VersionedResult, version: string | null): string | null {
-  if (isComparable(item, version)) return null;
-  if (isScoreCardMethod(item.prediction_method)) return "Older score";
-  if (item.prediction_method === "framingham_ascvd_inspired_screening_v1") return "Backup estimate";
-  return "Older model";
-}

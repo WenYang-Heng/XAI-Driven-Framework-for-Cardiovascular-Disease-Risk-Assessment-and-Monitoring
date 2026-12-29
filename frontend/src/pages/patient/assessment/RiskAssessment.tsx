@@ -1,9 +1,11 @@
 import { useId, useState } from "react";
 import { Check, CheckCircle2, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { Button } from "../../../components/ui/Button";
+import { LAB_UNIT } from "../../../lib/labUnits";
 import { Card, CardHeader } from "../../../components/ui/Card";
 import { assessmentProblems, firstProblemStep, NUMBER_LIMITS } from "./assessmentModel";
 import type { AssessmentForm, AssessmentProblems } from "./assessmentModel";
+import { CHECK_IN_LIMITS, checkInProblems, firstCheckInStep, type CheckInProblems, type Questions } from "./checkIn";
 
 type AssessmentStep = {
   id: string;
@@ -12,12 +14,14 @@ type AssessmentStep = {
 };
 
 type RiskAssessmentProps = {
+  /** Which model's questions to show. */
+  questions?: Questions;
   form: AssessmentForm;
   step: number;
   setStep: (step: number) => void;
   updateField: <Key extends keyof AssessmentForm>(key: Key, value: AssessmentForm[Key]) => void;
   prediction?: {
-    risk_level: string;
+    risk_level: string | null;
     confidence_level: string;
   } | null;
   error?: string | null;
@@ -29,7 +33,7 @@ type RiskAssessmentProps = {
   SectionTitle: React.ComponentType<{ label: string; title: string; description: string }>;
 };
 
-const assessmentSteps: AssessmentStep[] = [
+const scoreCardSteps: AssessmentStep[] = [
   {
     id: "basics",
     title: "About you",
@@ -52,7 +56,15 @@ const assessmentSteps: AssessmentStep[] = [
   },
 ];
 
+const checkInSteps: AssessmentStep[] = [
+  { id: "basics", title: "About you", description: "Your age and sex are part of the estimate." },
+  { id: "numbers", title: "Health numbers", description: "Enter exact values from your latest readings and blood test." },
+  { id: "habits", title: "History and habits", description: "Conditions, medicine and habits that matter for your heart." },
+  { id: "review", title: "Review", description: "Check your answers before generating your estimated risk result." },
+];
+
 export function RiskAssessment({
+  questions = "fasterrisk_score_card",
   form,
   step,
   setStep,
@@ -66,12 +78,16 @@ export function RiskAssessment({
   Notice,
   SectionTitle,
 }: RiskAssessmentProps) {
+  const tehran = questions === "tehran_network";
+  const assessmentSteps = tehran ? checkInSteps : scoreCardSteps;
   const currentStep = assessmentSteps[step];
   const isLastStep = step === assessmentSteps.length - 1;
   const [showProblems, setShowProblems] = useState(false);
-  const problems = readOnly ? {} : assessmentProblems(form);
+  const problems = readOnly || tehran ? {} : assessmentProblems(form);
+  const checkIn = readOnly || !tehran ? {} : checkInProblems(form);
   const shownProblems = showProblems ? problems : {};
-  const problemStep = firstProblemStep(problems);
+  const shownCheckIn = showProblems ? checkIn : {};
+  const problemStep = tehran ? firstCheckInStep(checkIn) : firstProblemStep(problems);
 
   /** Moving forward stops at the first step with a value the score can't use. */
   const goTo = (target: number) => {
@@ -149,12 +165,15 @@ export function RiskAssessment({
         <Card className="min-w-0 p-6">
           <CardHeader title={currentStep.title} subtitle={currentStep.description} />
           <div className="mt-6">
-            {step === 0 ? <BasicsStep form={form} updateField={updateField} readOnly={readOnly} problems={shownProblems} /> : null}
-            {step === 1 ? <NumbersStep form={form} updateField={updateField} readOnly={readOnly} problems={shownProblems} /> : null}
-            {step === 2 ? <HabitsStep form={form} updateField={updateField} readOnly={readOnly} /> : null}
+            {tehran && step === 0 ? <CheckInBasics form={form} updateField={updateField} readOnly={readOnly} problems={shownCheckIn} /> : null}
+            {tehran && step === 1 ? <CheckInNumbers form={form} updateField={updateField} readOnly={readOnly} problems={shownCheckIn} /> : null}
+            {tehran && step === 2 ? <CheckInHistoryAndHabits form={form} updateField={updateField} readOnly={readOnly} problems={shownCheckIn} /> : null}
+            {!tehran && step === 0 ? <BasicsStep form={form} updateField={updateField} readOnly={readOnly} problems={shownProblems} /> : null}
+            {!tehran && step === 1 ? <NumbersStep form={form} updateField={updateField} readOnly={readOnly} problems={shownProblems} /> : null}
+            {!tehran && step === 2 ? <HabitsStep form={form} updateField={updateField} readOnly={readOnly} /> : null}
             {step === 3 ? (
               <div className="grid gap-4">
-                <AssessmentReview form={form} onEdit={readOnly ? undefined : setStep} />
+                <AssessmentReview form={form} tehran={tehran} onEdit={readOnly ? undefined : setStep} />
                 {error ? <Notice tone="danger">{error}</Notice> : null}
               </div>
             ) : null}
@@ -196,6 +215,59 @@ export function RiskAssessment({
         </Card>
       </div>
     </section>
+  );
+}
+
+type CheckInStepProps = { form: AssessmentForm; updateField: RiskAssessmentProps["updateField"]; readOnly?: boolean; problems: CheckInProblems };
+
+/** The questions for the Tehran model: the same answers a clinician gives, in everyday words (checkIn.ts). */
+function CheckInBasics({ form, updateField, readOnly = false, problems }: CheckInStepProps) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      <ChoiceGroup label="Sex" value={form.sex} columns="pair" problem={problems.sex} options={[["female", "Female"], ["male", "Male"]]} readOnly={readOnly} onChange={(value) => updateField("sex", value as AssessmentForm["sex"])} />
+      <NumberField label="Age" value={form.age} limits={CHECK_IN_LIMITS.age} problem={problems.age} unit={CHECK_IN_LIMITS.age.unit} helper="Use your current age." readOnly={readOnly} onChange={(value) => updateField("age", value)} />
+      <NumberField label="Height" value={form.heightCm} limits={CHECK_IN_LIMITS.heightCm} problem={problems.heightCm} unit={CHECK_IN_LIMITS.heightCm.unit} helper="Used with your weight in your action plan." readOnly={readOnly} onChange={(value) => updateField("heightCm", value)} />
+      <NumberField label="Weight" value={form.weightKg} limits={CHECK_IN_LIMITS.weightKg} problem={problems.weightKg} unit={CHECK_IN_LIMITS.weightKg.unit} helper="Not part of the percentage, but your action plan uses it." readOnly={readOnly} onChange={(value) => updateField("weightKg", value)} />
+    </div>
+  );
+}
+
+function CheckInNumbers({ form, updateField, readOnly = false, problems }: CheckInStepProps) {
+  return (
+    <div className="grid gap-5">
+      <fieldset>
+        <legend className="text-sm font-semibold text-slate-700">Your latest blood pressure</legend>
+        <div className="mt-3 grid gap-4 sm:grid-cols-2">
+          <NumberField label="Systolic blood pressure" value={form.systolicBp} limits={CHECK_IN_LIMITS.systolicBp} problem={problems.systolicBp} unit={CHECK_IN_LIMITS.systolicBp.unit} helper="This is the upper number, for example 132 in 132/84." readOnly={readOnly} onChange={(value) => updateField("systolicBp", value)} />
+          <NumberField label="Diastolic blood pressure" value={form.diastolicBp} limits={CHECK_IN_LIMITS.diastolicBp} problem={problems.diastolicBp} unit={CHECK_IN_LIMITS.diastolicBp.unit} helper="This is the lower number, for example 84 in 132/84." readOnly={readOnly} onChange={(value) => updateField("diastolicBp", value)} />
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend className="text-sm font-semibold text-slate-700">From your blood test report</legend>
+        <p className="mt-1 text-sm leading-6 text-slate-500">
+          Copy the exact values, in mmol/L. Without a recent report, ask your clinic for a fasting lipid profile and blood glucose test and come back later. Please don't guess.
+        </p>
+        <div className="mt-3 grid gap-4 sm:grid-cols-2">
+          <NumberField label="Total cholesterol" value={form.totalCholesterolMmol} limits={CHECK_IN_LIMITS.totalCholesterolMmol} problem={problems.totalCholesterolMmol} unit={CHECK_IN_LIMITS.totalCholesterolMmol.unit} helper="May be called TC or CHOL. Not LDL." readOnly={readOnly} onChange={(value) => updateField("totalCholesterolMmol", value)} />
+          <NumberField label="HDL cholesterol" value={form.hdlMmol} limits={CHECK_IN_LIMITS.hdlMmol} problem={problems.hdlMmol} unit={CHECK_IN_LIMITS.hdlMmol.unit} helper="The &quot;good&quot; cholesterol, usually the smaller number." readOnly={readOnly} onChange={(value) => updateField("hdlMmol", value)} />
+          <NumberField label="Fasting blood glucose" value={form.glucoseMmol} limits={CHECK_IN_LIMITS.glucoseMmol} problem={problems.glucoseMmol} unit={CHECK_IN_LIMITS.glucoseMmol.unit} helper="Taken before eating. Not HbA1c or a random test." readOnly={readOnly} onChange={(value) => updateField("glucoseMmol", value)} />
+        </div>
+      </fieldset>
+    </div>
+  );
+}
+
+function CheckInHistoryAndHabits({ form, updateField, readOnly = false, problems }: CheckInStepProps) {
+  return (
+    <div className="grid gap-5">
+      <ChoiceGroup label="Do you take blood pressure medicine?" columns="pair" value={form.bpMedication} problem={problems.bpMedication} options={[["no", "No"], ["yes", "Yes"]]} readOnly={readOnly} onChange={(value) => updateField("bpMedication", value as AssessmentForm["bpMedication"])} />
+      <ChoiceGroup label="Has a doctor ever told you that you have diabetes?" columns="pair" value={form.diabetes} problem={problems.diabetes} options={[["no", "No"], ["yes", "Yes"]]} readOnly={readOnly} onChange={(value) => updateField("diabetes", value as AssessmentForm["diabetes"])} />
+      <ChoiceGroup label="Have you ever had heart disease?" helper="For example a heart attack, angina, a stent or bypass surgery." columns="pair" value={form.heartDisease} problem={problems.heartDisease} options={[["no", "No"], ["yes", "Yes"]]} readOnly={readOnly} onChange={(value) => updateField("heartDisease", value as AssessmentForm["heartDisease"])} />
+      <ChoiceGroup label="Have you ever had a stroke?" columns="pair" value={form.stroke} problem={problems.stroke} options={[["no", "No"], ["yes", "Yes"]]} readOnly={readOnly} onChange={(value) => updateField("stroke", value as AssessmentForm["stroke"])} />
+      <ChoiceGroup label="Do you currently smoke?" columns="pair" value={form.smoking} problem={problems.smoking} options={[["no", "No"], ["yes", "Yes"]]} readOnly={readOnly} onChange={(value) => updateField("smoking", value as AssessmentForm["smoking"])} />
+      <ChoiceGroup label="Do you do regular physical activity?" helper="Choose yes if you do at least some regular walking, exercise, sport, or active daily movement." columns="pair" value={form.activity} problem={problems.activity} options={[["no", "No"], ["yes", "Yes"]]} readOnly={readOnly} onChange={(value) => updateField("activity", value as AssessmentForm["activity"])} />
+      <ChoiceGroup label="Do you consume alcohol?" helper="Choose yes if you regularly drink alcohol." columns="pair" value={form.alcoholIntake} problem={problems.alcoholIntake} options={[["no", "No"], ["yes", "Yes"]]} readOnly={readOnly} onChange={(value) => updateField("alcoholIntake", value as AssessmentForm["alcoholIntake"])} />
+    </div>
   );
 }
 
@@ -356,7 +428,7 @@ function NumberField({ label, value, limits, problem, unit, helper, readOnly = f
 const CHOICE_COLUMNS = { pair: "grid-cols-2", two: "sm:grid-cols-2", three: "@xl:grid-cols-3" } as const;
 
 /** Options are [value, label] or [value, label, range hint]. */
-function ChoiceGroup({ label, value, options, helper, columns = "three", readOnly = false, onChange }: { label: string; value: string; options: string[][]; helper?: string; columns?: keyof typeof CHOICE_COLUMNS; readOnly?: boolean; onChange: (value: string) => void }) {
+function ChoiceGroup({ label, value, options, helper, columns = "three", readOnly = false, problem, onChange }: { label: string; value: string; options: string[][]; helper?: string; columns?: keyof typeof CHOICE_COLUMNS; readOnly?: boolean; problem?: string; onChange: (value: string) => void }) {
   return (
     <fieldset className="@container min-w-0">
       <legend className="text-sm font-semibold text-slate-700">{label}</legend>
@@ -384,6 +456,7 @@ function ChoiceGroup({ label, value, options, helper, columns = "three", readOnl
           );
         })}
       </div>
+      {problem ? <p role="alert" className="mt-1.5 text-xs font-semibold leading-5 text-red-700">{problem}</p> : null}
     </fieldset>
   );
 }
@@ -395,8 +468,27 @@ function entered(value: number, unit: string) {
 }
 
 /** Answers grouped like the form steps, each with an Edit link back to its step (hidden when read-only). */
-function AssessmentReview({ form, onEdit }: { form: AssessmentForm; onEdit?: (step: number) => void }) {
-  const sections: { title: string; step: number; rows: [string, string][] }[] = [
+function AssessmentReview({ form, tehran, onEdit }: { form: AssessmentForm; tehran: boolean; onEdit?: (step: number) => void }) {
+  const reading = (value: number) => (Number.isNaN(value) ? NOT_ENTERED : `${value.toFixed(1)} ${LAB_UNIT}`);
+  const answer = (value: string) => (value ? labelize(value) : NOT_ENTERED);
+  const bloodPressure = Number.isNaN(form.systolicBp) ? NOT_ENTERED : `${form.systolicBp}/${Number.isNaN(form.diastolicBp) ? "?" : form.diastolicBp} mmHg`;
+  const checkInSections: { title: string; step: number; rows: [string, string][] }[] = [
+    { title: "About you", step: 0, rows: [["Sex", answer(form.sex)], ["Age", entered(form.age, "years")], ["Height", entered(form.heightCm, "cm")], ["Weight", entered(form.weightKg, "kg")]] },
+    {
+      title: "Health numbers",
+      step: 1,
+      rows: [["Blood pressure", bloodPressure], ["Total cholesterol", reading(form.totalCholesterolMmol)], ["HDL cholesterol", reading(form.hdlMmol)], ["Fasting blood glucose", reading(form.glucoseMmol)]],
+    },
+    {
+      title: "History and habits",
+      step: 2,
+      rows: [
+        ["Blood pressure medicine", answer(form.bpMedication)], ["Diabetes", answer(form.diabetes)], ["Earlier heart disease", answer(form.heartDisease)], ["Earlier stroke", answer(form.stroke)],
+        ["Smoking", answer(form.smoking)], ["Physical activity", answer(form.activity)], ["Alcohol intake", answer(form.alcoholIntake)],
+      ],
+    },
+  ];
+  const sections: { title: string; step: number; rows: [string, string][] }[] = tehran ? checkInSections : [
     {
       title: "About you",
       step: 0,

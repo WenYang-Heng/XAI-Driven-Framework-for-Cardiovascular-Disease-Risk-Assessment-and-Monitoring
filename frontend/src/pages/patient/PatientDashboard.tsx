@@ -22,7 +22,10 @@ import type { ChatAction } from "./chatbot/chatPersonalisation";
 import { AssessmentHistoryPage, type AssessmentHistoryItem, type PatientExplanation, type XaiTopFactor } from "./assessment-history/AssessmentHistoryPage";
 import { cholesterolCategoryFor } from "./assessment/assessmentModel";
 import type { AssessmentForm } from "./assessment/assessmentModel";
+import { checkInFrom, checkInPayload, emptyCheckIn, type Questions } from "./assessment/checkIn";
 import { RiskAssessment as PatientRiskAssessment } from "./assessment/RiskAssessment";
+import { TEHRAN_METHOD } from "./risk-explorer/comparison";
+import { tehranOf } from "./risk-explorer/tehranResult";
 import { ChatbotContextProvider, useChatbotContext, type ChatbotPageContext } from "./chatbot/ChatbotContext";
 import { VirtualCareChatbot } from "./chatbot/VirtualCareChatbot";
 import { RemindersPage } from "./reminders/RemindersPage";
@@ -64,8 +67,9 @@ type RiskFactor = {
 };
 
 type PatientPrediction = {
-  risk_score: number;
-  risk_level: "low" | "moderate" | "high";
+  /** Null when no percentage applies; the level is null too without enough data. */
+  risk_score: number | null;
+  risk_level: "low" | "moderate" | "high" | null;
   confidence_level: "low" | "medium" | "high";
   prediction_method: string;
   estimated_inputs: {
@@ -91,7 +95,8 @@ const navItems: NavItem[] = [
 ];
 
 /** The model decides the band (the FasterRisk score and the older models use different cut-offs). */
-function categoryFromLevel(level: "low" | "moderate" | "high"): RiskCategory {
+function categoryFromLevel(level: "low" | "moderate" | "high" | null): RiskCategory {
+  if (level === null) return { label: "Not enough data", tone: "amber" };
   if (level === "high") return { label: "High Risk", tone: "red" };
   if (level === "moderate") return { label: "Moderate Risk", tone: "amber" };
   return { label: "Low Risk", tone: "green" };
@@ -114,6 +119,9 @@ function buildSavedRiskFactors(explanation: PatientExplanation | undefined): Ris
 
     return dedupeRiskFactors(mappedFactors).slice(0, 5);
   }
+
+  // The Tehran model names its reasons itself; without any there is nothing to read out of the summary.
+  if (tehranOf(explanation)) return [];
 
   const messages = Array.isArray(explanation) ? explanation : explanation?.summary;
   const usableMessages = (messages ?? [])
@@ -263,6 +271,7 @@ function formToPatientAssessmentPayload(form: AssessmentForm, userId: string) {
 /** A first check-in: numbers are empty and test results "Not sure", so no estimate is made from values nobody entered. */
 function createAssessmentDraft(): AssessmentForm {
   return {
+    ...emptyCheckIn(),
     age: Number.NaN,
     sex: "female",
     heightCm: Number.NaN,
@@ -283,6 +292,13 @@ function createAssessmentDraft(): AssessmentForm {
     weightKg: Number.NaN,
     alcoholIntake: "no",
   };
+}
+
+/** Which questions the server scores now. Asked again before a new check-in, because it can change while the page is open. */
+async function loadQuestions(): Promise<Questions> {
+  const response = await sessionFetch(`${API_BASE_URL}/api/patient-assessments/form`);
+  if (!response.ok) throw new Error("The assessment can't be opened right now. Please try again in a few minutes.");
+  return (await response.json()).risk_model === TEHRAN_METHOD ? TEHRAN_METHOD : "fasterrisk_score_card";
 }
 
 async function loadAssessmentHistory(userId: string): Promise<AssessmentHistoryItem[]> {
@@ -311,7 +327,7 @@ async function loadReminders(userId: string): Promise<ReminderRecord[]> {
 
 function historyItemToPrediction(item: AssessmentHistoryItem): PatientPrediction {
   return {
-    risk_score: Number(item.risk_score ?? 0),
+    risk_score: item.risk_score === null ? null : Number(item.risk_score ?? 0),
     risk_level: item.risk_category,
     confidence_level: item.confidence_level,
     prediction_method: item.prediction_method ?? "patient_screening",
@@ -343,14 +359,13 @@ function historyItemToAssessmentForm(item: AssessmentHistoryItem): AssessmentFor
     cholesterol: total,
     cholesterolCategory: Number.isNaN(total) ? normalizeCategory(item.cholesterol_category, draft.cholesterolCategory) : cholesterolCategoryFor(total),
     glucoseInputType: item.glucose_category && item.glucose_category !== "unknown" ? "category" : "unknown",
-    glucose: Number(item.glucose ?? draft.glucose),
     glucoseCategory: normalizeCategory(item.glucose_category, draft.glucoseCategory),
-    smoking: normalizeYesNo(item.smoking_status, draft.smoking),
+    smoking: normalizeYesNo(item.smoking_status, "no"),
     cigarettesPerDay: item.cigarettes_per_day === "10_or_more" ? "10_or_more" : "under_10",
     diagnosedHypertension:
       item.diagnosed_hypertension === "yes" || item.diagnosed_hypertension === "no" ? item.diagnosed_hypertension : "unsure",
     activity: item.activity_level === "low" ? "no" : "yes",
-    alcoholIntake: normalizeYesNo(item.alcohol_intake, draft.alcoholIntake),
+    alcoholIntake: normalizeYesNo(item.alcohol_intake, "no"),
   };
 }
 
@@ -382,6 +397,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
   }, []);
   const [assessmentStep, setAssessmentStep] = useState(0);
   const [assessment, setAssessment] = useState<AssessmentForm>(() => createAssessmentDraft());
+  const [questions, setQuestions] = useState<Questions>("fasterrisk_score_card");
   const [hasAssessment, setHasAssessment] = useState(false);
   const [latestPrediction, setLatestPrediction] = useState<PatientPrediction | null>(null);
   const [latestAssessmentId, setLatestAssessmentId] = useState<string | null>(null);
@@ -389,7 +405,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
   const [assessmentHistory, setAssessmentHistory] = useState<AssessmentHistoryItem[]>([]);
   const [reminders, setReminders] = useState<ReminderRecord[]>([]);
   const [assessmentError, setAssessmentError] = useState<string | null>(null);
-  /** Shown on the Risk Explorer, where check-ins are deleted. */
+  /** Shown on the Risk Explorer, where check-ins are started and deleted. */
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [isAssessmentLoading, setIsAssessmentLoading] = useState(false);
   /** The saved results could not be loaded, which is not the same as having none. */
@@ -432,7 +448,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
     return {
       assessment_status: isPast ? "past" : "current",
       assessment_date: shown?.assessed_at ?? shown?.created_at ?? null,
-      risk_score: Math.round(latestPrediction.risk_score * 1000) / 10,
+      risk_score: latestPrediction.risk_score === null ? null : Math.round(latestPrediction.risk_score * 1000) / 10,
       risk_category: categoryFromLevel(latestPrediction.risk_level).label,
     };
   }, [assessmentHistory, historyFailed, isAssessmentHistoryLoading, latestAssessmentId, latestPrediction]);
@@ -457,7 +473,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
           "physical activity",
           "alcohol intake",
         ],
-        unknown_allowed: true,
+        unknown_allowed: questions !== TEHRAN_METHOD,
         current_step: assessmentStep,
       };
     }
@@ -521,6 +537,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
     latestAssessmentId,
     latestPrediction,
     personalizedRiskFactors,
+    questions,
     reminders,
   ]);
 
@@ -582,9 +599,20 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
     value: AssessmentForm[Key],
   ) => setAssessment((current) => ({ ...current, [key]: value }));
 
-  const startNewAssessment = () => {
+  const startNewAssessment = async () => {
+    let asked: Questions;
+    try {
+      asked = await loadQuestions();
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : "The assessment can't be opened right now.");
+      return;
+    }
     // A retake starts from the last answers, so a diagnosis or habit is not reset without the patient noticing.
-    setAssessment(assessmentHistory[0] ? historyItemToAssessmentForm(assessmentHistory[0]) : createAssessmentDraft());
+    const last = assessmentHistory[0];
+    setQuestions(asked);
+    if (asked === TEHRAN_METHOD) setAssessment(last ? checkInFrom(last) : emptyCheckIn());
+    else setAssessment(last ? historyItemToAssessmentForm(last) : createAssessmentDraft());
+    setDeleteError(null);
     setAssessmentStep(0);
     setAssessmentError(null);
     setViewingAssessmentId(null);
@@ -606,7 +634,10 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
   };
 
   const viewAssessmentRecord = (item: AssessmentHistoryItem) => {
-    setAssessment(historyItemToAssessmentForm(item));
+    // Saved answers are shown with the questions they were given to.
+    const tehran = item.prediction_method === TEHRAN_METHOD;
+    setQuestions(tehran ? TEHRAN_METHOD : "fasterrisk_score_card");
+    setAssessment(tehran ? checkInFrom(item) : historyItemToAssessmentForm(item));
     setAssessmentStep(0);
     setAssessmentError(null);
     setLatestPrediction(historyItemToPrediction(item));
@@ -659,11 +690,12 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
       const response = await sessionFetch(`${API_BASE_URL}/api/patient-assessments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formToPatientAssessmentPayload(assessment, userId)),
+        body: JSON.stringify(questions === TEHRAN_METHOD ? checkInPayload(assessment, userId) : formToPatientAssessmentPayload(assessment, userId)),
       });
 
       if (!response.ok) {
-        throw new Error("The patient assessment API returned an error.");
+        const detail = (await response.json().catch(() => null))?.detail;
+        throw new Error(typeof detail?.message === "string" ? detail.message : "Your check-in couldn't be saved. Please check your answers and try again.");
       }
 
       const data = await response.json();
@@ -716,6 +748,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
             <div className="mt-5">
             {activePage === "assessment" ? (
               <PatientRiskAssessment
+                questions={questions}
                 form={assessment}
                 step={assessmentStep}
                 setStep={setAssessmentStep}

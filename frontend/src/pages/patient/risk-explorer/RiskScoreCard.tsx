@@ -16,7 +16,7 @@ type RiskScoreCardProps = {
   lastAssessedAt?: string | null;
 };
 
-const LEVEL_THEME: Record<RiskLevel, { label: string; badge: string; message: string }> = {
+export const LEVEL_THEME: Record<RiskLevel, { label: string; badge: string; message: string }> = {
   low: {
     label: "Low",
     badge: "bg-emerald-50 text-emerald-700",
@@ -93,7 +93,7 @@ export function RiskScoreCard({ risk, level, isScoreCard, outcome, cardVersion, 
  * Low / Moderate / High as three equal segments with the patient's position marked. Each segment is scaled
  * on its own (the boundaries are labelled), so a 12% and a 16% estimate are visibly apart.
  */
-function BandBar({ risk, bands, cap }: { risk: number; bands: { moderateFrom: number; highFrom: number }; cap: number }) {
+export function BandBar({ risk, bands, cap }: { risk: number; bands: { moderateFrom: number; highFrom: number }; cap: number }) {
   const third = 100 / 3;
   const position =
     risk < bands.moderateFrom
