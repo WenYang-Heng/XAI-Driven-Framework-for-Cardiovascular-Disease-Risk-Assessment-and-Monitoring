@@ -218,6 +218,26 @@ class EstimateContext(BaseModel):
     track_record: TrackRecord | None = Field(None, description="Left out when too few people had a similar estimate")
 
 
+class ScenarioInputs(BaseModel):
+    name: str = Field(..., min_length=1, max_length=60)
+    inputs: RiskPredictionRequest
+
+
+class ScenariosRequest(BaseModel):
+    scenarios: list[ScenarioInputs] = Field(..., min_length=1, max_length=20)
+
+
+class ScenarioScore(BaseModel):
+    name: str
+    risk_score: float
+    risk_level: RiskBand
+    model_version: str
+
+
+class ScenariosResponse(BaseModel):
+    results: list[ScenarioScore]
+
+
 class BatchPredictionRowResult(BaseModel):
     row_number: int
     risk_score: float | None = None

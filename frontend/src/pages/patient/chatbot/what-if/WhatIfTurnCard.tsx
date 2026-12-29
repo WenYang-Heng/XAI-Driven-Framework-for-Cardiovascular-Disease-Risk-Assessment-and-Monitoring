@@ -50,14 +50,14 @@ export function WhatIfTurnCard({ turn, isLatest, busy, pendingChip, onChip, onRe
           ))}
         </ul>
         <p className="text-sm leading-6 text-teal-950">
-          These habits aren't part of the 8-rule score, so they don't change your number, but they help your heart and can help you
+          This isn't part of the estimate, so it doesn't change your number, but it helps your heart and can help you
           reach your blood pressure and weight goals.
         </p>
         {saltNote}
         {chips.length ? (
           <div className="grid gap-2 border-t border-teal-200/70 pt-3">
             <p className="flex items-center gap-1.5 text-xs font-semibold text-teal-900">
-              See what changes your 10-year score <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+              See what changes your estimate <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
             </p>
             {chipRow}
           </div>
@@ -74,7 +74,7 @@ export function WhatIfTurnCard({ turn, isLatest, busy, pendingChip, onChip, onRe
           {turn.notes.includes("offer") ? "Is this what you mean?" : turn.explanations?.length ? "This needs a different question" : "Pick an option to try"}
         </p>
         <WhatIfExplanations lines={turn.explanations} />
-        {chipRow ?? <p className="text-xs text-slate-500">Ask again with a number, for example "What if I lose 5 kg?"</p>}
+        {chipRow ?? <p className="text-xs text-slate-500">Ask again with a number, for example "What if my blood pressure is 130/80?"</p>}
         {saltNote}
       </article>
     );
@@ -129,7 +129,7 @@ export function WhatIfTurnCard({ turn, isLatest, busy, pendingChip, onChip, onRe
       <WhatIfExplanations lines={turn.explanations} />
       {chips.length ? (
         <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-          See what changes your 10-year score <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+          See what changes your estimate <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
         </p>
       ) : null}
       {chipRow}

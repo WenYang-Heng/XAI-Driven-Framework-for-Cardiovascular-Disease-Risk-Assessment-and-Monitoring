@@ -1,7 +1,7 @@
 import { formatPercent } from "../../risk-display";
 import type { ChatbotWhatIf } from "../chatbotApi";
 import { isDanger } from "./WarningBanner";
-import { MOVES_IN_STEPS } from "./whatIfText";
+import { MOVES_IN_STEPS, TOO_SMALL, isTehranCard } from "./whatIfText";
 
 /** What each change is called inside a sentence. */
 const CHANGE_NAMES: Record<string, string> = {
@@ -18,8 +18,6 @@ const CAN_MATTER = "can still matter for your health";
 type Change = ChatbotWhatIf["changes"][number];
 
 const list = (names: string[], word = "and") => (names.length > 1 ? `${names.slice(0, -1).join(", ")} ${word} ${names[names.length - 1]}` : names[0]);
-const nameOf = (change: Change) => CHANGE_NAMES[change.lever] ?? change.label.toLowerCase();
-const named = (changes: Change[]) => list(changes.map(nameOf));
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const verb = (changes: Change[], word: "lower" | "raise") => (changes.length === 1 ? `${word}s` : `each ${word}`);
 
@@ -30,9 +28,14 @@ const verb = (changes: Change[], word: "lower" | "raise") => (changes.length ===
  */
 export function resultInsight(card: ChatbotWhatIf): string | null {
   const { changes, estimates } = card;
+  const tehran = isTehranCard(card);
+  const noMove = tehran ? TOO_SMALL : MOVES_IN_STEPS;
+  // The Tehran model reads the top blood pressure number, the score card the bottom one.
+  const nameOf = (change: Change) => (tehran && change.lever === "blood_pressure" ? "changing your blood pressure" : CHANGE_NAMES[change.lever] ?? change.label.toLowerCase());
+  const named = (some: Change[]) => list(some.map(nameOf));
   // An unsafe scenario is not explained as progress; its warning is the message.
   if (!changes.length || card.best_achievable_only || isDanger(card.warnings)) return null;
-  if (changes.length === 1) return card.change_direction === 0 ? (card.unchanged?.[0] ?? MOVES_IN_STEPS) : null;
+  if (changes.length === 1) return card.change_direction === 0 ? (card.unchanged?.[0] ?? noMove) : null;
 
   const lower = changes.filter((change) => change.effect === -1);
   const higher = changes.filter((change) => change.effect === 1);
@@ -40,7 +43,7 @@ export function resultInsight(card: ChatbotWhatIf): string | null {
   // A chat stored before the effects were kept has the reasons as sentences only.
   if (lower.length + higher.length + still.length < changes.length) return card.moved?.length ? card.moved.join(" ") : card.change_direction === 0 ? (card.unchanged?.[0] ?? null) : null;
 
-  if (!lower.length && !higher.length) return `Your estimate stays the same with these changes. ${MOVES_IN_STEPS}`;
+  if (!lower.length && !higher.length) return `Your estimate stays the same with these changes. ${noMove}`;
   if (lower.length && higher.length) {
     const cancel = (estimates ? estimates.baseline === estimates.scenario : card.change_direction === 0) ? " Together they cancel out on this score." : "";
     return `${sentence(named(lower))} ${verb(lower, "lower")} your estimate, but ${named(higher)} ${verb(higher, "raise")} it.${cancel}`;

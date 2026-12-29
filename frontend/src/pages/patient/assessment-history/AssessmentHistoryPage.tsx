@@ -6,6 +6,7 @@ import { EstimateCard } from "../risk-explorer/EstimateCard";
 import { ReasonsCard } from "../risk-explorer/ReasonsCard";
 import { RiskScoreCard } from "../risk-explorer/RiskScoreCard";
 import { ScoreCardFactors } from "../risk-explorer/ScoreCardFactors";
+import { TryChangesCard } from "../risk-explorer/TryChangesCard";
 import { TopRiskFactors } from "../risk-explorer/TopRiskFactors";
 import { isScoreCardMethod, scoreCardOf, type ScoreCardExplanation } from "../risk-explorer/scoreCard";
 import { tehranOf, type TehranExplanation } from "../risk-explorer/tehranResult";
@@ -178,6 +179,7 @@ export function AssessmentHistoryPage({
             )}
           </div>
 
+          {tehran?.score_applies ? <TryChangesCard item={current} /> : null}
           {/* Best achievable is only for results on the current 8-rule card (older cards have no simulator). */}
           {scoreCard?.card_version && userId ? <BestAchievableCard assessment={current} userId={userId} /> : null}
 

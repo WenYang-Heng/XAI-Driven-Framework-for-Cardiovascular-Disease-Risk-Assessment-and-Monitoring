@@ -12,7 +12,8 @@ from datetime import datetime, timedelta
 from functools import cached_property
 from typing import Any
 
-from app.services import action_plan_directives, action_plan_service, appointments, score_card, storage
+from app.features import TEHRAN_MODEL
+from app.services import action_plan_directives, action_plan_service, appointments, patient_model, score_card, storage
 from app.services.action_plan_constraints import build_constraints
 from app.services.action_plan_factors import bp_follow_up, bp_reading, same_encounter_bp
 from app.services.action_plan_quality import blocked_food_pattern
@@ -131,7 +132,17 @@ def moment_of(check_in: dict[str, Any]) -> Any:
 
 
 def is_current_score(check_in: dict[str, Any]) -> bool:
+    """Scored by the model patients use now, so it can be explained, compared and tried changes on."""
+    if patient_model.uses_tehran():
+        return check_in.get("prediction_method") == TEHRAN_MODEL
     return score_card.card_version_of(check_in) == score_card.CARD_VERSION
+
+
+def tehran_of(check_in: dict[str, Any]) -> dict[str, Any] | None:
+    """What the Tehran model explained about this check-in (patient_risk.py), or None for another method."""
+    explanation = check_in.get("explanation")
+    model = explanation.get("risk_model") if isinstance(explanation, dict) else None
+    return model if isinstance(model, dict) and check_in.get("prediction_method") == TEHRAN_MODEL else None
 
 
 def factors_of(check_in: dict[str, Any]) -> list[dict[str, Any]]:

@@ -5,6 +5,7 @@ from typing import Any, get_args
 import httpx
 from fastapi import HTTPException, UploadFile
 
+from app.features import TEHRAN_MODEL
 from app.models import (
     BatchPredictionResponse,
     ClinicalModelName,
@@ -87,6 +88,15 @@ async def score_card_scenarios(scenarios: dict[str, dict[str, Any]]) -> dict[str
     body = {"scenarios": [{"name": name, "inputs": inputs} for name, inputs in scenarios.items()]}
     async with httpx.AsyncClient(timeout=30) as client:
         response = await client.post(f"{SERVER_ML_BASE_URL}/framingham/simulate", json=body)
+        response.raise_for_status()
+        return {result["name"]: result for result in response.json()["results"]}
+
+
+async def tehran_scenarios(scenarios: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Several named people scored by the Tehran model in one call, without the explanations a single prediction works out."""
+    body = {"scenarios": [{"name": name, "inputs": {**inputs, "model_name": TEHRAN_MODEL}} for name, inputs in scenarios.items()]}
+    async with httpx.AsyncClient(timeout=30) as client:
+        response = await client.post(f"{SERVER_ML_BASE_URL}/predict/scenarios", json=body)
         response.raise_for_status()
         return {result["name"]: result for result in response.json()["results"]}
 

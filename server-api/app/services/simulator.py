@@ -26,7 +26,7 @@ from app.models import (
     PatientSimulationRequest,
     PatientSimulationResponse,
 )
-from app.services import ml_client, score_card
+from app.services import ml_client, score_card, tehran_what_if
 from app.services.lab_units import cholesterol_mmol, cholesterol_text, in_mmol
 
 
@@ -63,10 +63,16 @@ class ScoringRejected(Exception):
     """server-ml rejected the card inputs (4xx): retrying will not help."""
 
 
+class NoPercentage(Exception):
+    """This check-in has no percentage to start from: earlier heart disease or stroke, or under 30."""
+
+
 RESULT_KEYS = ("total_points", "risk", "risk_level", "breakdown")
 
 
 async def simulate(request: PatientSimulationRequest) -> PatientSimulationResponse:
+    if request.baseline.risk_model:
+        return await tehran_what_if.simulate(request)
     baseline_inputs, baseline_missing = score_card.card_inputs(request.baseline)
     scenario_inputs, scenario_missing = score_card.card_inputs(request.scenario)
     # Both sides count: a scenario compared against a baseline built on stand-ins is no surer than it.
@@ -204,6 +210,7 @@ def _ranked_changes(
             risk_score_alone=alone["risk"],
             risk_change_alone=round(alone["risk"] - baseline["risk"], 4),
             points_removed=points_removed,
+            effect=(points_removed < 0) - (points_removed > 0),
             rank=rank,
         )
         for rank, (_, lever, alone, points_removed) in enumerate(rows, start=1)

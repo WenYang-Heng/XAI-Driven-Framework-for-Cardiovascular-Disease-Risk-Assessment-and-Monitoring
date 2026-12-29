@@ -1,5 +1,5 @@
 import type { ChatbotWhatIf } from "../chatbotApi";
-import { doctorNote } from "./whatIfText";
+import { chanceOf, doctorNote, isTehranCard } from "./whatIfText";
 import { isDanger } from "./WarningBanner";
 
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -20,12 +20,12 @@ export function adviceText(reply: string, card: ChatbotWhatIf): string {
   if (reply === triedText(card)) return "";
   const start = card.best_achievable_only ? "If every changeable factor on your score were below its cut-off" : "With these changes";
   const result = new RegExp(
-    `${start}, your estimated 10-year chance of a heart attack or stroke would be about ${literal(card.scenario_label)}, ` +
+    `${start}, your estimated 10-year chance of ${chanceOf(card)} would be about ${literal(card.scenario_label)}, ` +
       `compared with ${literal(card.baseline_label)} (?:now|from your check-in on [^().]+) \\(${literal(card.change_text.toLowerCase())}\\)\\.`,
   );
   if (!result.test(reply)) return reply;
 
-  let text = reply.replace(result, "").replace("**What moves your score**", "").replace("This is an estimate from a points-based score, not a diagnosis.", "");
+  let text = reply.replace(result, "").replace("**What moves your score**", "").replace(isTehranCard(card) ? "This is a model estimate, not a diagnosis." : "This is an estimate from a points-based score, not a diagnosis.", "");
   for (const line of [...(card.moved ?? []), ...(card.unchanged ?? [])]) text = text.replace(`- ${line}`, "").replace(line, "");
   if (isDanger(card.warnings)) text = text.replace("Some numbers in this scenario are outside a safe range, so it is not a target to aim for.", "");
   if (doctorNote(card)) {

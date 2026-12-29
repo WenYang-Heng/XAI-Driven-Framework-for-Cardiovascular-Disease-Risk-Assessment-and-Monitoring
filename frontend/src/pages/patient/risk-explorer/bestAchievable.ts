@@ -2,6 +2,7 @@ import { API_BASE_URL } from "../../domain-expert/constants";
 import type { AssessmentHistoryItem } from "../assessment-history/AssessmentHistoryPage";
 import type { ChatbotChip } from "../chatbot/chatbotApi";
 import type { RiskBand } from "../risk-display";
+import { TEHRAN_METHOD } from "./comparison";
 
 /**
  * Best achievable on the 8-rule score for the saved assessment: one call to the existing simulator endpoint
@@ -25,6 +26,7 @@ const FIELDS = [
   "age", "sex", "height_cm", "weight", "weight_category", "bp_input_type", "systolic_bp", "diastolic_bp", "bp_category",
   "cholesterol_input_type", "total_cholesterol", "cholesterol_category", "glucose_category", "diabetes_history",
   "smoking_status", "cigarettes_per_day", "diagnosed_hypertension", "activity_level", "alcohol_intake",
+  "hdl_cholesterol", "fasting_glucose", "bp_medication", "earlier_heart_disease", "earlier_stroke",
 ] as const;
 
 /** The saved assessment as simulator input (only fields the patient entered; nothing is filled in). */
@@ -35,6 +37,7 @@ export function assessmentIntake(item: AssessmentHistoryItem, userId: string): R
     const value = record[field];
     if (value !== null && value !== undefined && value !== "") body[field] = value;
   }
+  if (item.prediction_method === TEHRAN_METHOD) body.risk_model = TEHRAN_METHOD;
   const sex = String(body.sex ?? "").toLowerCase();
   body.sex = sex === "male" || sex === "1" ? "male" : "female";
   return body;
@@ -63,7 +66,7 @@ function chipsFor(lines: CardLine[], item: AssessmentHistoryItem, withYourDoctor
   return chips;
 }
 
-export async function fetchBestAchievable(item: AssessmentHistoryItem, userId: string, signal?: AbortSignal): Promise<BestAchievable> {
+export async function fetchBestAchievable(item: AssessmentHistoryItem, userId: string, signal?: AbortSignal): Promise<BestAchievable | null> {
   const body = assessmentIntake(item, userId);
   const response = await fetch(`${API_BASE_URL}/api/patient-assessments/simulate`, {
     method: "POST",
@@ -71,6 +74,7 @@ export async function fetchBestAchievable(item: AssessmentHistoryItem, userId: s
     body: JSON.stringify({ baseline: body, scenario: body }),
     signal,
   });
+  if (response.status === 409) return null; // scored by a model that is no longer used: a new check-in is needed first
   if (!response.ok) throw new Error("The best achievable estimate can't be worked out right now.");
   const data = await response.json();
   const withYourDoctor: string[] = Array.isArray(data.best_achievable?.with_your_doctor) ? data.best_achievable.with_your_doctor : [];

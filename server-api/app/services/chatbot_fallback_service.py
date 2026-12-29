@@ -169,6 +169,8 @@ def what_if_reply(turn: dict[str, Any], card: dict[str, Any] | None) -> str:
     status = turn.get("status")
     if card is not None:
         date = check_in_date(card.get("assessed_at"))
+        tehran = card.get("method", "score_card") != "score_card"
+        chance = "10-year chance of heart disease or a stroke" if tehran else "10-year chance of a heart attack or stroke"
         now = f"{card['baseline_label']} from your check-in on {date}" if date else f"{card['baseline_label']} now"
         if card.get("best_achievable_only"):
             parts.append(
@@ -177,7 +179,7 @@ def what_if_reply(turn: dict[str, Any], card: dict[str, Any] | None) -> str:
             )
         else:
             parts.append(
-                f"With these changes, your estimated 10-year chance of a heart attack or stroke would be about "
+                f"With these changes, your estimated {chance} would be about "
                 f"{card['scenario_label']}, compared with {now} ({card['change_text'].lower()})."
             )
         effects = [*(card.get("moved") or []), *(card.get("unchanged") or [])]
@@ -195,10 +197,10 @@ def what_if_reply(turn: dict[str, Any], card: dict[str, Any] | None) -> str:
             parts.append("A bottom blood pressure number of 100 or more is lowered with your doctor.")
         if any(warning.get("severity") == "danger" for warning in card.get("warnings") or []):
             parts.append("Some numbers in this scenario are outside a safe range, so it is not a target to aim for.")
-        parts.append("This is an estimate from a points-based score, not a diagnosis.")
+        parts.append("This is a model estimate, not a diagnosis." if tehran else "This is an estimate from a points-based score, not a diagnosis.")
     elif status == "unscored":
         parts.append(
-            "These habits are not part of the 8-rule score, so they don't change the number here, but they still help your "
+            "This is not part of the estimate, so it doesn't change the number here, but it still helps your "
             "heart and can help you reach your blood pressure and weight goals. Tap a suggestion below to see changes that do affect your score."
         )
     elif status == "clarify":

@@ -9,9 +9,8 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Body, HTTPException, Query
 from pydantic import Discriminator, Tag
 
-from app.features import TEHRAN_MODEL
 from app.models import PatientAssessmentRequest, PatientCheckInRequest, PatientSimulationRequest, PatientSimulationResponse
-from app.services import ml_client, patient_risk, score_card, simulation_safety, simulator, storage
+from app.services import ml_client, patient_model, patient_risk, score_card, simulation_safety, simulator, storage
 from app.services.auth import Session
 
 
@@ -25,6 +24,14 @@ SCORING_UNAVAILABLE = {
 HISTORY_UNAVAILABLE = {
     "code": "HISTORY_UNAVAILABLE",
     "message": "Your saved results can't be loaded right now. Please try again in a few minutes.",
+}
+OLDER_SCORE = {
+    "code": "OLDER_SCORE",
+    "message": "This check-in was scored by a model that is no longer used. Please take the risk assessment again.",
+}
+NO_PERCENTAGE = {
+    "code": "NO_PERCENTAGE",
+    "message": "This check-in has no percentage, so changes can't be tried on it.",
 }
 SCENARIO_REJECTED = {
     "code": "INVALID_INPUT",
@@ -49,14 +56,14 @@ CheckIn = Annotated[
 @router.get("/form")
 def get_form() -> dict:
     """Which questions the assessment asks: the ones of the model in use."""
-    return {"risk_model": patient_risk.model_in_use()}
+    return {"risk_model": patient_model.in_use()}
 
 
 @router.post("")
 async def create_patient_assessment(request: Annotated[CheckIn, Body()], actor: Session) -> dict:
     actor.own_id(request.user_id)
     tehran = isinstance(request, PatientCheckInRequest)
-    if tehran != (patient_risk.model_in_use() == TEHRAN_MODEL):
+    if tehran != patient_model.uses_tehran():
         raise HTTPException(status_code=409, detail=OTHER_FORM)
     try:
         prediction = await (patient_risk.predict(request) if tehran else ml_client.predict_score_card_patient_risk(request))
@@ -97,8 +104,12 @@ async def delete_patient_assessment(assessment_id: str, actor: Session, user_id:
 @router.post("/simulate", response_model=PatientSimulationResponse)
 async def simulate_patient_assessment(request: PatientSimulationRequest) -> PatientSimulationResponse:
     """Score a what-if scenario against the patient's current inputs. Nothing is saved."""
+    if bool(request.baseline.risk_model) != patient_model.uses_tehran():
+        raise HTTPException(status_code=409, detail=OLDER_SCORE)
     try:
         result = await simulator.simulate(request)
+    except simulator.NoPercentage as error:
+        raise HTTPException(status_code=422, detail=NO_PERCENTAGE) from error
     except simulator.ScoringRejected as error:
         raise HTTPException(status_code=422, detail=SCENARIO_REJECTED) from error
     except simulator.ScoringUnavailable as error:

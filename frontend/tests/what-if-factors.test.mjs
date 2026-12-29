@@ -299,7 +299,7 @@ test('estimates that do not fit together get no explanation', () => {
 const point = (percentage) => ({ risk_score: percentage / 100, risk_percentage: percentage, risk_category: percentage >= 20 ? 'high' : percentage >= 10 ? 'moderate' : 'low' });
 /** A preview scored in the browser: `levers` on `baseline`, from one estimate to another. */
 function preview(levers, now, next, { baseline = exact, warnings = [] } = {}) {
-  const changes = Object.keys(levers).map((lever, index) => ({ lever, label: NAMES[lever], from_value: 'a', to_value: 'b', risk_score_alone: next / 100, points_removed: Math.sign(now - next), rank: index + 1, small_crossing: false }));
+  const changes = Object.keys(levers).map((lever, index) => ({ lever, label: NAMES[lever], from_value: 'a', to_value: 'b', risk_score_alone: next / 100, effect: -(Math.sign(now - next)) || 0, rank: index + 1, small_crossing: false }));
   return liveCard({ card_version: 'v8', baseline: point(now), scenario: point(next), best_achievable: { ...point(9), with_your_doctor: [] }, changes, small_crossings: [], safety_warnings: warnings, disclaimer: 'd' }, { assessment_id: 'a', assessed_at: null }, levers, baseline);
 }
 const low = { code: 'low_bp', lever: 'blood_pressure', severity: 'danger', title: 'Too low', message: 'm' };

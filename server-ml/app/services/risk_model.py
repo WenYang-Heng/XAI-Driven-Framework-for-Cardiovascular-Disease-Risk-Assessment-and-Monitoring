@@ -43,6 +43,7 @@ from app.schemas import (
     RiskPredictionResponse,
     ReferenceScore,
     ScoreBand,
+    ScenarioScore,
     ScoreCardItem,
     ScoreCardLine,
     ScoreCardResponse,
@@ -354,6 +355,14 @@ def get_cross_validation_metrics(model_name: ModelName) -> CrossValidationMetric
         auc_roc_std=round(float(np.std(aucs)), 4),
         brier_score_mean=round(float(np.mean(briers)), 4),
         brier_score_std=round(float(np.std(briers)), 4),
+    )
+
+
+def score_scenario(name: str, request: RiskPredictionRequest) -> ScenarioScore:
+    model, patient = get_model(request.model_name), input_frame(request)
+    risk_score = round(float(model.predict_proba(patient)[0][1]), 4)
+    return ScenarioScore(
+        name=name, risk_score=risk_score, risk_level=model_risk_level(model, patient, risk_score), model_version=model_version(request.model_name)
     )
 
 

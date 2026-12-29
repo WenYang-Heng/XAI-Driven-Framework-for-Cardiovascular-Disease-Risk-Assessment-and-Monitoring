@@ -1,15 +1,21 @@
-import { cholesterolText } from "../../../../lib/labUnits";
+import { cholesterolText, LAB_UNIT, toMmol } from "../../../../lib/labUnits";
 import { bmiFor, CARD_CUT_OFFS } from "../../action-plan/targets";
 import type { ChatbotWhatIf, WhatIfLevers } from "../chatbotApi";
-import { CHOLESTEROL_LABELS, DIASTOLIC_STEP, GLUCOSE_LABELS, RANGES, SYSTOLIC_STEP, WEIGHT_GROUP_LABELS, WEIGHT_STEP_KG, bpAtTarget, bpSpec, savedValues, stepCholesterol, type Intake } from "./fineTune";
+import { CHOLESTEROL_LABELS, DIASTOLIC_STEP, GLUCOSE_LABELS, RANGES, SYSTOLIC_STEP, WEIGHT_GROUP_LABELS, WEIGHT_STEP_KG, bpAtTarget, bpSpec, isTehran, savedValues, stepCholesterol, stepGlucose, type Intake } from "./fineTune";
 import { fromTo } from "./whatIfText";
 
 /** The factors of the score a patient can change, in the order the controls are shown. */
 export const FACTORS = ["smoking", "weight", "blood_pressure", "cholesterol", "glucose"] as const;
 export type Factor = (typeof FACTORS)[number];
 
+/** The ones this check-in's model reads: the Tehran model has no weight. */
+export const factorsFor = (baseline: Intake): readonly Factor[] => (isTehran(baseline) ? FACTORS.filter((factor) => factor !== "weight") : FACTORS);
+
+/** 104.5 -> "5.8 mmol/L". */
+export const glucoseText = (mgdl: number) => `${toMmol("glucose", mgdl).toFixed(1)} ${LAB_UNIT}`;
+
 /** Controls that move one step per tap. */
-export type SteppedControl = "weight" | "systolic" | "diastolic" | "cholesterol";
+export type SteppedControl = "weight" | "systolic" | "diastolic" | "cholesterol" | "glucose";
 /** Null takes the change back. */
 export type SetLever = (factor: string, spec: Record<string, unknown> | null) => void;
 export type FactorChange = { factor: Factor; spec: Record<string, unknown> };
@@ -33,6 +39,7 @@ export function factorValues(baseline: Intake, levers: WhatIfLevers) {
     mgdl: numberOr(cholesterol?.mgdl, cholesterol ? null : saved.cholesterol),
     cholesterolCategory: textOr(cholesterol?.category, saved.cholesterolCategory),
     glucose: textOr(glucose?.category, saved.glucoseCategory),
+    glucoseMgdl: numberOr(glucose?.mgdl, saved.glucose),
   };
 }
 
@@ -40,7 +47,7 @@ const inside = (value: number, [low, high]: readonly [number, number]) => value 
 
 /** One tap on "−" or "+". Null when the value is unknown, or the step would leave the range the chat accepts. */
 export function stepFactor(baseline: Intake, levers: WhatIfLevers, control: SteppedControl, sign: 1 | -1): FactorChange | null {
-  const { kg, systolic, diastolic, mgdl } = factorValues(baseline, levers);
+  const { kg, systolic, diastolic, mgdl, glucoseMgdl } = factorValues(baseline, levers);
   if (control === "weight") {
     const next = kg === null ? null : kg + sign * WEIGHT_STEP_KG;
     return next !== null && inside(next, RANGES.weight) ? { factor: "weight", spec: { kg: round1(next) } } : null;
@@ -48,9 +55,17 @@ export function stepFactor(baseline: Intake, levers: WhatIfLevers, control: Step
   if (control === "cholesterol") {
     const next = mgdl === null ? null : stepCholesterol(mgdl, sign);
     if (next === null) return null;
+    // Total cholesterol includes HDL, so it can't go below it.
+    const { cholesterol: own, hdl } = savedValues(baseline);
+    if (hdl !== null && next <= hdl) return null;
     // Back at the saved value as shown: the saved value itself, not another one that rounds to the same text.
-    const { cholesterol: own } = savedValues(baseline);
     return { factor: "cholesterol", spec: { mgdl: own !== null && cholesterolText(own) === cholesterolText(next) ? own : next } };
+  }
+  if (control === "glucose") {
+    const next = glucoseMgdl === null ? null : stepGlucose(glucoseMgdl, sign);
+    if (next === null) return null;
+    const { glucose: own } = savedValues(baseline);
+    return { factor: "glucose", spec: { mgdl: own !== null && glucoseText(own) === glucoseText(next) ? own : next } };
   }
   if (systolic === null || (control === "diastolic" && diastolic === null)) return null;
   const top = control === "systolic" ? systolic + sign * SYSTOLIC_STEP : systolic;
@@ -100,9 +115,10 @@ export function factorSummary(factor: Factor, baseline: Intake, levers: WhatIfLe
   if (factor === "glucose" && saved.diabetic) return { text: "Managed with your doctor", value: "Managed with your doctor", changed: false, editable: false };
 
   const describe = (tried: WhatIfLevers) => {
-    const { kg, weightGroup, systolic, diastolic, mgdl, cholesterolCategory, glucose } = factorValues(baseline, tried);
+    const { kg, weightGroup, systolic, diastolic, mgdl, cholesterolCategory, glucose, glucoseMgdl } = factorValues(baseline, tried);
     const category = (labels: Record<string, string>, value: string | null) => labels[value ?? ""] ?? NOT_ENTERED;
     if (factor === "smoking") return tried.smoking ? "Quit" : "Smoker";
+    if (factor === "glucose" && glucoseMgdl !== null) return glucoseText(glucoseMgdl);
     if (factor === "glucose") return category(GLUCOSE_LABELS, glucose);
     if (factor === "cholesterol") return mgdl !== null ? cholesterolText(mgdl) : category(CHOLESTEROL_LABELS, cholesterolCategory);
     if (factor === "weight") {

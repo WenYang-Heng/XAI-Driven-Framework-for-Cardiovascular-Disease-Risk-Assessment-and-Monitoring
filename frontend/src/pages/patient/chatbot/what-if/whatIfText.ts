@@ -16,6 +16,7 @@ export function leverTitle(lever: string) {
 }
 
 export const HABIT_NAMES: Record<string, string> = {
+  weight: "Weight",
   activity: "Physical activity",
   salt: "Salt",
   diet: "Eating habits",
@@ -37,6 +38,12 @@ export function looksLikeWhatIf(message: string) {
 export const HIGH_RISK_CAVEAT = "This estimate may be less accurate at higher risk levels.";
 
 export const HOW_TO_GET_THERE = "How do I get there?";
+
+/** What the percentage is a chance of. Results stored before there were two models came from the score card. */
+export const isTehranCard = (card: Pick<ChatbotWhatIf, "method">) => card.method === "tehran_network";
+export const chanceOf = (card: Pick<ChatbotWhatIf, "method">) => (isTehranCard(card) ? "heart disease or a stroke" : "a heart attack or stroke");
+
+export const TOO_SMALL = "This change is too small to move the estimate. It can still make a difference to your heart.";
 
 export const MOVES_IN_STEPS = "This score moves in steps, so a change can leave the number where it was. It can still make a difference to your heart.";
 

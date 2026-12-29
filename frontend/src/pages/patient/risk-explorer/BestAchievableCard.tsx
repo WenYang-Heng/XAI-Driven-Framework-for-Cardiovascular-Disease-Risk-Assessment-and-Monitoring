@@ -7,7 +7,7 @@ import { fetchBestAchievable, type BestAchievable } from "./bestAchievable";
 
 const DOCTOR_NAMES: Record<string, string> = { blood_pressure: "stage 2 blood pressure", glucose: "blood sugar" };
 
-type State = { status: "loading" } | { status: "ready"; best: BestAchievable } | { status: "error" };
+type State = { status: "loading" } | { status: "ready"; best: BestAchievable | null } | { status: "error" };
 
 /**
  * Best achievable on this score (every changeable rule below its cut-off), with an "Ask what if…" button
@@ -42,6 +42,7 @@ export function BestAchievableCard({ assessment, userId }: { assessment: Assessm
   }
 
   const { best } = state;
+  if (!best) return null;
   const lower = best.bestPercentage < best.nowPercentage - 0.05;
   const doctor = best.withYourDoctor.map((item) => DOCTOR_NAMES[item] ?? item);
 

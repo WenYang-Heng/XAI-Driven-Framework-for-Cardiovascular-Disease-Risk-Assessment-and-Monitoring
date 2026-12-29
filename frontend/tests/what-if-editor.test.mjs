@@ -79,7 +79,7 @@ test('changes add up, and going back to the saved value removes the change', asy
 
 // What the real score returned for the browser QA patient (62, smoker, 82 kg) on 2026-12-23: quitting, 80 kg, and both.
 const at = (risk_score, risk_percentage, risk_category = 'high') => ({ risk_score, risk_percentage, risk_category });
-const change = (lever, risk_score_alone, points_removed, rank) => ({ lever, label: lever, from_value: 'a', to_value: 'b', risk_score_alone, points_removed, rank, small_crossing: false });
+const change = (lever, risk_score_alone, points_removed, rank) => ({ lever, label: lever, from_value: 'a', to_value: 'b', risk_score_alone, effect: -Math.sign(points_removed) || 0, rank, small_crossing: false });
 const both = {
   ...scored, baseline: at(0.3613, 36.1), scenario: at(0.2425, 24.2), best_achievable: { ...at(0.0929, 9.3, 'low'), with_your_doctor: [] },
   changes: [change('weight', 0.3613, 0, 2), change('smoking', 0.2425, 2, 1)],

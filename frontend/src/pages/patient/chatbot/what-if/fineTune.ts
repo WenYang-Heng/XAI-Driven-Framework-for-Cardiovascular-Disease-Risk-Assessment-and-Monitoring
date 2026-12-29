@@ -1,5 +1,8 @@
 import { toMgdl, toMmol } from "../../../../lib/labUnits";
 import { sessionFetch } from "../../../../lib/supabase";
+import { glucoseCategoryFor } from "../../assessment/assessmentModel";
+import { TEHRAN_METHOD } from "../../risk-explorer/comparison";
+import { tehranOf } from "../../risk-explorer/tehranResult";
 import { API_BASE_URL } from "../../../domain-expert/constants";
 import { BMI_GOAL, CARD_CUT_OFFS, bmiFor, bpTargetFor, weightForBmi } from "../../action-plan/targets";
 import { cholesterolCategoryFor } from "../../assessment/assessmentModel";
@@ -18,17 +21,22 @@ import type { ChatbotWhatIf, WhatIfLevers, WhatIfWarning } from "../chatbotApi";
 
 export type Intake = Record<string, unknown>;
 
+/** A check-in scored by the model clinicians use: exact readings, no cut-offs, and weight is not part of it. */
+export const isTehran = (baseline: Intake) => baseline.risk_model === TEHRAN_METHOD;
+
 export const WEIGHT_STEP_KG = 2;
 export const DIASTOLIC_STEP = 5;
 export const SYSTOLIC_STEP = 5;
 /** mmol/L, the unit on screen. */
 export const CHOLESTEROL_STEP = 0.2;
+export const GLUCOSE_STEP = 0.2;
 // Same bounds as the chat's lever validation (cholesterol in mg/dL), so a tuned scenario is always accepted back.
 export const RANGES = {
   weight: [30, 250],
   systolic: [70, 260],
   diastolic: [40, 140],
   cholesterol: [80, 500],
+  glucose: [40, 500],
 } as const;
 
 // The cut-offs are the check-in's: 200 and 240 mg/dL total cholesterol, 100 and 126 mg/dL fasting blood sugar. Blood sugar says
@@ -43,6 +51,12 @@ const round1 = (value: number) => Math.round(value * 10) / 10;
 export function stepCholesterol(mgdl: number, sign: number): number | null {
   const next = Math.round(toMgdl("tot_chol", String(round1(toMmol("tot_chol", mgdl) + sign * CHOLESTEROL_STEP))));
   return next >= RANGES.cholesterol[0] && next <= RANGES.cholesterol[1] ? next : null;
+}
+
+/** The same for fasting blood glucose. */
+export function stepGlucose(mgdl: number, sign: number): number | null {
+  const next = toMgdl("glucose", String(round1(toMmol("glucose", mgdl) + sign * GLUCOSE_STEP)));
+  return next >= RANGES.glucose[0] && next <= RANGES.glucose[1] ? next : null;
 }
 
 const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
@@ -62,6 +76,9 @@ export function savedValues(baseline: Intake) {
     cholesterol: baseline.cholesterol_input_type === "exact" ? num(baseline.total_cholesterol) : null,
     cholesterolCategory: str(baseline.cholesterol_category),
     glucoseCategory: str(baseline.glucose_category),
+    /** Fasting, in mg/dL; only on a check-in for the Tehran model. */
+    glucose: isTehran(baseline) ? num(baseline.fasting_glucose) : null,
+    hdl: isTehran(baseline) ? num(baseline.hdl_cholesterol) : null,
     diabetic: baseline.diabetes_history === "yes",
   };
 }
@@ -90,7 +107,7 @@ export function absoluteLevers(cardLevers: WhatIfLevers, baseline: Intake): What
   const out: WhatIfLevers = {};
   if (cardLevers.smoking && saved.smoker) out.smoking = { action: "quit" };
 
-  const weight = cardLevers.weight;
+  const weight = isTehran(baseline) ? null : cardLevers.weight;
   if (weight) {
     if (typeof weight.category === "string") {
       out.weight = { category: weight.category };
@@ -117,7 +134,8 @@ export function absoluteLevers(cardLevers: WhatIfLevers, baseline: Intake): What
 
   const cholesterol = cardLevers.cholesterol;
   if (cholesterol) out.cholesterol = typeof cholesterol.mgdl === "number" ? { mgdl: cholesterol.mgdl } : { category: cholesterol.category };
-  if (cardLevers.glucose && !saved.diabetic) out.glucose = { category: cardLevers.glucose.category };
+  const glucose = cardLevers.glucose;
+  if (glucose && !saved.diabetic) out.glucose = typeof glucose.mgdl === "number" ? { mgdl: glucose.mgdl } : { category: glucose.category };
   return out;
 }
 
@@ -160,7 +178,14 @@ export function scenarioFor(baseline: Intake, levers: WhatIfLevers): Intake {
       delete scenario.total_cholesterol;
     }
   }
-  if (levers.glucose && !saved.diabetic) scenario.glucose_category = levers.glucose.category;
+  if (levers.glucose && !saved.diabetic) {
+    if (typeof levers.glucose.mgdl === "number") {
+      scenario.fasting_glucose = levers.glucose.mgdl;
+      scenario.glucose_category = glucoseCategoryFor(levers.glucose.mgdl);
+    } else {
+      scenario.glucose_category = levers.glucose.category;
+    }
+  }
   return scenario;
 }
 
@@ -173,7 +198,7 @@ export function withLever(levers: WhatIfLevers, lever: string, spec: Record<stri
     (lever === "weight" && (spec.kg === saved.weight || (spec.category !== undefined && spec.category === saved.weightCategory && !saved.height))) ||
     (lever === "blood_pressure" && spec.systolic === saved.systolic && (spec.diastolic ?? null) === saved.diastolic) ||
     (lever === "cholesterol" && (spec.mgdl === saved.cholesterol || (spec.category !== undefined && spec.category === saved.cholesterolCategory && saved.cholesterol === null))) ||
-    (lever === "glucose" && spec.category === saved.glucoseCategory);
+    (lever === "glucose" && (typeof spec.mgdl === "number" ? spec.mgdl === saved.glucose : spec.category === saved.glucoseCategory));
   if (same) delete next[lever];
   else next[lever] = spec;
   return next;
@@ -205,12 +230,20 @@ type SimulationResponse = {
   card_version: string | null;
   baseline: SimulationPoint;
   scenario: SimulationPoint;
-  best_achievable: SimulationPoint & { with_your_doctor: string[] };
-  changes: { lever: string; label: string; from_value: string; to_value: string; risk_score_alone: number; points_removed: number; rank: number; small_crossing: boolean }[];
+  prediction_source: "score_card" | typeof TEHRAN_METHOD;
+  /** Null for the Tehran model: it has no agreed targets to reach. */
+  best_achievable: (SimulationPoint & { with_your_doctor: string[] }) | null;
+  changes: { lever: string; label: string; from_value: string; to_value: string; risk_score_alone: number; effect: -1 | 0 | 1; rank: number; small_crossing: boolean }[];
   small_crossings: ChatbotWhatIf["small_crossings"];
   safety_warnings: WhatIfWarning[];
   disclaimer: string;
 };
+
+/** Earlier heart disease or a stroke, or under 30: there is no number to try changes on. */
+export class NoPercentageError extends Error {}
+
+/** The check-in was scored by a model that is no longer used, so a change can't be tried on it. */
+export class OlderScoreError extends Error {}
 
 export async function simulate(baseline: Intake, scenario: Intake, signal: AbortSignal): Promise<SimulationResponse> {
   const response = await fetch(`${API_BASE_URL}/api/patient-assessments/simulate`, {
@@ -219,6 +252,8 @@ export async function simulate(baseline: Intake, scenario: Intake, signal: Abort
     body: JSON.stringify({ baseline, scenario }),
     signal,
   });
+  if (response.status === 422 && (await response.clone().json().catch(() => null))?.detail?.code === "NO_PERCENTAGE") throw new NoPercentageError();
+  if (response.status === 409) throw new OlderScoreError();
   if (!response.ok) throw new ScoringUnavailableError(String(response.status));
   return response.json();
 }
@@ -249,6 +284,7 @@ function isWorse(lever: string, spec: Record<string, unknown> | undefined, saved
   const further = (order: string[], next: unknown, now: string | null) => typeof next === "string" && now !== null && order.includes(now) && order.indexOf(next) > order.indexOf(now);
 
   if (lever === "blood_pressure") return higher(spec.systolic, saved.systolic) || higher(spec.diastolic, saved.diastolic);
+  if (lever === "glucose" && typeof spec.mgdl === "number") return higher(spec.mgdl, saved.glucose);
   if (lever === "glucose") return further(CATEGORY_ORDER, spec.category, saved.glucoseCategory);
   if (lever === "cholesterol") {
     if (typeof spec.mgdl === "number" && saved.cholesterol !== null) return spec.mgdl > saved.cholesterol;
@@ -276,20 +312,22 @@ export function liveCard(result: SimulationResponse, card: Pick<ChatbotWhatIf, "
   const change = describeChange(now, target);
   const saved = savedValues(baseline);
   const alone = Object.fromEntries(result.changes.map((item) => [item.lever, alonePercentage(item.risk_score_alone, result)]));
+  const tehran = result.prediction_source === TEHRAN_METHOD;
   return {
+    method: result.prediction_source,
     assessment_id: card.assessment_id,
     card_version: result.card_version,
     levers,
     best_achievable_only: false,
     baseline_percentage: Math.round(now),
     scenario_percentage: Math.round(target),
-    best_percentage: Math.round(best.risk_percentage),
+    best_percentage: best ? Math.round(best.risk_percentage) : null,
     baseline_label: formatPercent(now),
     scenario_label: formatPercent(target),
-    best_label: formatPercent(best.risk_percentage),
+    best_label: best ? formatPercent(best.risk_percentage) : null,
     baseline_band: result.baseline.risk_category,
     scenario_band: result.scenario.risk_category,
-    best_band: best.risk_category,
+    best_band: best?.risk_category ?? null,
     change_text: change.text,
     change_direction: change.direction,
     natural_frequency: naturalFrequency(target),
@@ -304,12 +342,13 @@ export function liveCard(result: SimulationResponse, card: Pick<ChatbotWhatIf, "
         rank: item.rank,
         small_crossing: item.small_crossing,
         worse: isWorse(item.lever, levers[item.lever], saved),
-        effect: item.points_removed > 0 ? -1 : item.points_removed < 0 ? 1 : 0,
+        effect: item.effect,
       })),
-    with_your_doctor: [...best.with_your_doctor],
+    with_your_doctor: [...(best?.with_your_doctor ?? [])],
     small_crossings: [...result.small_crossings],
     warnings: result.safety_warnings.filter((warning) => warning.severity !== "info"),
-    high_band_caveat: [result.baseline, result.scenario].some((point) => point.risk_category === "high"),
+    // Measured for the score card only (same rule as the server).
+    high_band_caveat: !tehran && [result.baseline, result.scenario].some((point) => point.risk_category === "high"),
     notes: levers.blood_pressure && saved.diastolic !== null && saved.diastolic >= 100 ? ["bp_with_doctor"] : [],
     disclaimer: result.disclaimer,
     assessed_at: card.assessed_at,
@@ -318,14 +357,17 @@ export function liveCard(result: SimulationResponse, card: Pick<ChatbotWhatIf, "
 }
 
 /** Where a what-if starts without a card: the newest check-in and its own estimate, or why there is none to start from. */
-export type WhatIfStart = { status: "ready"; baseline: Intake; card: ChatbotWhatIf } | { status: "none" | "older_score" };
+export type WhatIfStart = { status: "ready"; baseline: Intake; card: ChatbotWhatIf } | { status: "none" | "older_score" | "no_percentage" };
 
 export async function loadStart(userId: string, signal: AbortSignal): Promise<WhatIfStart> {
   const newest = (await loadCheckIns(userId, signal))[0];
   if (!newest) return { status: "none" };
+  const model = tehranOf(newest.explanation);
+  if (model && !model.score_applies) return { status: "no_percentage" };
   const baseline = assessmentIntake(newest, userId);
   const result = await simulate(baseline, baseline, signal);
   // Another version of the score uses other rules: its result and a what-if would not be comparable (same rule as the server).
-  if (newest.score_card_version !== result.card_version) return { status: "older_score" };
+  const version = model ? model.model_version : newest.score_card_version;
+  if (version !== result.card_version) return { status: "older_score" };
   return { status: "ready", baseline, card: liveCard(result, { assessment_id: newest.assessment_id, assessed_at: newest.assessed_at ?? newest.created_at }, {}, baseline) };
 }

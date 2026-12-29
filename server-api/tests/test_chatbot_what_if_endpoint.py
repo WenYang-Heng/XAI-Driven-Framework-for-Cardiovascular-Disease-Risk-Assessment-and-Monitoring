@@ -193,7 +193,7 @@ def test_unscored_only_turn_skips_the_simulator(signed_in, history, fake_ml, ai)
     assert turn["status"] == "unscored" and set(turn["unscored"]) == {"activity", "salt"}
     labels = [chip["label"] for chip in turn["chips"]]
     assert labels[0] == "Quit smoking" and labels[-1] == "See the best I could reach"
-    assert "not measured by the 8-rule score" in ai[0]["what_if_block"]
+    assert "not measured by the score" in ai[0]["what_if_block"]
     assert not re.search(r"\d+%", ai[0]["what_if_block"])
 
 

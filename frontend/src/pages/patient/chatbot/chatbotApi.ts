@@ -28,19 +28,22 @@ export type WhatIfWarning = { code: string; lever: string | null; severity: "dan
 
 /** A scored what-if (server-api chatbot_what_if_view.py). Every number comes from the risk score. */
 export type ChatbotWhatIf = {
+  /** Which model scored it; missing on chats stored before there were two (the score card). */
+  method?: "score_card" | "tehran_network";
   assessment_id: string;
   card_version: string | null;
   levers: WhatIfLevers;
   best_achievable_only: boolean;
   baseline_percentage: number;
   scenario_percentage: number;
-  best_percentage: number;
+  /** Null for the Tehran model, like the two below. */
+  best_percentage: number | null;
   baseline_label: string;
   scenario_label: string;
-  best_label: string;
+  best_label: string | null;
   baseline_band: RiskBand;
   scenario_band: RiskBand;
-  best_band: RiskBand;
+  best_band: RiskBand | null;
   change_text: string;
   change_direction: -1 | 0 | 1;
   natural_frequency: string;

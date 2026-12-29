@@ -263,7 +263,8 @@ def test_chip_follow_up_merges():
         {"weight": {"kg": "70"}},
         {"blood_pressure": {"systolic": 120, "diastolic": 130}},
         {"cholesterol": {"category": "low"}},
-        {"glucose": {"mgdl": 90}},
+        {"glucose": {"mgdl": 9}},
+        {"glucose": {"mgdl": 90, "category": "normal"}},
         {"weight": {}},
     ],
 )
@@ -427,3 +428,9 @@ def test_targets_match_the_frontend_copy():
         # Both copies cite the same guideline page.
         page = "p.62" if diabetes == "yes" else "p.45"
         assert page in target.source and f"(Malaysian Hypertension CPG 2018, {page})" in source
+
+
+@pytest.mark.parametrize("factor, words", [("cholesterol", "cholesterol"), ("glucose", "blood sugar")])
+def test_above_normal_is_not_read_as_normal(factor, words):
+    assert parse(f"What if my {words} is above normal?").levers == {factor: {"category": "above_normal"}}
+    assert parse(f"What if my {words} is normal?").levers == {factor: {"category": "normal"}}

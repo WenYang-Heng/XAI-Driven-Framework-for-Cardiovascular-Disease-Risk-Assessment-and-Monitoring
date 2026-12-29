@@ -333,11 +333,11 @@ class PatientAssessmentRequest(BaseModel):
     sex: PatientSex
     height_cm: float | None = Field(None, ge=120, le=220)
     bp_input_type: PatientInputType
-    systolic_bp: float | None = Field(None, ge=70, le=260)
-    diastolic_bp: float | None = Field(None, ge=40, le=140)
+    systolic_bp: float | None = Field(None, ge=70, le=300)
+    diastolic_bp: float | None = Field(None, ge=40, le=160)
     bp_category: BpCategory | None = None
     cholesterol_input_type: PatientInputType
-    total_cholesterol: float | None = Field(None, ge=80, le=500)
+    total_cholesterol: float | None = Field(None, ge=80, le=700)
     cholesterol_category: CholesterolCategory | None = None
     glucose_category: GlucoseCategory = "unknown"
     diabetes_history: DiabetesHistory = "unsure"
@@ -349,6 +349,26 @@ class PatientAssessmentRequest(BaseModel):
     # Asked only when smoking_status is "yes"; cleared otherwise. Optional so older clients still work.
     cigarettes_per_day: CigarettesPerDay | None = None
     diagnosed_hypertension: HypertensionDiagnosis | None = None
+    # A saved check-in for the Tehran model (PatientCheckInRequest), as the simulator and the chat start from it.
+    risk_model: Literal["tehran_network"] | None = None
+    hdl_cholesterol: float | None = Field(None, ge=10, le=200)
+    fasting_glucose: float | None = Field(None, ge=40, le=500)
+    bp_medication: YesNo | None = None
+    earlier_heart_disease: YesNo | None = None
+    earlier_stroke: YesNo | None = None
+
+    @model_validator(mode="after")
+    def tehran_answers_are_complete(self) -> "PatientAssessmentRequest":
+        if self.risk_model is None:
+            return self
+        needed = ("systolic_bp", "diastolic_bp", "total_cholesterol", "hdl_cholesterol", "fasting_glucose", "bp_medication", "earlier_heart_disease", "earlier_stroke")
+        if missing := [name for name in needed if getattr(self, name) is None]:
+            raise ValueError(f"the Tehran model also needs: {', '.join(missing)}")
+        if self.diabetes_history not in ("yes", "no"):
+            raise ValueError("the Tehran model needs a yes or no for diabetes")
+        if self.hdl_cholesterol >= self.total_cholesterol:
+            raise ValueError("hdl_cholesterol must be lower than total_cholesterol")
+        return self
 
     @model_validator(mode="after")
     def validate_input_modes(self) -> "PatientAssessmentRequest":
@@ -412,7 +432,10 @@ class PatientSimulationRequest(BaseModel):
     def validate_fixed_inputs(self) -> "PatientSimulationRequest":
         # Diagnoses are fixed too: the card counts a hypertension diagnosis, and a diabetes diagnosis
         # is managed with a doctor (it only counts as removable in the best achievable estimate).
-        for field in ("user_id", "age", "sex", "height_cm", "diagnosed_hypertension", "diabetes_history"):
+        for field in (
+            "user_id", "age", "sex", "height_cm", "diagnosed_hypertension", "diabetes_history",
+            "risk_model", "hdl_cholesterol", "bp_medication", "earlier_heart_disease", "earlier_stroke",
+        ):
             if getattr(self.baseline, field) != getattr(self.scenario, field):
                 raise ValueError(f"{field} cannot change between baseline and scenario")
         return self
@@ -433,6 +456,7 @@ class PatientSimulationChange(BaseModel):
     risk_score_alone: float = Field(..., ge=0, le=1)
     risk_change_alone: float
     points_removed: int = 0
+    effect: Literal[-1, 0, 1] = Field(0, description="Which way this change moves the estimate on its own")
     rank: int = Field(1, ge=1, description="Where to start: most points removed first; ties by distance to the cut-off, then a fixed order")
     small_crossing: bool = False
 
@@ -495,15 +519,16 @@ class PatientSimulationWarning(BaseModel):
 
 class PatientSimulationResponse(BaseModel):
     success: bool = True
-    prediction_source: Literal["score_card"] = "score_card"
+    prediction_source: Literal["score_card", "tehran_network"] = "score_card"
     card_version: str | None = None
     baseline: PatientSimulationPoint
     scenario: PatientSimulationPoint
     risk_change: float
     baseline_risk: float = Field(..., ge=0, le=1)
     scenario_risk: float = Field(..., ge=0, le=1)
-    best_achievable_risk: float = Field(..., ge=0, le=1)
-    best_achievable: PatientSimulationBest
+    # None for the Tehran model: there are no agreed targets to work a best estimate out from.
+    best_achievable_risk: float | None = Field(..., ge=0, le=1)
+    best_achievable: PatientSimulationBest | None
     delta_pp: float = Field(..., description="Scenario minus baseline, in percentage points")
     small_crossing: bool = False
     small_crossings: list[PatientSimulationCrossing] = Field(default_factory=list)
@@ -517,7 +542,7 @@ class PatientSimulationResponse(BaseModel):
     model_name: str | None = None
     safety_warnings: list[PatientSimulationWarning] = Field(default_factory=list)
     scenario_top_factors: list[dict[str, Any]] = Field(default_factory=list)
-    confidence_level: PatientConfidenceLevel
+    confidence_level: PatientConfidenceLevel | None
     missing_inputs: list[str]
     disclaimer: str
 
@@ -783,21 +808,22 @@ class ChatbotWhatIfChange(BaseModel):
 
 
 class ChatbotWhatIf(BaseModel):
-    """A scored what-if card. Every number comes from the simulator (8-rule score), shown as whole percentages."""
+    """A scored what-if card. Every number comes from the simulator, shown as whole percentages."""
 
+    method: Literal["score_card", "tehran_network"] = "score_card"
     assessment_id: str
     card_version: str | None = None
     levers: dict[str, dict[str, Any]] = Field(default_factory=dict)
     best_achievable_only: bool = False
     baseline_percentage: int
     scenario_percentage: int
-    best_percentage: int
+    best_percentage: int | None
     baseline_label: str = Field(..., description="'85%', or '<1%' below half a percent")
     scenario_label: str
-    best_label: str
+    best_label: str | None
     baseline_band: PatientRiskLevel
     scenario_band: PatientRiskLevel
-    best_band: PatientRiskLevel
+    best_band: PatientRiskLevel | None
     change_text: str = Field(..., description="Change in percentage points, worked out from the shown whole percentages")
     change_direction: Literal[-1, 0, 1]
     natural_frequency: str

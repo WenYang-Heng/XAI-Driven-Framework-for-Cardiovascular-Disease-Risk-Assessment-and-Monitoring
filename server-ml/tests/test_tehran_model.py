@@ -269,3 +269,13 @@ def test_the_comparison_has_the_same_estimate_and_band_as_the_prediction(changes
     context, predicted = client.post("/predict/context", json=body).json(), client.post("/predict", json=body).json()
     for name in ("risk_score", "risk_level", "model_version"):
         assert context[name] == predicted[name]
+
+
+def test_several_what_ifs_are_scored_at_once_exactly_like_single_predictions():
+    people = {"baseline": {}, "quit": {"current_smoker": 0}, "both": {"current_smoker": 0, "sys_bp": 125}}
+    body = {"scenarios": [{"name": name, "inputs": {"model_name": "tehran_network", **MAN, **changes}} for name, changes in people.items()]}
+    results = {item["name"]: item for item in client.post("/predict/scenarios", json=body).json()["results"]}
+    for name, changes in people.items():
+        predicted = predict(**changes)
+        assert (results[name]["risk_score"], results[name]["risk_level"], results[name]["model_version"]) == (predicted.risk_score, predicted.risk_level, predicted.model_version)
+    assert client.post("/predict/scenarios", json={"scenarios": []}).status_code == 422

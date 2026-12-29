@@ -10,7 +10,7 @@ import { useFineTune } from "./useFineTune";
 import { useSteadyPlace } from "./useSteadyPlace";
 import { WarningBanner, isDanger } from "./WarningBanner";
 import { WarningPointer } from "./WarningPointer";
-import { HABIT_NAMES, HIGH_RISK_CAVEAT, HOW_TO_GET_THERE, LEVER_NAMES, checkInDate, doctorNote, leverTitle, scenarioTitle, smallCrossingText } from "./whatIfText";
+import { HABIT_NAMES, HIGH_RISK_CAVEAT, HOW_TO_GET_THERE, LEVER_NAMES, chanceOf, checkInDate, doctorNote, isTehranCard, leverTitle, scenarioTitle, smallCrossingText } from "./whatIfText";
 
 type WhatIfCardProps = {
   whatIf: ChatbotWhatIf;
@@ -118,7 +118,7 @@ export function WhatIfCard(props: WhatIfCardProps) {
           ) : null}
         </div>
         <p className="text-xs leading-5 text-slate-500">
-          Estimated 10-year chance of a heart attack or stroke{checkIn ? ` (check-in ${checkInDate(checkIn)})` : ""}
+          Estimated 10-year chance of {chanceOf(whatIf)}{checkIn ? ` (check-in ${checkInDate(checkIn)})` : ""}
         </p>
         </div>
 
@@ -163,7 +163,7 @@ export function WhatIfCard(props: WhatIfCardProps) {
           <p className="flex items-start gap-2 text-xs leading-5 text-teal-800">
             <Info aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
-              {unscored.map((habit) => HABIT_NAMES[habit] ?? habit).join(", ")} {unscored.length === 1 ? "isn't" : "aren't"} part of this score, so
+              {unscored.map((habit) => HABIT_NAMES[habit] ?? habit).join(", ")} {unscored.length === 1 ? "isn't" : "aren't"} part of this estimate, so
               {unscored.length === 1 ? " it doesn't" : " they don't"} change the number, but still help your heart.
             </span>
           </p>
@@ -257,11 +257,11 @@ export function WhatIfCard(props: WhatIfCardProps) {
               {whatIf.notes.includes("glucose_with_doctor") ? <li>With diagnosed diabetes, blood sugar is managed with your doctor.</li> : null}
             </Reasons>
           ) : null}
-          <Reasons title="How the score works">
-            <li>
+          <Reasons title={isTehranCard(whatIf) ? "How the estimate works" : "How the score works"}>
+            {isTehranCard(whatIf) ? <li>It looks at all your answers together, with no cut-offs, so a bigger change in a reading usually moves it more. Weight, activity, diet and alcohol are not part of it.</li> : <li>
               It adds points for a few risk factors, each with a fixed cut-off. Only a change that crosses a cut-off moves it.
               {!whatIf.best_achievable_only ? <> With every factor you can change below its cut-off, your estimate would be <span className="font-semibold tabular-nums">{whatIf.best_label}</span>.</> : null}
-            </li>
+            </li>}
           </Reasons>
           <Reasons title="Limits of this estimate">
             {whatIf.high_band_caveat ? (
@@ -283,7 +283,7 @@ export function WhatIfCard(props: WhatIfCardProps) {
           {tune.ready && factors.length > 1
             ? Object.keys(tune.levers).map((lever) => <RemoveButton key={lever} lever={lever} disabled={busy} onClick={() => tune.setLever(lever, null)} />)
             : null}
-          {factors.length < FACTORS.length ? (
+          {factors.length < FACTORS.length - Number(isTehranCard(whatIf)) ? (
             <button type="button" disabled={busy} onClick={() => props.onOpenSimulator(levers)} className="inline-flex min-h-[44px] items-center rounded-full border border-slate-200 bg-white px-3 text-slate-700 hover:bg-slate-50 disabled:opacity-40">
               <span className="text-xs font-semibold">Change other factors</span>
             </button>

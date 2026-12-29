@@ -20,7 +20,7 @@ from pydantic import ValidationError
 from app.models import PatientAssessmentRequest, PatientSimulationRequest
 from app.services import chatbot_what_if_meaning as meaning_rules
 from app.services.chatbot_text import normalise as _normalise
-from app.services.lab_units import CHOLESTEROL_MG_PER_MMOL, GLUCOSE_MG_PER_MMOL, cholesterol_text
+from app.services.lab_units import CHOLESTEROL_MG_PER_MMOL, GLUCOSE_MG_PER_MMOL, cholesterol_text, glucose_text
 from app.services.patient_targets import (
     BMI_GOAL,
     CARD_CUT_OFFS,
@@ -41,6 +41,7 @@ BMI_RANGE = (15.0, 60.0)
 SYSTOLIC_RANGE = (70.0, 260.0)
 DIASTOLIC_RANGE = (40.0, 140.0)
 CHOLESTEROL_RANGE = (80.0, 500.0)
+GLUCOSE_RANGE = (40.0, 500.0)
 MAX_WEIGHT_CHANGE_KG = 60.0
 MAX_WEIGHT_CHANGE_PCT = 40.0
 
@@ -71,6 +72,7 @@ CHOLESTEROL_CHIP = Chip(f"Cholesterol below {CHOLESTEROL_CUT_OFF}", f"What if my
 @dataclass
 class ParsedWhatIf:
     levers: dict[str, dict[str, Any]] = field(default_factory=dict)
+    glucose_mgdl: float | None = None  # the number behind the glucose range, for the Tehran model
     best_achievable: bool = False
     unscored: list[str] = field(default_factory=list)
     clarify: list[Clarification] = field(default_factory=list)
@@ -270,8 +272,8 @@ def stated_change(message: str) -> ParsedWhatIf | None:
     return parsed
 
 
-def as_question(levers: dict[str, dict[str, Any]]) -> tuple[str, str]:
-    """(the change in words, the what-if to send when the patient says yes)."""
+def as_question(levers: dict[str, dict[str, Any]], glucose_mgdl: float | None = None) -> tuple[str, str]:
+    """(the change in words, the what-if to send when the patient says yes). `glucose_mgdl`: the reading itself, for the Tehran model."""
     parts = []
     for lever, spec in levers.items():
         key, value = next(iter(spec.items()))
@@ -302,6 +304,8 @@ def as_question(levers: dict[str, dict[str, Any]]) -> tuple[str, str]:
                 parts.append(f"get my cholesterol to {cholesterol_text(value)}")
             else:
                 parts.append(f"get my cholesterol {'down' if value < 0 else 'up'} by {f'{abs(value):g}%' if key == 'delta_pct' else cholesterol_text(abs(value))}")
+        elif glucose_mgdl is not None:
+            parts.append(f"have a blood sugar of {glucose_text(glucose_mgdl)}")
         else:
             parts.append({"normal": "get my blood sugar to normal", "above_normal": "have blood sugar above normal"}.get(value, "have blood sugar of 7.2 mmol/L"))
     joined = " and ".join(parts)
@@ -648,10 +652,10 @@ def _parse_cholesterol(text: str, parsed: ParsedWhatIf) -> str:
         else:
             parsed.levers["cholesterol"] = {"mgdl": float(mg)}
         return _consume(text, match)
-    if CHOL_NORMAL.search(text):
-        parsed.levers["cholesterol"] = {"category": "normal"}
-    elif CHOL_ABOVE.search(text):
+    if CHOL_ABOVE.search(text):  # before "normal", which "above normal" also contains
         parsed.levers["cholesterol"] = {"category": "above_normal"}
+    elif CHOL_NORMAL.search(text):
+        parsed.levers["cholesterol"] = {"category": "normal"}
     elif CHOL_VAGUE.search(text):
         parsed.clarify.append(Clarification("cholesterol", "vague"))
     return text
@@ -668,12 +672,12 @@ def _parse_glucose(text: str, parsed: ParsedWhatIf) -> str:
         value, unit = float(match.group(2)), match.group(3) or ""
         mg = _lab_mgdl(value, bool(match.group(1)), GLUCOSE_MG_PER_MMOL if unit.startswith("mmol") or value <= 35 else None)
         category = "well_above_normal" if mg >= CARD_CUT_OFFS["glucose"] else "above_normal" if mg >= 100 else "normal"
-        parsed.levers["glucose"] = {"category": category}
+        parsed.levers["glucose"], parsed.glucose_mgdl = {"category": category}, round(mg, 1)
         return _consume(text, match)
-    if GLUCOSE_NORMAL.search(text):
-        parsed.levers["glucose"] = {"category": "normal"}
-    elif GLUCOSE_ABOVE.search(text):
+    if GLUCOSE_ABOVE.search(text):  # before "normal", which "above normal" also contains
         parsed.levers["glucose"] = {"category": "above_normal"}
+    elif GLUCOSE_NORMAL.search(text):
+        parsed.levers["glucose"] = {"category": "normal"}
     elif GLUCOSE_VAGUE.search(text):
         parsed.clarify.append(Clarification("glucose", "vague"))
     return text
@@ -745,6 +749,8 @@ def _validate_spec(lever: str, spec: dict[str, Any]) -> dict[str, Any]:
             return {"mgdl": _number(spec, "mgdl", CHOLESTEROL_RANGE)}
         if keys == {"category"} and spec["category"] in CATEGORIES:
             return {"category": spec["category"]}
+    if lever == "glucose" and keys == {"mgdl"}:
+        return {"mgdl": _number(spec, "mgdl", GLUCOSE_RANGE)}
     if lever == "glucose" and keys == {"category"} and spec["category"] in CATEGORIES:
         return {"category": spec["category"]}
     raise InvalidLevers(f"bad {lever} change")
@@ -812,8 +818,14 @@ def to_scenario(levers: dict[str, dict[str, Any]], baseline: PatientAssessmentRe
     if spec := levers.get("blood_pressure"):
         _apply_blood_pressure(spec, baseline, update, build)
 
+    if baseline.risk_model:
+        from app.services import tehran_what_if  # it builds on this module
+
+        update.update(tehran_what_if.lab_updates(levers, baseline))
     if spec := levers.get("cholesterol"):
-        if "mgdl" in spec:
+        if baseline.risk_model:
+            pass  # lab_updates
+        elif "mgdl" in spec:
             update.update(cholesterol_input_type="exact", total_cholesterol=spec["mgdl"], cholesterol_category=None)
         else:
             update.update(cholesterol_input_type="category", total_cholesterol=None, cholesterol_category=spec["category"])
@@ -823,7 +835,9 @@ def to_scenario(levers: dict[str, dict[str, Any]], baseline: PatientAssessmentRe
         if baseline.diabetes_history == "yes":
             build.notes.append("glucose_with_doctor")
         else:
-            update["glucose_category"] = spec["category"]
+            if not baseline.risk_model:  # an exact reading is left over from a check-in for the other model
+                mgdl = spec.get("mgdl")
+                update["glucose_category"] = spec["category"] if mgdl is None else "well_above_normal" if mgdl >= 126 else "above_normal" if mgdl >= 100 else "normal"
             build.applied.append("glucose")
 
     if not build.applied:

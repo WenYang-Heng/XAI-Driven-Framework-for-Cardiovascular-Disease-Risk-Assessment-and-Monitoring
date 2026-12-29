@@ -33,16 +33,17 @@ from app.services import (
     chatbot_what_if,
     chatbot_what_if_meaning,
     chatbot_what_if_view,
-    score_card,
+    patient_model,
     simulation_safety,
     simulator,
     storage,
+    tehran_what_if,
 )
 from app.services.auth import Actor
 from app.services.chatbot_citations import check_citations, support_citations
 from app.services.chatbot_numbers import check_in_date, explanation_problem, first_unsupported_figure, may_be_a_figure, mentions_the_score
 from app.services.chatbot_router import WHICH_FIRST, WHY, Route, asks_about_mine, asks_to_simplify, is_bare_follow_up, is_small_talk, normalise, route, split_parts, split_questions
-from app.services.chatbot_records import Limits, Records, Unavailable, factors_of, is_current_score, moment_of
+from app.services.chatbot_records import Limits, Records, Unavailable, factors_of, is_current_score, moment_of, tehran_of
 from app.services.chatbot_what_if import ParsedWhatIf
 from app.services.openai_models import AICall
 
@@ -437,7 +438,7 @@ _WHAT_ABOUT = re.compile(r"^(?:and |so |but |ok(?:ay)? )?(?:what|how) about (?!i
 
 def _offer(parsed: ParsedWhatIf) -> ChatbotWhatIfTurn:
     """The patient stated a change without asking about it: say how it was read and ask, instead of guessing or passing it by."""
-    words, question = chatbot_what_if.as_question(parsed.levers)
+    words, question = chatbot_what_if.as_question(parsed.levers, parsed.glucose_mgdl if patient_model.uses_tehran() else None)
     left_out = chatbot_what_if_meaning.left_out_text([item.lever for item in parsed.clarify])
     return ChatbotWhatIfTurn(
         status="clarify",
@@ -525,7 +526,7 @@ async def _prepare_question(turn: PreparedTurn, recent: list[ChatbotHistoryMessa
         stated = chatbot_what_if.stated_change(subject.message)
         if stated is not None and stated.offered:
             offered = chatbot_what_if.parse(chatbot_what_if.as_question(stated.levers)[1])
-            offered.levers = stated.levers  # the question rounds cholesterol to mmol/L; what the patient typed is scored
+            offered.levers, offered.glucose_mgdl = stated.levers, stated.glucose_mgdl  # the question rounds cholesterol to mmol/L; what the patient typed is scored
             await _prepare_what_if(turn, offered, [], actor)
             return
 
@@ -935,19 +936,26 @@ async def _retrieve(turn: PreparedTurn, query: str, previous_user_message: str |
 
 async def _resolve_what_if(parsed: ParsedWhatIf, actor: Actor) -> tuple[ChatbotWhatIf | None, ChatbotWhatIfTurn]:
     """Score the what-if with the simulator (never any other formula) or say why there is no number."""
+    saved = await _latest_baseline(actor.id)
+    baseline, assessment_id = saved.request, saved.assessment_id
+    tehran = patient_model.uses_tehran()
+    if tehran:
+        parsed = tehran_what_if.adapt(parsed, baseline)
     explanations = list(parsed.explanations)
+
+    def suggested(clarify: list[Any], impossible: list[str]) -> list[ChatbotChip]:
+        items = chatbot_what_if.clarification_chips(clarify, impossible, baseline)
+        return [chatbot_what_if_view.chip(item) for item in (tehran_what_if.usable(items) if tehran else items)]
 
     def turn(status: str, **fields: Any) -> ChatbotWhatIfTurn:
         return ChatbotWhatIfTurn(
             status=status, unscored=list(parsed.unscored), salt_substitute=parsed.salt_substitute, explanations=explanations, **fields
         )
 
-    saved = await _latest_baseline(actor.id)
-    baseline, assessment_id = saved.request, saved.assessment_id
-    clarify_chips = [
-        chatbot_what_if_view.chip(item)
-        for item in chatbot_what_if.clarification_chips(parsed.clarify, parsed.impossible, baseline)
-    ]
+    clarify_chips = suggested(parsed.clarify, parsed.impossible)
+    if saved.problem in tehran_what_if.NO_PERCENTAGE and not (parsed.unscored and not parsed.needs_score):
+        explanations[:] = [tehran_what_if.NO_PERCENTAGE[saved.problem]]
+        return None, turn("no_change", notes=["no_percentage"])
 
     if not parsed.needs_score:
         if parsed.unchanged and not parsed.blocked:
@@ -977,7 +985,7 @@ async def _resolve_what_if(parsed: ParsedWhatIf, actor: Actor) -> tuple[ChatbotW
     levers, unresolved = chatbot_what_if.resolve_relative({} if best_only else parsed.levers, baseline)
     build = chatbot_what_if.to_scenario(levers, baseline)
     unclear = [*unresolved, *build.clarify]
-    clarify_chips += [chatbot_what_if_view.chip(item) for item in chatbot_what_if.clarification_chips(unclear, [], baseline)]
+    clarify_chips += suggested(unclear, [])
     if build.scenario is None and not best_only:
         if unclear or clarify_chips:
             return None, turn("clarify", assessment_id=assessment_id, chips=clarify_chips, notes=build.notes)
@@ -987,7 +995,7 @@ async def _resolve_what_if(parsed: ParsedWhatIf, actor: Actor) -> tuple[ChatbotW
     request = PatientSimulationRequest(baseline=baseline, scenario=scenario)
     try:
         result = await simulator.simulate(request)
-    except (simulator.ScoringUnavailable, simulator.ScoringRejected):
+    except (simulator.ScoringUnavailable, simulator.ScoringRejected, simulator.NoPercentage):
         return None, turn("unavailable", assessment_id=assessment_id)
     warnings = simulation_safety.assess_scenario(baseline, scenario, result)
     left_out = chatbot_what_if_meaning.left_out_text([item.lever for item in [*parsed.clarify, *unclear]])
@@ -1022,11 +1030,16 @@ async def _latest_baseline(user_id: str) -> Baseline:
     latest = history[0]
     moment = latest.get("assessed_at") or latest.get("created_at")
     assessed_at = moment.isoformat() if hasattr(moment, "isoformat") else str(moment) if moment else None
-    if score_card.card_version_of(latest) != score_card.CARD_VERSION:
+    if not is_current_score(latest):
         return Baseline(assessed_at=assessed_at, problem="older_score")
+    explained = tehran_of(latest)
+    if explained is not None and not explained.get("score_applies", True):
+        return Baseline(assessed_at=assessed_at, problem="too_young" if latest.get("risk_category") is None else "established")
     fields = {key: latest.get(key) for key in PatientAssessmentRequest.model_fields if key != "user_id" and latest.get(key) is not None}
     sex = str(fields.get("sex", "")).lower()
     fields["sex"] = "male" if sex in {"male", "1", "m"} else "female"
+    if explained is not None:
+        fields["risk_model"] = patient_model.in_use()
     try:
         return Baseline(PatientAssessmentRequest(user_id=user_id, **fields), str(latest["assessment_id"]), assessed_at)
     except (ValidationError, KeyError):

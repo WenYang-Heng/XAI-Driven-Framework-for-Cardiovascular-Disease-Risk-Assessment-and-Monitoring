@@ -23,6 +23,7 @@ import { AssessmentHistoryPage, type AssessmentHistoryItem, type PatientExplanat
 import { cholesterolCategoryFor } from "./assessment/assessmentModel";
 import type { AssessmentForm } from "./assessment/assessmentModel";
 import { checkInFrom, checkInPayload, emptyCheckIn, type Questions } from "./assessment/checkIn";
+import { loadQuestions } from "./assessment/questions";
 import { RiskAssessment as PatientRiskAssessment } from "./assessment/RiskAssessment";
 import { TEHRAN_METHOD } from "./risk-explorer/comparison";
 import { tehranOf } from "./risk-explorer/tehranResult";
@@ -292,13 +293,6 @@ function createAssessmentDraft(): AssessmentForm {
     weightKg: Number.NaN,
     alcoholIntake: "no",
   };
-}
-
-/** Which questions the server scores now. Asked again before a new check-in, because it can change while the page is open. */
-async function loadQuestions(): Promise<Questions> {
-  const response = await sessionFetch(`${API_BASE_URL}/api/patient-assessments/form`);
-  if (!response.ok) throw new Error("The assessment can't be opened right now. Please try again in a few minutes.");
-  return (await response.json()).risk_model === TEHRAN_METHOD ? TEHRAN_METHOD : "fasterrisk_score_card";
 }
 
 async function loadAssessmentHistory(userId: string): Promise<AssessmentHistoryItem[]> {

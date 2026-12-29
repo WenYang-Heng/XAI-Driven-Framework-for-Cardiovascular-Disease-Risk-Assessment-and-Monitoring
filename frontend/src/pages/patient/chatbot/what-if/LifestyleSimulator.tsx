@@ -2,8 +2,8 @@ import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent, ty
 import { ArrowLeft, ChevronDown, Columns2, Info, Loader2, Lock, RotateCcw, Undo2, X } from "lucide-react";
 import type { ChatbotWhatIf, ChatbotWhatIfTurn, WhatIfLevers } from "../chatbotApi";
 import { FactorControls } from "./FactorControls";
-import { FACTORS, factorSummary, type Factor } from "./factorValues";
-import { absoluteLevers, loadStart, type WhatIfStart } from "./fineTune";
+import { factorSummary, factorsFor, type Factor } from "./factorValues";
+import { NoPercentageError, OlderScoreError, absoluteLevers, isTehran, loadStart, type WhatIfStart } from "./fineTune";
 import { RiskComparison } from "./RiskComparison";
 import { ScenarioBreakdown, type BrokenDown } from "./ScenarioBreakdown";
 import { compareScenarios, type ScenarioName, type SimulatorDraft } from "./scenarios";
@@ -14,7 +14,7 @@ import { useSteadyPlace } from "./useSteadyPlace";
 import { WarningBanner, isDanger, warningName } from "./WarningBanner";
 import { WarningPointer } from "./WarningPointer";
 import { WhatIfTurnCard } from "./WhatIfTurnCard";
-import { HIGH_RISK_CAVEAT, LEVER_NAMES, checkInDate, doctorNote, leverTitle, smallCrossingText } from "./whatIfText";
+import { HIGH_RISK_CAVEAT, LEVER_NAMES, chanceOf, checkInDate, doctorNote, leverTitle, smallCrossingText } from "./whatIfText";
 
 type LifestyleSimulatorProps = {
   userId?: string;
@@ -57,7 +57,7 @@ export function LifestyleSimulator(props: LifestyleSimulatorProps) {
     const controller = new AbortController();
     loadStart(userId, controller.signal)
       .then((start) => !controller.signal.aborted && setLoaded(start))
-      .catch(() => !controller.signal.aborted && setLoaded({ status: "unavailable" }));
+      .catch((error: unknown) => !controller.signal.aborted && setLoaded({ status: error instanceof NoPercentageError ? "no_percentage" : error instanceof OlderScoreError ? "older_score" : "unavailable" }));
     return () => controller.abort();
   }, [userId, attempt]);
 
@@ -101,6 +101,10 @@ export function LifestyleSimulator(props: LifestyleSimulatorProps) {
             ) : loaded.status === "signed_out" ? (
               <p className="text-sm leading-6 text-slate-700">
                 A what-if starts from your own check-in, so please sign in first. You can still ask general questions about heart health in the chat.
+              </p>
+            ) : loaded.status === "no_percentage" ? (
+              <p className="text-sm leading-6 text-slate-700">
+                Your newest check-in has no percentage, so there is no number to try changes on. Your result page explains why. Healthy habits still matter, and you can ask about them in the chat.
               </p>
             ) : (
               <WhatIfTurnCard
@@ -157,7 +161,7 @@ function Simulator({ start, back, draft, onDraft, viewingOlder, busy, onShow, on
 
   const tune = tunes[active];
   const { levers } = tune;
-  const rowsOf = (tried: WhatIfLevers) => FACTORS.map((factor) => ({ factor, ...factorSummary(factor, baseline, tried) }));
+  const rowsOf = (tried: WhatIfLevers) => factorsFor(baseline).map((factor) => ({ factor, ...factorSummary(factor, baseline, tried) }));
   const firstOf = (tried: WhatIfLevers) => (rowsOf(tried).find((row) => row.changed) ?? rowsOf(tried).find((row) => row.editable))?.factor;
   /** What is open to begin with: the first changed factor, or the first that can be changed. */
   const firstRow = (tried: WhatIfLevers) => [firstOf(tried) ?? []].flat();
@@ -240,7 +244,7 @@ function Simulator({ start, back, draft, onDraft, viewingOlder, busy, onShow, on
 
   const caption = (
     <p className={`text-[11px] leading-4 text-slate-600 ${comparing ? "mt-2" : "border-t border-slate-200 pt-1"}`}>
-      Estimated 10-year chance of a heart attack or stroke{startCard.assessed_at ? ` (check-in ${checkInDate(startCard.assessed_at)})` : ""}.
+      Estimated 10-year chance of {chanceOf(startCard)}{startCard.assessed_at ? ` (check-in ${checkInDate(startCard.assessed_at)})` : ""}.
       {shown.high_band_caveat ? ` ${HIGH_RISK_CAVEAT}` : ""}
     </p>
   );
@@ -413,6 +417,11 @@ function Simulator({ start, back, draft, onDraft, viewingOlder, busy, onShow, on
             {!comparing && insight ? <p data-takeaway className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-700">{insight}</p> : null}
             {!comparing && shown.changes.length > 1 ? <ScenarioBreakdown scenarios={[{ card: shown }]} /> : null}
           </div>
+        ) : null}
+        {isTehran(baseline) ? (
+          <p className="mt-2 rounded-2xl border border-teal-200 bg-teal-50/60 px-3 py-2.5 text-xs leading-5 text-teal-950">
+            Weight, activity, diet and alcohol are not part of this estimate, so they can't be tried here. They still help your heart, and can improve your blood pressure, cholesterol and blood sugar.
+          </p>
         ) : null}
         <p className="mt-2 flex items-start gap-2 rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs leading-5 text-slate-600">
           <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />

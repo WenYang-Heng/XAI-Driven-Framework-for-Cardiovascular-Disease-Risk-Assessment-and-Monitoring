@@ -5,14 +5,13 @@ estimate comes from the same model in server-ml, and clinical_safety.py decides 
 risk whatever the model says. This module only translates between the patient's form and those, in words for the patient.
 """
 
-import os
 from typing import Any
 
 from app.features import TEHRAN_MODEL
-from app.models import PatientAssessmentPrediction, PatientCheckInRequest
+from app.models import PatientAssessmentPrediction, PatientAssessmentRequest, PatientCheckInRequest
 from app.services import chatbot_lookups, clinical_safety, ml_client
 from app.services.lab_units import cholesterol_text, glucose_text
-from app.services.score_card import DISCLAIMER, PREDICTION_METHOD as SCORE_CARD
+from app.services.score_card import DISCLAIMER
 
 
 OUTCOME = "10-year chance of a heart attack, other coronary heart disease, a stroke or dying from either"
@@ -27,12 +26,7 @@ LABELS = {
 }
 
 
-def model_in_use() -> str:
-    """Which model scores patient check-ins. Off until the simulator, the chat and the action plan understand it too."""
-    return TEHRAN_MODEL if os.getenv("PATIENT_RISK_MODEL") == TEHRAN_MODEL else SCORE_CARD
-
-
-def features(request: PatientCheckInRequest) -> dict[str, Any]:
+def features(request: PatientCheckInRequest | PatientAssessmentRequest) -> dict[str, Any]:
     """The answers under the names the clinician side and server-ml use."""
     yes = {"yes": 1, "no": 0}
     return {
@@ -51,14 +45,18 @@ def features(request: PatientCheckInRequest) -> dict[str, Any]:
     }
 
 
+def glucose_range(mgdl: float) -> str:
+    """The check-in form's old ranges, which the action plan still reads."""
+    return "well_above_normal" if mgdl >= 126 else "above_normal" if mgdl >= 100 else "normal"
+
+
 def to_save(request: PatientCheckInRequest) -> dict[str, Any]:
     """The answers as assessments_input stores them. The glucose range is worked out from the reading for the action plan."""
-    glucose = request.fasting_glucose
     return {
         **request.model_dump(exclude={"risk_model"}),
         "bp_input_type": "exact",
         "cholesterol_input_type": "exact",
-        "glucose_category": "well_above_normal" if glucose >= 126 else "above_normal" if glucose >= 100 else "normal",
+        "glucose_category": glucose_range(request.fasting_glucose),
         "weight_category": "unsure",
     }
 

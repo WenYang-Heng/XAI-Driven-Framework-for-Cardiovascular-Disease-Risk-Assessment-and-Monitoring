@@ -72,3 +72,8 @@ type Category = "normal" | "above_normal" | "well_above_normal";
 export function cholesterolCategoryFor(totalMgDl: number): Category {
   return totalMgDl >= 240 ? "well_above_normal" : totalMgDl >= 200 ? "above_normal" : "normal";
 }
+
+/** Fasting blood glucose, by the same ranges as the check-in (server: patient_risk.glucose_range). */
+export function glucoseCategoryFor(mgdl: number): Category {
+  return mgdl >= 126 ? "well_above_normal" : mgdl >= 100 ? "above_normal" : "normal";
+}

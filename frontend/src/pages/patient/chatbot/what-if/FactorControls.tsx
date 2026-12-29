@@ -3,8 +3,8 @@ import { Lock, Minus, Plus } from "lucide-react";
 import { cholesterolText, LAB_UNIT } from "../../../../lib/labUnits";
 import { BMI_GOAL, CARD_CUT_OFFS, bpTargetFor } from "../../action-plan/targets";
 import type { WhatIfLevers } from "../chatbotApi";
-import { bpPreset, factorValues, steps, type Factor, type SetLever } from "./factorValues";
-import { CHOLESTEROL_LABELS, CHOLESTEROL_STEP, DIASTOLIC_STEP, GLUCOSE_LABELS, SYSTOLIC_STEP, WEIGHT_GROUP_LABELS, WEIGHT_STEP_KG, savedValues, type Intake } from "./fineTune";
+import { bpPreset, factorValues, glucoseText, steps, type Factor, type SetLever } from "./factorValues";
+import { CHOLESTEROL_LABELS, CHOLESTEROL_STEP, DIASTOLIC_STEP, GLUCOSE_LABELS, GLUCOSE_STEP, isTehran, SYSTOLIC_STEP, WEIGHT_GROUP_LABELS, WEIGHT_STEP_KG, savedValues, type Intake } from "./fineTune";
 
 export type FactorProps = {
   /** The check-in the scenario starts from. */
@@ -111,7 +111,7 @@ function BloodPressureControl({ baseline, levers, setLever }: FactorProps) {
   const readingWas = saved.systolic === null ? null : `${saved.systolic}${saved.diastolic !== null ? `/${saved.diastolic}` : ""} mmHg`;
   const step = steps(baseline, levers, setLever);
   return (
-    <Row title="Blood pressure" was={levers.blood_pressure ? readingWas : null} note={target.source}>
+    <Row title="Blood pressure" was={levers.blood_pressure ? readingWas : null} note={isTehran(baseline) ? `${target.source} Only the top number moves this estimate.` : target.source}>
       <div className="grid gap-2">
         {systolic !== null ? (
           <Stepper
@@ -161,7 +161,7 @@ function CholesterolControl({ baseline, levers, setLever }: FactorProps) {
   const step = steps(baseline, levers, setLever);
   if (mgdl !== null) {
     return (
-      <Row title="Cholesterol" was={levers.cholesterol ? cholesterolWas : null} note={`Score milestone: below ${cholesterolText(CARD_CUT_OFFS.cholesterol)}.`}>
+      <Row title="Cholesterol" was={levers.cholesterol ? cholesterolWas : null} note={`${isTehran(baseline) ? "General guide" : "Score milestone"}: below ${cholesterolText(CARD_CUT_OFFS.cholesterol)}.`}>
         <Stepper
           label="cholesterol"
           name="Total cholesterol"
@@ -188,7 +188,8 @@ function CholesterolControl({ baseline, levers, setLever }: FactorProps) {
 
 function GlucoseControl({ baseline, levers, setLever }: FactorProps) {
   const saved = savedValues(baseline);
-  const { glucose } = factorValues(baseline, levers);
+  const { glucose, glucoseMgdl } = factorValues(baseline, levers);
+  const step = steps(baseline, levers, setLever);
   if (saved.diabetic) {
     return (
       <Row title="Blood sugar">
@@ -196,6 +197,21 @@ function GlucoseControl({ baseline, levers, setLever }: FactorProps) {
           <Lock aria-hidden="true" className="h-3.5 w-3.5" />
           Managed with your doctor
         </p>
+      </Row>
+    );
+  }
+  if (glucoseMgdl !== null) {
+    return (
+      <Row title="Blood sugar" was={levers.glucose && saved.glucose !== null ? glucoseText(saved.glucose) : null} note={`General guide: fasting, below 5.6 ${LAB_UNIT}.`}>
+        <Stepper
+          label="blood sugar"
+          name="Fasting blood glucose"
+          value={glucoseText(glucoseMgdl)}
+          decrease={`Lower blood sugar by ${GLUCOSE_STEP} ${LAB_UNIT}`}
+          increase={`Raise blood sugar by ${GLUCOSE_STEP} ${LAB_UNIT}`}
+          stepLabel={`${GLUCOSE_STEP}`}
+          {...step("glucose")}
+        />
       </Row>
     );
   }
