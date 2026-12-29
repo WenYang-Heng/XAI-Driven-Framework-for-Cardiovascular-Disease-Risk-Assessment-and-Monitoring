@@ -74,7 +74,7 @@ export function Reports() {
 
 const contents = [
   ["Usage", "Assessments per day, risk results and failures"],
-  ["Model performance", "The default model and all models against the targets"],
+  ["Model performance", "The clinicians' default model against its targets"],
   ["Fairness", "The default model for each sex and age group"],
   ["Data drift", "Inputs here against the training patients"],
 ];
@@ -82,7 +82,7 @@ const contents = [
 function ReportDocument({ report }: { report: Report }) {
   const sections = [
     ["Usage", <UsageContent data={report.overview} />],
-    ["Model performance", report.performance ? <PerformanceContent data={report.performance} /> : null],
+    ["Model performance", report.performance ? <PerformanceContent data={report.performance} inReport /> : null],
     ["Fairness", report.fairness ? <FairnessContent data={report.fairness} /> : null],
     ["Data drift", report.drift ? <DriftContent data={report.drift} /> : null],
   ] as const;

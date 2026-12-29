@@ -1,7 +1,7 @@
-import { featureLabels, featureMeta, modelLabels } from "./constants";
+import { featureLabels, featureMeta } from "./constants";
 import { deriveAgreement, explanationMatches } from "./explanations";
 import { studyOf, TEHRAN_MODEL, type ModelInput } from "./studies";
-import type { AssessmentDetail, EstimateContext, FactorKey, FeatureContribution, FeatureKey, ModelAgreement, ModelKey } from "./types";
+import type { AssessmentDetail, EstimateContext, FactorKey, FeatureContribution, FeatureKey, ModelKey } from "./types";
 import { formatFeatureValue, riskPercent } from "./utils";
 
 /** Inputs a clinician reads as one factor. Same groups as in server-ml, plus the ones same-age peers share. */
@@ -147,22 +147,6 @@ export function peopleIn100(risk: number) {
 export function scaleMax(risk: number, rangeHigh?: number | null) {
   const highest = Math.max(risk, rangeHigh ?? 0);
   return [0.4, 0.6, 0.8].find((end) => highest <= end * 0.97) ?? 1;
-}
-
-/** One line on whether the other models from the same study put this patient in the same band. */
-export function agreementText(agreement: ModelAgreement | null, model: ModelKey) {
-  const scores = agreement?.available ? agreement.scores.filter((score) => studyOf(score.model_name) === studyOf(model)) : [];
-  if (scores.length < 2) {
-    return null;
-  }
-  const count = (level: string) => scores.filter((score) => score.risk_level === level).length;
-  const common = scores.reduce((best, score) => (count(score.risk_level) > count(best) ? score.risk_level : best), scores[0].risk_level);
-  const others = scores.filter((score) => score.risk_level !== common);
-  if (!others.length) {
-    return `All ${scores.length} models say ${common} risk.`;
-  }
-  const named = others.map((score) => `${modelLabels[score.model_name]} says ${score.risk_level} (${riskPercent(score.risk_score)}).`);
-  return [`${count(common)} of ${scores.length} models say ${common} risk.`, ...named].join(" ");
 }
 
 function sumByFactor(contributions: FeatureContribution[]) {

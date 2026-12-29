@@ -20,7 +20,7 @@ const pages: Record<AdminTab, { menu: string; title?: string; subtitle: string; 
   usage: { menu: "Usage", subtitle: "How much CardioXAI is used, the results it gives and what failed.", icon: ChartColumn },
   assistant: { menu: "AI assistant", subtitle: "Whether the chatbot and action plan writer are safe, working and within budget.", icon: Bot },
   activity: { menu: "Activity log", subtitle: "Who signed in and what they did.", icon: History },
-  performance: { menu: "Performance", title: "Model performance", subtitle: "Whether the clinicians' models are good enough to rely on.", icon: Gauge },
+  performance: { menu: "Performance", title: "Model performance", subtitle: "Whether the clinicians' model is good enough to rely on.", icon: Gauge },
   fairness: { menu: "Fairness", subtitle: "Whether the model works as well for each sex and age group.", icon: Scale },
   drift: { menu: "Data drift", subtitle: "Whether the patients being assessed resemble those the model learned from.", icon: DatabaseZap },
   applications: { menu: "Clinician requests", subtitle: "People who registered as a domain expert and are asking for the clinician workspace.", icon: UserCheck },
@@ -29,7 +29,7 @@ const pages: Record<AdminTab, { menu: string; title?: string; subtitle: string; 
 const groups: { label?: string; tabs: AdminTab[] }[] = [
   { tabs: ["overview", "applications"] },
   { label: "How the app is used", tabs: ["usage", "assistant", "activity"] },
-  { label: "The risk models", tabs: ["performance", "fairness", "drift"] },
+  { label: "The risk model", tabs: ["performance", "fairness", "drift"] },
   { label: "For your records", tabs: ["reports"] },
 ];
 

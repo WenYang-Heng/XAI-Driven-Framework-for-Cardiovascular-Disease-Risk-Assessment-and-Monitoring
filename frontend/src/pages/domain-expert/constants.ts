@@ -12,9 +12,6 @@ export const navMeta: Record<NavKey, { label: string; path: string; icon: typeof
   schedule: { label: "Schedule", path: "/schedule", icon: CalendarDays },
 };
 
-/** Models compared side by side on an assessment, the main model first. */
-export const comparisonModels: ModelKey[] = ["tehran_network", "logistic_regression", "random_forest", "xgboost", "neural_network"];
-
 export const modelLabels: Record<ModelKey, string> = {
   tehran_network: "Tehran Model",
   logistic_regression: "Logistic Regression",

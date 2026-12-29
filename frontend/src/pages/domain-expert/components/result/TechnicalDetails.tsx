@@ -1,31 +1,27 @@
 import type { ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
-import type { AssessmentDetail, EstimateContext, FeatureKey, ModelAgreement } from '../../types';
-import { featureMeta, modelLabels } from '../../constants';
-import { studyOf, TEHRAN_MODEL, type Study } from '../../studies';
-import { riskLabel, riskPercent, withLabUnits } from '../../utils';
+import type { AssessmentDetail, EstimateContext, FeatureKey } from '../../types';
+import { featureMeta } from '../../constants';
+import { studyOf, type Study } from '../../studies';
+import { explanationMatches } from '../../explanations';
+import { withLabUnits } from '../../utils';
 import { SourceTag } from '../Shared';
 import { ExplanationComparison } from '../ExplanationComparison';
 
 /** Closed until asked for: everything a reviewer may want to check, none of it needed to read the result. */
 export function TechnicalDetails({
-  clinicianId,
   assessment,
   patientValues,
-  agreement,
   context,
   showEstimate,
-  showComparison,
 }: {
-  clinicianId: string;
   assessment: AssessmentDetail;
   patientValues: Record<string, string>;
-  agreement: ModelAgreement | null;
   context: EstimateContext | null;
   /** False when the score does not apply to this patient: then only the readings are listed. */
   showEstimate: boolean;
-  showComparison: boolean;
 }) {
+  const { xai } = assessment;
   return (
     <details className="group print:hidden">
       <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-5 font-semibold hover:bg-slate-50 sm:px-8 [&::-webkit-details-marker]:hidden">
@@ -41,11 +37,10 @@ export function TechnicalDetails({
             </ul>
           </Part>
         ) : null}
-        {showEstimate && agreement?.available ? <Part title="Each model's estimate"><ModelTable agreement={agreement} /></Part> : null}
         {showEstimate && context?.available ? <Part title="How these numbers were worked out"><Methods context={context} study={studyOf(assessment.model_name)} /></Part> : null}
-        {showComparison ? (
+        {showEstimate && explanationMatches(xai, assessment.risk_score, assessment.model_name) ? (
           <Part title="Technical comparison: SHAP and LIME">
-            <ExplanationComparison clinicianId={clinicianId} assessment={assessment} patientValues={patientValues} />
+            <ExplanationComparison assessment={{ ...assessment, xai }} patientValues={patientValues} />
           </Part>
         ) : null}
       </div>
@@ -79,37 +74,6 @@ function Part({ title, children }: { title: string; children: ReactNode }) {
       <h3 className="mb-3 text-base font-semibold text-slate-950">{title}</h3>
       {children}
     </div>
-  );
-}
-
-function ModelTable({ agreement }: { agreement: ModelAgreement }) {
-  return (
-    <>
-    <table className="w-full max-w-md text-left text-sm">
-      <thead className="text-xs text-slate-500">
-        <tr>
-          <th className="pb-2 font-medium">Model</th>
-          <th className="pb-2 font-medium">Band</th>
-          <th className="pb-2 text-right font-medium">Estimate</th>
-        </tr>
-      </thead>
-      <tbody className="divide-y divide-slate-100 border-t border-slate-200">
-        {agreement.scores.map((score) => (
-          <tr key={score.model_name}>
-            <td className="py-2">{modelLabels[score.model_name]}{score.is_selected ? " (used)" : ""}</td>
-            <td className="py-2">{riskLabel(score.risk_level)}</td>
-            <td className="py-2 text-right">{riskPercent(score.risk_score)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-    {agreement.scores.some((score) => score.model_name === TEHRAN_MODEL) ? (
-      <p className="mt-3 max-w-[80ch] text-sm leading-6 text-slate-600">
-        The Tehran model and the other four come from different studies. The Tehran model counts more kinds of heart disease, so it often
-        reads higher.
-      </p>
-    ) : null}
-    </>
   );
 }
 

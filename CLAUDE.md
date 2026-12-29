@@ -94,7 +94,7 @@ Keep the boundaries intact:
     -   `components/NewAssessment.tsx`: single and batch inputs.
     -   `components/Results.tsx`: prediction and batch results.
     -   `components/result/`: the result page, with the SHAP chart in `EffectChart.tsx`.
-    -   `components/ExplanationComparison.tsx`: SHAP next to LIME for each model.
+    -   `components/ExplanationComparison.tsx`: SHAP next to LIME for the model that made the assessment.
     -   `components/History.tsx`: assessment history.
     -   `components/Layout.tsx`: the clinician menu, on the shared frame in `src/components/workspace/`.
     -   `worklist.ts`: which assessments Home lists, why, and the action for each (`docs/workspace-layout.md`).

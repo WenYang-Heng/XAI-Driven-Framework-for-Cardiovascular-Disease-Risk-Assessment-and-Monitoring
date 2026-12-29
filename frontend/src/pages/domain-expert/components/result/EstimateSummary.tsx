@@ -13,17 +13,13 @@ export function EstimateSummary({
   level,
   estimateOf,
   range,
-  models,
 }: {
   risk: number;
   level: RiskLevel;
   /** What the percentage counts (studies.ts). */
   estimateOf: string;
   range: EstimateContext["model_range"];
-  /** Whether the other models from the same study agree, in words. */
-  models: string | null;
 }) {
-  const rangeText = range ? `Model range ${riskPercent(range.low)} to ${riskPercent(range.high)}.` : null;
   return (
     <div className="grid items-center gap-x-10 gap-y-6 md:grid-cols-2 print:grid-cols-2">
       <div>
@@ -37,8 +33,8 @@ export function EstimateSummary({
       </div>
       <div>
         <RiskScale risk={risk} level={level} range={range} />
-        {rangeText || models ? (
-          <p className="mt-3 text-sm leading-6 text-slate-600">{[rangeText, models].filter(Boolean).join(" ")}</p>
+        {range ? (
+          <p className="mt-3 text-sm leading-6 text-slate-600">Model range {riskPercent(range.low)} to {riskPercent(range.high)}.</p>
         ) : null}
       </div>
     </div>

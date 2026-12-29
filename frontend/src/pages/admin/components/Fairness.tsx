@@ -1,28 +1,17 @@
-import { useState } from "react";
 import { Badge } from "../../../components/ui/Badge";
 import { Card, CardHeader } from "../../../components/ui/Card";
 import { Notice } from "../../../components/ui/Notice";
-import { comparisonModels, modelLabels } from "../../domain-expert/constants";
+import { modelLabels } from "../../domain-expert/constants";
 import { studyOf } from "../../domain-expert/studies";
-import type { ModelKey } from "../../domain-expert/types";
 import { percent } from "../../domain-expert/utils";
 import { fairnessFindings } from "../summaries";
 import type { Fairness as FairnessData, FairnessGroup } from "../types";
 import { useAdminData } from "../useAdminData";
-import { Choice, Loadable, ShareBar, Table } from "./parts";
+import { Loadable, ShareBar, Table } from "./parts";
 
 export function Fairness() {
-  const [model, setModel] = useState<ModelKey | "">("");
-  const { data, error, reload } = useAdminData<FairnessData>(model ? `fairness?model_name=${model}` : "fairness");
-  return (
-    <div className="space-y-6">
-      <Choice<ModelKey | "">
-        label="Model" value={model} onChange={setModel}
-        options={[{ value: "", label: "Default model" }, ...comparisonModels.map((name) => ({ value: name, label: modelLabels[name] }))]}
-      />
-      <Loadable data={data} error={error} onRetry={reload}>{(fairness) => <FairnessContent data={fairness} />}</Loadable>
-    </div>
-  );
+  const { data, error, reload } = useAdminData<FairnessData>("fairness");
+  return <Loadable data={data} error={error} onRetry={reload}>{(fairness) => <FairnessContent data={fairness} />}</Loadable>;
 }
 
 export function FairnessContent({ data }: { data: FairnessData }) {

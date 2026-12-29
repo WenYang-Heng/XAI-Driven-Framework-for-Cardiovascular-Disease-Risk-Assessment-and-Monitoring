@@ -151,14 +151,6 @@ export type Prefill = {
   ready: boolean;
 };
 
-export type ModelAgreement = {
-  available: boolean;
-  scores: { model_name: ModelKey; risk_score: number; risk_level: RiskLevel; is_selected?: boolean }[];
-  spread: number | null;
-  agrees: boolean | null;
-  message: string | null;
-};
-
 export type FactorKey =
   | "blood_pressure"
   | "smoking"
@@ -193,7 +185,6 @@ export type AssessmentRunResponse = {
   patient_reference_id: string | null;
   model_name: ModelKey;
   prediction: PredictionResult;
-  model_agreement: ModelAgreement;
   inputs: Prefill | null;
 };
 

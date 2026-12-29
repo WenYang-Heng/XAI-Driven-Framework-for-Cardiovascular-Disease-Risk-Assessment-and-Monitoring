@@ -39,6 +39,22 @@ Saved model results are never shown as new ones: performance is then "Unavailabl
 
 Every area loads by itself, so one slow or failed area does not hide the others.
 
+## One model on screen
+
+Since 2026-12-29 both workspaces show only the model that is used. The Tehran model and the four Framingham models were tested on
+different people, so their results cannot be ranked, and a clinician cannot act on the difference.
+
+| Place | What it shows |
+|---|---|
+| Clinician result | The model that made the assessment. An older assessment keeps its Framingham model's name, range and explanation |
+| Clinician assessments list | The model's name only when it is not the Tehran model |
+| Admin performance | The default model, with its accuracy and its results at the 10% line. The others are in one closed section, "Earlier models" |
+| Admin fairness, data drift and report | The default model only |
+
+The Framingham models stay in the ML service: older assessments were scored by them, and logistic regression is the one to go back to.
+The API still returns the other models' estimates with each assessment; no page shows them. The patient side is separate and keeps
+its Framingham score card.
+
 ## Sources
 
 - Nielsen Norman Group, [Dashboards: making charts and graphs easier to understand](https://www.nngroup.com/articles/dashboards-preattentive/): lengths compare better than areas or colours

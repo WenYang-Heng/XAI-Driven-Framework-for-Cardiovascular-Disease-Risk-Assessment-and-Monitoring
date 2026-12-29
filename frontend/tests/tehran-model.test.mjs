@@ -15,9 +15,9 @@ const vite = await createServer({
 after(() => vite.close());
 const load = (path) => vite.ssrLoadModule(`/src/pages/${path}`);
 const { studyOf, driversOf } = await load('domain-expert/studies.ts');
-const { comparisonModels, modelLabels, navMeta } = await load('domain-expert/constants.ts');
+const { modelLabels, navMeta } = await load('domain-expert/constants.ts');
 const { explanationMatches } = await load('domain-expert/explanations.ts');
-const { agreementText, buildEffects } = await load('domain-expert/effects.ts');
+const { buildEffects } = await load('domain-expert/effects.ts');
 const { riskDisplay } = await load('domain-expert/safety.ts');
 const { hdlProblem } = await load('domain-expert/utils.ts');
 const { ClinicalReview } = await load('domain-expert/components/ClinicalReview.tsx');
@@ -53,22 +53,17 @@ const context = {
   track_record: { low: 0.25, high: 0.35, people: 240, events: 70 },
 };
 const missing = { available: false, reason: 'age_outside_study', peers: null, model_range: null, track_record: null };
-const scores = [['tehran_network', 0.297, 'high'], ...['logistic_regression', 'random_forest', 'xgboost', 'neural_network'].map((name) => [name, 0.15, 'moderate'])]
-  .map(([model_name, risk_score, risk_level]) => ({ model_name, risk_score, risk_level }));
-const agreement = { available: true, spread: 0.147, agrees: false, message: null, scores };
 const assessment = {
   outcome: 'cvd_10y', result_id: 'r', request_id: 'q', model_name: 'tehran_network', risk_score: 0.297, risk_level: 'high',
   predicted_class: 1, explanation: [], xai, assessed_at: '2026-12-28T03:00:00Z', patient_case_id: null, input_features: inputs, input_sources: {},
   patient: null, reviews: [], my_review: null, safety: { score_applies: true, risk_category: 'high', alerts: [] },
 };
 const page = (change = {}, props = {}) => render(ClinicalReview, {
-  clinicianId: 'c', assessment: { ...assessment, ...change }, agreement, context, onAssessmentChange() {}, ...props,
+  clinicianId: 'c', assessment: { ...assessment, ...change }, context, onAssessmentChange() {}, ...props,
 });
 const beforeDetails = (html) => html.slice(0, html.indexOf('<details'));
 
-test('the Tehran model comes first and asks its own ten questions', () => {
-  assert.equal(comparisonModels[0], 'tehran_network');
-  assert.equal(comparisonModels.length, 5);
+test('the Tehran model asks its own ten questions', () => {
   assert.equal(modelLabels.tehran_network, 'Tehran Model');
   assert.equal(studyOf('tehran_network').inputs.length, 10);
   assert.equal(studyOf('logistic_regression').inputs.length, 14);
@@ -133,15 +128,11 @@ test('the result says what this percentage counts', () => {
   assert.match(text(beforeDetails(page(framingham))), /Estimated chance of a first heart attack or stroke within 10 years/);
 });
 
-test('models from the other study stay in the technical details, with a note on why they differ', () => {
-  assert.equal(agreementText(agreement, 'tehran_network'), null);
-  assert.equal(agreementText(agreement, 'xgboost'), 'All 4 models say moderate risk.');
-  const html = page();
-  assert.doesNotMatch(text(beforeDetails(html)), /models say|Logistic Regression/);
-  const details = text(html.slice(html.indexOf('<details')));
-  assert.match(details, /Logistic Regression Moderate 15%/);
-  assert.match(details, /come from different studies/);
-  assert.doesNotMatch(details, /The study took place in the United States/);
+test('a result shows only the model that made it, in the technical details too', () => {
+  const shown = text(page());
+  assert.match(shown, /Technical comparison: SHAP and LIME/);
+  assert.doesNotMatch(shown, /Logistic Regression|Random Forest|XGBoost|Neural Network|models say|Each model's estimate/);
+  assert.doesNotMatch(shown, /The study took place in the United States/);
 });
 
 const under30 = {
@@ -188,13 +179,15 @@ const older = {
   xai: { shap: { base_value: 0.2, final_value: 0.2, contributions: framinghamRows }, lime: { contributions: framinghamRows }, summary: [] },
 };
 
-test('an older assessment has no blanks for questions that were not asked, and no Tehran tab', () => {
+test('an older assessment keeps its own model and explanation, with no blanks for questions that were not asked', () => {
   const html = page(older, { context: missing });
+  assert.match(text(html), /Logistic Regression/);
+  assert.match(text(html), /Technical comparison: SHAP and LIME/);
+  assert.doesNotMatch(text(html), /Tehran|Random Forest|XGBoost|Neural Network/);
   assert.doesNotMatch(html, /HDL cholesterol<\/dt>|Earlier heart disease<\/dt>/);
   assert.match(html, /BMI<\/dt>/);
-  assert.doesNotMatch(render(ExplanationComparison, { clinicianId: 'c', assessment: older, patientValues: {} }), /Tehran Model/);
-  const current = render(ExplanationComparison, { clinicianId: 'c', assessment, patientValues: { earlier_disease: 'No' } });
-  assert.match(current, /Tehran Model/);
+  assert.match(render(ExplanationComparison, { assessment: older, patientValues: {} }), /Resting heart rate/);
+  const current = render(ExplanationComparison, { assessment, patientValues: { earlier_disease: 'No' } });
   assert.match(text(current), /Earlier heart disease or stroke No/);
   assert.doesNotMatch(current, /Resting heart rate/);
 });

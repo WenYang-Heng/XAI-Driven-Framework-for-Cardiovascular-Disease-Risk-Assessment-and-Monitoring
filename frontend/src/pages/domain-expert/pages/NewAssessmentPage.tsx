@@ -36,9 +36,7 @@ export function NewAssessmentPage() {
     };
   }, [clinicianId, patientId]);
 
-  const onCompleted = (result: AssessmentRunResponse) =>
-    // The model agreement is returned with the run; pass it on so the result page shows it immediately.
-    navigate(`/assessments/${result.result_id}`, { replace: true, state: { agreement: result.model_agreement } });
+  const onCompleted = (result: AssessmentRunResponse) => navigate(`/assessments/${result.result_id}`, { replace: true });
 
   const step = patientId || quick ? 2 : 1;
   const who = quick ? "someone without a patient record" : patient ? patientName(patient) : null;

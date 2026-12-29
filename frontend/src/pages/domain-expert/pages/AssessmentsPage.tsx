@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ClipboardList } from 'lucide-react';
 import type { AssessmentFilters, AssessmentListItem, RiskLevel } from '../types';
-import { clinicalActionLabels, comparisonModels, modelLabels } from '../constants';
+import { clinicalActionLabels, modelLabels } from '../constants';
+import { TEHRAN_MODEL } from '../studies';
 import { ApiError, clinicianApi } from '../api';
 import { useClinician } from '../ClinicianContext';
 import { formatDate, patientName, riskLabel } from '../utils';
@@ -118,7 +119,7 @@ export function AssessmentsPage() {
                   {patientName(row)}
                 </Link>
                 {/* Named only when it is not the usual model, so an unusual one stands out. */}
-                {row.model_name !== comparisonModels[0] ? <span className="block text-xs text-slate-600">{modelLabels[row.model_name] ?? row.model_name}</span> : null}
+                {row.model_name !== TEHRAN_MODEL ? <span className="block text-xs text-slate-600">{modelLabels[row.model_name] ?? row.model_name}</span> : null}
               </td>
               <td className="px-4 py-3.5">
                 <span className="whitespace-nowrap">{formatDate(row.assessed_at)}</span>

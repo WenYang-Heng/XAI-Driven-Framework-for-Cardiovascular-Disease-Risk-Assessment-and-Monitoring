@@ -17,7 +17,7 @@ const { AdminAIMonitoringPanel } = await load('AdminAIMonitoringPanel.tsx');
 const { OverviewContent } = await load('components/Overview.tsx');
 const { UsageContent } = await load('components/Usage.tsx');
 const { PerformanceContent } = await load('components/Performance.tsx');
-const { FairnessContent } = await load('components/Fairness.tsx');
+const { Fairness, FairnessContent } = await load('components/Fairness.tsx');
 const { DriftContent } = await load('components/Drift.tsx');
 
 const render = (component, props, path = '/admin') =>
@@ -91,15 +91,58 @@ test('the overview shows no figures for what has not loaded', () => {
   assert.doesNotMatch(shown, /undefined|NaN|Clinician assessments 0/);
 });
 
-test('performance opens with the default model in plain figures, before the comparison', () => {
+test('performance is about the default model, in plain figures', () => {
   const shown = text(render(PerformanceContent, { data: performance }));
-  const first = shown.slice(0, shown.indexOf('All models'));
+  const first = shown.slice(0, shown.indexOf('Earlier models'));
   assert.match(first, /AUC .*0\.805 Target: 0\.70 or more Met/);
   assert.match(first, /22\.5% predicted, 24\.2% happened/);
   assert.match(first, /Sensitivity at the 20% line 110 of the 133 people who had an event were flagged as high risk\. 83%/);
   assert.match(first, /Specificity at the 20% line 269 of the 416 people without an event were not flagged\. 65%/);
+  assert.match(first, /Accuracy .*69%/);
+  assert.match(first, /At the 10% line .*94% sensitivity, 45% specificity/);
   assert.doesNotMatch(first, /XGBoost/);
-  assert.match(shown.slice(shown.indexOf('All models')), /XGBoost/);
+});
+
+test('the earlier models wait in one closed section, which says they cannot be ranked against the default', () => {
+  const reference = { name: 'Framingham', citation: '', test_auc: 0.739 };
+  const html = render(PerformanceContent, { data: { ...performance, reference } });
+  assert.equal((html.match(/<details/g) ?? []).length, 1);
+  assert.doesNotMatch(html, /<details[^>]*\sopen/);
+  const earlier = text(html.slice(html.indexOf('<details'), html.indexOf('</details>')));
+  assert.match(earlier, /Earlier models.*cannot be ranked.*XGBoost 0\.755/);
+  assert.match(earlier, /published Framingham score reaches an AUC of 0\.739/);
+  assert.doesNotMatch(earlier, /Tehran Model 0\.805/);
+  assert.doesNotMatch(render(PerformanceContent, { data: { ...performance, models: [model('tehran_network')] } }), /<details/);
+});
+
+test('after going back to an earlier model, the Tehran model is not called earlier', () => {
+  const shown = text(render(PerformanceContent, { data: { ...performance, default_model: 'xgboost' } }));
+  assert.match(shown, /XGBoost, the clinicians' default/);
+  assert.match(shown, /Other models.*Tehran Model 0\.805/);
+  assert.doesNotMatch(shown, /Earlier models/);
+});
+
+test('changes over time are those of the default model', () => {
+  const change = (model_name) => ({ ...model(model_name), created_at: '2026-12-28T03:00:00Z' });
+  const html = render(PerformanceContent, { data: { ...performance, models: [model('tehran_network')], history: [change('xgboost'), change('tehran_network')] } });
+  assert.match(text(html), /Changes over time/);
+  assert.doesNotMatch(html, /XGBoost/);
+  assert.doesNotMatch(render(PerformanceContent, { data: { ...performance, history: [change('xgboost')] } }), /Changes over time/);
+});
+
+test('the report covers the default model only', () => {
+  const html = render(PerformanceContent, { data: performance, inReport: true });
+  assert.match(html, /Tehran Model/);
+  assert.doesNotMatch(html, /<details|XGBoost/);
+});
+
+test('a default model without results is said to have none, instead of an empty page', () => {
+  const shown = text(render(PerformanceContent, { data: { ...performance, models: [model('xgboost')] } }));
+  assert.match(shown, /no results for the Tehran Model/i);
+});
+
+test('fairness has no model to pick: it is always about the default', () => {
+  assert.doesNotMatch(render(Fairness, {}), /<select/);
 });
 
 test('a result saved before average risk was measured says so instead of showing a number', () => {

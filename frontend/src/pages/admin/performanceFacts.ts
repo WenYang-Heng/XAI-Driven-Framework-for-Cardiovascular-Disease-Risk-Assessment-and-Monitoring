@@ -11,7 +11,7 @@ export type PerformanceFact = {
   target?: { text: string; met: boolean };
 };
 
-/** One model's results in plain figures: the two measures with a target first. */
+/** One model's main results in plain figures: the two measures with a target first. */
 export function performanceFacts({ targets }: Pick<Performance, "targets">, model: ModelResult): PerformanceFact[] {
   const { true_positive: found, false_negative: missed, false_positive: alarms, true_negative: clear } = model.confusion_matrix;
   const average = model.calibration_metrics;
@@ -36,6 +36,21 @@ export function performanceFacts({ targets }: Pick<Performance, "targets">, mode
     {
       id: "specificity", label: "Specificity at the 20% line", result: percent(model.specificity),
       meaning: `${clear} of the ${clear + alarms} people without an event were not flagged.`,
+    },
+  ];
+}
+
+/** What the Performance page adds to the main results. */
+export function moreFacts({ accuracy, moderate_cutoff: moderate }: ModelResult): PerformanceFact[] {
+  return [
+    {
+      id: "ten_percent", label: "At the 10% line",
+      result: moderate ? `${percent(moderate.sensitivity_recall)} sensitivity, ${percent(moderate.specificity)} specificity` : "Not saved",
+      meaning: "Moderate risk starts here. Flagging from 10% finds more events but raises more false alarms than flagging from 20%.",
+    },
+    {
+      id: "accuracy", label: "Accuracy", result: percent(accuracy),
+      meaning: "People on the right side of the 20% line. It can look good while events are missed, because most people never have an event.",
     },
   ];
 }
