@@ -32,7 +32,7 @@ export function actionLabel(action: string) {
 }
 
 /** "A", "A and B", "A, B and C" */
-function list(items: string[]) {
+export function list(items: string[]) {
   return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
@@ -104,7 +104,7 @@ export function driftSummary(data: Pick<Drift, "ready" | "current_size" | "left_
 
 // --- AI assistant ---
 
-const MIN_AI_REQUESTS = 20;
+export const MIN_AI_REQUESTS = 20;
 
 const failureReasons: Record<FailureReason, string> = {
   no_key: "The server has no OpenAI key.",
@@ -175,6 +175,7 @@ export function reportCsv(report: Report): string {
       .map(([measure, value]) => ["Assessment activity", item, measure, value]);
   const missing = (section: string): Row[] => [[section, "", "Not available when this report was made", ""]];
   const { overview, performance, fairness, drift } = report;
+  const model = performance?.models.find((item) => item.model_name === performance.default_model);
 
   const rows: Row[] = [
     ["Report", "", "Made at", report.generated_at],
@@ -187,21 +188,18 @@ export function reportCsv(report: Report): string {
       ["Assessment activity", day.day, "Clinician assessments", day.clinician],
       ["Assessment activity", day.day, "Patient check-ins", day.patient],
     ]),
-    ...(performance
-      ? performance.models.flatMap((model): Row[] => {
-          const name = modelLabels[model.model_name];
-          return [
-            ["Model performance", name, "Accuracy", model.accuracy],
-            ["Model performance", name, "AUC", model.auc_roc],
-            ["Model performance", name, "Average predicted risk", blank(model.calibration_metrics?.mean_predicted_risk)],
-            ["Model performance", name, "Observed event rate", blank(model.calibration_metrics?.observed_rate)],
-            ["Model performance", name, "Sensitivity at 10%", blank(model.moderate_cutoff?.sensitivity_recall)],
-            ["Model performance", name, "Specificity at 10%", blank(model.moderate_cutoff?.specificity)],
-            ["Model performance", name, "Sensitivity at 20%", model.sensitivity_recall],
-            ["Model performance", name, "Specificity at 20%", model.specificity],
-            ["Model performance", name, "Targets missed", model.below_target.map((key) => metricLabels[key]).join("; ") || "None"],
-          ];
-        })
+    ...(model
+      ? ([
+          ["Accuracy", model.accuracy],
+          ["AUC", model.auc_roc],
+          ["Average predicted risk", blank(model.calibration_metrics?.mean_predicted_risk)],
+          ["Observed event rate", blank(model.calibration_metrics?.observed_rate)],
+          ["Sensitivity at 10%", blank(model.moderate_cutoff?.sensitivity_recall)],
+          ["Specificity at 10%", blank(model.moderate_cutoff?.specificity)],
+          ["Sensitivity at 20%", model.sensitivity_recall],
+          ["Specificity at 20%", model.specificity],
+          ["Targets missed", model.below_target.map((key) => metricLabels[key]).join("; ") || "None"],
+        ] as const).map(([measure, value]): Row => ["Model performance", modelLabels[model.model_name], measure, value])
       : missing("Model performance")),
     ...(fairness
       ? fairness.attributes.flatMap((attribute) => attribute.groups.flatMap((group): Row[] => {

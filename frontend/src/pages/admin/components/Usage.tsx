@@ -1,47 +1,41 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card, CardHeader } from "../../../components/ui/Card";
 import type { Overview, RiskCounts } from "../types";
+import { tabPath } from "../tabs";
 import { useAdminData } from "../useAdminData";
-import { CHART, Choice, Loadable, PERIODS, Stat, Table, formatDate, legendText } from "./parts";
+import { CHART, Choice, Loadable, PERIODS, Stats, Table, formatDate, legendText } from "./parts";
 
-export function Activity({ onShowFailures }: { onShowFailures: () => void }) {
+export function Usage() {
   const [days, setDays] = useState(30);
   const { data, error, reload } = useAdminData<Overview>(`overview?days=${days}`);
   return (
     <div className="space-y-6">
       <Choice label="Period" value={days} options={PERIODS} onChange={setDays} />
-      <Loadable data={data} error={error} onRetry={reload}>
-        {(overview) => <ActivityContent data={overview} onShowFailures={onShowFailures} />}
-      </Loadable>
+      <Loadable data={data} error={error} onRetry={reload}>{(usage) => <UsageContent data={usage} logLink />}</Loadable>
     </div>
   );
 }
 
-export function ActivityContent({ data, onShowFailures }: { data: Overview; onShowFailures?: () => void }) {
+/** `logLink`: left out of the printed report, where a link leads nowhere. */
+export function UsageContent({ data, logLink = false }: { data: Overview; logLink?: boolean }) {
   const total = data.clinician.total + data.patient.total;
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Clinician assessments" value={data.clinician.total} />
-        <Stat label="Patient check-ins" value={data.patient.total} />
-        <Stat label="People who used it" value={data.active_users} detail="Ran at least one assessment" />
-        <Stat
-          label="Failed runs"
-          value={data.failed_runs}
-          detail={data.failed_runs && onShowFailures
-            ? <button type="button" className="font-semibold text-cyan-700 underline print:hidden" onClick={onShowFailures}>See why in the log</button>
-            : "No estimate could be given"}
-        />
-      </div>
-
-      <Card className="p-6">
-        <CardHeader title="Risk results" subtitle="Clinicians and patients use different models, so their results are counted separately." />
-        <Table label="Risk results" head={["", "Low (under 10%)", "Moderate (10–20%)", "High (20% or more)", "Total"]}>
-          <RiskRow label="Clinician assessments" counts={data.clinician} />
-          <RiskRow label="Patient check-ins" counts={data.patient} />
-        </Table>
-      </Card>
+      <Stats
+        items={[
+          { label: "Clinician assessments", value: data.clinician.total },
+          { label: "Patient check-ins", value: data.patient.total },
+          { label: "People who used it", value: data.active_users, detail: "Ran at least one assessment" },
+          {
+            label: "Risk estimates that failed", value: data.failed_runs,
+            detail: data.failed_runs && logLink
+              ? <Link to={`${tabPath("activity")}&status=failed`} className="font-semibold text-cyan-700 underline underline-offset-2 hover:text-cyan-900">See why in the log</Link>
+              : "No estimate could be given",
+          },
+        ]}
+      />
 
       <Card className="p-6 print:break-inside-avoid">
         <CardHeader title="Assessments per day" />
@@ -60,6 +54,14 @@ export function ActivityContent({ data, onShowFailures }: { data: Overview; onSh
             </ResponsiveContainer>
           </div>
         ) : <p className="mt-4 text-sm text-slate-600">No assessments in the last {data.days} days.</p>}
+      </Card>
+
+      <Card className="p-6">
+        <CardHeader title="Risk results" subtitle="Clinicians and patients use different models, so their results are counted separately." />
+        <Table label="Risk results" head={["", "Low (under 10%)", "Moderate (10–20%)", "High (20% or more)", "Total"]}>
+          <RiskRow label="Clinician assessments" counts={data.clinician} />
+          <RiskRow label="Patient check-ins" counts={data.patient} />
+        </Table>
       </Card>
     </div>
   );

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
 import { createServer } from 'vite';
 
 // Use Vite's TS loader, without opening a port or starting the web app.
@@ -14,9 +15,9 @@ const vite = await createServer({
 after(() => vite.close());
 const load = (path) => vite.ssrLoadModule(`/src/pages/${path}`);
 const { studyOf, driversOf } = await load('domain-expert/studies.ts');
-const { comparisonModels, modelLabels } = await load('domain-expert/constants.ts');
+const { modelLabels, navMeta } = await load('domain-expert/constants.ts');
 const { explanationMatches } = await load('domain-expert/explanations.ts');
-const { agreementText, buildEffects } = await load('domain-expert/effects.ts');
+const { buildEffects } = await load('domain-expert/effects.ts');
 const { riskDisplay } = await load('domain-expert/safety.ts');
 const { hdlProblem } = await load('domain-expert/utils.ts');
 const { ClinicalReview } = await load('domain-expert/components/ClinicalReview.tsx');
@@ -25,11 +26,12 @@ const { QuickAssessmentForm } = await load('domain-expert/components/QuickAssess
 const { PatientPage } = await load('domain-expert/components/PatientPage.tsx');
 const { FormStatus, RiskPill } = await load('domain-expert/components/Shared.tsx');
 const { SinceLastVisit } = await load('domain-expert/pages/PatientDetailPage.tsx');
-const { ModelTable, DataPreparation } = await load('domain-expert/pages/ModelPage.tsx');
 const { DriftContent } = await load('admin/components/Drift.tsx');
 const { driftSummary } = await load('admin/summaries.ts');
 
 const render = (component, props) => renderToStaticMarkup(createElement(component, props));
+// Pages with links need a router around them.
+const renderPage = (component, props) => renderToStaticMarkup(createElement(MemoryRouter, null, createElement(component, props)));
 const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
 
 // A made-up patient.
@@ -51,22 +53,17 @@ const context = {
   track_record: { low: 0.25, high: 0.35, people: 240, events: 70 },
 };
 const missing = { available: false, reason: 'age_outside_study', peers: null, model_range: null, track_record: null };
-const scores = [['tehran_network', 0.297, 'high'], ...['logistic_regression', 'random_forest', 'xgboost', 'neural_network'].map((name) => [name, 0.15, 'moderate'])]
-  .map(([model_name, risk_score, risk_level]) => ({ model_name, risk_score, risk_level }));
-const agreement = { available: true, spread: 0.147, agrees: false, message: null, scores };
 const assessment = {
   outcome: 'cvd_10y', result_id: 'r', request_id: 'q', model_name: 'tehran_network', risk_score: 0.297, risk_level: 'high',
   predicted_class: 1, explanation: [], xai, assessed_at: '2026-12-28T03:00:00Z', patient_case_id: null, input_features: inputs, input_sources: {},
   patient: null, reviews: [], my_review: null, safety: { score_applies: true, risk_category: 'high', alerts: [] },
 };
 const page = (change = {}, props = {}) => render(ClinicalReview, {
-  clinicianId: 'c', assessment: { ...assessment, ...change }, agreement, context, onAssessmentChange() {}, ...props,
+  clinicianId: 'c', assessment: { ...assessment, ...change }, context, onAssessmentChange() {}, ...props,
 });
 const beforeDetails = (html) => html.slice(0, html.indexOf('<details'));
 
-test('the Tehran model comes first and asks its own ten questions', () => {
-  assert.equal(comparisonModels[0], 'tehran_network');
-  assert.equal(comparisonModels.length, 5);
+test('the Tehran model asks its own ten questions', () => {
   assert.equal(modelLabels.tehran_network, 'Tehran Model');
   assert.equal(studyOf('tehran_network').inputs.length, 10);
   assert.equal(studyOf('logistic_regression').inputs.length, 14);
@@ -131,15 +128,11 @@ test('the result says what this percentage counts', () => {
   assert.match(text(beforeDetails(page(framingham))), /Estimated chance of a first heart attack or stroke within 10 years/);
 });
 
-test('models from the other study stay in the technical details, with a note on why they differ', () => {
-  assert.equal(agreementText(agreement, 'tehran_network'), null);
-  assert.equal(agreementText(agreement, 'xgboost'), 'All 4 models say moderate risk.');
-  const html = page();
-  assert.doesNotMatch(text(beforeDetails(html)), /models say|Logistic Regression/);
-  const details = text(html.slice(html.indexOf('<details')));
-  assert.match(details, /Logistic Regression Moderate 15%/);
-  assert.match(details, /come from different studies/);
-  assert.doesNotMatch(details, /The study took place in the United States/);
+test('a result shows only the model that made it, in the technical details too', () => {
+  const shown = text(page());
+  assert.match(shown, /Technical comparison: SHAP and LIME/);
+  assert.doesNotMatch(shown, /Logistic Regression|Random Forest|XGBoost|Neural Network|models say|Each model's estimate/);
+  assert.doesNotMatch(shown, /The study took place in the United States/);
 });
 
 const under30 = {
@@ -186,13 +179,15 @@ const older = {
   xai: { shap: { base_value: 0.2, final_value: 0.2, contributions: framinghamRows }, lime: { contributions: framinghamRows }, summary: [] },
 };
 
-test('an older assessment has no blanks for questions that were not asked, and no Tehran tab', () => {
+test('an older assessment keeps its own model and explanation, with no blanks for questions that were not asked', () => {
   const html = page(older, { context: missing });
+  assert.match(text(html), /Logistic Regression/);
+  assert.match(text(html), /Technical comparison: SHAP and LIME/);
+  assert.doesNotMatch(text(html), /Tehran|Random Forest|XGBoost|Neural Network/);
   assert.doesNotMatch(html, /HDL cholesterol<\/dt>|Earlier heart disease<\/dt>/);
   assert.match(html, /BMI<\/dt>/);
-  assert.doesNotMatch(render(ExplanationComparison, { clinicianId: 'c', assessment: older, patientValues: {} }), /Tehran Model/);
-  const current = render(ExplanationComparison, { clinicianId: 'c', assessment, patientValues: { earlier_disease: 'No' } });
-  assert.match(current, /Tehran Model/);
+  assert.match(render(ExplanationComparison, { assessment: older, patientValues: {} }), /Resting heart rate/);
+  const current = render(ExplanationComparison, { assessment, patientValues: { earlier_disease: 'No' } });
   assert.match(text(current), /Earlier heart disease or stroke No/);
   assert.doesNotMatch(current, /Resting heart rate/);
 });
@@ -211,12 +206,11 @@ test('visits scored by different models are not compared as if the patient had c
 
 test('the patient page plots one model at a time and shows labs in mmol/L', () => {
   const measurement = { measurement_id: 'm', measured_at: '2026-12-01', source: 'clinician', sys_bp: 148, dia_bp: 92, tot_chol: 247.5, hdl: 34.8, glucose: 92 };
-  const html = text(render(PatientPage, {
+  const html = text(renderPage(PatientPage, {
     detail: {
       patient: { patient_case_id: 'p', patient_reference_id: 'P-1', case_status: 'active', prevalent_chd: 0 }, measurements: [measurement],
       assessments: [visit('c', 'tehran_network', 0.3), visit('b', 'tehran_network', 0.28), visit('a', 'logistic_regression', 0.22)],
     },
-    onOpenAssessment() {},
   }));
   assert.match(html, /1 earlier assessment used a different model and is not plotted/);
   assert.match(html, /6\.4 mmol\/L/);
@@ -225,18 +219,22 @@ test('the patient page plots one model at a time and shows labs in mmol/L', () =
   assert.match(html, /Earlier heart disease No/);
 });
 
-const metrics = (model_name, auc_roc, evaluated_on) => ({ model_name, auc_roc, evaluated_on, sensitivity_recall: 0.8, specificity: 0.6, brier_score: 0.1, cross_validation: null });
+test('the result credits the study and says where the model has not been tested', () => {
+  const html = text(page());
+  assert.match(html, /Sardarinia et al\. 2016.*CC BY 4\.0/);
+  assert.match(html, /not been tested on patients in Malaysia/);
+});
 
-test('the model page says who each model was tested on, and credits the study', () => {
-  const html = text(render(ModelTable, { rows: [metrics('tehran_network', 0.805, '549 people'), metrics('xgboost', 0.7, '746 people')], modelInUse: 'tehran_network' }));
-  assert.match(html, /549 people/);
-  assert.match(html, /746 people/);
-  assert.match(html, /cannot be ranked against each other/);
-  assert.match(text(render(DataPreparation, { study: studyOf('tehran_network') })), /CC BY 4\.0/);
-  const limits = studyOf('tehran_network').limitations.join(' ');
-  assert.match(limits, /62%/); // everyone aged 30 and over
-  assert.match(limits, /67%/); // the ones who are shown a percentage
-  assert.match(limits, /Malaysia/);
+test('the clinician workspace has no Model page', () => {
+  assert.deepEqual(Object.values(navMeta).map((item) => item.path), ['/home', '/patients', '/assessments', '/reviews', '/schedule']);
+});
+
+test('number fields accept decimals, so Enter runs the assessment', () => {
+  // Without this, the browser only allows whole steps from the last value and blocks 8.4 mmol/L when Enter is pressed.
+  const form = render(QuickAssessmentForm, { clinicianId: 'c', onCompleted() {}, onCancel() {} });
+  const fields = form.match(/<input[^>]*type="number"[^>]*>/g);
+  assert.ok(fields.length >= 9);
+  fields.forEach((field) => assert.match(field, /step="any"/));
 });
 
 const driftFeature = (feature, label, values) => ({

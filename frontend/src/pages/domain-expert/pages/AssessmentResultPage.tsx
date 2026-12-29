@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation, useParams } from 'react-router-dom';
-import { Ban, Link2, Printer, Search } from 'lucide-react';
-import type { AssessmentDetail, EstimateContext, ModelAgreement, PatientListItem } from '../types';
+import { Link, useParams } from 'react-router-dom';
+import { Ban, Link2, PenLine, Printer, Search } from 'lucide-react';
+import type { AssessmentDetail, EstimateContext, PatientListItem } from '../types';
 import { modelLabels } from '../constants';
 import { ApiError, clinicianApi } from '../api';
 import { useClinician } from '../ClinicianContext';
@@ -9,23 +9,21 @@ import { formatDate } from '../utils';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardHeader } from '../../../components/ui/Card';
-import { PageHeader, type Crumb } from '../components/Layout';
+import { PageHeader, type Crumb } from '../../../components/workspace';
 import { ClinicalReview } from '../components/ClinicalReview';
+import { REVIEW_SECTION_ID } from '../components/result/reviewSection';
 import { ErrorBanner, LoadingCard, ReasonPanel, ReviewStatusBadge } from '../components/Shared';
 
 /** /assessments/:assessmentId — the result, its explanations and the clinician's review. */
 export function AssessmentResultPage() {
   const { assessmentId = "" } = useParams();
   const { clinicianId } = useClinician();
-  // Discard model tabs, reviews, agreement scores and the comparison before rendering another assessment.
+  // Discard the review and the comparison before rendering another assessment.
   return <AssessmentResult key={`${clinicianId}:${assessmentId}`} clinicianId={clinicianId} assessmentId={assessmentId} />;
 }
 
 function AssessmentResult({ clinicianId, assessmentId }: { clinicianId: string; assessmentId: string }) {
-  const location = useLocation();
-  const passedAgreement = (location.state as { agreement?: ModelAgreement } | null)?.agreement ?? null;
   const [assessment, setAssessment] = useState<AssessmentDetail | null>(null);
-  const [agreement, setAgreement] = useState<ModelAgreement | null>(passedAgreement);
   const [context, setContext] = useState<EstimateContext | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [isLinking, setIsLinking] = useState(false);
@@ -34,7 +32,6 @@ function AssessmentResult({ clinicianId, assessmentId }: { clinicianId: string; 
   useEffect(() => {
     let current = true;
     setAssessment(null);
-    setAgreement(passedAgreement);
     setContext(null);
     setError(null);
     clinicianApi
@@ -45,13 +42,10 @@ function AssessmentResult({ clinicianId, assessmentId }: { clinicianId: string; 
       .context(clinicianId, assessmentId)
       .then((body) => current && setContext(body))
       .catch(() => current && setContext({ available: false, reason: "unavailable", peers: null, model_range: null, track_record: null }));
-    if (!passedAgreement) {
-      clinicianApi.agreement(clinicianId, assessmentId).then((body) => current && setAgreement(body)).catch(() => undefined);
-    }
     return () => {
       current = false;
     };
-  }, [clinicianId, assessmentId, passedAgreement]);
+  }, [clinicianId, assessmentId]);
 
   const patient = assessment?.patient ?? null;
   const name = patient ? patient.display_name || patient.patient_reference_id : "Quick assessment";
@@ -67,7 +61,7 @@ function AssessmentResult({ clinicianId, assessmentId }: { clinicianId: string; 
           <span className="flex flex-wrap items-center gap-2">
             <span>
               Assessed {formatDate(assessment.assessed_at)}
-              {assessment.visit_label ? ` · ${assessment.visit_label}` : ""} · {modelLabels[assessment.model_name]}
+              {assessment.visit_label ? ` (${assessment.visit_label})` : ""} with the {modelLabels[assessment.model_name]}
             </span>
             {assessment.entered_in_error_at ? (
               <Badge tone="red">Entered in error</Badge>
@@ -92,10 +86,11 @@ function AssessmentResult({ clinicianId, assessmentId }: { clinicianId: string; 
               <Printer className="h-4 w-4" />
               Print report
             </Button>
-            {!assessment.entered_in_error_at ? (
-              <Button variant="ghost" onClick={() => setIsMarking(true)}>
-                <Ban className="h-4 w-4" />
-                Mark as entered in error
+            {!assessment.entered_in_error_at && assessment.my_review?.review_status !== "signed_off" ? (
+              // Scrolls without changing the address: a new address would load the result again.
+              <Button onClick={() => document.getElementById(REVIEW_SECTION_ID)?.scrollIntoView()}>
+                <PenLine className="h-4 w-4" aria-hidden="true" />
+                {assessment.my_review ? "Finish your review" : "Go to your review"}
               </Button>
             ) : null}
           </>
@@ -126,6 +121,18 @@ function AssessmentResult({ clinicianId, assessmentId }: { clinicianId: string; 
           </div>
         </div>
       ) : null}
+      {isLinking ? (
+        <LinkPatientPanel
+          clinicianId={clinicianId}
+          resultId={assessment.result_id}
+          onCancel={() => setIsLinking(false)}
+          onLinked={(updated) => {
+            setAssessment(updated);
+            setIsLinking(false);
+          }}
+        />
+      ) : null}
+      <ClinicalReview clinicianId={clinicianId} assessment={assessment} context={context} onAssessmentChange={setAssessment} />
       {isMarking ? (
         <ReasonPanel
           title="Mark this assessment as entered in error"
@@ -138,19 +145,14 @@ function AssessmentResult({ clinicianId, assessmentId }: { clinicianId: string; 
             setIsMarking(false);
           }}
         />
+      ) : !assessment.entered_in_error_at ? (
+        <p className="mt-6 flex flex-wrap items-center gap-x-2 text-sm text-slate-600 print:hidden">
+          Wrong reading or wrong patient?
+          <button type="button" className="min-h-11 font-semibold text-slate-800 underline underline-offset-2 hover:text-red-700" onClick={() => setIsMarking(true)}>
+            Mark as entered in error
+          </button>
+        </p>
       ) : null}
-      {isLinking ? (
-        <LinkPatientPanel
-          clinicianId={clinicianId}
-          resultId={assessment.result_id}
-          onCancel={() => setIsLinking(false)}
-          onLinked={(updated) => {
-            setAssessment(updated);
-            setIsLinking(false);
-          }}
-        />
-      ) : null}
-      <ClinicalReview clinicianId={clinicianId} assessment={assessment} agreement={agreement} context={context} onAssessmentChange={setAssessment} />
     </>
   );
 }

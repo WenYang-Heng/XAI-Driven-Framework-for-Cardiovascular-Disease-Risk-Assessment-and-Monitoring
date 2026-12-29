@@ -1,4 +1,3 @@
-import { Check } from 'lucide-react';
 import { effectSentence, type EffectRow, type Effects } from '../../effects';
 
 /** A smaller spread is not stretched to fill the chart, or a tenth of a point would look like a large effect. */
@@ -6,14 +5,13 @@ const MIN_SPREAD = 0.04;
 const onePlace = (value: number) => (value * 100).toFixed(1);
 
 /** Steps from a typical person to this patient, one row per clinical factor. */
-export function EffectChart({ effects }: { effects: Effects }) {
+export function EffectChart({ effects, crossCheck }: { effects: Effects; crossCheck: string | null }) {
   const { rows, start, end, startLabel } = effects;
   const levels = [start, end, ...rows.map((row) => row.to)];
   const [low, high] = [Math.min(...levels), Math.max(...levels)];
   const spread = Math.max(high - low, MIN_SPREAD);
   const left = (low + high) / 2 - spread * 0.6;
   const at = (value: number) => ((value - left) / (spread * 1.2)) * 100;
-  const hasCheck = rows.some((row) => row.check !== null);
 
   return (
     <>
@@ -24,11 +22,10 @@ export function EffectChart({ effects }: { effects: Effects }) {
             <th scope="col" className="w-[38%] pb-2 font-medium sm:w-56 print:w-56">Reading</th>
             <th scope="col" className="pb-2 font-medium">Effect on the estimate</th>
             <th scope="col" className="w-12 pb-2 text-right font-medium">Points</th>
-            {hasCheck ? <th scope="col" className="w-16 pb-2 text-center font-medium">LIME</th> : null}
           </tr>
         </thead>
         <tbody>
-          <LevelRow label={startLabel} verb="starts" value={`${onePlace(start)}%`} position={at(start)} columns={hasCheck ? 2 : 1} />
+          <LevelRow label={startLabel} verb="starts" value={`${onePlace(start)}%`} position={at(start)} />
           {rows.map((row) => (
             <tr key={row.key}>
               <th scope="row" className="py-1.5 pr-3 align-middle font-normal">
@@ -39,27 +36,25 @@ export function EffectChart({ effects }: { effects: Effects }) {
                 <EffectBar row={row} from={at(row.from)} to={at(row.to)} />
               </td>
               <td className="text-right font-semibold">{signed(row.value)}</td>
-              {hasCheck ? <td className="text-center text-xs text-slate-500"><LimeCheck check={row.check} /></td> : null}
             </tr>
           ))}
-          <LevelRow label="This patient" verb="ends" value={`${onePlace(end)}%`} position={at(end)} columns={hasCheck ? 2 : 1} strong />
+          <LevelRow label="This patient" verb="ends" value={`${onePlace(end)}%`} position={at(end)} strong />
         </tbody>
       </table>
       <p className="mt-3 max-w-[80ch] text-sm leading-6 text-slate-600">
         These points explain the model&apos;s estimate. They do not show how much treatment would lower the risk.
-        {hasCheck ? " LIME is a second explanation method: a tick means it points the same way." : ""}
       </p>
+      {crossCheck ? <p className="mt-2 max-w-[80ch] text-sm leading-6 text-slate-600">{crossCheck}</p> : null}
     </>
   );
 }
 
 /** The first and last level of the chart. On a phone there is no room beside the line, so the value moves to the right. */
-function LevelRow({ label, verb, value, position, columns, strong = false }: {
+function LevelRow({ label, verb, value, position, strong = false }: {
   label: string;
   verb: string;
   value: string;
   position: number;
-  columns: number;
   strong?: boolean;
 }) {
   const labelOnRight = position <= 50;
@@ -75,8 +70,9 @@ function LevelRow({ label, verb, value, position, columns, strong = false }: {
           {verb} at {value}
         </span>
       </td>
-      <td colSpan={columns} className={strong ? "font-semibold" : "text-slate-600"}>
-        <span className="whitespace-nowrap sm:hidden print:hidden">{verb} at {value}</span>
+      <td className={strong ? "font-semibold" : "text-slate-600"}>
+        {/* On a phone the column only has room for the figure. */}
+        <span className="whitespace-nowrap sm:hidden print:hidden"><span className="sr-only">{verb} at </span>{value}</span>
       </td>
     </tr>
   );
@@ -92,15 +88,6 @@ function EffectBar({ row, from, to }: { row: EffectRow; from: number; to: number
       style={{ left: `${Math.min(from, to)}%`, width: `${Math.abs(to - from)}%` }}
     />
   );
-}
-
-function LimeCheck({ check }: { check: EffectRow["check"] }) {
-  if (check === "agrees") {
-    return <Check role="img" aria-label="LIME agrees" className="mx-auto h-5 w-5 text-slate-900" />;
-  }
-  return check === "differs"
-    ? <span className="font-semibold text-amber-800" title="LIME points the other way for this factor">differs</span>
-    : <span title="The effect is under half a point in at least one method">too small</span>;
 }
 
 /** One decimal with a sign; a true minus sign lines up with the plus. */

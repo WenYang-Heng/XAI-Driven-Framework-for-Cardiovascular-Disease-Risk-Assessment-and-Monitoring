@@ -13,13 +13,16 @@ question: why this estimate, and not the estimate of a typical person of the sam
 1. **The estimate.** One large number, its band, and a low / moderate / high scale with the patient's marker and the
    model range.
 2. **Why this estimate.** A step chart from a typical person of the same age and sex to this patient, one line per
-   clinical factor, with one sentence that sums it up. LIME is a tick beside each factor, not a second set of numbers.
+   clinical factor, with one sentence that sums it up. One line below says whether LIME backs up SHAP; it is not a second set of numbers.
 3. **How similar estimates turned out.** People in the study with a similar estimate, and how many had an event.
 4. **Your review.** The risk judgement starts empty, so the model's answer is not suggested to the clinician.
-5. **All readings and technical details.** Closed. Holds all the inputs, every model's estimate, how the numbers were
-   worked out, and the full SHAP and LIME comparison.
+5. **All readings and technical details.** Closed. Holds all the inputs, how the numbers were worked out, and SHAP next to LIME for
+   the model that made the assessment. Other models' estimates were removed on 2026-12-29 ([why](workspace-layout.md#one-model-on-screen)).
 
 Shown above the fold when they apply: guideline alerts, an age outside the study's range, and out-of-date readings.
+
+Until the review is signed off, the page heading has a button that jumps to it. "Mark as entered in error" is a quiet line at the bottom,
+because it is rarely needed and hides the result from the patient's risk line.
 
 ## How the numbers are worked out
 
@@ -31,17 +34,17 @@ since 2026-12-28) there are 5 groups of inputs, and no model range.
 |---|---|
 | Typical person | Average model estimate for people of the same sex within 3 years of age (5 if fewer than 30), each given the patient's exact age |
 | Factor effects | Exact Shapley values for 6 groups of inputs (64 combinations, nothing sampled). They add up from the typical person to the estimate |
-| LIME tick | The LIME weights saved with the assessment, added up per factor. Same direction = tick. Either value under 0.5 points = "too small" |
+| LIME cross-check | The SHAP and LIME values saved with the assessment, compared input by input. Counts those pointing the same way and names those that do not. Inputs under 0.5 points in either are left out |
 | Model range | Middle 95% of the estimates from 300 refits on resampled patients. Logistic regression only |
 | Similar estimates | Cross-validated estimates of patients the model had not seen, within about a sixth of this estimate (at least 1 point). Needs 50 people |
 
-LIME uses the general study sample, not the same-age group. On a same-age group nearly all its weights fell below 0.5
-points. In 61 test cases the tick agreed for 188 of 212 factors worth 0.5 points or more, differed for 9 and was too small
-for 15. Rerunning LIME changed 2 of 94 ticks.
+Until 2026-12-28 LIME was a tick beside each factor. It said "differs" for a third of the people tested, although SHAP and LIME agreed:
+the points start from people of the same age, LIME starts from the whole study, and its weights were added up inside a factor.
+Both now start from the whole study and are compared input by input. See [XAI_for_Neural_Network.md](XAI_for_Neural_Network.md).
 
 ## Approaches considered
 
-- **Work it out when the page is opened (chosen).** Same pattern as the model agreement check. No migration, and older
+- **Work it out when the page is opened (chosen).** No migration, and older
   assessments get the new page. If the model has changed since the assessment, the numbers no longer match the saved
   estimate and are not shown.
 - **Save it with each prediction.** Would need no second request, but adds work to every batch row and leaves older
@@ -54,7 +57,7 @@ for 15. Rerunning LIME changed 2 of 94 ticks.
   assessment, starting from the average person in the study, and says so.
 - Previous stroke or earlier heart disease: shown as high risk, with the estimate and its explanation hidden.
 - Under 30 with the Tehran model: "Not enough data" in place of a percentage. Guideline alerts still show.
-- Category set by a guideline rule: the range, model agreement and similar estimates are hidden, because they would
+- Category set by a guideline rule: the range and similar estimates are hidden, because they would
   make a low model estimate look reassuring.
 
 ## Limits

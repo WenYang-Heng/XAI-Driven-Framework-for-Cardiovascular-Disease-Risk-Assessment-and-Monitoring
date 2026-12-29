@@ -7,6 +7,7 @@ import { ApiError, clinicianApi } from '../../api';
 import { formatDate, riskLabel } from '../../utils';
 import { Button } from '../../../../components/ui/Button';
 import { ErrorBanner, SelectField } from '../Shared';
+import { REVIEW_SECTION_ID } from './reviewSection';
 import { SheetSection } from './Sheet';
 
 /** The clinician's own judgement. It starts empty, so the model's answer is not suggested as theirs. */
@@ -101,7 +102,7 @@ export function ReviewForm({
     setFlagged((current) => (current.includes(key) ? current.filter((item) => item !== key) : [...current, key]));
 
   return (
-    <SheetSection title="Your review" className="print:hidden">
+    <SheetSection id={REVIEW_SECTION_ID} title="Your review" className="print:hidden">
       <fieldset className="mt-4">
         <legend className="text-sm font-semibold text-slate-700">Your risk judgement</legend>
         <div className="mt-2 flex flex-wrap gap-2">

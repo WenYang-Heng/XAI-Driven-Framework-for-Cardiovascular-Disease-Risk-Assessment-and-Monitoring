@@ -48,6 +48,7 @@ Keep the boundaries intact:
 │       ├── main.jsx                # React entry point
 │       ├── index.css
 │       ├── components/ui/          # Shared Badge, Button, Card
+│       ├── components/workspace/   # Menu, headings, tables for the clinician and admin workspaces
 │       ├── lib/supabase.ts         # Browser Supabase client
 │       └── pages/
 │           ├── auth/               # Authentication UI
@@ -92,13 +93,15 @@ Keep the boundaries intact:
 -   `src/pages/domain-expert/DomainExpertDashboard.tsx`: domain-expert workflow coordinator.
     -   `components/NewAssessment.tsx`: single and batch inputs.
     -   `components/Results.tsx`: prediction and batch results.
-    -   `components/Xai.tsx`: XAI visualisation.
+    -   `components/result/`: the result page, with the SHAP chart in `EffectChart.tsx`.
+    -   `components/ExplanationComparison.tsx`: SHAP next to LIME for the model that made the assessment.
     -   `components/History.tsx`: assessment history.
-    -   `components/Layout.tsx`: sidebar and page layout.
+    -   `components/Layout.tsx`: the clinician menu, on the shared frame in `src/components/workspace/`.
+    -   `worklist.ts`: which assessments Home lists, why, and the action for each (`docs/workspace-layout.md`).
     -   `types.ts`: frontend API/domain types.
     -   `constants.ts`: API URL, model profiles, form defaults, labels, tabs.
     -   `utils.ts`: payload conversion and XAI/result helpers.
--   `src/pages/admin/AdminAIMonitoringPanel.tsx`: performance, fairness, drift, and error-monitoring UI.
+-   `src/pages/admin/AdminAIMonitoringPanel.tsx`: the admin menu and pages; each page is in `components/`. `overviewChecks.ts` has the rules behind the Overview.
 -   `src/components/ui/`: reuse shared components before creating duplicates.
 -   `src/lib/supabase.ts`: Supabase browser client.
 
@@ -266,9 +269,10 @@ Frontend scripts are `dev`, `build`, `lint`, and `preview`. There is no frontend
 | Patient/general-user UI          | `frontend/src/pages/patient/PatientDashboard.tsx`                                            |
 | Expert assessment workflow       | `frontend/src/pages/domain-expert/DomainExpertDashboard.tsx`, `components/NewAssessment.tsx` |
 | Result display                   | `frontend/src/pages/domain-expert/components/Results.tsx`                                    |
-| SHAP/LIME display                | `frontend/src/pages/domain-expert/components/Xai.tsx`                                        |
+| SHAP/LIME display                | `frontend/src/pages/domain-expert/effects.ts`, `components/ExplanationComparison.tsx`        |
 | Assessment history               | `frontend/src/pages/domain-expert/components/History.tsx`, `server-api/app/routers/history.py` |
-| Admin monitoring UI              | `frontend/src/pages/admin/AdminAIMonitoringPanel.tsx`                                        |
+| Admin monitoring UI              | `frontend/src/pages/admin/AdminAIMonitoringPanel.tsx`, `overviewChecks.ts`                   |
+| Workspace menu, headings, tables | `frontend/src/components/workspace/`, `docs/workspace-layout.md`                             |
 | API validation                   | `server-api/app/models.py`, `server-ml/app/schemas.py`                                       |
 | Prediction orchestration/storage | `server-api/app/routers/predictions.py`, `server-api/app/services/storage.py`                |
 | Batch processing                 | `server-api/app/routers/batch.py`, `server-ml/app/services/batch_prediction.py`              |

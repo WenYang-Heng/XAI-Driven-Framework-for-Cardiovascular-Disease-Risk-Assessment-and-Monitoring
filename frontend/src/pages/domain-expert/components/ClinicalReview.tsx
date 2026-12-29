@@ -1,10 +1,9 @@
 import { useMemo } from 'react';
-import type { AssessmentDetail, EstimateContext, FeatureKey, ModelAgreement } from '../types';
+import type { AssessmentDetail, EstimateContext, FeatureKey } from '../types';
 import { featureMeta, modelLabels } from '../constants';
 import { formatDate, formatFeatureValue, percent, riskPercent, withLabUnits } from '../utils';
 import { riskDisplay } from '../safety';
-import { explanationMatches } from '../explanations';
-import { agreementText, buildEffects, effectTitle } from '../effects';
+import { buildEffects, effectTitle, limeSentence } from '../effects';
 import { studyOf } from '../studies';
 import { SafetyAlerts } from './Shared';
 import { EffectChart } from './result/EffectChart';
@@ -18,13 +17,11 @@ import { TrackRecord } from './result/TrackRecord';
 export function ClinicalReview({
   clinicianId,
   assessment,
-  agreement,
   context,
   onAssessmentChange,
 }: {
   clinicianId: string;
   assessment: AssessmentDetail;
-  agreement: ModelAgreement | null;
   /** Null while it is loading. */
   context: EstimateContext | null;
   onAssessmentChange: (assessment: AssessmentDetail) => void;
@@ -70,7 +67,6 @@ export function ClinicalReview({
               level={assessment.risk_level}
               estimateOf={study.estimateOf}
               range={context?.model_range ?? null}
-              models={agreementText(agreement, assessment.model_name)}
             />
           ) : !shown.level ? (
             <NoCategory />
@@ -116,14 +112,10 @@ export function ClinicalReview({
         )}
 
         <TechnicalDetails
-          clinicianId={clinicianId}
           assessment={assessment}
           patientValues={patientValues}
-          // Next to a guideline category, lower estimates from other models would look reassuring.
-          agreement={byModel ? agreement : null}
           context={byModel || !context ? context : { ...context, model_range: null, track_record: null }}
           showEstimate={scoreApplies}
-          showComparison={scoreApplies && explanationMatches(assessment.xai, assessment.risk_score, assessment.model_name)}
         />
       </Sheet>
     </div>
@@ -169,7 +161,7 @@ function Reasons({
   const fallback = effects.reference === "average" && context.reason ? fallbackReasons[context.reason] : null;
   return (
     <SheetSection title={byModel ? effectTitle(effects) : "What drives the model's estimate?"}>
-      <EffectChart effects={effects} />
+      <EffectChart effects={effects} crossCheck={limeSentence(assessment)} />
       {fallback ? <p className="mt-2 text-sm leading-6 text-slate-600">{fallback}</p> : null}
     </SheetSection>
   );
