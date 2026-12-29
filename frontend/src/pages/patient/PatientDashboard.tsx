@@ -70,7 +70,7 @@ type PatientPrediction = {
   /** Null when no percentage applies; the level is null too without enough data. */
   risk_score: number | null;
   risk_level: "low" | "moderate" | "high" | null;
-  confidence_level: "low" | "medium" | "high";
+  confidence_level: "low" | "medium" | "high" | null;
   prediction_method: string;
   estimated_inputs: {
     systolic_bp?: number | null;
@@ -749,6 +749,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
             {activePage === "assessment" ? (
               <PatientRiskAssessment
                 questions={questions}
+                filledIn={!viewingAssessmentId && assessmentHistory.length > 0}
                 form={assessment}
                 step={assessmentStep}
                 setStep={setAssessmentStep}

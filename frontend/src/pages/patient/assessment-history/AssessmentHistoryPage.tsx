@@ -19,7 +19,7 @@ export type AssessmentHistoryItem = {
   /** Null when no percentage applies; the category is null too when there is not enough data for one. */
   risk_score: number | null;
   risk_category: "low" | "moderate" | "high" | null;
-  confidence_level: "low" | "medium" | "high";
+  confidence_level: "low" | "medium" | "high" | null;
   prediction_method?: string;
   /** Which score card scored it (null when not a score card); only results with the same version are compared. */
   score_card_version?: string | null;

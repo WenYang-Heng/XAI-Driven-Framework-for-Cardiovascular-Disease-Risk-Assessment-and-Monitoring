@@ -18,7 +18,7 @@ ANSWERS = dict(
     earlier_heart_disease="no", earlier_stroke="no", smoking_status="yes", activity_level="low", alcohol_intake="no",
 )
 CONTEXT = {
-    "available": True, "reason": None, "model_name": "tehran_network", "risk_score": 0.2741, "risk_level": "high",
+    "model_version": "tehran-cvd10-tehran_network", "available": True, "reason": None, "model_name": "tehran_network", "risk_score": 0.2741, "risk_level": "high",
     "peers": {"count": 400, "typical_risk": 0.15, "effects": [
         {"factor": "blood_pressure", "value": 0.03}, {"factor": "smoking", "value": 0.08}, {"factor": "cholesterol", "value": 0.0181},
         {"factor": "hdl", "value": 0.002}, {"factor": "glucose", "value": -0.006}]},
@@ -133,7 +133,11 @@ def test_the_category_is_the_clinicians(ml, changes, level):
     safety = clinical_safety.assess(features, level)
     assert prediction["risk_level"] == safety["risk_category"]
     assert prediction["explanation"]["risk_model"]["score_applies"] == safety["score_applies"]
-    assert [alert["code"] for alert in prediction["explanation"]["risk_model"]["alerts"]][:len(safety["alerts"])] == [alert["code"] for alert in safety["alerts"]]
+    shown = [alert["code"] for alert in prediction["explanation"]["risk_model"]["alerts"]]
+    expected = [alert["code"] for alert in safety["alerts"]]
+    if "established_cvd" in expected:  # it already explains the High category, so diabetes does not say it again
+        expected = [code for code in expected if code != "diabetes"]
+    assert shown[:len(expected)] == expected
 
 
 def test_diabetes_is_high_risk_and_keeps_the_estimate(ml):
@@ -153,7 +157,7 @@ def test_over_79_the_estimate_is_kept_but_called_less_certain(ml):
     ml.answer.update(available=False, reason="age_outside_study", peers=None)
     prediction = save(age=85).json()["prediction"]
     model = prediction["explanation"]["risk_model"]
-    assert prediction["risk_score"] == 0.2741 and prediction["confidence_level"] == "medium"
+    assert prediction["risk_score"] == 0.2741
     assert [alert["code"] for alert in model["alerts"]] == ["age_above_study"] and model["factors"] == [] and model["typical_risk"] is None
 
 
@@ -179,6 +183,40 @@ def test_a_raised_reading_is_never_shown_as_good_news(ml):
     assert found["glucose"]["applies"] is False and "5.6 mmol/L" in found["glucose"]["note"]
     found, _ = factors(fasting_glucose=90)
     assert found["glucose"]["note"] is None
+
+
+def test_diabetes_explains_a_low_percentage_beside_a_high_category(ml):
+    ml.answer.update(risk_score=0.09, risk_level="low")
+    alert, = save(diabetes_history="yes").json()["prediction"]["explanation"]["risk_model"]["alerts"]
+    assert "may therefore differ" in alert["message"] and "malaysian" not in alert["message"].lower()
+    alerts = save(diabetes_history="yes", age=25).json()["prediction"]["explanation"]["risk_model"]["alerts"]
+    assert {item["code"] for item in alerts} == {"diabetes", "not_enough_data"}
+    assert "percentage and risk category" not in " ".join(item["message"] for item in alerts)  # there is no percentage to differ from
+
+
+def test_the_reasons_for_high_are_not_repeated(ml):
+    alerts = save(diabetes_history="yes", earlier_stroke="yes", earlier_heart_disease="yes").json()["prediction"]["explanation"]["risk_model"]["alerts"]
+    assert [item["title"] for item in alerts] == ["Why there is no percentage"]
+
+
+def test_no_confidence_is_claimed_for_one_person(ml):
+    for changes in ({}, {"age": 85}, {"age": 25}, {"earlier_stroke": "yes"}):
+        assert save(**changes).json()["prediction"]["confidence_level"] is None
+    assert {item["confidence_level"] for item in history()} == {None}
+
+
+def test_the_result_keeps_the_version_of_the_model(ml):
+    assert save().json()["prediction"]["explanation"]["risk_model"]["model_version"] == "tehran-cvd10-tehran_network"
+
+
+def test_a_failed_save_is_not_reported_as_success(ml, monkeypatch):
+    async def broken(*_args):
+        raise RuntimeError("database down")
+
+    monkeypatch.setattr(storage, "save_patient_assessment", broken)
+    with pytest.raises(RuntimeError):
+        save()
+    assert history() == []
 
 
 def test_older_readers_of_the_explanation_still_work(ml):

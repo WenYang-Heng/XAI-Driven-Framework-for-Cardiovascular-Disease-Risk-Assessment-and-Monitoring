@@ -106,9 +106,20 @@ test('the result shows the estimate, and reasons against a typical person', () =
   assert.match(reasons, /still at or above 5\.6/); assert.match(reasons, /not been tested on people in Malaysia/);
 });
 
-test('an HDL that adds nothing is not ticked as good', () => {
-  const html = renderToStaticMarkup(createElement(ReasonsCard, { item: item(), model: { ...model, factors: [model.factors[3]] } }));
-  assert.match(html, /1\.6 mmol\/L/); assert.doesNotMatch(html, /emerald/);
+const reasonsHtml = (factors) => renderToStaticMarkup(createElement(ReasonsCard, { item: item(), model: { ...model, factors } }));
+test('a reading that adds little is not ticked as good; not smoking is', () => {
+  const small = { key: 'cholesterol', label: 'Total cholesterol', reading: '5.1 mmol/L', applies: false, weight: 0.004, note: null };
+  const html = reasonsHtml([small, model.factors[3]]);
+  assert.match(html, /5\.1 mmol\/L/); assert.match(html, /1\.6 mmol\/L/); assert.doesNotMatch(html, /emerald/);
+  assert.match(html, /Other factors considered/); assert.match(html, /No individual factor stands out/);
+  assert.match(reasonsHtml([{ key: 'smoking', label: 'Smoking', reading: "You don't smoke", applies: false, weight: -0.01, note: null }]), /emerald/);
+});
+
+test('the groups change at exactly 10% and 20%', () => {
+  const shows = (risk_score, risk_category) => /Your estimate sits/.test(renderToStaticMarkup(createElement(EstimateCard, { item: item({ risk_score, risk_category }), model })));
+  for (const [risk, level] of [[0.0999, 'low'], [0.1, 'moderate'], [0.1999, 'moderate'], [0.2, 'high']]) {
+    for (const other of ['low', 'moderate', 'high']) assert.equal(shows(risk, other), other === level, `${risk} ${other}`);
+  }
 });
 
 test('without a percentage there is no number at all', () => {
@@ -128,6 +139,27 @@ test('when a rule sets the category, the bar does not contradict it', () => {
 });
 
 // ---- history
+
+test('the trend of Tehran results has no coloured groups, which a rule can contradict', () => {
+  const low = (id) => item({ assessment_id: id, risk_score: 0.09, risk_category: 'high' });
+  assert.doesNotMatch(text(CheckInHistory, { items: [low('a'), low('b'), low('c')], onView() {}, onDelete() {} }), /under 10%/);
+  const old = (id) => ({ ...item({ assessment_id: id }), prediction_method: 'fasterrisk_score_card', score_card_version: 'v8' });
+  assert.match(text(CheckInHistory, { items: [old('a'), old('b'), old('c')], onView() {}, onDelete() {} }), /under 10%/);
+});
+
+test('a retrained model starts a new series, and a deleted result reveals the older one', () => {
+  const version = (id, model_version) => item({ assessment_id: id, explanation: { risk_model: { ...model, model_version } } });
+  assert.notEqual(comparisonKey(version('a', 'v2')), comparisonKey(version('b', 'v1')));
+  const old = { ...item({ assessment_id: 'old' }), prediction_method: 'fasterrisk_score_card', score_card_version: 'v8' };
+  assert.equal(methodTag(old, newestKey([version('a', 'v2'), old])), 'Earlier method'); assert.equal(methodTag(old, newestKey([old])), null);
+  const none = item({ risk_score: null, explanation: { risk_model: { ...model, model_version: null, score_applies: false } } });
+  assert.equal(methodTag(none, newestKey([none, version('a', 'v2')])), null);
+});
+
+test('a retake says that the answers are from last time', () => {
+  assert.match(formText(answered, 1, { filledIn: true }), /filled in your previous answers/);
+  assert.doesNotMatch(formText(answered, 1), /filled in your previous/);
+});
 
 test('results from different methods are never compared', () => {
   const old = (id, version = 'cvd10-8rule-2026-12-13') => ({ ...item({ assessment_id: id, risk_score: 0.36 }), prediction_method: 'fasterrisk_score_card', score_card_version: version });

@@ -526,7 +526,8 @@ class PatientAssessmentPrediction(BaseModel):
     # None when no percentage applies; the level is None too when there is not enough data for one.
     risk_score: float | None = Field(..., ge=0, le=1)
     risk_level: PatientRiskLevel | None
-    confidence_level: PatientConfidenceLevel
+    # The score card's count of missing answers. None for the Tehran model: every answer is given, and nothing says how sure one estimate is.
+    confidence_level: PatientConfidenceLevel | None
     prediction_method: str
     estimated_inputs: dict[str, float | None]
     missing_inputs: list[str]

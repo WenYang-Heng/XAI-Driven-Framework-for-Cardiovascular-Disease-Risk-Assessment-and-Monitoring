@@ -267,4 +267,5 @@ def test_figures_quoted_in_the_readme(group, row):
 def test_the_comparison_has_the_same_estimate_and_band_as_the_prediction(changes):
     body = {"model_name": "tehran_network", **MAN, **changes}
     context, predicted = client.post("/predict/context", json=body).json(), client.post("/predict", json=body).json()
-    assert (context["risk_score"], context["risk_level"]) == (predicted["risk_score"], predicted["risk_level"])
+    for name in ("risk_score", "risk_level", "model_version"):
+        assert context[name] == predicted[name]

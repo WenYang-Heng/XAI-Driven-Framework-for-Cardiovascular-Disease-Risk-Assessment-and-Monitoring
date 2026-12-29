@@ -16,13 +16,15 @@ type AssessmentStep = {
 type RiskAssessmentProps = {
   /** Which model's questions to show. */
   questions?: Questions;
+  /** The answers were restored from the last check-in. */
+  filledIn?: boolean;
   form: AssessmentForm;
   step: number;
   setStep: (step: number) => void;
   updateField: <Key extends keyof AssessmentForm>(key: Key, value: AssessmentForm[Key]) => void;
   prediction?: {
     risk_level: string | null;
-    confidence_level: string;
+    confidence_level: string | null;
   } | null;
   error?: string | null;
   isLoading?: boolean;
@@ -65,6 +67,7 @@ const checkInSteps: AssessmentStep[] = [
 
 export function RiskAssessment({
   questions = "fasterrisk_score_card",
+  filledIn = false,
   form,
   step,
   setStep,
@@ -164,6 +167,11 @@ export function RiskAssessment({
 
         <Card className="min-w-0 p-6">
           <CardHeader title={currentStep.title} subtitle={currentStep.description} />
+          {filledIn && !readOnly ? (
+            <p className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm leading-6 text-amber-950">
+              We've filled in your previous answers. Please check that they are still correct and update any readings that have changed.
+            </p>
+          ) : null}
           <div className="mt-6">
             {tehran && step === 0 ? <CheckInBasics form={form} updateField={updateField} readOnly={readOnly} problems={shownCheckIn} /> : null}
             {tehran && step === 1 ? <CheckInNumbers form={form} updateField={updateField} readOnly={readOnly} problems={shownCheckIn} /> : null}

@@ -74,19 +74,23 @@ async def predict(request: PatientCheckInRequest) -> PatientAssessmentPrediction
 
 def _prediction(values: dict[str, Any], result: dict[str, Any] | None) -> PatientAssessmentPrediction:
     safety = clinical_safety.assess(values, result["risk_level"] if result else "low")
-    alerts = [{"code": alert["code"], **_alert(alert["code"], values)} for alert in safety["alerts"]]
-    above_study = result is not None and values["age"] > MAXIMUM_AGE
-    if above_study:
-        alerts.append({"code": "age_above_study", **_alert("age_above_study", values)})
+    codes = [alert["code"] for alert in safety["alerts"]]
+    if "established_cvd" in codes:
+        codes = [code for code in codes if code != "diabetes"]  # one reason for the High category is enough
+    if result is not None and values["age"] > MAXIMUM_AGE:
+        codes.append("age_above_study")
+    alerts = [{"code": code, **_alert(code, values, with_percentage=result is not None)} for code in codes]
 
     peers = (result or {}).get("peers")
     factors = _factors(peers["effects"], values) if peers else []
     raising = [factor for factor in factors if factor["applies"]]
-    summary = [f"{factor['label']} is raising your estimate." for factor in raising] or [alert["title"] + "." for alert in alerts]
+    summary = [f"{factor['label']} is raising your estimate." for factor in raising] or [
+        "No individual factor stands out in your estimate." if result else "There is no percentage for this check-in."
+    ]
     return PatientAssessmentPrediction(
         risk_score=result["risk_score"] if result else None,
         risk_level=safety["risk_category"],
-        confidence_level="medium" if above_study else "high",
+        confidence_level=None,
         prediction_method=TEHRAN_MODEL,
         estimated_inputs={},
         missing_inputs=[],
@@ -109,6 +113,7 @@ def _prediction(values: dict[str, Any], result: dict[str, Any] | None) -> Patien
             },
             "risk_model": {
                 "model_name": TEHRAN_MODEL,
+                "model_version": result["model_version"] if result else None,
                 "outcome": OUTCOME,
                 "score_applies": safety["score_applies"],
                 "typical_risk": peers["typical_risk"] if peers else None,
@@ -144,7 +149,7 @@ def _factors(effects: list[dict[str, Any]], values: dict[str, Any]) -> list[dict
 
 def _still_raised(factor: str, values: dict[str, Any]) -> str | None:
     """Many people of the same age have raised readings too, so one can fail to stand out. That does not make it healthy."""
-    common = "This is common at your age, so it doesn't add to the estimate here, but it is still"
+    common = "Many people of your age have a reading like this, so it doesn't stand out in the estimate, but it is still"
     if factor == "blood_pressure" and (values["sys_bp"] >= RAISED["sys_bp"] or values["dia_bp"] >= RAISED["dia_bp"]):
         return f"{common} at or above {RAISED['sys_bp']}/{RAISED['dia_bp']} mmHg."
     if factor == "cholesterol" and values["tot_chol"] >= RAISED["tot_chol"]:
@@ -154,37 +159,38 @@ def _still_raised(factor: str, values: dict[str, Any]) -> str | None:
     return None
 
 
-def _alert(code: str, values: dict[str, Any]) -> dict[str, str]:
-    """clinical_safety.py's rules in words for the patient."""
+def _alert(code: str, values: dict[str, Any], with_percentage: bool) -> dict[str, str]:
+    """clinical_safety.py's rules in words for the patient. They are this app's rules, not a statement of what a guideline says."""
     if code == "very_high_blood_pressure":
         reading = chatbot_lookups.stated_reading_text(values["sys_bp"], values["dia_bp"], False)
         return {"severity": "urgent", "title": "Your blood pressure is very high", "message": reading or ""}
     if code == "established_cvd":
         return {
             "severity": "warning",
-            "title": "You already count as high risk",
+            "title": "Why there is no percentage",
             "message": (
-                "You told us you have had heart disease or a stroke. This estimate is made for people who have not, so we don't show "
-                "a percentage. Keep your check-ups, and don't stop or change any medicine without asking your doctor."
+                "You reported a previous heart condition or stroke. CardioXAI does not provide a first-event risk percentage in this "
+                "situation. Your care and follow-up are especially important. Please discuss your individual risk with your healthcare professional."
             ),
         }
     if code == "diabetes":
+        differs = "Your estimated percentage and risk category may therefore differ. " if with_percentage else ""
         return {
             "severity": "warning",
-            "title": "You count as high risk because of diabetes",
-            "message": "Malaysian guidance places people with diabetes at high risk. Go through this result with your doctor.",
+            "title": "Why your risk category is High",
+            "message": f"Because you reported diabetes, CardioXAI uses a more cautious risk category. {differs}Discuss your individual risk with your healthcare professional.",
         }
     if code == "not_enough_data":
         return {
             "severity": "info",
-            "title": f"No percentage under {clinical_safety.MINIMUM_AGE}",
+            "title": "Why an estimate is unavailable",
             "message": (
-                f"The study behind this estimate had nobody under {clinical_safety.MINIMUM_AGE}, so a percentage for you would be a guess. "
-                "Smoking, blood pressure, cholesterol and blood sugar still matter at your age."
+                f"The study used to develop this model included people aged {clinical_safety.MINIMUM_AGE} and above. There is insufficient evidence "
+                "to provide a reliable percentage for your age. Smoking, blood pressure, cholesterol and blood sugar still matter at your age."
             ),
         }
     return {
         "severity": "info",
         "title": "Your estimate is less certain",
-        "message": f"The study behind it had few people over {MAXIMUM_AGE}. Talk to your doctor about what it means for you.",
+        "message": f"The study behind it had few people over {MAXIMUM_AGE}. Please discuss what it means for you with your healthcare professional.",
     }

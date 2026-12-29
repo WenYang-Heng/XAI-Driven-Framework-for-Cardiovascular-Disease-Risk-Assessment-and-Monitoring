@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Line, LineChart, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Badge } from "../../../components/ui/Badge";
 import { Card, CardHeader } from "../../../components/ui/Card";
-import { comparisonKey, isComparable, methodTag, newestKey } from "../risk-explorer/comparison";
+import { comparisonKey, isComparable, methodTag, newestKey, TEHRAN_METHOD } from "../risk-explorer/comparison";
 import { wholePercent } from "../risk-explorer/scoreCard";
 import type { AssessmentHistoryItem } from "./AssessmentHistoryPage";
 
@@ -35,6 +35,8 @@ const BAND_COLORS = { low: "#10b981", moderate: "#f59e0b", high: "#ef4444" };
 
 /** Evenly spaced by check-in (dates as labels): real gaps of months would squash most points together. */
 function TrendChart({ items }: { items: AssessmentHistoryItem[] }) {
+  // A Tehran category can come from a rule (diabetes: 9%, High), so a point must not sit in a coloured group that says otherwise.
+  const showGroups = items[0].prediction_method !== TEHRAN_METHOD;
   const data = items.map((item, index) => ({
     index,
     label: formatShortDate(dateOf(item)),
@@ -50,9 +52,9 @@ function TrendChart({ items }: { items: AssessmentHistoryItem[] }) {
       <div className="mt-4 h-52" role="img" aria-label={`Estimate at each check-in: ${data.map((p) => `${p.label} ${p.risk}%`).join(", ")}.`}>
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ left: 4, right: 24, top: 24, bottom: 4 }}>
-            <ReferenceArea y1={0} y2={10} fill={BAND_COLORS.low} fillOpacity={0.08} ifOverflow="hidden" />
-            <ReferenceArea y1={10} y2={20} fill={BAND_COLORS.moderate} fillOpacity={0.1} ifOverflow="hidden" />
-            <ReferenceArea y1={20} y2={top} fill={BAND_COLORS.high} fillOpacity={0.07} ifOverflow="hidden" />
+            {showGroups ? <ReferenceArea y1={0} y2={10} fill={BAND_COLORS.low} fillOpacity={0.08} ifOverflow="hidden" /> : null}
+            {showGroups ? <ReferenceArea y1={10} y2={20} fill={BAND_COLORS.moderate} fillOpacity={0.1} ifOverflow="hidden" /> : null}
+            {showGroups ? <ReferenceArea y1={20} y2={top} fill={BAND_COLORS.high} fillOpacity={0.07} ifOverflow="hidden" /> : null}
             <XAxis dataKey="label" padding={{ left: 24, right: 24 }} tickLine={false} axisLine={{ stroke: "#e2e8f0" }} tick={{ fill: "#64748b", fontSize: 12 }} />
             <YAxis domain={[0, top]} ticks={[0, 10, 20]} tickFormatter={(value) => `${value}%`} tickLine={false} axisLine={false} tick={{ fill: "#64748b", fontSize: 12 }} width={40} />
             <Tooltip
@@ -73,11 +75,11 @@ function TrendChart({ items }: { items: AssessmentHistoryItem[] }) {
           </LineChart>
         </ResponsiveContainer>
       </div>
-      <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs font-medium text-slate-600">
+      {showGroups ? <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs font-medium text-slate-600">
         <BandKey color={BAND_COLORS.low} label="Low: under 10%" />
         <BandKey color={BAND_COLORS.moderate} label="Moderate: 10-20%" />
         <BandKey color={BAND_COLORS.high} label="High: 20% or more" />
-      </ul>
+      </ul> : null}
     </Card>
   );
 }

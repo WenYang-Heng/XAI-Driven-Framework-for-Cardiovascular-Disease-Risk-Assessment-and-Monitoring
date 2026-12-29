@@ -210,6 +210,7 @@ class EstimateContext(BaseModel):
     available: bool
     reason: Literal["age_outside_study"] | None = None
     model_name: ModelName
+    model_version: str
     risk_score: float
     risk_level: RiskBand
     peers: PeerComparison | None = None

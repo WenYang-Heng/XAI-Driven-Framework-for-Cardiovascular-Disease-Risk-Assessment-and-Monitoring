@@ -7,7 +7,7 @@ import type { TehranExplanation, TehranFactor } from "./tehranResult";
 
 const ICONS: Record<string, LucideIcon> = { smoking: Cigarette, blood_pressure: HeartPulse, glucose: Droplet, cholesterol: FlaskConical, hdl: FlaskConical };
 
-/** Low HDL is common in the study, so one that adds nothing can still be low: it gets no tick. */
+/** A small effect says nothing about whether a reading is healthy, so only not smoking is ticked as good. */
 const OTHER_STYLE: Record<"raised" | "neutral" | "good", { box: string; icon: LucideIcon }> = {
   raised: { box: "bg-amber-50 text-amber-950 ring-amber-100", icon: CircleHelp },
   neutral: { box: "bg-slate-50 text-slate-800 ring-slate-200", icon: Info },
@@ -38,17 +38,17 @@ export function ReasonsCard({ item, model }: { item: Pick<AssessmentHistoryItem,
       ) : (
         <p className="mt-4 leading-7 text-slate-600">
           {model.factors.length
-            ? "Nothing you entered raises it above that of a typical person of your age."
+            ? "No individual factor stands out as a major contributor to your estimate."
             : "Not smoking, a healthy blood pressure, cholesterol and blood sugar, and regular activity all help your heart. Your action plan has small steps for each."}
         </p>
       )}
 
       {others.length ? (
         <div className="mt-5 border-t border-slate-100 pt-4">
-          <h3 className="text-sm font-semibold text-slate-700">Not raising it</h3>
+          <h3 className="text-sm font-semibold text-slate-700">Other factors considered</h3>
           <ul className="mt-2 grid gap-2">
             {others.map((factor) => {
-              const { box, icon: Icon } = OTHER_STYLE[factor.note ? "raised" : factor.key === "hdl" ? "neutral" : "good"];
+              const { box, icon: Icon } = OTHER_STYLE[factor.note ? "raised" : factor.key === "smoking" ? "good" : "neutral"];
               return (
               <li key={factor.key} className={`flex items-start gap-2 rounded-2xl px-3 py-2 text-sm leading-6 ring-1 ${box}`}>
                 <Icon aria-hidden="true" className="mt-1 h-4 w-4 shrink-0" />

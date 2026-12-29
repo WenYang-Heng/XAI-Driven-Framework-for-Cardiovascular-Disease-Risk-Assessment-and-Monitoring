@@ -15,6 +15,8 @@ export type TehranFactor = {
 
 export type TehranExplanation = {
   model_name: string;
+  /** Null without a percentage, because no model was asked. */
+  model_version?: string | null;
   outcome: string;
   /** False when there is no percentage: earlier heart disease or stroke, or under 30. */
   score_applies: boolean;
