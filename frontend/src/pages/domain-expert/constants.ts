@@ -1,4 +1,4 @@
-import { BarChart3, CalendarDays, ClipboardCheck, ClipboardList, LayoutDashboard, Users } from "lucide-react";
+import { CalendarDays, ClipboardCheck, ClipboardList, LayoutDashboard, Users } from "lucide-react";
 import { LAB_UNIT } from "../../lib/labUnits";
 import type { ClinicalAction, DataSource, FeatureKey, HistoryKey, ModelKey, NavKey } from "./types";
 
@@ -10,7 +10,6 @@ export const navMeta: Record<NavKey, { label: string; path: string; icon: typeof
   assessments: { label: "Assessments", path: "/assessments", icon: ClipboardList },
   reviews: { label: "Plan reviews", path: "/reviews", icon: ClipboardCheck },
   schedule: { label: "Schedule", path: "/schedule", icon: CalendarDays },
-  model: { label: "Model", path: "/model", icon: BarChart3 },
 };
 
 /** Models compared side by side on an assessment, the main model first. */
@@ -91,11 +90,3 @@ export const clinicalActionLabels: Record<ClinicalAction, string> = {
   refer: "Refer to specialist",
   further_tests: "Order further tests",
 };
-
-export const xaiTabs = [
-  { id: "shap", label: "SHAP" },
-  { id: "lime", label: "LIME" },
-  { id: "comparison", label: "SHAP vs LIME" },
-] as const;
-
-export type XaiTab = (typeof xaiTabs)[number]["id"];

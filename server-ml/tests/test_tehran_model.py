@@ -195,15 +195,14 @@ def test_drift_leaves_out_assessments_saved_before_the_new_inputs():
     assert (everyone.current_size, everyone.left_out) == (3, 0)
 
 
-@pytest.mark.parametrize("group,found,left_out", [
-    (tehran.study_people, "62%", "85%"),
-    (lambda: tehran.at_risk_people().query("earlier_disease == 0"), "67%", "71%"),  # the people who are shown a percentage
+@pytest.mark.parametrize("group,row", [
+    (tehran.study_people, "Everyone aged 30+"),
+    (lambda: tehran.at_risk_people().query("earlier_disease == 0"), "Same group without earlier heart disease or stroke"),  # the people who are shown a percentage
 ])
-def test_figures_quoted_on_the_model_page(group, found, left_out):
-    """Written out in frontend/src/pages/domain-expert/studies.ts."""
+def test_figures_quoted_in_the_readme(group, row):
     people = group()
     had_event, flagged = people["cvd"] == 1, people["unseen_risk"] >= 0.2
+    found, left_out = flagged[had_event].mean(), (~flagged[~had_event]).mean()
 
-    assert (f"{flagged[had_event].mean():.0%}", f"{(~flagged[~had_event]).mean():.0%}") == (found, left_out)
-    page = (Path(__file__).parents[2] / "frontend/src/pages/domain-expert/studies.ts").read_text(encoding="utf-8")
-    assert f"finds {found}" in page and f"correctly leaves out {left_out}" in page
+    readme = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
+    assert f"| {row} ({len(people):,}, {had_event.sum()} events) | {found:.1%} | {left_out:.1%} |" in readme

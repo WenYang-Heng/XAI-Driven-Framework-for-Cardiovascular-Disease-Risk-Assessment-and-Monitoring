@@ -14,7 +14,7 @@ const vite = await createServer({
 after(() => vite.close());
 const load = (path) => vite.ssrLoadModule(`/src/pages/${path}`);
 const { studyOf, driversOf } = await load('domain-expert/studies.ts');
-const { comparisonModels, modelLabels } = await load('domain-expert/constants.ts');
+const { comparisonModels, modelLabels, navMeta } = await load('domain-expert/constants.ts');
 const { explanationMatches } = await load('domain-expert/explanations.ts');
 const { agreementText, buildEffects } = await load('domain-expert/effects.ts');
 const { riskDisplay } = await load('domain-expert/safety.ts');
@@ -25,7 +25,6 @@ const { QuickAssessmentForm } = await load('domain-expert/components/QuickAssess
 const { PatientPage } = await load('domain-expert/components/PatientPage.tsx');
 const { FormStatus, RiskPill } = await load('domain-expert/components/Shared.tsx');
 const { SinceLastVisit } = await load('domain-expert/pages/PatientDetailPage.tsx');
-const { ModelTable, DataPreparation } = await load('domain-expert/pages/ModelPage.tsx');
 const { DriftContent } = await load('admin/components/Drift.tsx');
 const { driftSummary } = await load('admin/summaries.ts');
 
@@ -225,18 +224,22 @@ test('the patient page plots one model at a time and shows labs in mmol/L', () =
   assert.match(html, /Earlier heart disease No/);
 });
 
-const metrics = (model_name, auc_roc, evaluated_on) => ({ model_name, auc_roc, evaluated_on, sensitivity_recall: 0.8, specificity: 0.6, brier_score: 0.1, cross_validation: null });
+test('the result credits the study and says where the model has not been tested', () => {
+  const html = text(page());
+  assert.match(html, /Sardarinia et al\. 2016.*CC BY 4\.0/);
+  assert.match(html, /not been tested on patients in Malaysia/);
+});
 
-test('the model page says who each model was tested on, and credits the study', () => {
-  const html = text(render(ModelTable, { rows: [metrics('tehran_network', 0.805, '549 people'), metrics('xgboost', 0.7, '746 people')], modelInUse: 'tehran_network' }));
-  assert.match(html, /549 people/);
-  assert.match(html, /746 people/);
-  assert.match(html, /cannot be ranked against each other/);
-  assert.match(text(render(DataPreparation, { study: studyOf('tehran_network') })), /CC BY 4\.0/);
-  const limits = studyOf('tehran_network').limitations.join(' ');
-  assert.match(limits, /62%/); // everyone aged 30 and over
-  assert.match(limits, /67%/); // the ones who are shown a percentage
-  assert.match(limits, /Malaysia/);
+test('the clinician workspace has no Model page', () => {
+  assert.deepEqual(Object.values(navMeta).map((item) => item.path), ['/home', '/patients', '/assessments', '/reviews', '/schedule']);
+});
+
+test('number fields accept decimals, so Enter runs the assessment', () => {
+  // Without this, the browser only allows whole steps from the last value and blocks 8.4 mmol/L when Enter is pressed.
+  const form = render(QuickAssessmentForm, { clinicianId: 'c', onCompleted() {}, onCancel() {} });
+  const fields = form.match(/<input[^>]*type="number"[^>]*>/g);
+  assert.ok(fields.length >= 9);
+  fields.forEach((field) => assert.match(field, /step="any"/));
 });
 
 const driftFeature = (feature, label, values) => ({

@@ -11,7 +11,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true },
 });
 after(() => vite.close());
-const { agreementText, buildEffects, effectSentence, effectTitle, peopleIn100, scaleMax } = await vite.ssrLoadModule('/src/pages/domain-expert/effects.ts');
+const { agreementText, buildEffects, effectSentence, effectTitle, limeSentence, peopleIn100, scaleMax } = await vite.ssrLoadModule('/src/pages/domain-expert/effects.ts');
 const { ClinicalReview } = await vite.ssrLoadModule('/src/pages/domain-expert/components/ClinicalReview.tsx');
 const { studyOf } = await vite.ssrLoadModule('/src/pages/domain-expert/studies.ts');
 
@@ -66,14 +66,23 @@ test('the steps run from a typical person of the same age and sex to this patien
   assert.equal(result.rows[1].reading, '15 a day');
 });
 
-test('LIME is a check on direction, and only where both effects are big enough', () => {
-  const checks = Object.fromEntries(buildEffects(assessment, context).rows.map((row) => [row.label, row.check]));
-  assert.deepEqual(checks, {
-    'Blood pressure': 'agrees', Smoking: 'agrees', BMI: 'differs', Cholesterol: 'small', 'Heart rate, glucose': 'small',
-  });
+test('LIME is checked input by input against the same people as SHAP, in one sentence', () => {
+  const sentence = (lime, change = {}) => limeSentence({ ...assessment, xai: { ...xai, lime: { contributions: contributions(lime) }, ...change } });
+  // Diabetes has a LIME weight but no SHAP value here, so there is nothing to compare.
+  assert.equal(sentence({ age: 0.02, sex: 0.03, sys_bp: 0.05, prevalent_hyp: 0.017, cigs_per_day: 0.015, tot_chol: 0.01, diabetes: -0.037 }),
+    'Cross-check: a second method, LIME, points the same way as SHAP for all 6 inputs with a clear effect, compared with the average person in the study.');
+  assert.match(sentence({ age: 0.02, sex: 0.03, sys_bp: -0.05, tot_chol: -0.01 }), /for 2 of 4 inputs with a clear effect, .* It differs for total cholesterol and systolic BP\.$/);
+  assert.match(sentence({ age: 0.02 }), /for the only input with a clear effect/);
+  assert.equal(sentence({}), null);
   // A saved explanation that does not add up to the score is not used for the check either.
-  const broken = { ...assessment, xai: { ...xai, shap: { ...xai.shap, base_value: 0.4 } } };
-  assert.ok(buildEffects(broken, context).rows.every((row) => row.check === null));
+  assert.equal(sentence({ age: 0.02 }, { shap: { ...xai.shap, base_value: 0.4 } }), null);
+});
+
+test('the steps carry no LIME verdict, because they compare with other people than LIME does', () => {
+  const html = beforeDetails(page());
+  assert.doesNotMatch(text(html), /differs|too small|a tick/);
+  assert.equal((html.match(/<th scope="col"/g) ?? []).length, 3);
+  assert.match(text(html), /Cross-check: a second method, LIME/);
 });
 
 test('without a same-age comparison the saved SHAP values are used, and still add up', () => {

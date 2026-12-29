@@ -1,5 +1,5 @@
-import { featureMeta, modelLabels } from "./constants";
-import { compareDirection, explanationMatches } from "./explanations";
+import { featureLabels, featureMeta, modelLabels } from "./constants";
+import { deriveAgreement, explanationMatches } from "./explanations";
 import { studyOf, TEHRAN_MODEL, type ModelInput } from "./studies";
 import type { AssessmentDetail, EstimateContext, FactorKey, FeatureContribution, FeatureKey, ModelAgreement, ModelKey } from "./types";
 import { formatFeatureValue, riskPercent } from "./utils";
@@ -20,7 +20,7 @@ const FACTORS: Record<FactorKey, { label: string; features: ModelInput[] }> = {
 };
 const factorKeys = Object.keys(FACTORS) as FactorKey[];
 
-/** Under half a percentage point: too small to name as a reason, or to compare with LIME. */
+/** Under half a percentage point: too small to name as a reason. */
 const SMALL = 0.005;
 
 export type EffectRow = {
@@ -30,8 +30,6 @@ export type EffectRow = {
   value: number;
   from: number;
   to: number;
-  /** Whether LIME points the same way. Null when there is no saved explanation to check against. */
-  check: "agrees" | "differs" | "small" | null;
 };
 
 export type Effects = {
@@ -50,7 +48,6 @@ export function buildEffects(assessment: AssessmentDetail, context: EstimateCont
   const inputs = assessment.input_features ?? {};
   const model = assessment.model_name;
   const xai = explanationMatches(assessment.xai, assessment.risk_score, model) ? assessment.xai : null;
-  const lime = xai ? sumByFactor(xai.lime.contributions) : null;
   const person = inputs.sex === 1 ? "man" : "woman";
 
   let start: number;
@@ -75,7 +72,6 @@ export function buildEffects(assessment: AssessmentDetail, context: EstimateCont
       label: labelOf(factor, model, inputs),
       reading: reading(factor, model, inputs),
       value,
-      check: lime ? checkDirection(value, lime[factor]) : null,
     }));
   const large = steps.filter((step) => Math.abs(step.value) >= SMALL);
   const small = steps.filter((step) => Math.abs(step.value) < SMALL);
@@ -84,7 +80,6 @@ export function buildEffects(assessment: AssessmentDetail, context: EstimateCont
     label: large.length ? list(small.map((step) => step.label)) : "All readings",
     reading: large.length ? list(small.map((step) => step.reading)) : "Each under half a point",
     value: small.reduce((sum, step) => sum + step.value, 0),
-    check: lime ? "small" as const : null,
   }];
 
   let running = start;
@@ -125,6 +120,20 @@ export function effectSentence({ rows, who, isSmoker }: Effects) {
   return `Compared with ${who}, this patient's ${name(first)} ${effect}${followedBy}.${lowers}`;
 }
 
+/**
+ * Whether LIME backs up SHAP, or null when nothing can be compared. Kept apart from the steps: those start from people of the
+ * same age, while both saved explanations start from the whole study and list each input on its own.
+ */
+export function limeSentence({ xai, risk_score, model_name }: Pick<AssessmentDetail, "xai" | "risk_score" | "model_name">) {
+  if (!explanationMatches(xai, risk_score, model_name)) return null;
+  const { matchCount, comparable, conflicts } = deriveAgreement(xai);
+  if (!comparable) return null;
+  const count = conflicts.length ? `${matchCount} of ${comparable} inputs` : comparable === 1 ? "the only input" : `all ${comparable} inputs`;
+  const names = conflicts.map((feature) => lowerFirst(featureLabels[feature]));
+  const differs = names.length ? ` It differs for ${names.join(", ").replace(/, ([^,]+)$/, " and $1")}.` : "";
+  return `Cross-check: a second method, LIME, points the same way as SHAP for ${count} with a clear effect, compared with the average person in the study.${differs}`;
+}
+
 /** The estimate as a count of people. Follows riskPercent: a moderate 19.6% is never "20 in 100". */
 export function peopleIn100(risk: number) {
   if (risk < 0.005) {
@@ -161,11 +170,6 @@ function sumByFactor(contributions: FeatureContribution[]) {
   return Object.fromEntries(
     factorKeys.map((factor) => [factor, FACTORS[factor].features.reduce((sum, feature) => sum + (values.get(feature) ?? 0), 0)]),
   ) as Record<FactorKey, number>;
-}
-
-function checkDirection(value: number, lime: number): EffectRow["check"] {
-  const direction = compareDirection(value, lime);
-  return direction === "Match" ? "agrees" : direction === "Conflict" ? "differs" : "small";
 }
 
 function labelOf(factor: FactorKey, model: ModelKey, inputs: Partial<Record<FeatureKey, number>>) {

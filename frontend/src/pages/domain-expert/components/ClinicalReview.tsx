@@ -4,7 +4,7 @@ import { featureMeta, modelLabels } from '../constants';
 import { formatDate, formatFeatureValue, percent, riskPercent, withLabUnits } from '../utils';
 import { riskDisplay } from '../safety';
 import { explanationMatches } from '../explanations';
-import { agreementText, buildEffects, effectTitle } from '../effects';
+import { agreementText, buildEffects, effectTitle, limeSentence } from '../effects';
 import { studyOf } from '../studies';
 import { SafetyAlerts } from './Shared';
 import { EffectChart } from './result/EffectChart';
@@ -169,7 +169,7 @@ function Reasons({
   const fallback = effects.reference === "average" && context.reason ? fallbackReasons[context.reason] : null;
   return (
     <SheetSection title={byModel ? effectTitle(effects) : "What drives the model's estimate?"}>
-      <EffectChart effects={effects} />
+      <EffectChart effects={effects} crossCheck={limeSentence(assessment)} />
       {fallback ? <p className="mt-2 text-sm leading-6 text-slate-600">{fallback}</p> : null}
     </SheetSection>
   );

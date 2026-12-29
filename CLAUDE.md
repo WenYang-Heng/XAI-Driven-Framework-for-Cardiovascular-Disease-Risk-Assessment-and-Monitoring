@@ -92,7 +92,8 @@ Keep the boundaries intact:
 -   `src/pages/domain-expert/DomainExpertDashboard.tsx`: domain-expert workflow coordinator.
     -   `components/NewAssessment.tsx`: single and batch inputs.
     -   `components/Results.tsx`: prediction and batch results.
-    -   `components/Xai.tsx`: XAI visualisation.
+    -   `components/result/`: the result page, with the SHAP chart in `EffectChart.tsx`.
+    -   `components/ExplanationComparison.tsx`: SHAP next to LIME for each model.
     -   `components/History.tsx`: assessment history.
     -   `components/Layout.tsx`: sidebar and page layout.
     -   `types.ts`: frontend API/domain types.
@@ -266,7 +267,7 @@ Frontend scripts are `dev`, `build`, `lint`, and `preview`. There is no frontend
 | Patient/general-user UI          | `frontend/src/pages/patient/PatientDashboard.tsx`                                            |
 | Expert assessment workflow       | `frontend/src/pages/domain-expert/DomainExpertDashboard.tsx`, `components/NewAssessment.tsx` |
 | Result display                   | `frontend/src/pages/domain-expert/components/Results.tsx`                                    |
-| SHAP/LIME display                | `frontend/src/pages/domain-expert/components/Xai.tsx`                                        |
+| SHAP/LIME display                | `frontend/src/pages/domain-expert/effects.ts`, `components/ExplanationComparison.tsx`        |
 | Assessment history               | `frontend/src/pages/domain-expert/components/History.tsx`, `server-api/app/routers/history.py` |
 | Admin monitoring UI              | `frontend/src/pages/admin/AdminAIMonitoringPanel.tsx`                                        |
 | API validation                   | `server-api/app/models.py`, `server-ml/app/schemas.py`                                       |

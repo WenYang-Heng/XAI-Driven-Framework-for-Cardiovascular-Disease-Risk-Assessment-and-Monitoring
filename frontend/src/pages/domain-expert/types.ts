@@ -47,7 +47,7 @@ export type DomainExpertUser = {
 // =========================
 // Navigation
 // =========================
-export type NavKey = "home" | "patients" | "assessments" | "reviews" | "schedule" | "model";
+export type NavKey = "home" | "patients" | "assessments" | "reviews" | "schedule";
 
 // =========================
 // Model output + XAI
@@ -77,61 +77,6 @@ export type PredictionResult = {
   explanation: string[];
   model_version: string;
   xai: XaiExplanation;
-};
-
-export type ModelPerformance = {
-  model_name: ModelKey;
-  /** Who the results are about: the models come from two studies. */
-  evaluated_on?: string | null;
-  accuracy: number;
-  precision: number;
-  sensitivity_recall: number;
-  specificity: number;
-  f1_score: number;
-  auc_roc: number;
-  brier_score?: number | null;
-  decision_threshold?: number | null;
-  cross_validation?: {
-    folds: number;
-    auc_roc_mean: number;
-    auc_roc_std: number;
-    brier_score_mean: number;
-    brier_score_std: number;
-  } | null;
-  confusion_matrix: {
-    true_negative: number;
-    false_positive: number;
-    false_negative: number;
-    true_positive: number;
-  };
-};
-
-export type GlobalShapFeatureImportance = {
-  rank: number;
-  feature: string;
-  display_name?: string | null;
-  mean_abs_shap: number;
-};
-
-export type GlobalShapExplanation = {
-  global_explanation_id: string;
-  model_id: string;
-  dataset_name?: string | null;
-  samples_explained?: number | null;
-  explainer_type?: string | null;
-  feature_importance: GlobalShapFeatureImportance[];
-  summary_text?: string | null;
-  generation_status?: string | null;
-  generated_at?: string | null;
-};
-
-export type ModelSummary = {
-  model_name: ModelKey;
-  display_name: string;
-  model_version?: string | null;
-  dataset_name?: string | null;
-  is_active?: boolean | null;
-  is_default: boolean;
 };
 
 // =========================

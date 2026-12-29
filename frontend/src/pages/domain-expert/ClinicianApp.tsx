@@ -11,7 +11,6 @@ import { PatientDetailPage } from './pages/PatientDetailPage';
 import { AssessmentsPage } from './pages/AssessmentsPage';
 import { NewAssessmentPage } from './pages/NewAssessmentPage';
 import { AssessmentResultPage } from './pages/AssessmentResultPage';
-import { ModelPage } from './pages/ModelPage';
 import { SchedulePage } from './schedule/SchedulePage';
 import { PlanReviewsPage } from './reviews/PlanReviewsPage';
 import { PlanReviewPage } from './reviews/PlanReviewPage';
@@ -19,7 +18,7 @@ import { PlanReviewPage } from './reviews/PlanReviewPage';
 /**
  * Clinician workspace. Every screen has its own URL:
  *   /home · /patients · /patients/new · /patients/:patientId
- *   /assessments · /assessments/new · /assessments/:assessmentId · /reviews · /reviews/:planId · /schedule · /model
+ *   /assessments · /assessments/new · /assessments/:assessmentId · /reviews · /reviews/:planId · /schedule
  */
 export function ClinicianApp({ currentUser, onLogout }: { currentUser?: DomainExpertUser; onLogout?: () => void }) {
   if (!currentUser?.id) {
@@ -47,7 +46,6 @@ export function ClinicianApp({ currentUser, onLogout }: { currentUser?: DomainEx
             <Route path="/reviews/:planId" element={<PlanReviewPage />} />
           </Route>
           <Route path="/schedule" element={<SchedulePage doctorUserId={currentUser.id} />} />
-          <Route path="/model" element={<ModelPage />} />
           <Route path="*" element={<Navigate to="/home" replace />} />
         </Route>
       </Routes>
