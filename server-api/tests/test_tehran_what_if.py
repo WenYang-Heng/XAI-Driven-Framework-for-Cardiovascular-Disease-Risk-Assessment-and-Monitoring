@@ -146,7 +146,7 @@ def test_an_older_check_in_is_not_tried_on_the_new_model(ml, monkeypatch):
     old, new = {"user_id": USER, **INTAKE}, request().model_dump()
     post = lambda body: TestClient(app).post("/api/patient-assessments/simulate", json={"baseline": body, "scenario": body}).status_code  # noqa: E731
     assert (post(old), post(new)) == (409, 200)
-    monkeypatch.delenv("PATIENT_RISK_MODEL")
+    monkeypatch.setenv("PATIENT_RISK_MODEL", "fasterrisk_score_card")
     assert post(new) == 409
 
 

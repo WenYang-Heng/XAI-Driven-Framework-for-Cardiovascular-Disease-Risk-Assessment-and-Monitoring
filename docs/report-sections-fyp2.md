@@ -2,6 +2,25 @@
 
 Draft text for the evaluation and discussion chapters, to be adapted into the report. Each figure names its source file so it can be checked.
 
+## 0. One model for patients and clinicians (30 December 2026)
+
+**Read this first: sections A and B describe the system before this change.** They stay as the development history and as the comparison with FasterRisk. Their figures are not evidence for the final patient module.
+
+A clinician advised that patients should enter exact values, and the same person could receive two different results. Patient check-ins therefore use the Tehran model of the clinician module, with the same inputs, percentage and safety rules. The 8-rule FasterRisk card is kept for older results and as a rollback.
+
+| | Before | Now |
+|---|---|---|
+| Patient model | FasterRisk card, 8 rules, Framingham data | Average of five small networks, 10 inputs, Tehran Lipid and Glucose Study |
+| Laboratory values | Ranges, "Not sure" allowed | Exact total cholesterol, HDL and fasting glucose, all needed |
+| Explanation | Rules with fixed cut-offs | Comparison with a typical person of the same age and sex |
+| What-if | Five rules, moves in steps, best achievable | Smoking, blood pressure, cholesterol and glucose, moves gradually, no best achievable |
+
+Results of the model at the 20% line, for people without earlier heart disease or stroke, who are the ones shown a percentage: sensitivity 66.6%, specificity 71.3%, AUC 0.768 (2,425 people, 410 events). For everyone aged 30 or over in the study: 62.3%, 84.7%, 0.838 (6,147 people, 743 events). Source: `server-ml/README.md`.
+
+**What was given up.** The score card could be checked by hand and included weight, which patients can act on. The network cannot be checked by hand, does not use weight, and needs a blood test before a first result.
+
+**Limitations to state.** Not tested on Malaysian patients. Diabetes is always placed in the high category, which is this application's cautious rule and is waiting for a clinician's confirmation: the 2023 Malaysian dyslipidaemia guideline separates diabetes into risk groups. The chatbot evaluation, the live AI checks and any earlier user feedback were made on the previous model.
+
 ## A. Two score cards: patient and clinician
 
 CardioXAI uses two FasterRisk score cards trained on the same Framingham data and the same split. Both estimate the 10-year chance of a first heart attack, coronary death or stroke. The patient pages use a card with 8 rules, and the clinician module keeps its card with 6 rules. The extra two rules are smoking 10 or more cigarettes a day and BMI of 25 or higher.

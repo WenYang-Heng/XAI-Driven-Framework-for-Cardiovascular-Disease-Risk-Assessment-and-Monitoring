@@ -21,6 +21,8 @@ for _name in ("OPENAI_ACTION_PLAN_MODEL", "OPENAI_CHATBOT_MODEL"):
     os.environ[_name] = "gpt-6-luna"
 for _name in ("OPENAI_ACTION_PLAN_REASONING_EFFORT", "OPENAI_CHATBOT_REASONING_EFFORT"):
     os.environ[_name] = ""
+# Most patient tests describe the score card, which stays as a rollback. The Tehran tests (test_*tehran*) switch to the model in use.
+os.environ["PATIENT_RISK_MODEL"] = "fasterrisk_score_card"
 # Never the database in .env, under any of the names the app reads. Tests that use a disposable Postgres set DATABASE_URL themselves.
 for _name in ("DATABASE_URL", "DB_USER", "DB_PASSWORD", "DB_HOST", "DB_PORT", "DB_NAME", "user", "password", "host", "port", "dbname"):
     os.environ[_name] = ""

@@ -1,5 +1,5 @@
 // The patient assessment on the Tehran model: exact readings, result, reasons, no percentage, history, reload. Compares each percentage with the clinician's endpoint.
-// Needs: a FRESH docs/qa/qa_server.py on QA_PORT started with PATIENT_RISK_MODEL=tehran_network, server-ml on 8001, vite on 5173. Optional: WIDTH=1440 or 375.
+// Needs: a FRESH docs/qa/qa_server.py on QA_PORT, server-ml on 8001, vite on 5173. Optional: WIDTH=1440 or 375.
 const path = require("path"); const fs = require("fs");
 const { chromium } = require(path.join(process.env.USERPROFILE, "AppData/Local/npm-cache/_npx/420ff84f11983ee5/node_modules/playwright"));
 const SHOTS = path.join(__dirname, "shots", "tehran"); fs.mkdirSync(SHOTS, { recursive: true });
@@ -49,12 +49,14 @@ const clinician = async (changes = {}) => {
     await button(/^Risk Explorer$/).click();
 
     const retake = async (step, change) => { await button("Retake assessment").click(); await p.getByLabel(/^Age/).waitFor(); for (let i = 0; i < 3; i += 1) { if (i === step) await change(); await next(); } await assess(); return body(); };
+    const noticed = async () => { await button("Retake assessment").click(); await p.getByLabel(/^Age/).waitFor(); const shown = await p.getByText(/filled in your previous answers/).count(); await button(/^Risk Explorer$/).click(); return shown === 1; };
+    check("a retake says the answers are from last time", await noticed());
     text = await retake(2, () => choose(/currently smoke/, "No")); const quit = await clinician({ current_smoker: 0 });
     check("a retake keeps the other answers, and is compared with the first", text.includes(quit) && text.includes(`Down from ${first}`), [quit, text.slice(-700)]);
     text = await retake(2, () => choose(/have diabetes/, "Yes")); const diabetes = await clinician({ current_smoker: 0, diabetes: 1 });
-    check("diabetes: high risk by guidance, with the estimate", text.includes(diabetes) && /high risk because of diabetes/.test(text), text.slice(0, 900)); await fits("6_diabetes");
+    check("diabetes: high risk by guidance, with the estimate", text.includes(diabetes) && /Why your risk category is High/.test(text), text.slice(0, 900)); await fits("6_diabetes");
     text = await retake(2, () => choose(/had a stroke/, "Yes")); const latest = text.slice(0, text.indexOf("Your estimate over time"));
-    check("an earlier stroke: high risk, the reason, and no percentage", /High risk/.test(latest) && /heart disease or a stroke/.test(latest) && !/\d%/.test(latest), latest); await fits("7_no_percentage");
+    check("an earlier stroke: high risk, the reason, and no percentage", /High risk/.test(latest) && /previous heart condition or stroke/.test(latest) && !/\d%/.test(latest), latest); await fits("7_no_percentage");
     check("the list has no made-up 0%", !/\b0%/.test(text.slice(text.indexOf("All check-ins"))), text.slice(-700));
     check("no console errors or failed requests", log.length === 0, log);
   } catch (error) { check("script finished", false, error.message.slice(0, 700)); }

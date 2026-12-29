@@ -194,11 +194,12 @@ def test_a_plan_can_be_made_for_every_result(saved, monkeypatch, changes, title)
     plan = asyncio.run(action_plan_service.generate_action_plan(row["assessment_id"], USER, regenerate=True, preferences={}))
     text = str(plan)
     assert plan["title"] == title and "None%" not in text and len(plan["items"]) >= 3
+    assert "estimate is high" not in text  # it can be a rule that says High
     if changes.get("age"):
         assert "Moderate" not in plan["title"]
 
 
 def test_the_records_know_which_method_is_current(saved, monkeypatch):
     assert chatbot_records.is_current_score(saved()) and not chatbot_records.is_current_score(history_item())
-    monkeypatch.delenv("PATIENT_RISK_MODEL")
+    monkeypatch.setenv("PATIENT_RISK_MODEL", "fasterrisk_score_card")
     assert chatbot_records.is_current_score(history_item()) and not chatbot_records.is_current_score(saved())

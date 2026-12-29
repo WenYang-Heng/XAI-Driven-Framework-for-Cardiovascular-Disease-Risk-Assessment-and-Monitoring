@@ -190,6 +190,10 @@ An assessment asks for, sends and saves only the inputs its model needs: 12 for 
 
 Prediction response includes `risk_score` (0–1), `predicted_class` (0/1), `risk_level` (`low`/`moderate`/`high`), model version, explanation text, and XAI data. Risk thresholds live in `server-ml/app/services/risk_model.py`; read the implementation before changing/documenting them.
 
+### Patient check-ins
+
+Patients use the clinicians' Tehran model since 2026-12-30: same inputs, percentage and safety rules. `services/patient_risk.py` translates the patient form, `services/tehran_what_if.py` scores what-ifs (only smoking, the top blood pressure number, total cholesterol and fasting glucose can be tried), and `services/patient_model.py` says which model is in use. `PATIENT_RISK_MODEL=fasterrisk_score_card` is a rollback to the 8-rule card, whose code and tests stay for that and for reading older results. Never compare results of the two, never fill in a reading from an old range, and don't give weight, activity or alcohol a number.
+
 ## Supabase schema
 
 -   `migrations/001_backend_schema.sql`: profiles, ML models, prediction requests/results, uploads, batch rows, metric snapshots, activity logs.

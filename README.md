@@ -16,7 +16,7 @@ CardioXAI is a final-year project on explainable cardiovascular risk assessment 
 | Workspace | Entry | What happens here |
 | --- | --- | --- |
 | Clinician | `/home` | Manage patient cases, run assessments and review individual explanations. |
-| General user | `/me` | Complete a self-assessment using the FasterRisk score card from the ML service, explore risk factors, try scenarios, and view action plans and reminders. The clinician's patient case and the general user's login are separate. |
+| General user | `/me` | Complete a self-assessment with exact readings, scored by the same Tehran model as on the clinician side, explore risk factors, try scenarios, and view action plans and reminders. The clinician's patient case and the general user's login are separate. |
 | Admin | `/admin` | See how much the system is used, check the clinicians' models (performance, fairness, data drift), search the activity log, make a report and review clinician access requests. When data is missing the page says so; it never shows sample values. |
 
 ## Trace a request in the code

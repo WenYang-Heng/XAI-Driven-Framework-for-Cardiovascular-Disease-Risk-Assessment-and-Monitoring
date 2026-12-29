@@ -225,7 +225,7 @@ function PatientContext({ detail, yesAnswers, onOpenInstructions }: { detail: Re
       <Card className="p-5">
         <p className="text-sm font-semibold text-slate-600">Estimated 10-year risk</p>
         <p className="mt-1 text-2xl font-bold text-slate-950">
-          {riskPercent(assessment.risk_score)}
+          {assessment.risk_score === null || assessment.risk_score === undefined ? "No percentage" : riskPercent(assessment.risk_score)}
           {assessment.risk_category ? <span className="ml-2 text-sm font-semibold text-slate-600">{humanize(assessment.risk_category)}</span> : null}
         </p>
         <p className="text-xs text-slate-500">Model estimate, assessed {formatDate(assessment.assessed_at ?? assessment.created_at)}</p>

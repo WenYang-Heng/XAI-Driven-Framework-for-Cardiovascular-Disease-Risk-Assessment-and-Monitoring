@@ -423,7 +423,7 @@ def _fit_exercise(item: dict[str, Any], exercise: Any, value_note: str | None = 
             "reason": (f"{value_note} " if value_note else "") + (
                 "Your doctor asked you to keep activity light for now. Easy walks keep you moving within that."
                 if getattr(exercise, "restricted_reason", None) == "doctor_instruction"
-                else "Light activity is a safe start while your blood pressure or overall estimate is high. Ask your doctor before doing more."
+                else "Light activity is a safe start while your blood pressure or risk category is high. Ask your doctor before doing more."
             ),
             "timeframe": "This week",
             "specific_examples": ["Easy walk after dinner", "Gentle stretching", "Walk along a corridor or around the house"],
@@ -578,7 +578,7 @@ def _follow_up_item(factor: RiskFactor, assessment_input: dict[str, Any], prefer
         "factor": factor.label,
         "difficulty": "moderate",
         "reason": (
-            "Your screening estimate is high. A healthcare provider can assess your overall cardiovascular risk "
+            "Your risk category is High. A healthcare provider can assess your overall cardiovascular risk "
             "properly and tell you which of these changes matter most for you."
         ),
         "timeframe": timing.capitalize() if timing else "Within the next 2 weeks",
@@ -1028,7 +1028,7 @@ def _activity_safety_item() -> dict[str, Any]:
         "priority": "high",
         "factor": "Activity safety",
         "difficulty": "easy",
-        "reason": "Your answers or overall estimate mean activity should stay light for now, so check with a doctor before doing more.",
+        "reason": "Your answers or risk category mean activity should stay light for now, so check with a doctor before doing more.",
         "timeframe": "At your next visit",
         "specific_examples": [
             "Ask which activities are safe for you",

@@ -2,6 +2,13 @@
 
 Status: phases 1–4 done 2026-12-13 (parser, chatbot wiring, chat UI, simulator page removed); phase 5 (evaluation) next. Replaces the standalone simulator page from `lifestyle-simulator-redesign.md`; the scoring backend stays unchanged.
 
+> **Since 2026-12-30 what-ifs run on the clinicians' Tehran model** (`server-api/app/services/tehran_what_if.py`). What differs from the text below, which describes the 8-rule card:
+> - Can be tried: quitting smoking, blood pressure (only the top number counts), total cholesterol and fasting glucose, both as exact readings. HDL, medicine and diagnoses are used but fixed.
+> - Weight, activity, diet, alcohol and the number of cigarettes are not in the model: the chat gives advice and says the number stays.
+> - There are no cut-offs, so the estimate moves gradually. There is no "best achievable", because no targets have been agreed with a clinician.
+> - No what-if without a percentage (earlier heart disease or stroke, or under 30); the chat says why. A check-in from the old card needs a new assessment first.
+> - The chatbot evaluation and the live checks were made on the 8-rule card and do not describe this version.
+
 ## Why
 
 The simulator page repeats the Risk Explorer (each changeable factor card already shows "if this changed, your estimate would be about X%") and leads nowhere: saved scenarios stay in the browser, and nothing reaches the action plan, goals or check-ins. Patients already ask the assistant "what if…" questions. Answering them in the chat, with numbers from the same score, makes the what-if part of a conversation that can go on to guidance and the action plan.

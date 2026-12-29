@@ -10,7 +10,7 @@ import type { FollowUpRequest } from "./BookingWizard";
  * for a prototype, not clinical guidance; the wording says so and avoids urgency claims.
  */
 const FOLLOW_UP_RULES = {
-  high: { days: 14, window: "within the next 2 weeks", reason: "Follow-up: high estimated risk", verb: "booking a review" },
+  high: { days: 14, window: "within the next 2 weeks", reason: "Follow-up: high risk result", verb: "booking a review" },
   moderate: { days: 90, window: "within the next 3 months", reason: "Follow-up: moderate estimated risk", verb: "a check-in" },
 } as const;
 

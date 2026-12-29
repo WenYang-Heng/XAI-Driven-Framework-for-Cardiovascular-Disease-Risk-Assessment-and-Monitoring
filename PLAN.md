@@ -3,7 +3,7 @@
 Single running plan for the FYP. Read this at the start of every session ("continue with PLAN.md") and update it at the end.
 Percentages are rough estimates of remaining work, not measurements.
 
-Last updated: 2026-12-30 · Branch: `dev-wy`
+Last updated: 2026-12-31 · Branch: `dev-wy`
 
 ## Overall progress: ~92%
 
@@ -238,6 +238,9 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - AI Assistant tab (2026-12-27, user decision): counts only in our own `ai_events` table, with no user, message or health column. No outside monitoring tool. No patient ratings until the user study is done, because they would change the chat being tested. Alert levels (3 failures and 5% in 24 hours; 80% of RM20 a month) are our own starting values.
 
 ## Known issues and blockers
+- **Migration `20261230120000_patient_tehran_inputs.sql` is not on the live database.** Until it is, saving a patient check-in fails with this code on that database, also from a local app that uses it. Apply it before merging into `main`.
+- **For a clinician to confirm (patient side):** diabetes always High (the 2023 Malaysian dyslipidaemia guideline separates risk groups; same rule on both sides), a cut-off for low HDL (none is shown), and the wording for diabetes, earlier heart disease or stroke, and under 30.
+- **Evidence made on the old patient model:** the chatbot evaluation, both live AI checks and the report's sections A and B. The new version has not been tried with the real AI (needs approval and an RM limit).
 - **XGBoost figures differ by machine:** test AUC 0.753 and sensitivity 31% on this Windows machine, 0.759 and 34% in `server-ml/README.md` and migration 012. A fresh retrain here equals the saved file, so it is not the merge; probably the random sampling differs between systems (not confirmed). Quote the README figures and name the source; the other three models match.
 - **The result page can show a raised reading as lowering the risk (found 2026-12-28):** its points start from people of the same age and sex, many of whom also have high readings. 83 of 200 held-out people had this. Proposed fix: SHAP measured from the patient's own targets (`docs/XAI_for_Neural_Network.md`); needs the owner's go-ahead and a clinician to confirm the limits.
 - **Not released:** the Model page removal, the Enter-key and LIME fixes, the new clinician and admin layout (2026-12-28) and the one-model screens (2026-12-29) are merged into `main`. The shorter form (2026-12-29) is on `feature/model-inputs-only`, with a pull request into `main`. None of it has been put on the live site from here. No migration is needed.
@@ -291,14 +294,12 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 **2026-12-24:** `main` merged into `dev-wy` on this computer and tested (session log). Restart server-ml before using the Model page: a process started earlier keeps the old neural network in memory.
 
 0. **Clinician UAT with the cardiologist, planned Thursday 2026-12-24:** prepare the task checklist, short guide and survey (SUS for NFR-03 plus feedback), add made-up patients and a rehearsed clinician login on the live site (it has no patients yet). Checklist drafted (2026-12-22, "UAT checklist" tab; the plain-language copy was removed from the doc); survey drafted (2026-12-24: SUS, 1 to 5 ratings and feedback, "UAT survey" tab in the shared-review Google Doc); Domain Expert guide written (2026-12-24, "UAT guide: Domain Expert" tab; steps tried on a local copy, not on the live site). Patient and Administrator guides wait. Before the session, the live site also needs a patient linked to this clinician with a plan waiting for review, a booked appointment and clinic hours. Confirm the live site shows the display fixes logged below.
-**Patients move to the Tehran model (owner's decision, 2026-12-30; needed before the viva).** The patient side has to give the same result as the clinician side, from exact readings. Two owner reviews: after commit 2 and after commit 5. Off by default (`PATIENT_RISK_MODEL`), so the score card stays the demo version until commit 5.
+**Patients move to the Tehran model (owner's decision, 2026-12-30; needed before the viva).** The patient side has to give the same result as the clinician side, from exact readings. Built and committed locally on 2026-12-30, **not pushed**.
 
-- [x] 1. Scoring, storage and API: same inputs, percentage and safety rules as the clinician (`server-api/app/services/patient_risk.py`), migration `20261230120000` written, **not run on the live database**
-- [x] 2. New form (exact readings, nothing assumed), result page and history
-- [ ] **Owner's review 1**
-- [ ] 3. Lifestyle Simulator and what-if chat
-- [ ] 4. Other chat answers and the action plan (also: under 30 has no category, and earlier heart disease or stroke has no percentage)
-- [ ] 5. Switch on, remove unused score card code, full browser check, update the report documents and the live-release steps
+- [x] 1 and 2. Scoring, storage, form, result page and history; review 1 approved with corrections, all made
+- [x] 3. Lifestyle Simulator and what-if chat: smoking, top blood pressure number, total cholesterol and fasting glucose; weight, activity and alcohol get advice and no number; no "best achievable"
+- [x] 4. Other chat answers and the action plan
+- [x] 5. Tehran is the default. The score card's code and tests stay as a rollback (`PATIENT_RISK_MODEL=fasterrisk_score_card`) and to show older results; remove them after the viva
 - [ ] **Owner's review 2**, then push
 
 **Next, in order**
@@ -503,3 +504,4 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - 2026-12-29 (shorter form): The clinician form, both services and batch files need only the inputs of the model in use, and new assessments run that one model. Tests written first; server-ml 481 passed, server-api 2239 passed (83 skipped, need a database), frontend 139 passed; types, lint and build pass. Checked in the browser with made-up data: quick form (also at phone width), new patient to result to record, an older logistic regression result, the longer form with logistic regression as default, admin data drift, and two batch files. No migration.
 - 2026-12-30: Merged `main` (Tehran model, mmol/L, AI usage limit, AI Assistant tab, new clinician and admin layout) into `dev-wy`; 10 conflicts. The chat and simulator redesign is kept and now shows cholesterol in mmol/L, in steps of 0.2. A reply blocked for making up an LDL level has its own reason on the AI Assistant page, and self-harm and urgent blood pressure replies are counted under emergencies. server-api 4,017 passed in both plan modes (82 skipped, need a database), server-ml 481, frontend 236; type check, lint and build clean; 12 of 13 deployment tests (the known Windows-only failure). Browser scripts `ft_qa` (34 of 34) and `editor_qa` pass; the others were not run. Not pushed; no migrations run.
 - 2026-12-30 (later): Patient check-ins on the Tehran model, commits 1 and 2, behind a switch. Tests written first; server-api 4,081 passed (82 skipped), server-ml model, comparison and service tests, frontend 247; type check, lint and build clean. Migration and history query tried on an in-memory Postgres (PGlite), before and after the migration. New browser script `patient_tehran_qa` passes at 1440 and 375 px and compares each percentage with the clinician's endpoint; `ft_qa` still 34 of 34. `patient_pages_qa` can't sign in as the test clinician (saved password refused), so booking was not checked; its patient steps pass on the old form.
+- 2026-12-31: Patients on the Tehran model, review 1's corrections and commits 3 to 5. Tests written first. server-api 4,229 passed in both plan modes (82 skipped, need a database), server-ml 487, frontend 261; type check, lint and build clean; 12 of 13 deployment tests (the known Windows-only failure). Browser: `patient_tehran_qa` (form, result, retake, history) and `tehran_what_if_qa` (chat, simulator, plan, no percentage, 9% and High) at 1440 and 375 px, each percentage compared with the clinician's endpoint; the rollback with `ft_qa`, 34 of 34. Found and fixed on the way: "above normal" was read as "normal" in a what-if. No paid calls, no live database writes. Not checked: booking and the clinician pages (the test clinician's saved password is refused).

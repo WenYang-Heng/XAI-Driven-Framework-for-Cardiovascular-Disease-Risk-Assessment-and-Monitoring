@@ -247,9 +247,14 @@ def test_each_form_is_only_taken_while_it_is_in_use(ml, monkeypatch):
     assert client.get("/api/patient-assessments/form").json() == {"risk_model": "tehran_network"}
     refused = client.post("/api/patient-assessments", json=OLD)
     assert refused.status_code == 409 and "refresh" in refused.json()["detail"]["message"].lower()
-    monkeypatch.delenv("PATIENT_RISK_MODEL")
+    monkeypatch.setenv("PATIENT_RISK_MODEL", "fasterrisk_score_card")
     assert client.get("/api/patient-assessments/form").json() == {"risk_model": "fasterrisk_score_card"}
     assert save().status_code == 409 and history() == []
+
+
+def test_the_tehran_model_is_the_default(monkeypatch):
+    monkeypatch.delenv("PATIENT_RISK_MODEL")
+    assert client.get("/api/patient-assessments/form").json() == {"risk_model": "tehran_network"}
 
 
 def test_the_old_form_never_writes_the_new_columns(monkeypatch):

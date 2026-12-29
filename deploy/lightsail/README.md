@@ -61,7 +61,7 @@ The first build can take tens of minutes while it computes the charts on 300 exa
 
 A timer on the server can release for you. Every 5 minutes it looks at `main`. If there is a new commit and its push run passed, the server downloads it, builds it with [setup.sh](setup.sh) and checks scoring, the login page and the API. If any of this fails, the previous containers come back. GitHub needs no key and no port has to be opened.
 
-**Merging into `main` is the release.** Keep daily work on `dev-wy`. Apply any new Supabase migration before merging, because the timer does not touch the database. The Tehran model has two: apply `20261228020000_tehran_model.sql` before merging, and `20261228020100_tehran_model_default.sql` once the release is live. The older version cannot run the new default.
+**Merging into `main` is the release.** Keep daily work on `dev-wy`. Apply any new Supabase migration before merging, because the timer does not touch the database. The Tehran model has two: apply `20261228020000_tehran_model.sql` before merging, and `20261228020100_tehran_model_default.sql` once the release is live. The older version cannot run the new default. The patient side needs one more, `20261230120000_patient_tehran_inputs.sql`: apply it **before** merging, or patients can't save a check-in. To go back to the patient score card without a new release, set `PATIENT_RISK_MODEL=fasterrisk_score_card` in the API's environment and restart it.
 
 Install once after a normal release, from the project folder on your Mac. This leaves the timer off:
 

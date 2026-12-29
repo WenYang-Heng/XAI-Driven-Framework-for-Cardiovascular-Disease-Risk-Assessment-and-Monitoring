@@ -149,7 +149,7 @@ def safety_text(limits: Limits) -> str | None:
         reason = {
             "screening_answer": "You answered yes to a health question in your action plan. ",
             "doctor_instruction": "Your doctor set your activity level to light. ",
-            "high_estimated_risk": "Your estimated risk is in the high group. ",
+            "high_estimated_risk": "Your risk category is High. ",
         }.get(limits.reason or "", "")
         return reason + LIGHT_ONLY
     return None

@@ -31,10 +31,10 @@ If someone describes symptoms of their own, stop and direct them to 999 or a doc
 
 | Task | Completed when the participant |
 |---|---|
-| 1 | Reaches the result with the details entered correctly (19%, moderate) |
-| 2 | Says it is a chance over 10 years, about 19 in 100, or the same idea |
-| 3 | Names smoking, weight or cholesterol as changeable, and age or sex as fixed |
-| 4 | Finds the change from 19% to 12%, and that exercise matters but is not in the score |
+| 1 | Reaches the result with the details entered correctly (26%, high) |
+| 2 | Says it is a chance over 10 years, about 26 in 100, or the same idea |
+| 3 | Names smoking, blood pressure or cholesterol as changeable, and age or sex as fixed |
+| 4 | Finds the change from 26% to 14%, and that exercise matters but is not in the score |
 | 5 | Creates a plan and names a step from it |
 
 **Reason for the first step (`decision`):** 2 = a step from the plan with a reason linked to Encik Rahman's risk factors, 1 = a sensible step without such a reason, 0 = no step or an unsafe one.

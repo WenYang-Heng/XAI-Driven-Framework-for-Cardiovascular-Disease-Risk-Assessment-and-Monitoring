@@ -2,6 +2,9 @@
 
     cd server-api && .venv/Scripts/python ../docs/qa/qa_server.py      # http://localhost:8010 (or QA_PORT)
 
+Patients use the Tehran model (patient_tehran_qa, tehran_what_if_qa). The older scripts were written for the score card: start the server
+with PATIENT_RISK_MODEL=fasterrisk_score_card for them.
+
 Everything is kept in memory and lost on exit. Sign-in is still checked against the project's Supabase Auth.
 GET /qa/ai/down makes the fake AI fail, /qa/ai/up brings it back; /qa/ai/calls lists the request kinds sent.
 """

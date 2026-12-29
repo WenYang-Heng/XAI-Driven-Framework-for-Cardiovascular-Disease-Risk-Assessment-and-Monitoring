@@ -8,8 +8,9 @@ SCORE_CARD = "fasterrisk_score_card"
 
 
 def in_use() -> str:
-    """Off until the simulator, the chat and the action plan understand the Tehran model too."""
-    return TEHRAN_MODEL if os.getenv("PATIENT_RISK_MODEL") == TEHRAN_MODEL else SCORE_CARD
+    """The Tehran model since 30 December 2026. PATIENT_RISK_MODEL=fasterrisk_score_card goes back to the score card, for a rollback:
+    saved check-ins of both kinds can always be read."""
+    return SCORE_CARD if os.getenv("PATIENT_RISK_MODEL") == SCORE_CARD else TEHRAN_MODEL
 
 
 def uses_tehran() -> bool:

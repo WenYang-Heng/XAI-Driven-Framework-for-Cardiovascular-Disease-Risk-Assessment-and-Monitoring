@@ -39,7 +39,7 @@ exercise:
   restricted:
     risk_categories: [high]
     source: "Prototype design choice: light activity only at a high estimated risk"  # verify
-  restricted_description: "Your overall estimate is high, so activity stays light until a doctor advises otherwise."
+  restricted_description: "Your risk category is High, so activity stays light until a doctor advises otherwise."
 
   # Very high blood pressure: NO exercise actions; a high-priority "see your doctor soon" habit instead.
   # PROXY: Table 3-E gives 180/110 as the band needing evaluation "within one week". The indexed CPG has no

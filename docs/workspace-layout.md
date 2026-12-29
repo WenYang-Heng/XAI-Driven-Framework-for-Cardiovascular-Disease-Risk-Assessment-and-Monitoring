@@ -52,7 +52,7 @@ different people, so their results cannot be ranked, and a clinician cannot act 
 | Admin fairness, data drift and report | The default model only |
 
 The Framingham models stay in the ML service: older assessments were scored by them, and logistic regression is the one to go back to.
-A new assessment runs only the model in use. The patient side is separate and keeps its Framingham score card.
+A new assessment runs only the model in use. Since 2026-12-30 patient check-ins use the same model, inputs and safety rules (`server-api/app/services/patient_risk.py`).
 
 ## What the assessment form asks
 

@@ -153,7 +153,7 @@ def personal_terms(factor_key: str, assessment: dict[str, Any], assessment_input
         score = _number(assessment.get("risk_score"))
         if score is not None:
             terms.append(f"{round(score * 100)}%")
-        terms += ["high risk", "high estimated", "estimated risk is high", "estimate is high", "high estimate"]
+        terms += ["high risk", "high estimated", "estimated risk is high", "estimate is high", "high estimate", "risk category is high"]
     elif factor_key in ("blood_pressure", "bp_urgent"):
         systolic = _number(assessment_input.get("systolic_bp"))
         diastolic = _number(assessment_input.get("diastolic_bp"))
