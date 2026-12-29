@@ -34,6 +34,12 @@ class RiskFactor:
     # Lower-case strings that count as the patient's own value for this factor (see personal_terms). Empty when
     # the value is unknown, so a usefulness check cannot fail an item for not quoting a value nobody has.
     personal_terms: tuple[str, ...] = ()
+    # What the AI writer is told instead of `detail` when that names a condition, a medicine or a diagnosis: only what to work on.
+    ai_detail: str = ""
+
+    @property
+    def for_ai(self) -> str:
+        return self.ai_detail or self.detail
 
 
 def flagged_factors(assessment: dict[str, Any], assessment_input: dict[str, Any]) -> list[RiskFactor]:
@@ -45,6 +51,7 @@ def flagged_factors(assessment: dict[str, Any], assessment_input: dict[str, Any]
             "High estimated risk",
             _why_high(assessment, assessment_input),
             "assess global cardiovascular risk and arrange follow-up with a healthcare provider",
+            ai_detail="In the high risk category: prioritise clinical follow-up.",
         )
 
     bp_detail = _blood_pressure_detail(assessment_input)
@@ -54,6 +61,7 @@ def flagged_factors(assessment: dict[str, Any], assessment_input: dict[str, Any]
             "Blood pressure",
             bp_detail,
             "lifestyle changes to lower blood pressure: reduce salt, healthy eating, home blood pressure monitoring",
+            ai_detail="" if bp_detail.startswith(("Reported reading", "Blood pressure reported")) else "Include blood pressure management.",
         )
 
     if assessment_input.get("smoking_status") == "yes":
@@ -86,6 +94,7 @@ def flagged_factors(assessment: dict[str, Any], assessment_input: dict[str, Any]
             "Blood sugar",
             f"{'; '.join(parts).capitalize()}.",
             "hypertension and diabetes mellitus lifestyle management",
+            ai_detail=f"Blood sugar reported as {_words(glucose)}." if glucose in {"above_normal", "well_above_normal"} else "Include blood sugar management.",
         )
 
     if assessment_input.get("activity_level") == "low":

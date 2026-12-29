@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import re
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -358,7 +359,7 @@ def _shared_context(
             {
                 "factor_key": factor.key,
                 "factor": factor.label,
-                "detail": factor.detail,
+                "detail": factor.for_ai,
                 "model_driver_rank": drivers[factor.key].rank if factor.key in drivers else None,
                 "pillars": list(allowed_pillars(factor.key)),
             }
@@ -381,7 +382,7 @@ def _shared_context(
     }
     if constraints is not None:
         # Limits decided by rules before this call; the plan must stay inside them.
-        context["constraints"] = constraints.model_dump(exclude=PROMPT_EXCLUDE)
+        context["constraints"] = _limits_context(constraints, PROMPT_EXCLUDE)
         required = constraints.habits.required_factor_keys
         if "bp_urgent" in required:
             # Very high blood pressure: no exercise; a high-priority "see your doctor soon" habit instead.
@@ -624,39 +625,48 @@ def _sources_for_refs(refs: list[str], by_ref: dict[str, dict[str, Any]]) -> lis
     return sources
 
 
+# The writer's privacy rule: it is told what to work on, never which condition, medicine or diagnosis is behind it. The rules that
+# plan the actions run in the app and may use everything. (The chat has its own rule: it answers questions about the patient's own
+# result, so it gets the facts a question needs; see chatbot_service._patient_context.)
+_AI_INPUTS = {
+    "age", "sex", "height_cm", "weight", "weight_category", "bp_input_type", "systolic_bp", "diastolic_bp", "bp_category",
+    "cholesterol_input_type", "total_cholesterol", "cholesterol_category", "glucose_category", "smoking_status", "cigarettes_per_day",
+    "activity_level", "alcohol_intake",
+}
+_FACTOR_NAMES = {
+    "blood_pressure": "Blood pressure", "smoking": "Smoking", "cholesterol": "Cholesterol", "glucose": "Blood sugar", "weight": "Body weight",
+    "activity": "Physical activity", "alcohol": "Alcohol",
+}
+_HEALTH_HISTORY = re.compile(r"diabet|diagnos|stroke|heart (?:disease|condition)|medic|tablet", re.IGNORECASE)
+
+
 def _assessment_context(assessment: dict[str, Any]) -> dict[str, Any]:
-    model = (assessment.get("explanation") or {}).get("risk_model") if isinstance(assessment.get("explanation"), dict) else None
-    if model:  # the reasons by name; readings the plan may quote come with the health inputs
-        return {
-            "risk_score": assessment.get("risk_score"),
-            "risk_category": assessment.get("risk_category"),
-            "raising_the_estimate_biggest_first": [factor["label"] for factor in model.get("factors") or [] if factor.get("applies")],
-        }
+    """The result and what raises it, by name. The stored explanation is not passed on: its texts can name a condition."""
     return {
         "risk_score": assessment.get("risk_score"),
         "risk_category": assessment.get("risk_category"),
-        "confidence_level": assessment.get("confidence_level"),
-        "estimated_inputs": assessment.get("estimated_inputs"),
-        "missing_inputs": assessment.get("missing_inputs"),
-        "explanation": assessment.get("explanation"),
+        "raising_the_estimate_biggest_first": [_FACTOR_NAMES[key] for key in shap_drivers(assessment) if key in _FACTOR_NAMES],
     }
-
-
-# Identifiers, and answers the plan's rules already use: the writer needs neither the exact glucose or HDL nor the health history.
-_NOT_FOR_THE_PLAN = {
-    "assessment_id", "assessment_input_id", "user_id", "created_at", "updated_at",
-    "hdl_cholesterol", "fasting_glucose", "bp_medication", "earlier_heart_disease", "earlier_stroke",
-}
 
 
 def _input_context(assessment_input: dict[str, Any]) -> dict[str, Any]:
-    # Only the health inputs; identifiers, timestamps and internal keys ("_...") are not needed by the model.
-    # Cholesterol is saved in mg/dL and given in mmol/L, the unit the plan must use.
+    """Only the health inputs on the list; a new column is left out until someone adds it there.
+    Cholesterol is saved in mg/dL and given in mmol/L, the unit the plan must use."""
     return {
         key: cholesterol_text(value) if key == "total_cholesterol" and value is not None else value
         for key, value in assessment_input.items()
-        if key not in _NOT_FOR_THE_PLAN and not key.startswith("_")
+        if key in _AI_INPUTS
     }
+
+
+def _limits_context(constraints: Any, exclude: dict[str, Any]) -> dict[str, Any]:
+    """The plan's limits without what they were worked out from: safety answers and the doctor's diet tags name conditions and
+    medicines. The words to avoid because of a tag are still in `diet.clinical_forbidden_terms`."""
+    limits = constraints.model_dump(exclude=exclude)
+    limits["exercise"].pop("screening_flags", None)
+    for name in ("acknowledged_safety_flags", "clinical_diet_tags"):
+        (limits.get("doctor") or {}).pop(name, None)
+    return limits
 
 
 def _system_prompt() -> str:
@@ -967,9 +977,9 @@ def _slot_context(item: Any, factors: dict[str, RiskFactor]) -> dict[str, Any]:
     return {
         "slot_id": item.slot_id,
         "factor": label(item.factor_key),
-        "factor_details": [factors[key].detail for key in item.covered_keys if key in factors],
+        "factor_details": [factors[key].for_ai for key in item.covered_keys if key in factors],
         "also_covers": [label(key) for key in item.also_covers],
-        "patient_values": list(item.personal_terms),
+        "patient_values": [term for term in item.personal_terms if not _HEALTH_HISTORY.search(term)],
         "pillar": item.pillar,
         "goal": {"target": item.target_size, "sessions_per_week": item.sessions_per_week, "suggested_days": item.suggested_days},
         "barrier": PREFERENCE_TEXT["main_barriers"].get(item.barrier, item.barrier) if item.barrier else None,
@@ -1010,7 +1020,7 @@ def _slots_request_context(slots: list[Any], context: dict[str, Any]) -> dict[st
         "slots": [_slot_context(item, factors) for item in slots],
     }
     if constraints is not None:
-        request["constraints"] = constraints.model_dump(exclude=SLOTS_PROMPT_EXCLUDE)
+        request["constraints"] = _limits_context(constraints, SLOTS_PROMPT_EXCLUDE)
     return request
 
 

@@ -60,7 +60,17 @@ NO_PERCENTAGE = {
         f"Your check-in has no percentage, because the study behind the estimate only included people aged {clinical_safety.MINIMUM_AGE} "
         "and above, so there is no number to try changes on. Healthy habits still help your heart at your age."
     ),
+    "no_percentage": (
+        "Your check-in has no percentage, so there is no number to try changes on. Your result page says more. Healthy habits still help your heart."
+    ),
 }
+
+
+def why_no_percentage(explained: dict[str, Any]) -> str:
+    """The key in NO_PERCENTAGE, only from the reasons saved with the check-in. The category says nothing about it: diabetes or a very
+    high reading also makes someone under 30 High, and a history nobody reported must never be named."""
+    codes = {alert.get("code") for alert in explained.get("alerts") or []}
+    return "established" if "established_cvd" in codes else "too_young" if "not_enough_data" in codes else "no_percentage"
 
 
 # ---------- scoring ----------

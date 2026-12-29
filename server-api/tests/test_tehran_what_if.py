@@ -26,11 +26,15 @@ def check_in(**changes):
     values = {**ANSWERS, **changes}
     applies = values["age"] >= 30 and "yes" not in (values["earlier_stroke"], values["earlier_heart_disease"])
     score = tehran_ml.risk(patient_risk.features(request(**changes))) if applies else None
+    # The category and the alerts are the ones a real check-in is saved with.
+    result = {**tehran_ml.answer(patient_risk.features(request(**changes))), "peers": None} if applies else None
+    saved = patient_risk._prediction(patient_risk.features(request(**changes)), result)
+    alerts = saved.explanation["risk_model"]["alerts"]
     return {
         "assessment_id": "assess-1", "user_id": USER, "created_at": "2026-12-30T10:00:00", "risk_score": score,
-        "risk_category": tehran_ml.level(score) if applies else "high" if values["age"] >= 30 else None, "confidence_level": None, "missing_inputs": [],
+        "risk_category": saved.risk_level, "confidence_level": None, "missing_inputs": [],
         "prediction_method": TEHRAN_MODEL,
-        "explanation": {"risk_model": {"model_version": tehran_ml.VERSION if applies else None, "score_applies": applies, "typical_risk": 0.2, "factors": [], "alerts": []}},
+        "explanation": {"risk_model": {"model_version": tehran_ml.VERSION if applies else None, "score_applies": applies, "typical_risk": 0.2, "factors": [], "alerts": alerts}},
         **{key: value for key, value in values.items() if key != "risk_model"}, "sex": 1 if values["sex"] == "male" else 0,
     }
 
@@ -233,6 +237,43 @@ def test_the_chat_says_why_there_is_nothing_to_try(ask, changes, words):
     body = ask("What if I quit smoking?")
     assert body["what_if"] is None and ask.ml == [] and words in body["reply"] and not re.search(r"\d+ ?%", body["reply"])
     assert body["what_if_turn"]["notes"] == ["no_percentage"] and "take the risk assessment" not in body["reply"].lower()
+
+
+CHD_CLAIM = re.compile(r"previous heart condition|heart disease or (?:a )?stroke before|reported a (?:previous )?(?:heart|stroke)", re.IGNORECASE)
+YOUNG = {
+    "diabetes": {"age": 25, "diabetes_history": "yes"}, "very_high_bp": {"age": 25, "systolic_bp": 185.0}, "urgent_bp": {"age": 25, "systolic_bp": 190.0, "diastolic_bp": 125.0},
+    "diabetes_and_bp": {"age": 25, "diabetes_history": "yes", "diastolic_bp": 112.0},
+}
+QUESTIONS = ["What is my cardiovascular risk?", "What is my latest risk?", "Why don't I have a percentage?", "What if I quit smoking?", "What if my cholesterol drops to 4.8 mmol/L?", "What can I do to improve my heart health?"]
+
+
+@pytest.mark.parametrize("message", QUESTIONS)
+@pytest.mark.parametrize("person", YOUNG)
+def test_high_under_30_is_never_explained_by_a_history_nobody_reported(ask, person, message):
+    ask.history[:] = [check_in(**YOUNG[person])]
+    assert ask.history[0]["risk_category"] == "high" and ask.history[0]["risk_score"] is None
+    body = ask(message)
+    sent = str(ask.ai[-1]) if ask.ai else ""
+    assert not CHD_CLAIM.search(body["reply"]) and not CHD_CLAIM.search(sent), body["reply"]
+    assert body["what_if"] is None and ask.ml == [] and not re.search(r"\d+ ?%", body["reply"])
+    if message.startswith("What if"):
+        assert "aged 30 and above" in body["reply"]
+
+
+@pytest.mark.parametrize("changes", [{"age": 25, "earlier_stroke": "yes"}, {"age": 25, "earlier_stroke": "yes", "diabetes_history": "yes"}, {"earlier_heart_disease": "yes", "systolic_bp": 185.0}])
+def test_a_reported_history_is_the_reason_whatever_else_applies(ask, changes):
+    ask.history[:] = [check_in(**changes)]
+    reply = ask("What if I quit smoking?")["reply"]
+    assert "previous heart condition or stroke" in reply and "aged 30" not in reply
+
+
+@pytest.mark.parametrize("alerts", [[], [{"code": "something_new", "severity": "info", "title": "x", "message": "y"}], None])
+def test_an_unknown_reason_is_not_guessed(ask, alerts):
+    row = check_in(earlier_stroke="yes")
+    row["explanation"]["risk_model"]["alerts"] = alerts
+    ask.history[:] = [row]
+    reply = ask("What if I quit smoking?")["reply"]
+    assert "no percentage" in reply and "stroke" not in reply and "30" not in reply
 
 
 def test_an_older_result_needs_a_new_check_in(ask):

@@ -76,11 +76,12 @@ const clinician = async (changes = {}) => {
     check("a plan with at least three actions", (await p.locator("article").count()) >= 3 && !/None|null|NaN/.test(await main()), (await main()).slice(0, 700)); await fits("w3_plan");
 
     // ---- no percentage
-    for (const [name, changes, words] of [["stroke", { earlier_stroke: "yes", diabetes_history: "yes" }, /previous heart condition or stroke/], ["under_30", { age: 25 }, /aged 30 and above/]]) {
+    for (const [name, changes, words] of [["stroke", { earlier_stroke: "yes", diabetes_history: "yes" }, /previous heart condition or stroke/], ["under_30", { age: 25 }, /aged 30 and above/], ["under_30_diabetes", { age: 25, diabetes_history: "yes" }, /aged 30 and above/]]) {
       await save(changes); await p.reload(); await p.getByText("Last assessed").waitFor(); await p.waitForTimeout(500); text = (await main()).split("All check-ins")[0].split("Your estimate over time")[0];
       check(`${name}: the reason, once, and no number`, words.test(text) && !/\d%/.test(text) && (text.match(/High risk/g) || []).length <= 1, text); await p.screenshot({ path: path.join(SHOTS, `w4_${name}_${WIDTH}.png`), fullPage: true });
       await p.getByLabel("Open Virtual Care Navigator").click(); text = await ask("What if I quit smoking?"); check(`${name}: the chat has no number to try changes on`, /no percentage/.test(text) && !/\d+%/.test(text), text.slice(0, 600));
       text = await ask("What is my latest risk?"); check(`${name}: nor for the latest result`, words.test(text) && !/\d+%/.test(text), text.slice(0, 600));
+      if (name !== "stroke") check(`${name}: no heart disease or stroke is claimed`, !/previous heart condition/.test(await drawer.innerText().then((t) => t.split("What if I quit smoking?").pop())));
       await drawer.getByRole("button", { name: /Try a what-if/ }).first().click(); await sim.getByText(/has no percentage/).waitFor(); check(`${name}: and the simulator says so`, true); await shot(`w5_${name}_simulator`);
       await sim.getByRole("button", { name: /^Back/ }).click(); await drawer.getByLabel("Close chatbot").click();
     }

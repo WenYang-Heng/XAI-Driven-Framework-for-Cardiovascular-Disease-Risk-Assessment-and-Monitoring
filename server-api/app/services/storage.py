@@ -14,9 +14,9 @@ from fastapi import HTTPException
 from psycopg2.extras import Json, RealDictCursor
 from pydantic import ValidationError
 
-from app.features import FEATURE_COLUMNS, FEATURE_LABELS, FEATURE_SET, input_value, model_dataset, model_inputs, model_version
+from app.features import FEATURE_COLUMNS, FEATURE_LABELS, FEATURE_SET, TEHRAN_MODEL, input_value, model_dataset, model_inputs, model_version
 from app.models import GlobalShapExplanationResponse
-from app.services.database import database_enabled, database_operation
+from app.services.database import database_enabled, database_operation, visit_transaction
 from app.services.email_service import EmailNotConfiguredError, send_reminder_email
 
 
@@ -734,15 +734,15 @@ def _ensure_user_profile_database(user_id: str, default_role: str = "DOMAIN_EXPE
             cursor.execute(query, payload)
 
 
+# Columns only a Tehran check-in has (migration 20261230120000).
 TEHRAN_ANSWERS = ("hdl_cholesterol", "fasting_glucose", "bp_medication", "earlier_heart_disease", "earlier_stroke")
 
 
 async def save_patient_assessment(request_payload: dict[str, Any], prediction: dict[str, Any]) -> tuple[str, str]:
+    """Saves the result and the answers behind it, both or neither. Raises when they can't be saved."""
     user_id = request_payload["user_id"]
     await ensure_user_profile(user_id, default_role="GENERAL_USER")
-
-    assessment_record = {
-        "assessment_id": str(uuid4()),
+    result = {
         "user_id": user_id,
         "model_id": None,
         "assessed_at": _now(),
@@ -755,50 +755,57 @@ async def save_patient_assessment(request_payload: dict[str, Any], prediction: d
         "missing_inputs": prediction["missing_inputs"],
         "explanation": prediction["explanation"],
     }
-    if not database_enabled():
-        _assessments.append(assessment_record)
-    inserted_assessment = await _insert(
-        "assessments",
-        {key: value for key, value in assessment_record.items() if key != "assessment_id"},
-    )
-    assessment_id = inserted_assessment.get("assessment_id", assessment_record["assessment_id"])
+    answers = _patient_answers(request_payload, tehran=prediction["prediction_method"] == TEHRAN_MODEL)
 
-    input_record = {
-        "assessment_input_id": str(uuid4()),
-        "assessment_id": assessment_id,
-        "age": request_payload["age"],
-        "sex": 1 if request_payload["sex"] == "male" else 0,
-        "height_cm": request_payload.get("height_cm"),
-        "bp_input_type": request_payload["bp_input_type"],
-        "systolic_bp": request_payload.get("systolic_bp"),
-        "diastolic_bp": request_payload.get("diastolic_bp"),
-        "bp_category": request_payload.get("bp_category"),
-        "cholesterol_input_type": request_payload["cholesterol_input_type"],
-        "total_cholesterol": request_payload.get("total_cholesterol"),
-        "cholesterol_category": request_payload.get("cholesterol_category"),
-        "glucose_category": request_payload.get("glucose_category"),
-        "diabetes_history": request_payload.get("diabetes_history"),
-        "smoking_status": request_payload.get("smoking_status"),
-        "activity_level": request_payload.get("activity_level"),
-        "weight": request_payload.get("weight"),
-        "weight_category": request_payload.get("weight_category"),
-        "alcohol_intake": request_payload.get("alcohol_intake"),
-        "cigarettes_per_day": request_payload.get("cigarettes_per_day"),
-        "diagnosed_hypertension": request_payload.get("diagnosed_hypertension"),
-        "created_at": _now(),
-        # Only the Tehran form has these, so the other form can still save before the migration that adds the columns.
-        **{name: request_payload[name] for name in TEHRAN_ANSWERS if name in request_payload},
-    }
-    if not database_enabled():
-        _assessment_inputs.append(input_record)
-    inserted_input = await _insert(
-        "assessments_input",
-        {key: value for key, value in input_record.items() if key != "assessment_input_id"},
-    )
-    assessment_input_id = inserted_input.get("assessment_input_id", input_record["assessment_input_id"])
+    if database_enabled():
+        with visit_transaction():  # one transaction for both inserts
+            assessment_id = _insert_database("assessments", result)["assessment_id"]
+            assessment_input_id = _insert_database("assessments_input", {"assessment_id": assessment_id, **answers})["assessment_input_id"]
+    else:
+        saved = await _insert("assessments", result)
+        assessment_id = saved.get("assessment_id") or str(uuid4())
+        try:
+            saved_input = await _insert("assessments_input", {"assessment_id": assessment_id, **answers})
+        except Exception:
+            await _delete_rest_assessment(assessment_id)
+            raise
+        assessment_input_id = saved_input.get("assessment_input_id") or str(uuid4())
+        _assessments.append({"assessment_id": assessment_id, **result})
+        _assessment_inputs.append({"assessment_input_id": assessment_input_id, "assessment_id": assessment_id, **answers})
 
-    await log_activity(user_id, "CREATE_PATIENT_ASSESSMENT", "assessments", assessment_id)
+    try:
+        await log_activity(user_id, "CREATE_PATIENT_ASSESSMENT", "assessments", assessment_id)
+    except Exception as error:  # the check-in is saved: reporting a failure would make the patient save it twice
+        logger.error("Patient check-in saved but not logged: %s", type(error).__name__)
     return assessment_id, assessment_input_id
+
+
+def _patient_answers(request_payload: dict[str, Any], tehran: bool) -> dict[str, Any]:
+    """The assessments_input row. The score card's row never names the Tehran columns, whatever the request holds, so going back to
+    the card also works on a database without them."""
+    names = (
+        "age", "height_cm", "bp_input_type", "systolic_bp", "diastolic_bp", "bp_category", "cholesterol_input_type", "total_cholesterol",
+        "cholesterol_category", "glucose_category", "diabetes_history", "smoking_status", "activity_level", "weight", "weight_category",
+        "alcohol_intake", "cigarettes_per_day", "diagnosed_hypertension", *(TEHRAN_ANSWERS if tehran else ()),
+    )
+    return {
+        **{name: request_payload.get(name) for name in names},
+        "sex": 1 if request_payload["sex"] == "male" else 0,
+        "created_at": _now(),
+    }
+
+
+async def _delete_rest_assessment(assessment_id: str) -> None:
+    """Supabase REST has no transaction over two requests, so a result whose answers could not be saved is taken back."""
+    if not _supabase_enabled():
+        return
+    headers = {"apikey": SUPABASE_SERVICE_ROLE_KEY, "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}"}
+    try:
+        async with httpx.AsyncClient(timeout=30) as client:
+            response = await client.delete(f"{SUPABASE_URL}/rest/v1/assessments", headers=headers, params={"assessment_id": f"eq.{assessment_id}"})
+            response.raise_for_status()
+    except httpx.HTTPError as error:
+        logger.error("A result without answers could not be removed: %s", type(error).__name__)
 
 
 def patient_assessment_history(user_id: str) -> list[dict[str, Any]]:

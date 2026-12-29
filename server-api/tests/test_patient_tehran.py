@@ -214,9 +214,7 @@ def test_a_failed_save_is_not_reported_as_success(ml, monkeypatch):
         raise RuntimeError("database down")
 
     monkeypatch.setattr(storage, "save_patient_assessment", broken)
-    with pytest.raises(RuntimeError):
-        save()
-    assert history() == []
+    assert save().status_code == 503 and history() == []
 
 
 def test_older_readers_of_the_explanation_still_work(ml):
@@ -255,6 +253,74 @@ def test_each_form_is_only_taken_while_it_is_in_use(ml, monkeypatch):
 def test_the_tehran_model_is_the_default(monkeypatch):
     monkeypatch.delenv("PATIENT_RISK_MODEL")
     assert client.get("/api/patient-assessments/form").json() == {"risk_model": "tehran_network"}
+
+
+OLD_ANSWERS = {**OLD, "bp_input_type": "exact", "systolic_bp": 130, "diastolic_bp": 80, "height_cm": 170, "weight": 82, "smoking_status": "no"}
+NEW_COLUMNS = {"hdl_cholesterol", "fasting_glucose", "bp_medication", "earlier_heart_disease", "earlier_stroke"}
+
+
+@pytest.fixture
+def old_card(monkeypatch):
+    """The rollback: the score card's own route, with its answer from server-ml replaced."""
+    from app.services import score_card
+    from tests.test_simulator import card
+
+    async def predict(request):
+        inputs, missing = score_card.card_inputs(request)
+        return score_card.build_prediction(request, card(inputs), missing)
+
+    monkeypatch.setenv("PATIENT_RISK_MODEL", "fasterrisk_score_card")
+    monkeypatch.setattr(ml_client, "predict_score_card_patient_risk", predict)
+
+
+@pytest.fixture
+def written(monkeypatch):
+    """What each table is sent, through the real request and storage code."""
+    rows = {}
+
+    async def insert(table, payload):
+        rows.setdefault(table, []).append(payload)
+        return payload
+
+    monkeypatch.setattr(storage, "_insert", insert)
+    return rows
+
+
+def test_the_rollback_saves_through_the_real_route_without_the_new_columns(old_card, written):
+    assert client.post("/api/patient-assessments", json=OLD_ANSWERS).status_code == 200
+    row, = written["assessments_input"]
+    assert not NEW_COLUMNS & set(row) and "risk_model" not in row
+
+
+def test_the_tehran_form_writes_all_of_them(ml, written):
+    assert save().status_code == 200
+    assert NEW_COLUMNS <= set(written["assessments_input"][0])
+
+
+@pytest.mark.parametrize("table", ["assessments", "assessments_input"])
+def test_a_save_that_fails_halfway_leaves_nothing_and_can_be_repeated(ml, monkeypatch, table):
+    save(age=50)
+    before, real = history(), storage._insert
+
+    async def broken(name, payload):
+        if name == table:
+            raise RuntimeError("column does not exist")
+        return await real(name, payload)
+
+    monkeypatch.setattr(storage, "_insert", broken)
+    response = save()
+    assert response.status_code == 503 and response.json()["detail"]["code"] == "NOT_SAVED" and "prediction" not in response.json()
+    assert history() == before
+    monkeypatch.setattr(storage, "_insert", real)
+    assert save().status_code == 200 and len(history()) == 2
+
+
+def test_a_saved_check_in_is_not_called_failed_because_of_the_log(ml, monkeypatch):
+    async def broken(*_args, **_kwargs):
+        raise RuntimeError("log table down")
+
+    monkeypatch.setattr(storage, "log_activity", broken)
+    assert save().status_code == 200 and len(history()) == 1
 
 
 def test_the_old_form_never_writes_the_new_columns(monkeypatch):

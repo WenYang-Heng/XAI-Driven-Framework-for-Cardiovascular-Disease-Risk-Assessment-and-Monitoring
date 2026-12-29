@@ -1040,7 +1040,7 @@ async def _latest_baseline(user_id: str) -> Baseline:
         return Baseline(assessed_at=assessed_at, problem="older_score")
     explained = tehran_of(latest)
     if explained is not None and not explained.get("score_applies", True):
-        return Baseline(assessed_at=assessed_at, problem="too_young" if latest.get("risk_category") is None else "established")
+        return Baseline(assessed_at=assessed_at, problem=tehran_what_if.why_no_percentage(explained))
     fields = {key: latest.get(key) for key in PatientAssessmentRequest.model_fields if key != "user_id" and latest.get(key) is not None}
     sex = str(fields.get("sex", "")).lower()
     fields["sex"] = "male" if sex in {"male", "1", "m"} else "female"

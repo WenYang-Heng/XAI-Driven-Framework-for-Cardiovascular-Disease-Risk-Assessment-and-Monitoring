@@ -4,6 +4,7 @@ Clients still send `user_id`; it is accepted only when it matches the signed-in 
 no sign-in: it scores the values it is sent, reads no saved record and stores nothing.
 """
 
+import logging
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, HTTPException, Query
@@ -14,12 +15,17 @@ from app.services import ml_client, patient_model, patient_risk, score_card, sim
 from app.services.auth import Session
 
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/patient-assessments", tags=["patient assessments"])
 
 # No fallback formula: a number from a different model would not match the Risk Explorer.
 SCORING_UNAVAILABLE = {
     "code": "SCORING_UNAVAILABLE",
     "message": "Your risk estimate can't be worked out right now. Please try again in a few minutes.",
+}
+NOT_SAVED = {
+    "code": "NOT_SAVED",
+    "message": "Your check-in couldn't be saved, so there is no new result. Your answers are still here: please try again in a few minutes.",
 }
 HISTORY_UNAVAILABLE = {
     "code": "HISTORY_UNAVAILABLE",
@@ -70,10 +76,14 @@ async def create_patient_assessment(request: Annotated[CheckIn, Body()], actor: 
     except Exception as error:
         await storage.log_failed_prediction(actor.id, error, role="GENERAL_USER")
         raise HTTPException(status_code=503, detail=SCORING_UNAVAILABLE) from error
-    assessment_id, assessment_input_id = await storage.save_patient_assessment(
-        patient_risk.to_save(request) if tehran else request.model_dump(),
-        prediction.model_dump(),
-    )
+    try:
+        assessment_id, assessment_input_id = await storage.save_patient_assessment(
+            patient_risk.to_save(request) if tehran else request.model_dump(),
+            prediction.model_dump(),
+        )
+    except Exception as error:  # nothing was saved: a result shown now would be gone after a reload
+        logger.error("Patient check-in not saved: %s", type(error).__name__)
+        raise HTTPException(status_code=503, detail=NOT_SAVED) from error
 
     return {
         "success": True,

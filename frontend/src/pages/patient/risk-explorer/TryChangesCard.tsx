@@ -24,7 +24,7 @@ export function TryChangesCard({ item }: { item: AssessmentHistoryItem }) {
     <section aria-label="Try a change" className="grid gap-4 rounded-[24px] border border-cyan-100 bg-cyan-50/50 p-5 sm:flex sm:items-center sm:justify-between">
       <div className="min-w-0 text-sm leading-6">
         <p className="font-semibold text-slate-900">See what a change could do</p>
-        <p className="text-slate-600">Try quitting smoking or a lower reading and see how your estimate moves. Nothing is saved.</p>
+        <p className="text-slate-600">{item.smoking_status === "yes" ? "Try quitting smoking or a lower reading" : "Try a lower reading"} and see how your estimate moves. Nothing is saved.</p>
       </div>
       <button
         type="button"

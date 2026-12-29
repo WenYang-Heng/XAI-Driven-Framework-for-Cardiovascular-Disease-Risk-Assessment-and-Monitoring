@@ -6,16 +6,25 @@ Draft text for the evaluation and discussion chapters, to be adapted into the re
 
 **Read this first: sections A and B describe the system before this change.** They stay as the development history and as the comparison with FasterRisk. Their figures are not evidence for the final patient module.
 
-A clinician advised that patients should enter exact values, and the same person could receive two different results. Patient check-ins therefore use the Tehran model of the clinician module, with the same inputs, percentage and safety rules. The 8-rule FasterRisk card is kept for older results and as a rollback.
+Following clinician feedback and integration testing, the patient assessment was migrated from the FasterRisk score card to the Tehran neural network used by the domain-expert module. This resolved inconsistencies in estimated risk between user roles and enabled both modules to share a common prediction service, input representation and safety classification process. The migration required corresponding changes to patient explanations, historical comparisons, conversational simulations and action plan generation. The 8-rule FasterRisk card is kept for older results and as a rollback.
 
 | | Before | Now |
 |---|---|---|
 | Patient model | FasterRisk card, 8 rules, Framingham data | Average of five small networks, 10 inputs, Tehran Lipid and Glucose Study |
 | Laboratory values | Ranges, "Not sure" allowed | Exact total cholesterol, HDL and fasting glucose, all needed |
 | Explanation | Rules with fixed cut-offs | Comparison with a typical person of the same age and sex |
-| What-if | Five rules, moves in steps, best achievable | Smoking, blood pressure, cholesterol and glucose, moves gradually, no best achievable |
+| What-if | Five rules, moves in steps, best achievable | Smoking cessation (yes or no) and numerical changes to systolic blood pressure, total cholesterol and fasting glucose; no best achievable |
 
-Results of the model at the 20% line, for people without earlier heart disease or stroke, who are the ones shown a percentage: sensitivity 66.6%, specificity 71.3%, AUC 0.768 (2,425 people, 410 events). For everyone aged 30 or over in the study: 62.3%, 84.7%, 0.838 (6,147 people, 743 events). Source: `server-ml/README.md`.
+The simulator supports smoking cessation and numerical changes to systolic blood pressure, total cholesterol and fasting glucose. Estimates are recalculated using the same neural network as the original assessment.
+
+**Results of the model at the 20% line**
+
+| Evaluation population | Sensitivity | Specificity | AUC |
+|---|---|---|---|
+| Raised-risk subgroup without earlier heart disease or stroke (2,425 people, 410 events) | 66.6% | 71.3% | 0.768 |
+| All study participants aged 30 or over (6,147 people, 743 events) | 62.3% | 84.7% | 0.838 |
+
+The first row is not everyone without earlier disease. These people belong to the study's raised-risk subgroup (high blood pressure or raised blood sugar), from which those with earlier heart disease or stroke were left out. A patient of this app who has neither is outside that subgroup. **The sensitivity of 66.6% is below the original target of 70%**, so about one in three later events in this group had an estimate under 20%. Source: `server-ml/README.md`.
 
 **What was given up.** The score card could be checked by hand and included weight, which patients can act on. The network cannot be checked by hand, does not use weight, and needs a blood test before a first result.
 
