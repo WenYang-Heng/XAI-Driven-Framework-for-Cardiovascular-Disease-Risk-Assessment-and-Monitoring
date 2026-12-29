@@ -46,7 +46,12 @@ const range = (feature: DriftFeature) => {
   return feature.training_min === feature.training_max ? `${feature.distribution[feature.training_min].label} only` : "Both";
 };
 
+/** What to look at first: clearly different inputs, then some difference, then values the model never saw. */
+const weight = (feature: DriftFeature) =>
+  feature.status === "significant" ? 3 : feature.status === "moderate" ? 2 : feature.outside_training ? 1 : 0;
+
 export function DriftContent({ data }: { data: DriftData }) {
+  const features = [...data.features].sort((a, b) => weight(b) - weight(a));
   return (
     <div className="space-y-6">
       <SummaryNotice summary={driftSummary(data)} />
@@ -55,8 +60,24 @@ export function DriftContent({ data }: { data: DriftData }) {
           title="Clinician inputs against the training patients"
           subtitle={`${data.current_size} assessments in the last ${data.days} days, compared with ${data.training_size.toLocaleString("en")} people the ${modelLabels[data.model_name]} learned from.`}
         />
-        <Table label="Input drift" head={["Input", "Training average", "Average here", "Range in training", "Outside that range", "PSI", "Result"]}>
-          {data.features.map((feature) => {
+        {data.ready ? null : (
+          <div className="mt-4 max-w-md">
+            <div
+              role="progressbar" aria-label="Assessments collected" aria-valuenow={data.current_size} aria-valuemin={0} aria-valuemax={data.min_records}
+              className="h-2 overflow-hidden rounded-full bg-slate-100"
+            >
+              <div className="h-2 rounded-full" style={{ width: `${(data.current_size / data.min_records) * 100}%`, background: CHART.here }} />
+            </div>
+            <p className="mt-2 text-sm leading-6 text-slate-600">
+              From {data.min_records} assessments this table also says how different each input is. Smaller numbers move by chance.
+            </p>
+          </div>
+        )}
+        <Table
+          label="Input drift"
+          head={["Input", "Training average", "Average here", "Range in training", "Outside that range", ...(data.ready ? ["PSI", "Result"] : [])]}
+        >
+          {features.map((feature) => {
             const [label, tone] = statusLabels[feature.status];
             return (
               <tr key={feature.feature}>
@@ -65,15 +86,18 @@ export function DriftContent({ data }: { data: DriftData }) {
                 <td className="px-4 py-3">{average(feature, feature.current_mean)}</td>
                 <td className="px-4 py-3">{range(feature)}</td>
                 <td className="px-4 py-3">{feature.outside_training ? <Badge tone="amber">{feature.outside_training}</Badge> : 0}</td>
-                <td className="px-4 py-3">{feature.psi?.toFixed(2) ?? "–"}</td>
-                <td className="px-4 py-3"><Badge tone={tone} className="whitespace-nowrap">{label}</Badge></td>
+                {data.ready ? (
+                  <>
+                    <td className="px-4 py-3">{feature.psi?.toFixed(2) ?? "–"}</td>
+                    <td className="px-4 py-3"><Badge tone={tone} className="whitespace-nowrap">{label}</Badge></td>
+                  </>
+                ) : null}
               </tr>
             );
           })}
         </Table>
-        <p className="mt-4 text-sm leading-6 text-slate-600">
-          PSI measures how far a distribution has moved: under {data.psi_moderate.toFixed(2)} is similar, {data.psi_significant.toFixed(2)} or
-          more is clearly different. It is only worked out from {data.min_records} assessments, because smaller numbers move by chance.
+        <p className="mt-4 max-w-[80ch] text-sm leading-6 text-slate-600">
+          {data.ready ? `PSI measures how far a distribution has moved: under ${data.psi_moderate.toFixed(2)} is similar, ${data.psi_significant.toFixed(2)} or more is clearly different. ` : ""}
           A difference does not mean the estimates are wrong. It means the model should be checked on patients like yours.
         </p>
       </Card>

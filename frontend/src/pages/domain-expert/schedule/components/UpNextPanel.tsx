@@ -28,12 +28,11 @@ export function UpNextPanel({ appointments, now, onSelect }: UpNextPanelProps) {
   return (
     <aside aria-label="Up next" className="flex min-h-0 flex-col rounded-2xl border border-slate-200 bg-white">
       <header className="px-4 pt-3.5">
-        <p className="text-xs font-semibold uppercase tracking-wider text-cyan-700">Up next</p>
-        <h2 className="mt-0.5 font-semibold text-slate-950">Today, {format(now, "d MMM")}</h2>
+        <h2 className="font-semibold text-slate-950">Today, {format(now, "d MMM")}</h2>
         {today.length ? (
           <>
             <p className="mt-1 text-xs text-muted">
-              {remaining.length} left · {finished} done
+              {remaining.length} left, {finished} done
             </p>
             <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
               <div
@@ -118,7 +117,7 @@ export function UpNextPanel({ appointments, now, onSelect }: UpNextPanelProps) {
 
         {comingUp.length ? (
           <section aria-labelledby="coming-up-heading" className="mt-4 border-t border-slate-100 pt-4">
-            <h3 id="coming-up-heading" className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            <h3 id="coming-up-heading" className="mb-2.5 text-sm font-semibold text-slate-950">
               Coming up
             </h3>
             <ol className="grid gap-2">

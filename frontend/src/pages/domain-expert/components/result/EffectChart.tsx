@@ -71,7 +71,8 @@ function LevelRow({ label, verb, value, position, strong = false }: {
         </span>
       </td>
       <td className={strong ? "font-semibold" : "text-slate-600"}>
-        <span className="whitespace-nowrap sm:hidden print:hidden">{verb} at {value}</span>
+        {/* On a phone the column only has room for the figure. */}
+        <span className="whitespace-nowrap sm:hidden print:hidden"><span className="sr-only">{verb} at </span>{value}</span>
       </td>
     </tr>
   );

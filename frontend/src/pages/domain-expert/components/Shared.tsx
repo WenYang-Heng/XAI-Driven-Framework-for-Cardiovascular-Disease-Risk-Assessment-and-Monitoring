@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { AlertCircle, AlertTriangle, CheckCircle2, ClipboardList, Info, Loader2 } from 'lucide-react';
+import { AlertCircle, AlertTriangle, CheckCircle2, ClipboardList, Info, Loader2, Search } from 'lucide-react';
 import type { AssessmentDetail, ClinicalSafety, DataSource, RiskLevel } from '../types';
 import { sourceLabels } from '../constants';
 import { ageLabel, riskTone } from '../utils';
@@ -7,44 +7,6 @@ import { riskDisplay } from '../safety';
 import { Badge } from '../../../components/ui/Badge';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardHeader } from '../../../components/ui/Card';
-
-export function MetricCard({
-  icon: Icon,
-  label,
-  value,
-  detail,
-  tone = "cyan",
-}: {
-  icon: typeof ClipboardList;
-  label: string;
-  value: string;
-  detail?: string;
-  tone?: "cyan" | "purple" | "red" | "amber" | "green" | "slate";
-}) {
-  const colors = {
-    cyan: "bg-cyan-50 text-cyan-600",
-    purple: "bg-purple-50 text-purple-600",
-    red: "bg-red-50 text-red-600",
-    amber: "bg-amber-50 text-amber-600",
-    green: "bg-emerald-50 text-emerald-600",
-    slate: "bg-slate-100 text-slate-600",
-  };
-
-  return (
-    <Card className="p-5">
-      <div className="flex items-center gap-4">
-        <div className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${colors[tone]}`}>
-          <Icon className="h-6 w-6" />
-        </div>
-        <div className="min-w-0">
-          <p className="text-sm text-slate-500">{label}</p>
-          <p className="mt-1 text-lg font-bold text-slate-950">{value}</p>
-          {detail ? <p className="text-xs text-slate-500">{detail}</p> : null}
-        </div>
-      </div>
-    </Card>
-  );
-}
 
 export function TextField({
   label,
@@ -98,6 +60,23 @@ export function TextField({
       </div>
       {helperText ? <div className="mt-2 text-xs font-medium leading-5 text-slate-500">{helperText}</div> : null}
       {validationMessage ? <p className={`mt-2 text-xs font-bold leading-5 ${messageTone}`}>{validationMessage}</p> : null}
+    </label>
+  );
+}
+
+/** The search field above a list. */
+export function SearchBox({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <label className="flex min-h-12 min-w-60 flex-1 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 focus-within:border-cyan-400 focus-within:ring-4 focus-within:ring-cyan-100">
+      <Search className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+      <input
+        type="search"
+        aria-label={label}
+        placeholder={label}
+        className="w-full bg-transparent text-sm outline-none placeholder:text-slate-500"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
     </label>
   );
 }
@@ -337,7 +316,7 @@ export function ReasonPanel({
   }
 
   return (
-    <Card className="mb-6 border-amber-200 p-6 print:hidden">
+    <Card className="my-6 border-amber-200 p-6 print:hidden">
       <form onSubmit={submit}>
         <CardHeader title={title} subtitle={description} />
         <div className="mt-5">

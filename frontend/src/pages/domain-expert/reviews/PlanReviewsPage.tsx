@@ -4,7 +4,7 @@ import { formatDistanceToNow } from "date-fns";
 import { ChevronRight, ClipboardCheck } from "lucide-react";
 import { Badge } from "../../../components/ui/Badge";
 import { Card } from "../../../components/ui/Card";
-import { PageHeader } from "../components/Layout";
+import { PageHeader, Segments } from "../../../components/workspace";
 import { EmptyState, ErrorBanner, LoadingCard } from "../components/Shared";
 import { reviewsApi, ReviewApiError, type QueueEntry, type QueueStatus } from "../reviewsApi";
 import { flagLabels, PRIORITY_LABELS, QUEUE_TABS } from "./reviewLabels";
@@ -33,24 +33,17 @@ export function PlanReviewsPage() {
 
   return (
     <>
-      <PageHeader title="Plan reviews" />
+      <PageHeader title="Plan reviews" subtitle="Action plans written for your patients, most urgent first." />
 
-      <div role="tablist" aria-label="Review status" className="mb-5 flex flex-wrap gap-2">
-        {QUEUE_TABS.map((entry) => (
-          <button
-            key={entry.status}
-            type="button"
-            role="tab"
-            aria-selected={entry.status === tab}
-            onClick={() => setParams(entry.status === "not_reviewed" ? {} : { tab: entry.status })}
-            className={`flex min-h-10 items-center gap-2 rounded-2xl px-4 text-sm font-semibold transition focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100 ${
-              entry.status === tab ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-            }`}
-          >
-            {entry.label}
-            {entry.status === tab && plans ? <span className="text-xs font-medium opacity-80">{plans.length}</span> : null}
-          </button>
-        ))}
+      <div className="mb-5">
+        <Segments
+          label="Review status"
+          value={tab}
+          options={QUEUE_TABS.map((entry) => ({
+            value: entry.status, label: entry.label, count: entry.status === tab ? plans?.length : undefined,
+          }))}
+          onChange={(status) => setParams(status === "not_reviewed" ? {} : { tab: status })}
+        />
       </div>
 
       {error ? (
@@ -81,54 +74,22 @@ function QueueRow({ entry }: { entry: QueueEntry }) {
   return (
     <Link
       to={`/reviews/${entry.action_plan_id}`}
-      className="flex flex-col gap-2 px-5 py-4 transition hover:bg-slate-50 focus:outline-none focus-visible:bg-cyan-50 sm:flex-row sm:items-center sm:gap-4"
+      className="grid gap-x-4 gap-y-2 px-5 py-4 transition hover:bg-cyan-50/50 focus:outline-none focus-visible:bg-cyan-50 sm:grid-cols-[6rem_minmax(0,1fr)_auto_1rem] sm:items-center"
     >
-      <Badge tone={priority.tone} className="w-fit shrink-0">
+      <Badge tone={priority.tone} className="w-fit">
         {priority.label}
       </Badge>
-      <div className="min-w-0 flex-1">
-        <p className="font-semibold text-slate-950">{entry.patient_name}</p>
-        <p className="truncate text-sm text-slate-500">{entry.title || "Action plan"}</p>
+      <div className="min-w-0">
+        <p className="flex flex-wrap items-center gap-2 font-semibold text-slate-950">
+          {entry.patient_name}
+          {flags.map((flag) => <Badge key={flag} tone="amber">{flag}</Badge>)}
+        </p>
+        <p className="truncate text-sm text-slate-600">{entry.title || "Action plan"}</p>
       </div>
-      <div className="flex flex-wrap gap-1.5">
-        {flags.map((flag) => (
-          <span key={flag} className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">
-            {flag}
-          </span>
-        ))}
-      </div>
-      <p className="shrink-0 text-xs text-slate-500">
+      <p className="text-sm text-slate-600">
         {since ? `${entry.requested_at ? "Asked" : "Made"} ${formatDistanceToNow(new Date(since), { addSuffix: true })}` : null}
       </p>
       <ChevronRight aria-hidden="true" className="hidden h-4 w-4 shrink-0 text-slate-400 sm:block" />
-    </Link>
-  );
-}
-
-/** Small card for Home: how many plans are waiting (hidden when none or when the queue can't be read). */
-export function PlanReviewsCard() {
-  const [count, setCount] = useState<number | null>(null);
-  useEffect(() => {
-    let current = true;
-    reviewsApi
-      .queue("not_reviewed")
-      .then((rows) => current && setCount(rows.length))
-      .catch(() => current && setCount(null));
-    return () => {
-      current = false;
-    };
-  }, []);
-  if (!count) return null;
-  return (
-    <Link
-      to="/reviews"
-      className="mb-6 flex items-center gap-3 rounded-[20px] border border-amber-200 bg-amber-50 px-5 py-4 text-amber-900 transition hover:bg-amber-100 focus:outline-none focus-visible:ring-4 focus-visible:ring-amber-100"
-    >
-      <ClipboardCheck aria-hidden="true" className="h-5 w-5 shrink-0" />
-      <span className="flex-1 text-sm font-semibold">
-        {count} {count === 1 ? "plan" : "plans"} waiting for review
-      </span>
-      <ChevronRight aria-hidden="true" className="h-4 w-4" />
     </Link>
   );
 }

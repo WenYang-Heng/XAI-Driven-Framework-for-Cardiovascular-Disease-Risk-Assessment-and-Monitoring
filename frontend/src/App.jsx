@@ -99,7 +99,7 @@ function App() {
 
   // Admin and patient apps each live under their own URL prefix.
   if (currentPage === "admin") {
-    return location.pathname.startsWith("/admin") ? <AdminAIMonitoringPanel onLogout={logout} /> : <Navigate to="/admin" replace />;
+    return location.pathname.startsWith("/admin") ? <AdminAIMonitoringPanel currentUser={currentUser} onLogout={logout} /> : <Navigate to="/admin" replace />;
   }
 
   if (currentPage === "patient") {

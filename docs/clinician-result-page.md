@@ -21,6 +21,9 @@ question: why this estimate, and not the estimate of a typical person of the sam
 
 Shown above the fold when they apply: guideline alerts, an age outside the study's range, and out-of-date readings.
 
+Until the review is signed off, the page heading has a button that jumps to it. "Mark as entered in error" is a quiet line at the bottom,
+because it is rarely needed and hides the result from the patient's risk line.
+
 ## How the numbers are worked out
 
 Everything comes from `server-ml/app/services/estimate_context.py`, using the study the assessment's own model learned from. Typical

@@ -9,9 +9,9 @@ export function Sheet({ children }: { children: ReactNode }) {
   );
 }
 
-export function SheetSection({ title, children, className = "" }: { title?: string; children: ReactNode; className?: string }) {
+export function SheetSection({ id, title, children, className = "" }: { id?: string; title?: string; children: ReactNode; className?: string }) {
   return (
-    <section className={`break-inside-avoid px-5 py-6 sm:px-8 sm:py-7 print:px-0 print:py-4 ${className}`}>
+    <section id={id} className={`scroll-mt-20 break-inside-avoid px-5 py-6 sm:px-8 sm:py-7 print:px-0 print:py-4 ${className}`}>
       {title ? <h2 className="text-lg font-semibold text-slate-950">{title}</h2> : null}
       {children}
     </section>
