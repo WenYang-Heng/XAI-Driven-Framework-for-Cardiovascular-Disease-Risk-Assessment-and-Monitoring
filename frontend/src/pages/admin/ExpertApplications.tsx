@@ -3,6 +3,7 @@ import { Check, ClipboardCheck, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { Card } from "../../components/ui/Card";
+import { Segments } from "../../components/workspace";
 import {
   listApplications, reviewApplication, type ApplicationDecision, type ExpertApplication,
 } from "../../lib/expertApplications";
@@ -10,7 +11,7 @@ import {
 const dateFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
 type Review = { id: string; decision: ApplicationDecision };
 
-export function ExpertApplications() {
+export function ExpertApplications({ onReviewed }: { onReviewed?: () => void }) {
   const [rows, setRows] = useState<ExpertApplication[]>([]);
   const [view, setView] = useState<"pending" | "reviewed">("pending");
   const [review, setReview] = useState<Review | null>(null);
@@ -44,8 +45,9 @@ export function ExpertApplications() {
     try {
       const updated = await reviewApplication(review.id, review.decision);
       setRows((items) => items.map((item) => item.user_id === updated.user_id ? updated : item));
+      onReviewed?.();
       setNotice(updated.status === "approved"
-        ? `${updated.full_name || updated.email} now has Domain Expert access.`
+        ? `${updated.full_name || updated.email} now has clinician access.`
         : `Request declined for ${updated.full_name || updated.email}. Patient access is unchanged.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Refresh to check the status of this request.");
@@ -63,20 +65,14 @@ export function ExpertApplications() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex gap-1 rounded-2xl bg-slate-200/70 p-1" role="group" aria-label="Application status">
-          {(["pending", "reviewed"] as const).map((key) => (
-            <button key={key} type="button" aria-pressed={key === view} disabled={saving}
-              onClick={() => { setView(key); setNotice(""); setReview(null); }}
-              className={`flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold transition sm:px-5 ${
-                view === key ? "bg-white text-slate-950 shadow-sm" : "text-slate-600 hover:text-slate-950"
-              }`}>
-              {key === "pending" ? "Pending" : "Reviewed"}
-              {!loading && !error && <Badge tone={key === "pending" && pending.length ? "cyan" : "slate"}>
-                {key === "pending" ? pending.length : reviewed.length}
-              </Badge>}
-            </button>
-          ))}
-        </div>
+        <Segments
+          label="Which requests" value={view} disabled={saving}
+          options={[
+            { value: "pending", label: "Waiting", count: loading || error ? undefined : pending.length },
+            { value: "reviewed", label: "Decided", count: loading || error ? undefined : reviewed.length },
+          ]}
+          onChange={(next) => { setView(next); setNotice(""); setReview(null); }}
+        />
         <Button type="button" variant="secondary" onClick={reload} disabled={loading || saving}>
           <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} aria-hidden="true" />
           Refresh
@@ -87,13 +83,13 @@ export function ExpertApplications() {
       {error ? (
         <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</p>
       ) : loading ? (
-        <p role="status" className="p-6 text-center text-sm text-slate-600">Loading applications…</p>
+        <p role="status" className="p-6 text-center text-sm text-slate-600">Loading requests…</p>
       ) : !visible.length ? (
         <Card className="px-5 py-14 text-center">
           <ClipboardCheck className="mx-auto h-9 w-9 text-cyan-700" aria-hidden="true" />
-          <h3 className="mt-4 font-bold">{view === "pending" ? "No pending requests" : "No decisions yet"}</h3>
+          <h2 className="mt-4 font-semibold">{view === "pending" ? "No one is waiting" : "No decisions yet"}</h2>
           <p className="mt-2 text-sm text-slate-600">{view === "pending"
-            ? "New Domain Expert registrations will appear here." : "Approved and declined applications will appear here."}</p>
+            ? "New requests for clinician access appear here." : "Approved and declined requests appear here."}</p>
         </Card>
       ) : (
         <>
@@ -113,11 +109,11 @@ export function ExpertApplications() {
                   <Card className="p-5 sm:p-6">
                     <div className="flex flex-wrap items-center justify-between gap-4">
                       <div className="min-w-0 flex-1 basis-64">
-                        <h3 className="break-words font-bold text-slate-950">{item.full_name || "Name unavailable"}</h3>
+                        <h2 className="break-words font-semibold text-slate-950">{item.full_name || "Name unavailable"}</h2>
                         <p className="mt-1 break-all text-sm text-slate-700">{item.email}</p>
-                        <p className="mt-2 text-xs text-slate-500">
-                          Requested {dateFormat.format(new Date(item.requested_at))}
-                          {item.reviewed_at && <> · Reviewed {dateFormat.format(new Date(item.reviewed_at))}</>}
+                        <p className="mt-2 text-sm text-slate-600">
+                          Asked on {dateFormat.format(new Date(item.requested_at))}.
+                          {item.reviewed_at && <> Decided on {dateFormat.format(new Date(item.reviewed_at))}.</>}
                         </p>
                       </div>
                       {item.status !== "pending" ? (

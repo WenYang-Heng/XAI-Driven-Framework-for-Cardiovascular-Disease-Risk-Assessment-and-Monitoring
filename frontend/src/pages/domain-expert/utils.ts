@@ -1,6 +1,7 @@
+import { differenceInYears, format } from "date-fns";
 import { featureMeta } from "./constants";
 import { isLabKey, LAB_UNIT, toMmol } from "../../lib/labUnits";
-import type { FeatureKey } from "./types";
+import type { FeatureKey, Patient } from "./types";
 
 export function riskLabel(level?: string | null) {
   if (!level) {
@@ -73,11 +74,22 @@ export function withLabUnits(comment: string) {
   return comment.replace(/([\d.]+) mg\/dL/g, (_, value) => formatFeatureValue("tot_chol", Number(value)));
 }
 
+/** "7 Dec 2026" in every browser language, as on the patient's pages. */
 export function formatDate(value?: string | null) {
   if (!value) {
     return "–";
   }
-  return new Date(value).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  return format(new Date(value), "d MMM yyyy");
+}
+
+/** "57 years old, female, reference P-001". What is not recorded is left out, and so is a reference already used as the name. */
+export function patientFacts(patient: Pick<Patient, "patient_reference_id" | "display_name" | "date_of_birth" | "sex">, today = new Date()) {
+  const facts = [
+    patient.date_of_birth ? `${differenceInYears(today, new Date(patient.date_of_birth))} years old` : null,
+    patient.sex === 1 ? "male" : patient.sex === 0 ? "female" : null,
+    patient.display_name ? `reference ${patient.patient_reference_id}` : null,
+  ].filter(Boolean).join(", ");
+  return `${facts.charAt(0).toUpperCase()}${facts.slice(1)}`;
 }
 
 export function ageLabel(days: number | null | undefined) {
@@ -92,4 +104,8 @@ export function ageLabel(days: number | null | undefined) {
   }
   const months = Math.round(days / 30);
   return months < 24 ? `${months} months ago` : `${Math.round(days / 365)} years ago`;
+}
+
+export function patientName(row: { display_name?: string | null; patient_reference_id?: string | null }) {
+  return row.display_name || row.patient_reference_id || "Quick assessment (no patient)";
 }

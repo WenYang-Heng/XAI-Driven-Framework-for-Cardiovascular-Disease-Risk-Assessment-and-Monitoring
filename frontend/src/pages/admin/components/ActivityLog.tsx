@@ -62,15 +62,13 @@ export function ActivityLog({ failuresOnly = false }: { failuresOnly?: boolean }
                 <tr key={item.log_id}>
                   <td className="whitespace-nowrap px-4 py-3">{formatDateTime(item.timestamp)}</td>
                   <td className="px-4 py-3">
-                    <p className="font-semibold text-slate-900">
-                      {item.actor_name || item.actor_email || (item.actor ? "Name not saved" : "System")}
-                      {item.actor_role ? <span className="font-normal text-slate-500"> · {roleLabels[item.actor_role] ?? item.actor_role}</span> : null}
-                    </p>
-                    {item.actor ? <p className="mt-0.5 break-all font-mono text-xs text-slate-500">{item.actor}</p> : null}
+                    <p className="font-semibold text-slate-900">{item.actor_name || item.actor_email || (item.actor ? "Name not saved" : "System")}</p>
+                    {item.actor_role ? <p className="text-slate-600">{roleLabels[item.actor_role] ?? item.actor_role}</p> : null}
+                    {item.actor ? <p className="mt-0.5 break-all font-mono text-xs text-slate-600">{item.actor}</p> : null}
                   </td>
                   <td className="px-4 py-3">
                     {actionLabel(item.action)}
-                    {typeof item.details?.reason === "string" ? <p className="mt-0.5 text-slate-500">{item.details.reason}</p> : null}
+                    {typeof item.details?.reason === "string" ? <p className="mt-0.5 text-slate-600">{item.details.reason}</p> : null}
                   </td>
                   <td className="px-4 py-3"><Badge tone={item.status === "failed" ? "red" : "slate"}>{item.status === "failed" ? "Failed" : "Done"}</Badge></td>
                 </tr>

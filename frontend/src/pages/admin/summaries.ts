@@ -32,7 +32,7 @@ export function actionLabel(action: string) {
 }
 
 /** "A", "A and B", "A, B and C" */
-function list(items: string[]) {
+export function list(items: string[]) {
   return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
@@ -104,7 +104,7 @@ export function driftSummary(data: Pick<Drift, "ready" | "current_size" | "left_
 
 // --- AI assistant ---
 
-const MIN_AI_REQUESTS = 20;
+export const MIN_AI_REQUESTS = 20;
 
 const failureReasons: Record<FailureReason, string> = {
   no_key: "The server has no OpenAI key.",

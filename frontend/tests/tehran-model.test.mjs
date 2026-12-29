@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
 import { createServer } from 'vite';
 
 // Use Vite's TS loader, without opening a port or starting the web app.
@@ -29,6 +30,8 @@ const { DriftContent } = await load('admin/components/Drift.tsx');
 const { driftSummary } = await load('admin/summaries.ts');
 
 const render = (component, props) => renderToStaticMarkup(createElement(component, props));
+// Pages with links need a router around them.
+const renderPage = (component, props) => renderToStaticMarkup(createElement(MemoryRouter, null, createElement(component, props)));
 const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
 
 // A made-up patient.
@@ -210,12 +213,11 @@ test('visits scored by different models are not compared as if the patient had c
 
 test('the patient page plots one model at a time and shows labs in mmol/L', () => {
   const measurement = { measurement_id: 'm', measured_at: '2026-12-01', source: 'clinician', sys_bp: 148, dia_bp: 92, tot_chol: 247.5, hdl: 34.8, glucose: 92 };
-  const html = text(render(PatientPage, {
+  const html = text(renderPage(PatientPage, {
     detail: {
       patient: { patient_case_id: 'p', patient_reference_id: 'P-1', case_status: 'active', prevalent_chd: 0 }, measurements: [measurement],
       assessments: [visit('c', 'tehran_network', 0.3), visit('b', 'tehran_network', 0.28), visit('a', 'logistic_regression', 0.22)],
     },
-    onOpenAssessment() {},
   }));
   assert.match(html, /1 earlier assessment used a different model and is not plotted/);
   assert.match(html, /6\.4 mmol\/L/);

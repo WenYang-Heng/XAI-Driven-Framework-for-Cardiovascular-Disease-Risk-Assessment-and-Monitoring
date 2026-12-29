@@ -39,7 +39,7 @@ Apply the [Domain Expert application migration](supabase/migrations/202612211553
 - **Patient** opens the patient dashboard immediately.
 - **Domain Expert** creates an application during signup. The user keeps patient access while waiting. The patient dashboard shows the request and a **Check status** button.
 
-As an admin, open **Domain Expert Requests** at `/admin?tab=applications`. Verify the applicant's identity and qualifications independently because the demo accepts unverified email addresses. Select **Approve** or **Decline**, then confirm. The **Reviewed** list shows the final decision. Approval updates the Auth role to `DOMAIN_EXPERT`, synchronizes the profile and records the decision in the same transaction. Declining keeps patient access. The applicant can refresh the page or sign in again to open the correct workspace.
+As an admin, open **Clinician requests** at `/admin?tab=applications`. The menu shows how many are waiting. Verify the applicant's identity and qualifications independently because the demo accepts unverified email addresses. Select **Approve** or **Decline**, then confirm. The **Decided** list shows the final decision. Approval updates the Auth role to `DOMAIN_EXPERT`, synchronizes the profile and records the decision in the same transaction. Declining keeps patient access. The applicant can refresh the page or sign in again to open the correct workspace.
 
 The signup field `requested_role` records intent only. The API verifies the session and the current administrator-controlled role with Supabase on each protected request. The browser uses the signed-in user's session and the publishable key. Keep server credentials out of the frontend.
 

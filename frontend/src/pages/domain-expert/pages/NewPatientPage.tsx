@@ -1,6 +1,6 @@
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useClinician } from '../ClinicianContext';
-import { PageHeader } from '../components/Layout';
+import { PageHeader } from '../../../components/workspace';
 import { NewPatientForm } from '../components/Patients';
 
 /** /patients/new. With ?then=assess (from the new-assessment flow) it continues to the assessment form. */

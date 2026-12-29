@@ -9,7 +9,7 @@ import { percent } from "../../domain-expert/utils";
 import { fairnessFindings } from "../summaries";
 import type { Fairness as FairnessData, FairnessGroup } from "../types";
 import { useAdminData } from "../useAdminData";
-import { Choice, Loadable, Table } from "./parts";
+import { Choice, Loadable, ShareBar, Table } from "./parts";
 
 export function Fairness() {
   const [model, setModel] = useState<ModelKey | "">("");
@@ -39,7 +39,7 @@ export function FairnessContent({ data }: { data: FairnessData }) {
       {data.attributes.map((attribute) => (
         <Card key={attribute.attribute} className="p-6">
           <CardHeader title={attribute.label} />
-          <Table label={`Fairness by ${attribute.label.toLowerCase()}`} head={["Group", "People", "Average predicted risk", "Had an event", "Risk estimate", "Events found", "False alarms"]}>
+          <Table label={`Fairness by ${attribute.label.toLowerCase()}`} head={["Group", "People", "Events found", "False alarms", "Average predicted risk", "Had an event", "Risk estimate"]}>
             {attribute.groups.map((group) => <GroupRow key={group.group} group={group} />)}
           </Table>
         </Card>
@@ -47,17 +47,17 @@ export function FairnessContent({ data }: { data: FairnessData }) {
 
       <Card className="p-6 text-sm leading-6 text-slate-600">
         <CardHeader title="How to read this" />
-        <ul className="mt-3 list-disc space-y-1 pl-5">
-          <li>
-            Based on {data.sample_size.toLocaleString("en")} people in the training study with known outcomes. Each was scored by a model
-            that had not seen them ({data.folds} rounds).
-          </li>
-          <li><b>Risk estimate</b> compares predicted risk with what happened. "Matches" means the difference could be chance.</li>
+        <ul className="mt-3 max-w-[80ch] list-disc space-y-1 pl-5">
           <li>
             <b>Events found</b> is the share of people with an event who were flagged as high risk ({percent(data.decision_threshold)} or
             more). A group is marked when it is at least {Math.round(data.sensitivity_gap_limit * 100)} points behind the best group and chance is an unlikely reason.
           </li>
           <li>Younger people and women have lower risk overall, so fewer of them reach the high-risk line. Some gap is expected even when estimates are right.</li>
+          <li><b>Risk estimate</b> compares predicted risk with what happened. "Matches" means the difference could be chance.</li>
+          <li>
+            Based on {data.sample_size.toLocaleString("en")} people in the training study with known outcomes. Each was scored by a model
+            that had not seen them ({data.folds} rounds).
+          </li>
           <li>The study is from {studyOf(data.model_name).place} and its data does not include ethnicity, so this cannot show how the model does for Malaysian groups.</li>
         </ul>
       </Card>
@@ -75,13 +75,18 @@ function GroupRow({ group }: { group: FairnessGroup }) {
     <tr>
       <th scope="row" className="px-4 py-3 font-semibold text-slate-900">{group.group}</th>
       <td className="px-4 py-3">{group.sample_size.toLocaleString("en")}</td>
-      <td className="px-4 py-3">{percent(group.predicted_rate, 1)}</td>
-      <td className="px-4 py-3">{percent(group.observed_rate, 1)} <span className="text-slate-500">({group.events})</span></td>
-      <td className="px-4 py-3"><Badge tone={tone} className="whitespace-nowrap">{label}</Badge></td>
       <td className="px-4 py-3">
-        {percent(group.sensitivity)} {group.sensitivity_status === "misses_more" ? <Badge tone="amber" className="ml-1 whitespace-nowrap">Misses more</Badge> : null}
+        {group.sensitivity === null ? "–" : (
+          <ShareBar value={group.sensitivity}>
+            <span className="tabular-nums">{percent(group.sensitivity)}</span>
+            {group.sensitivity_status === "misses_more" ? <Badge tone="amber" className="whitespace-nowrap">Misses more</Badge> : null}
+          </ShareBar>
+        )}
       </td>
       <td className="px-4 py-3">{percent(group.false_positive_rate)}</td>
+      <td className="px-4 py-3">{percent(group.predicted_rate, 1)}</td>
+      <td className="px-4 py-3">{percent(group.observed_rate, 1)} <span className="text-slate-600">({group.events})</span></td>
+      <td className="px-4 py-3"><Badge tone={tone} className="whitespace-nowrap">{label}</Badge></td>
     </tr>
   );
 }

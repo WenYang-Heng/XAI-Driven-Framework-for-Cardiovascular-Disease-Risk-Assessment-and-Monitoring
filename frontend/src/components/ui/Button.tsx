@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { Link, type LinkProps } from "react-router-dom";
 
 const variantClasses = {
   primary:
@@ -15,6 +16,9 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: keyof typeof variantClasses;
 };
 
+const baseClasses =
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl px-4 py-2 text-sm font-semibold transition focus:outline-none focus:ring-4 focus:ring-cyan-100 disabled:cursor-not-allowed disabled:opacity-60";
+
 export function Button({
   children,
   variant = "primary",
@@ -23,10 +27,15 @@ export function Button({
 }: ButtonProps) {
   return (
     <button
-      className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-2xl px-4 py-2 text-sm font-semibold transition focus:outline-none focus:ring-4 focus:ring-cyan-100 disabled:cursor-not-allowed disabled:opacity-60 ${variantClasses[variant]} ${className}`}
+      className={`${baseClasses} ${variantClasses[variant]} ${className}`}
       {...props}
     >
       {children}
     </button>
   );
+}
+
+/** A link that looks like a button, for actions that open another page. */
+export function ButtonLink({ variant = "primary", className = "", ...props }: LinkProps & { variant?: keyof typeof variantClasses }) {
+  return <Link className={`${baseClasses} ${variantClasses[variant]} ${className}`} {...props} />;
 }

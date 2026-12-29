@@ -63,21 +63,22 @@ export function ExplanationComparison({
       <p className="mb-4 max-w-[80ch] text-sm leading-6 text-slate-600">
         Compares two explanation methods across the models, input by input. You do not need it to read the result above.
       </p>
-      <div className="flex flex-wrap gap-2">
+      <div role="group" aria-label="Model" className="flex w-fit max-w-full flex-wrap gap-1 rounded-xl bg-slate-200/60 p-1">
         {models.map((model) => {
           const item = loaded[model];
           return (
             <button
               key={model}
               type="button"
+              aria-pressed={selected === model}
               onClick={() => setSelected(model)}
-              className={`flex min-h-10 items-center gap-2 rounded-2xl px-4 text-sm font-semibold transition ${
-                selected === model ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              className={`flex min-h-10 items-center gap-2 rounded-lg px-4 text-sm font-semibold transition focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-200 ${
+                selected === model ? "bg-white text-slate-950 shadow-sm" : "text-slate-600 hover:text-slate-950"
               }`}
             >
               {modelLabels[model]}
-              {model === assessment.model_name ? <span className="text-xs opacity-70">(used)</span> : null}
-              {item?.status === "ready" ? <span className="text-xs opacity-70">{resultLabel(item.prediction)}</span> : null}
+              {model === assessment.model_name ? <span className="text-xs font-normal">(used)</span> : null}
+              {item?.status === "ready" ? <span className="text-xs font-normal">{resultLabel(item.prediction)}</span> : null}
             </button>
           );
         })}
@@ -134,11 +135,11 @@ function ComparisonView({ prediction, patientValues }: { prediction: PredictionR
 
       <div className="overflow-x-auto rounded-[18px] border border-slate-200">
         <table className="w-full min-w-[820px] text-left text-sm">
-          <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+          <thead className="bg-slate-50 text-xs text-slate-600">
             <tr>
               <th className="px-4 py-3 font-bold">Input</th>
-              <th className="px-4 py-3 font-bold">SHAP <span className="normal-case">(percentage points)</span></th>
-              <th className="px-4 py-3 font-bold">LIME <span className="normal-case">(local weight)</span></th>
+              <th className="px-4 py-3 font-bold">SHAP (percentage points)</th>
+              <th className="px-4 py-3 font-bold">LIME (local weight)</th>
               <th className="px-4 py-3 font-bold">Agree?</th>
             </tr>
           </thead>
@@ -183,7 +184,7 @@ function Summary({ label, value, hint, tone }: { label: string; value: string; h
   const color = tone === "green" ? "text-emerald-700" : tone === "amber" ? "text-amber-700" : tone === "red" ? "text-red-700" : "text-slate-950";
   return (
     <div className="rounded-2xl bg-slate-50 p-4" title={hint}>
-      <p className="text-xs font-bold uppercase text-slate-500">{label}</p>
+      <p className="text-xs font-semibold text-slate-600">{label}</p>
       <p className={`mt-1 text-xl font-bold ${color}`}>{value}</p>
     </div>
   );

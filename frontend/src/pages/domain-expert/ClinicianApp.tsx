@@ -33,15 +33,15 @@ export function ClinicianApp({ currentUser, onLogout }: { currentUser?: DomainEx
     <ClinicianContext.Provider value={{ clinicianId: currentUser.id, currentUser }}>
       <Routes>
         <Route element={<ClinicianShell onLogout={onLogout} />}>
-          <Route path="/home" element={<HomePage />} />
-          <Route path="/patients" element={<PatientsPage />} />
-          <Route path="/patients/new" element={<NewPatientPage />} />
-          <Route path="/patients/:patientId" element={<PatientDetailPage />} />
-          <Route path="/assessments" element={<AssessmentsPage />} />
-          <Route path="/assessments/new" element={<NewAssessmentPage />} />
-          <Route path="/assessments/:assessmentId" element={<AssessmentResultPage />} />
-          {/* Same centred width as the patient's pages (PatientDashboard: max-w-6xl). */}
+          {/* Every page but the calendar shares the width of the patient's pages (PatientDashboard: max-w-6xl). */}
           <Route element={<div className="mx-auto w-full max-w-6xl"><Outlet /></div>}>
+            <Route path="/home" element={<HomePage />} />
+            <Route path="/patients" element={<PatientsPage />} />
+            <Route path="/patients/new" element={<NewPatientPage />} />
+            <Route path="/patients/:patientId" element={<PatientDetailPage />} />
+            <Route path="/assessments" element={<AssessmentsPage />} />
+            <Route path="/assessments/new" element={<NewAssessmentPage />} />
+            <Route path="/assessments/:assessmentId" element={<AssessmentResultPage />} />
             <Route path="/reviews" element={<PlanReviewsPage />} />
             <Route path="/reviews/:planId" element={<PlanReviewPage />} />
           </Route>

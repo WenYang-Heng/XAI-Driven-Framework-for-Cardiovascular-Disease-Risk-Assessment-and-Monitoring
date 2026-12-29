@@ -4,7 +4,7 @@ import { Card, CardHeader } from "../../../components/ui/Card";
 import { aiSummary, ringgit, seconds, share } from "../summaries";
 import type { AiAssistant as AiAssistantData, BlockedReason, ChatOutcome } from "../types";
 import { useAdminData } from "../useAdminData";
-import { CHART, Choice, Loadable, PERIODS, Stat, SummaryNotice, Table, formatDate, legendText } from "./parts";
+import { CHART, Choice, Loadable, PERIODS, ShareBar, Stats, SummaryNotice, Table, formatDate, legendText } from "./parts";
 
 const outcomes: [ChatOutcome, string][] = [
   ["ai_answer", "AI answer that passed the checks"],
@@ -46,12 +46,14 @@ function AiAssistantContent({ data }: { data: AiAssistantData }) {
     <div className="space-y-6">
       <SummaryNotice summary={aiSummary(data)} />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="Possible emergencies" value={chat.emergency} detail="Told to call 999 at once" />
-        <Stat label="Answers blocked" value={share(chat.blocked, aiAnswers)} detail={`${chat.blocked} of ${aiAnswers} AI chat answers`} />
-        <Stat label="AI unavailable" value={share(requests.unavailable, requests.total)} detail={`${requests.unavailable} of ${requests.total} AI requests`} />
-        <Stat label="Estimated cost this month" value={ringgit(month.cost_rm)} detail={month.budget_rm ? `Budget RM${month.budget_rm}` : "No budget set"} />
-      </div>
+      <Stats
+        items={[
+          { label: "Possible emergencies", value: chat.emergency, detail: "Told to call 999 at once" },
+          { label: "Answers blocked", value: share(chat.blocked, aiAnswers), detail: `${chat.blocked} of ${aiAnswers} AI chat answers` },
+          { label: "AI unavailable", value: share(requests.unavailable, requests.total), detail: `${requests.unavailable} of ${requests.total} AI requests` },
+          { label: "Estimated cost this month", value: ringgit(month.cost_rm), detail: month.budget_rm ? `Budget RM${month.budget_rm}` : "No budget set" },
+        ]}
+      />
 
       <Card className="p-6">
         <CardHeader title="How chat messages were answered" subtitle={`${chat.total} messages in the last ${data.days} days.`} />
@@ -62,17 +64,28 @@ function AiAssistantContent({ data }: { data: AiAssistantData }) {
                 <th scope="row" className="px-4 py-3 font-semibold text-slate-900">{label}</th>
                 <td className="px-4 py-3">{chat[outcome]}</td>
                 <td className="px-4 py-3 sm:w-1/3">
-                  <div className="flex items-center gap-3">
-                    <div className="hidden h-2 flex-1 rounded-full bg-slate-100 sm:block" aria-hidden="true">
-                      <div className="h-2 rounded-full" style={{ width: `${(chat[outcome] / chat.total) * 100}%`, background: CHART.here }} />
-                    </div>
-                    <span className="sm:w-20 sm:text-right">{share(chat[outcome], chat.total)}</span>
-                  </div>
+                  <ShareBar value={chat[outcome] / chat.total}>
+                    <span className="tabular-nums">{share(chat[outcome], chat.total)}</span>
+                  </ShareBar>
                 </td>
               </tr>
             ))}
           </Table>
         ) : null}
+      </Card>
+
+      <Card className="p-6">
+        <CardHeader title="Why answers were blocked" subtitle="The patient was shown a prepared answer instead." />
+        {data.blocked_reasons.length ? (
+          <Table narrow label="Why answers were blocked" head={["Reason", "Answers"]}>
+            {data.blocked_reasons.map(({ reason, count }) => (
+              <tr key={reason}>
+                <th scope="row" className="px-4 py-3 font-semibold text-slate-900">{blockedReasons[reason]}</th>
+                <td className="px-4 py-3">{count}</td>
+              </tr>
+            ))}
+          </Table>
+        ) : <p className="mt-4 text-sm text-slate-600">No answers were blocked in the last {data.days} days.</p>}
       </Card>
 
       <Card className="p-6 print:break-inside-avoid">
@@ -92,20 +105,6 @@ function AiAssistantContent({ data }: { data: AiAssistantData }) {
             </ResponsiveContainer>
           </div>
         ) : <p className="mt-4 text-sm text-slate-600">No AI requests in the last {data.days} days.</p>}
-      </Card>
-
-      <Card className="p-6">
-        <CardHeader title="Why answers were blocked" subtitle="The patient was shown a prepared answer instead." />
-        {data.blocked_reasons.length ? (
-          <Table narrow label="Why answers were blocked" head={["Reason", "Answers"]}>
-            {data.blocked_reasons.map(({ reason, count }) => (
-              <tr key={reason}>
-                <th scope="row" className="px-4 py-3 font-semibold text-slate-900">{blockedReasons[reason]}</th>
-                <td className="px-4 py-3">{count}</td>
-              </tr>
-            ))}
-          </Table>
-        ) : <p className="mt-4 text-sm text-slate-600">No answers were blocked in the last {data.days} days.</p>}
       </Card>
 
       {data.features.length ? (
