@@ -15,6 +15,7 @@ from app.services.chatbot_records import Limits, Records, Unavailable, factors_o
 from app.services.chatbot_router import normalise, route
 from app.services.chatbot_teaching import OWN_LIPID_PART
 from app.services.chatbot_what_if_view import describe_change, percent_label, whole
+from app.services.lab_units import cholesterol_text
 from app.services.patient_targets import BMI_GOAL, bmi_for, bp_target_for
 
 # ---------- which question ----------
@@ -283,10 +284,10 @@ def reading_text(name: str, check_in: dict[str, Any]) -> str | None:
         return records_module.bp_reading(check_in) or _category(check_in.get("bp_category"))
     if name == "cholesterol":
         total = check_in.get("total_cholesterol")
-        ranges = {"normal": "normal (under 200 mg/dL)", "above_normal": "above normal (200 to 239 mg/dL)", "well_above_normal": "well above normal (240 mg/dL or more)"}
-        return f"{float(total):g} mg/dL" if total else ranges.get(str(check_in.get("cholesterol_category")))
+        ranges = {"normal": "normal (under 5.2 mmol/L)", "above_normal": "above normal (5.2 to 6.1 mmol/L)", "well_above_normal": "well above normal (6.2 mmol/L or more)"}
+        return cholesterol_text(total) if total else ranges.get(str(check_in.get("cholesterol_category")))
     if name == "glucose":
-        ranges = {"normal": "normal (under 100 mg/dL fasting)", "above_normal": "above normal (100 to 125 mg/dL fasting)", "well_above_normal": "well above normal (126 mg/dL or more fasting)"}
+        ranges = {"normal": "normal (under 5.6 mmol/L fasting)", "above_normal": "above normal (5.6 to 6.9 mmol/L fasting)", "well_above_normal": "well above normal (7.0 mmol/L or more fasting)"}
         return ranges.get(str(check_in.get("glucose_category")))
     if name == "weight":
         return f"{float(weight):g} kg" if weight else _category(check_in.get("weight_category"))
@@ -308,8 +309,8 @@ LDL_NOT_KNOWN = "It counts all the cholesterol in your blood together, so it doe
 def _cholesterol_range(total: float) -> str:
     """Where a total falls in the ranges of the check-in form."""
     if total >= 240:
-        return "That is well above normal (240 mg/dL or more)."
-    return "That is above normal (200 to 239 mg/dL)." if total >= 200 else "That is in the normal range (under 200 mg/dL)."
+        return "That is well above normal (6.2 mmol/L or more)."
+    return "That is above normal (5.2 to 6.1 mmol/L)." if total >= 200 else "That is in the normal range (under 5.2 mmol/L)."
 
 
 def _my_lipid_part(records: Records, _page: dict[str, Any], _message: str) -> str:
@@ -591,7 +592,7 @@ def _appointment(records: Records, _page: dict[str, Any], _message: str) -> str:
 
 def _my_doctor(records: Records, _page: dict[str, Any], _message: str) -> str:
     if records.doctor is None:
-        return "You don't have a doctor in this app yet. You get one when you book your first appointment."
+        return "You don't have a doctor in this app yet. You choose one when you book your first appointment."
     return f"Your doctor in this app is {records.doctor}." if records.doctor != "Your doctor" else "You have a doctor in this app, but their name isn't saved."
 
 

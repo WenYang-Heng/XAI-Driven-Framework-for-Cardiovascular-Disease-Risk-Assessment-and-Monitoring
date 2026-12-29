@@ -99,10 +99,10 @@ test('any result on the newest check-in can be compared; one from an older check
 test('one or two changes are adjusted on the card; more, or every factor at once, in the full editor', () => {
   const factors = (whatIf) => html(whatIf).match(/data-inline-controls="([^"]*)"/)?.[1];
   assert.equal(factors(base), 'smoking weight');
-  assert.equal(factors({ ...base, levers: { cholesterol: { mgdl: 190 } }, changes: [change('cholesterol', 'Cholesterol level', '240 mg/dL', '190 mg/dL', -1)] }), 'cholesterol');
-  const three = { ...base, levers: { ...base.levers, cholesterol: { mgdl: 190 } }, changes: [...base.changes, change('cholesterol', 'Cholesterol level', '240 mg/dL', '190 mg/dL', -1)] };
+  assert.equal(factors({ ...base, levers: { cholesterol: { mgdl: 190 } }, changes: [change('cholesterol', 'Cholesterol level', '6.2 mmol/L', '4.9 mmol/L', -1)] }), 'cholesterol');
+  const three = { ...base, levers: { ...base.levers, cholesterol: { mgdl: 190 } }, changes: [...base.changes, change('cholesterol', 'Cholesterol level', '6.2 mmol/L', '4.9 mmol/L', -1)] };
   assert.equal(factors(three), undefined);
-  assert.match(text(html(three)), /Quit smoking · Weight 82 → 80 kg · Cholesterol 240 → 190 mg\/dL/); // the third is not dropped in silence
+  assert.match(text(html(three)), /Quit smoking · Weight 82 → 80 kg · Cholesterol 6.2 → 4.9 mmol\/L/); // the third is not dropped in silence
   assert.match(text(html(three)), /Adjust these changes/);
   assert.doesNotMatch(text(html(base)), /Adjust these changes/);
   const best = { ...base, best_achievable_only: true, levers: {}, changes: [] };

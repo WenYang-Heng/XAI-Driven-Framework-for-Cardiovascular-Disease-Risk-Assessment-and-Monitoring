@@ -36,7 +36,7 @@ async function run(browser, width) {
   }
   await page.screenshot({ path: path.join(SHOTS, `meaning_reason_${width}.png`) });
   await ask("What if my cholesterol is reduced by 10%?");
-  check(`${width}: 10% lower becomes 216 mg/dL`, /216 mg\/dL/.test(await cards.last().innerText()), await cards.last().innerText());
+  check(`${width}: 10% lower becomes 5.6 mmol/L`, /5\.6 mmol\/L/.test(await cards.last().innerText()), await cards.last().innerText());
   await ask("What if I quit smoking and my HDL goes up to 60?");
   check(`${width}: says once that HDL was left out`, (await drawer.innerText()).split("my HDL goes up to 60?").pop().split(/not HDL/).length === 2 && /Quit smoking/.test(await cards.last().innerText()));
   await page.screenshot({ path: path.join(SHOTS, `meaning_card_${width}.png`) });

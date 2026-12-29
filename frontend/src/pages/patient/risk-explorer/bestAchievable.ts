@@ -55,7 +55,7 @@ function chipsFor(lines: CardLine[], item: AssessmentHistoryItem, withYourDoctor
         : { label: "Reach a healthy weight", message: "What if I get to a healthy weight?", from_chip: true },
     );
   }
-  if (applies.has("cholesterol")) chips.push({ label: "Cholesterol below 200 mg/dL", message: "What if my cholesterol drops below 200?", from_chip: true });
+  if (applies.has("cholesterol")) chips.push({ label: "Cholesterol below 5.2 mmol/L", message: "What if my cholesterol drops below 5.2 mmol/L?", from_chip: true });
   if (applies.has("glucose") && !withYourDoctor.includes("glucose")) {
     chips.push({ label: "Blood sugar out of the diabetes range", message: "What if my blood sugar is normal?", from_chip: true });
   }

@@ -34,7 +34,7 @@ GENERAL = [
     "Why does cholesterol cause heart disease?", "How does smoking damage my heart?", "How does extra weight affect my heart?", "How does blood sugar affect my heart?",
     "Why is high blood pressure dangerous?", "What happens in my body when my blood pressure is high?", "Can you explain what a stroke is?", "How does plaque form?", "Can plaque be reversed?",
 ]
-PERSONAL = {"How does my cholesterol affect my heart?": "236", "What does my cholesterol result mean?": "236", "Should I worry about my blood pressure?": "150/92", "How can I lower my cholesterol?": "236"}
+PERSONAL = {"How does my cholesterol affect my heart?": "6.1 mmol/L", "What does my cholesterol result mean?": "6.1 mmol/L", "Should I worry about my blood pressure?": "150/92", "How can I lower my cholesterol?": "6.1 mmol/L"}
 
 
 @pytest.mark.parametrize("question", GENERAL)
@@ -62,8 +62,8 @@ def test_how_a_value_affects_their_risk_uses_the_saved_result(chat, ai):  # noqa
 
 
 @pytest.mark.parametrize("saved,expected", [
-    ({"total_cholesterol": 236}, "above normal (200 to 239 mg/dL)"), ({"total_cholesterol": 240}, "well above normal (240 mg/dL or more)"), ({"total_cholesterol": 199}, "in the normal range"),
-    ({"total_cholesterol": None, "cholesterol_input_type": "category", "cholesterol_category": "normal"}, "normal (under 200 mg/dL)"),
+    ({"total_cholesterol": 236}, "above normal (5.2 to 6.1 mmol/L)"), ({"total_cholesterol": 240}, "well above normal (6.2 mmol/L or more)"), ({"total_cholesterol": 199}, "in the normal range"),
+    ({"total_cholesterol": None, "cholesterol_input_type": "category", "cholesterol_category": "normal"}, "normal (under 5.2 mmol/L)"),
 ])
 def test_is_my_cholesterol_high_is_answered_by_the_app(saved, expected, chat, history, ai):  # noqa: F811
     history[0] = history_item(**saved)
@@ -74,7 +74,7 @@ def test_is_my_cholesterol_high_is_answered_by_the_app(saved, expected, chat, hi
 @pytest.mark.parametrize("question", ["Is my LDL high?", "What is my LDL level?", "what's my HDL", "Do I have high LDL?"])
 def test_ldl_is_never_made_from_total_cholesterol(question, chat, ai):  # noqa: F811
     reply = chat.ask(question)["reply"]
-    assert "I don't have that number" in reply and "236 mg/dL" in reply and "not the same thing" in reply and ai == []
+    assert "I don't have that number" in reply and "6.1 mmol/L" in reply and "not the same thing" in reply and ai == []
 
 
 CLAIMS = [
@@ -91,7 +91,7 @@ CLAIMS = [
 FINE = [
     "The app cannot tell whether your LDL is high.", "If your LDL is high, plaque can build up.", "When your LDL is high, it can enter the artery wall.", "Your LDL may be high even when the total is normal.", "Your LDL is not known.", "Your LDL isn't measured in the check-in.",
     "A normal total does not mean your LDL is normal.", "Ask the clinic what your LDL is and what it means.", "Eating less fried food can lower your LDL.", "A blood test can show your LDL and HDL.", "LDL is often called bad cholesterol.", "High LDL can damage your arteries.",
-    "Too much LDL in your blood can build up in the walls.", "Your total cholesterol was 236 mg/dL.", "Your total cholesterol is above normal. It does not show your LDL.", "LDL is bad for your arteries.", "Inside your arteries, LDL is more likely to stick when there is a lot of it.",
+    "Too much LDL in your blood can build up in the walls.", "Your total cholesterol was 6.1 mmol/L.", "Your total cholesterol is above normal. It does not show your LDL.", "LDL is bad for your arteries.", "Inside your arteries, LDL is more likely to stick when there is a lot of it.",
     "If you have high LDL, a doctor can help.", "HDL carries cholesterol away. LDL is the opposite.", "It counts everything together, so it does not show whether your LDL is high.", "Your total cholesterol counts LDL and HDL together. Yours is normal.",
     "Lowering your LDL is good for your heart.", "Your LDL is measured with a blood test.", "Your LDL has not been measured.", "Your LDL is worth asking about at your next blood test.", "Your LDL is not included in the check-in.", "Your LDL is only one part of your total cholesterol.", "Your HDL is your good cholesterol.", "Your LDL's job is to carry cholesterol.",
     "If your LDL is outside the recommended range, a doctor can help.", "Your doctor may want to know your LDL. That is a good question for your next visit.", "To find out whether your LDL is high or low, you need a blood test.", "Ask the clinic about your LDL. It is good to know.", "If your doctor says your LDL is high, ask what to do.", "Your liver makes HDL, which is good for clearing cholesterol.",
@@ -235,12 +235,12 @@ def test_the_subject_survives_several_follow_ups(chat, ai):  # noqa: F811
 def test_is_mine_high_takes_the_measurement_from_the_conversation(chat, ai):  # noqa: F811
     chat.ask(ARTERIES)
     calls = len(ai)
-    assert "236 mg/dL" in chat.ask("Is mine high?")["reply"] and len(ai) == calls
+    assert "6.1 mmol/L" in chat.ask("Is mine high?")["reply"] and len(ai) == calls
     # What it means is personal; the next general question is general again, with the value out of the history too.
     chat.ask("What does that mean?")
-    assert "236" in json.dumps(context(ai[-1])["patient"])
+    assert "6.1 mmol/L" in json.dumps(context(ai[-1])["patient"])
     chat.ask("How does plaque form?")
-    assert "236" not in json.dumps(outgoing(ai[-1]))
+    assert "6.1 mmol/L" not in json.dumps(outgoing(ai[-1]))
 
 
 def test_is_mine_high_after_ldl_is_about_ldl(chat):

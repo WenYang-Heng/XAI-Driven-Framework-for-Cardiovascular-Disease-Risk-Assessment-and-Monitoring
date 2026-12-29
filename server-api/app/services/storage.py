@@ -14,7 +14,7 @@ from fastapi import HTTPException
 from psycopg2.extras import Json, RealDictCursor
 from pydantic import ValidationError
 
-from app.features import FEATURE_COLUMNS, FEATURE_LABELS, FEATURE_SET
+from app.features import FEATURE_COLUMNS, FEATURE_LABELS, FEATURE_SET, input_value, model_dataset, model_inputs, model_version
 from app.models import GlobalShapExplanationResponse
 from app.services.database import database_enabled, database_operation
 from app.services.email_service import EmailNotConfiguredError, send_reminder_email
@@ -199,7 +199,7 @@ async def log_failed_prediction(user_id: str, error: Exception, role: str = "DOM
 
 
 def _feature_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    return {key: payload[key] for key in _feature_keys()}
+    return {key: payload[key] for key in FEATURE_COLUMNS if payload.get(key) is not None}
 
 
 def _assessment_date(value: str | None) -> str:
@@ -286,7 +286,7 @@ async def save_model_metric_snapshot(metrics: dict[str, Any]) -> None:
         "model_id": _model_id(model_name),
         "model_name": model_name,
         "model_version": _model_version(model_name),
-        "dataset_name": "Framingham Heart Study",
+        "dataset_name": model_dataset(model_name),
         "accuracy": metrics["accuracy"],
         "precision": metrics["precision"],
         "sensitivity_recall": metrics["sensitivity_recall"],
@@ -349,7 +349,7 @@ async def get_global_shap_explanation(model_name: str) -> dict[str, Any] | None:
 
     if not _supabase_enabled():
         # Only the in-memory demo uses the aggregate charts exported by server-ml.
-        version = f"framingham-cvd10-{model_name}"
+        version = model_version(model_name)
         path = LOCAL_SHAP_DIR / f"{version}.json"
         try:
             row = json.loads(path.read_text(encoding="utf-8"))
@@ -397,9 +397,9 @@ def _normalise_global_shap_row(row: dict[str, Any], model_name: str) -> dict[str
     model = chart.ml_models
     if (
         not model or model.model_name != model_name
-        or model.model_version != f"framingham-cvd10-{model_name}"
+        or model.model_version != model_version(model_name)
         or chart.generation_status != "completed" or not chart.samples_explained
-        or sorted(entry.feature for entry in chart.feature_importance) != sorted(FEATURE_COLUMNS)
+        or sorted(entry.feature for entry in chart.feature_importance) != sorted(model_inputs(model_name))
     ):
         return None
     chart.feature_importance.sort(key=lambda entry: entry.rank)
@@ -562,7 +562,7 @@ async def save_prediction(
         "patient_case_id": patient_case_id,
         "model_id": model_id,
         "model_name": request_payload["model_name"],
-        # age/sex keep their legacy columns; the full Framingham snapshot lives in input_features.
+        # age/sex keep their legacy columns; everything the model was given lives in input_features.
         "age": input_features["age"],
         "sex": input_features["sex"],
         "feature_set": FEATURE_SET,
@@ -582,7 +582,7 @@ async def save_prediction(
         "model_id": model_id,
         "model_name": prediction["model_name"],
         "model_version": prediction["model_version"],
-        "outcome": "cvd_10y" if prediction["model_version"].startswith("framingham-cvd10-") else "unknown",
+        "outcome": "cvd_10y" if prediction["model_version"].startswith(("tehran-cvd10-", "framingham-cvd10-")) else "unknown",
         "risk_score": prediction["risk_score"],
         "predicted_class": prediction["predicted_class"],
         "risk_level": prediction["risk_level"],
@@ -657,9 +657,10 @@ def _normalise_contributions(contributions: list[dict[str, Any]], request_payloa
         for item in contributions
     }
     rows = []
-    sorted_features = sorted(_feature_keys(), key=lambda feature: abs(float(by_feature.get(feature, 0) or 0)), reverse=True)
+    features = model_inputs(request_payload.get("model_name", ""))
+    sorted_features = sorted(features, key=lambda feature: abs(float(by_feature.get(feature, 0) or 0)), reverse=True)
     ranks = {feature: index + 1 for index, feature in enumerate(sorted_features)}
-    for feature in _feature_keys():
+    for feature in features:
         contribution = float(by_feature.get(feature, 0) or 0)
         direction = "neutral"
         if contribution > 0:
@@ -669,7 +670,7 @@ def _normalise_contributions(contributions: list[dict[str, Any]], request_payloa
         rows.append(
             {
                 "feature": feature,
-                "input_value": request_payload.get(feature),
+                "input_value": input_value(feature, request_payload),
                 "contribution": contribution,
                 "direction": direction,
                 "rank": ranks[feature],
@@ -719,9 +720,8 @@ def _ensure_user_profile_database(user_id: str, default_role: str = "DOMAIN_EXPE
     query = """
         insert into public.user_profiles (user_id, full_name, email, role, updated_at)
         values (%(user_id)s, %(full_name)s, %(email)s, %(role)s, %(updated_at)s)
-        on conflict (user_id) do update
-        set updated_at = excluded.updated_at
-    """
+        on conflict do nothing
+    """  # Any conflict: two requests at once also clash on the unique email, not only on user_id.
     payload = {
         "user_id": user_id,
         "full_name": PLACEHOLDER_NAMES[default_role],
@@ -2173,7 +2173,3 @@ def upload_detail(upload_id: str, user_id: str) -> list[dict[str, Any]]:
     if not any(u["upload_id"] == upload_id and u.get("user_id") == user_id for u in _uploads):
         return []
     return [row for row in _batch_rows if row.get("upload_id") == upload_id]
-
-
-def _feature_keys() -> list[str]:
-    return FEATURE_COLUMNS

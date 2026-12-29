@@ -24,7 +24,7 @@ def suggested_questions() -> list[str]:
     found = set(re.findall(r'"((?:[A-Z][^"\n{}]+\?)|Give me [^"\n]+|Summarize [^"\n]+|Help me set [^"\n]+)"', guided + server))
     personal = [
         "What does my 57% risk score mean?", "How can I manage smoking 10 or more cigarettes a day, my #3 risk driver?", "How can I manage weight / BMI?",
-        "How can I manage total cholesterol 200 mg/dL or higher?", "What safe light activities should I ask Dr Lim about?", "What should I ask Dr Lim at my next visit?",
+        "How can I manage total cholesterol 5.2 mmol/L or higher?", "What safe light activities should I ask Dr Lim about?", "What should I ask Dr Lim at my next visit?",
     ]
     return sorted(question for question in found if ". " not in question) + personal  # not the app's own sentences
 

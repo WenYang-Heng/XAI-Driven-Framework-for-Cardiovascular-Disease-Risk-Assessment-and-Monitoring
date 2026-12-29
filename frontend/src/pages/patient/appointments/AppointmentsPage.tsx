@@ -2,19 +2,23 @@ import { useEffect, useState } from "react";
 import { LiveRegion } from "../../../components/scheduling/LiveRegion";
 import { Button } from "../../../components/ui/Button";
 import { Notice } from "../../../components/ui/Notice";
-import { cancelAppointment, type Appointment } from "../../../lib/appointments/appointmentsService";
+import { cancelAppointment, type Appointment, type MyDoctor } from "../../../lib/appointments/appointmentsService";
 import type { AssessmentHistoryItem } from "../assessment-history/AssessmentHistoryPage";
 import { AssignedDoctorCard } from "./components/AssignedDoctorCard";
 import { BookingWizard, type FollowUpRequest } from "./components/BookingWizard";
 import { CancelDialog } from "./components/CancelDialog";
+import { ChooseClinician, NoDoctorCard } from "./components/ChooseClinician";
 import { FollowUpPrompt, latestAssessment } from "./components/FollowUpPrompt";
 import { PastAppointments } from "./components/PastAppointments";
+import { StepHeader } from "./components/StepHeader";
 import { UpcomingAppointments } from "./components/UpcomingAppointments";
 import { useMyAppointments } from "./hooks/useMyAppointments";
 
 type View =
   | { kind: "overview" }
-  | { kind: "book"; followUp?: FollowUpRequest }
+  /** Before a first booking: the patient picks their clinician. */
+  | { kind: "choose"; followUp?: FollowUpRequest }
+  | { kind: "book"; followUp?: FollowUpRequest; chosen?: MyDoctor }
   | { kind: "reschedule"; appointment: Appointment };
 
 type AppointmentsPageProps = {
@@ -26,6 +30,8 @@ type AppointmentsPageProps = {
   /** Opens the booking wizard straight away (e.g. "Book appointment" on an Action Plan safety action). */
   bookingRequest?: FollowUpRequest | null;
   onBookingRequestHandled?: () => void;
+  /** Called with the doctor's name when a first booking makes the chosen clinician the patient's doctor. */
+  onDoctorChosen?: (name: string) => void;
 };
 
 export function AppointmentsPage({
@@ -34,6 +40,7 @@ export function AppointmentsPage({
   onRemindersChanged,
   bookingRequest,
   onBookingRequestHandled,
+  onDoctorChosen,
 }: AppointmentsPageProps) {
   if (!userId) return <Notice tone="warning">Sign in to book and manage appointments.</Notice>;
   return (
@@ -43,6 +50,7 @@ export function AppointmentsPage({
       onRemindersChanged={onRemindersChanged}
       bookingRequest={bookingRequest}
       onBookingRequestHandled={onBookingRequestHandled}
+      onDoctorChosen={onDoctorChosen}
     />
   );
 }
@@ -76,12 +84,14 @@ function AppointmentsWorkspace({
   onRemindersChanged,
   bookingRequest,
   onBookingRequestHandled,
+  onDoctorChosen,
 }: {
   userId: string;
   assessments: AssessmentHistoryItem[];
   onRemindersChanged?: () => void;
   bookingRequest?: FollowUpRequest | null;
   onBookingRequestHandled?: () => void;
+  onDoctorChosen?: (name: string) => void;
 }) {
   const { data, error, loading, refresh } = useMyAppointments(userId);
   const [view, setView] = useState<View>({ kind: "overview" });
@@ -93,9 +103,14 @@ function AppointmentsWorkspace({
   useEffect(() => {
     if (!data || !bookingRequest) return;
     setMessage("");
-    setView({ kind: "book", followUp: bookingRequest });
+    setView({ kind: data.myDoctor ? "book" : "choose", followUp: bookingRequest });
     onBookingRequestHandled?.();
   }, [data, bookingRequest, onBookingRequestHandled]);
+
+  const startBooking = (followUp?: FollowUpRequest) => {
+    setMessage("");
+    setView({ kind: data?.myDoctor ? "book" : "choose", followUp });
+  };
 
   const backToOverview = (note = "") => {
     setView({ kind: "overview" });
@@ -111,15 +126,40 @@ function AppointmentsWorkspace({
     backToOverview("Your appointment was cancelled.");
   };
 
-  if (data && view.kind !== "overview") {
+  if (data && view.kind === "choose") {
+    return (
+      <section className="mx-auto grid w-full max-w-2xl grid-cols-1 gap-6" aria-label="Choose a clinician">
+        <StepHeader step={1} total={3} title="Choose a clinician" onBack={() => backToOverview()} backLabel="Back to appointments" />
+        <p className="text-base leading-7 text-slate-600">
+          These clinicians are taking new patients. The one you book with becomes your doctor in this app, and you can&apos;t change
+          them online afterwards.
+        </p>
+        <ChooseClinician
+          userId={userId}
+          actionLabel="Continue to pick a time"
+          onChoose={(chosen) => setView({ kind: "book", followUp: view.followUp, chosen })}
+        />
+      </section>
+    );
+  }
+
+  const bookingWith = view.kind === "book" && view.chosen ? view.chosen : data?.myDoctor;
+  if (data && bookingWith && view.kind !== "overview" && view.kind !== "choose") {
+    const chosen = view.kind === "book" ? view.chosen : undefined;
     return (
       <BookingWizard
         key={view.kind === "reschedule" ? view.appointment.appointment_id : "new"}
         userId={userId}
-        myDoctor={data.myDoctor}
+        myDoctor={bookingWith}
         original={view.kind === "reschedule" ? view.appointment : undefined}
         followUp={view.kind === "book" ? view.followUp : undefined}
+        firstBooking={Boolean(chosen)}
+        onBack={chosen ? () => setView({ kind: "choose", followUp: view.kind === "book" ? view.followUp : undefined }) : undefined}
         onExit={() => backToOverview()}
+        onBooked={() => {
+          refresh();
+          if (chosen) onDoctorChosen?.(chosen.doctor.full_name);
+        }}
         onFinished={() => backToOverview()}
         onRemindersChanged={onRemindersChanged}
       />
@@ -134,22 +174,18 @@ function AppointmentsWorkspace({
       <div className="max-w-3xl [grid-area:header]">
         <h2 className="text-3xl font-bold tracking-tight text-slate-950 md:text-4xl">Appointments</h2>
         <p className="mt-3 text-base leading-7 text-slate-600">
-          Book, reschedule or cancel sessions with your assigned doctor.
-          {data
+          Book, reschedule or cancel sessions with your doctor.
+          {data?.myDoctor
             ? ` You can reschedule or cancel online up to ${data.myDoctor.policy.cancel_cutoff_hours} hours before a session.`
             : null}
         </p>
       </div>
 
       <div className="[grid-area:doctor]">
-        {data ? (
-          <AssignedDoctorCard
-            doctor={data.myDoctor.doctor}
-            onBook={() => {
-              setMessage("");
-              setView({ kind: "book" });
-            }}
-          />
+        {data?.myDoctor ? (
+          <AssignedDoctorCard doctor={data.myDoctor.doctor} onBook={() => startBooking()} />
+        ) : data ? (
+          <NoDoctorCard onChoose={() => startBooking()} />
         ) : loading ? (
           <div aria-hidden="true" className="h-72 animate-pulse rounded-[20px] bg-slate-100" />
         ) : null}
@@ -163,11 +199,8 @@ function AppointmentsWorkspace({
           key={latest.assessment_id}
           userId={userId}
           assessment={latest}
-          doctorName={data.myDoctor.doctor.full_name}
-          onBook={(followUp) => {
-            setMessage("");
-            setView({ kind: "book", followUp });
-          }}
+          doctorName={data.myDoctor?.doctor.full_name ?? null}
+          onBook={startBooking}
         />
       ) : null}
 
@@ -186,8 +219,8 @@ function AppointmentsWorkspace({
         <>
           <UpcomingAppointments
             appointments={data.upcoming}
-            doctor={data.myDoctor.doctor}
-            cutoffHours={data.myDoctor.policy.cancel_cutoff_hours}
+            doctor={data.myDoctor?.doctor ?? null}
+            cutoffHours={data.myDoctor?.policy.cancel_cutoff_hours ?? null}
             onReschedule={(appointment) => {
               setMessage("");
               setView({ kind: "reschedule", appointment });

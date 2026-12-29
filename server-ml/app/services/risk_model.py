@@ -39,8 +39,6 @@ from app.schemas import (
     ModelMetricsListResponse,
     ModelMetricsResponse,
     ModelName,
-    ModelScore,
-    ModelScoresResponse,
     RiskPredictionRequest,
     RiskPredictionResponse,
     ReferenceScore,
@@ -56,11 +54,12 @@ from app.schemas import (
     XaiExplanation,
 )
 from app.services.dataset import DATASET_NAME, FEATURE_COLUMNS, load_heart_disease_data
-from app.services import framingham_reference
+from app.services import framingham_reference, tehran_model
 from app.services.score_card import (
     SCORE_BANDS,
     SCORE_GROUPS,
     ScoreCardModel,
+    current_label,
     group_for,
     group_label,
     observed_rates,
@@ -80,7 +79,10 @@ CV_FOLDS = 5
 MODERATE_RISK_THRESHOLD = 0.10
 HIGH_RISK_THRESHOLD = 0.20
 
-# Age range covered by the Framingham extract; predictions outside it are extrapolations.
+# Inputs and models are in mg/dL; comments for people are in mmol/L, the unit Malaysian labs report.
+CHOLESTEROL_MG_PER_MMOL = 38.67
+
+# Age range covered by the Framingham extract; predictions outside it are extrapolations. The Tehran model has its own.
 TRAINING_AGE_RANGE = (32, 70)
 
 BACKGROUND_SAMPLE_SIZE = 100
@@ -92,7 +94,13 @@ _KERNEL_SAMPLING_LOCK = Lock()
 MIN_DIRECTION_MAGNITUDE = 0.005
 MODEL_ARTIFACT_DIR = Path(__file__).resolve().parents[2] / "data" / "models"
 
+# The order models are listed and compared in: the main clinician model first.
 MODEL_INFOS = [
+    ModelInfo(
+        name="tehran_network",
+        display_name="Tehran Model",
+        description="Average of five small neural networks trained on the Tehran study, whose inputs can only act in their known direction.",
+    ),
     ModelInfo(
         name="xgboost",
         display_name="XGBoost",
@@ -137,6 +145,8 @@ FEATURE_LABELS = {
     "bmi": "BMI",
     "heart_rate": "Resting Heart Rate",
     "glucose": "Glucose",
+    "hdl": "HDL Cholesterol",
+    "earlier_disease": "Earlier Heart Disease or Stroke",
 }
 
 GLOBAL_FEATURE_DISPLAY_NAMES = FEATURE_LABELS
@@ -173,6 +183,43 @@ class XGBoostModel:
         return self.classifier.predict_proba(X_imputed)
 
 
+def model_inputs(model_name: ModelName) -> list[str]:
+    return tehran_model.load_model().inputs if model_name == tehran_model.MODEL_NAME else FEATURE_COLUMNS
+
+
+def model_version(model_name: ModelName) -> str:
+    return tehran_model.MODEL_VERSION if model_name == tehran_model.MODEL_NAME else f"{MODEL_VERSION_PREFIX}-{model_name}"
+
+
+def model_dataset(model_name: ModelName) -> str:
+    return tehran_model.DATASET_NAME if model_name == tehran_model.MODEL_NAME else DATASET_NAME
+
+
+def age_range(model_name: ModelName) -> tuple[int, int]:
+    return tehran_model.AGE_RANGE if model_name == tehran_model.MODEL_NAME else TRAINING_AGE_RANGE
+
+
+def input_frame(request: RiskPredictionRequest) -> pd.DataFrame:
+    """One patient as the model reads them."""
+    values = request.model_dump()
+    if request.model_name == tehran_model.MODEL_NAME:
+        values = tehran_model.with_study_inputs(values)
+    return pd.DataFrame([values], columns=model_inputs(request.model_name))
+
+
+def study_inputs(model_name: ModelName) -> pd.DataFrame:
+    """Everyone in the model's study: the people averages and charts are about."""
+    if model_name == tehran_model.MODEL_NAME:
+        return tehran_model.study_people()[model_inputs(model_name)]
+    return load_heart_disease_data()[0]
+
+
+def training_inputs(model_name: ModelName) -> pd.DataFrame:
+    if model_name == tehran_model.MODEL_NAME:
+        return tehran_model.training_people()[model_inputs(model_name)]
+    return get_evaluation_split()[0]
+
+
 def list_models() -> ModelListResponse:
     return ModelListResponse(models=MODEL_INFOS)
 
@@ -191,6 +238,8 @@ def get_evaluation_split() -> tuple[pd.DataFrame, pd.DataFrame, pd.Series, pd.Se
 
 @lru_cache(maxsize=MODEL_CACHE_SIZE)
 def get_model(model_name: ModelName) -> Any:
+    if model_name == tehran_model.MODEL_NAME:
+        return tehran_model.load_model()  # trained once, by scripts/save_tehran_model.py
     # lru_cache can invoke a cold loader concurrently for the same model.
     with _MODEL_LOAD_LOCKS[model_name]:
         stored_model = _load_model_artifact(model_name)
@@ -209,8 +258,17 @@ def train_and_save_model(model_name: ModelName) -> Any:
 
 @lru_cache(maxsize=MODEL_CACHE_SIZE)
 def get_model_metrics(model_name: ModelName) -> ModelMetricsResponse:
-    _, X_test, _, y_test = get_evaluation_split()
     model = get_model(model_name)
+    if model_name == tehran_model.MODEL_NAME:
+        X_test = tehran_model.test_people()
+        y_test = X_test["cvd"]
+        evaluated_on = (
+            f"{len(y_test)} adults aged 30 or over in the Tehran study with high blood pressure, raised blood sugar or "
+            "earlier heart disease, from families the model never saw"
+        )
+    else:
+        _, X_test, _, y_test = get_evaluation_split()
+        evaluated_on = f"{len(y_test)} Framingham participants the model never saw"
 
     probabilities = model.predict_proba(X_test)[:, 1]
     predicted = (probabilities >= HIGH_RISK_THRESHOLD).astype(int)
@@ -220,6 +278,7 @@ def get_model_metrics(model_name: ModelName) -> ModelMetricsResponse:
 
     return ModelMetricsResponse(
         model_name=model_name,
+        evaluated_on=evaluated_on,
         accuracy=round(float(accuracy_score(y_test, predicted)), 4),
         precision=round(float(precision_score(y_test, predicted, zero_division=0)), 4),
         sensitivity_recall=round(float(recall_score(y_test, predicted, zero_division=0)), 4),
@@ -247,22 +306,50 @@ def get_model_metrics(model_name: ModelName) -> ModelMetricsResponse:
 
 
 @lru_cache(maxsize=MODEL_CACHE_SIZE)
-def get_cross_validation_metrics(model_name: ModelName) -> CrossValidationMetrics:
-    """Stratified k-fold on the training split only, so the test set stays untouched."""
+def _cross_validate(model_name: ModelName) -> tuple[np.ndarray, list[np.ndarray]]:
+    """Each training patient's estimate from a model that never saw them, and the patients in each fold."""
     X_train, _, y_train, _ = get_evaluation_split()
     folds = StratifiedKFold(n_splits=CV_FOLDS, shuffle=True, random_state=42)
-    aucs: list[float] = []
-    briers: list[float] = []
-
+    estimates = np.empty(len(X_train))
+    valid_indices = []
     for train_index, valid_index in folds.split(X_train, y_train):
         model = _build_model(model_name)
         model.fit(X_train.iloc[train_index], y_train.iloc[train_index])
-        probabilities = model.predict_proba(X_train.iloc[valid_index])[:, 1]
-        aucs.append(float(roc_auc_score(y_train.iloc[valid_index], probabilities)))
-        briers.append(float(brier_score_loss(y_train.iloc[valid_index], probabilities)))
+        estimates[valid_index] = model.predict_proba(X_train.iloc[valid_index])[:, 1]
+        valid_indices.append(valid_index)
+    return estimates, valid_indices
+
+
+def held_out_estimates(model_name: ModelName) -> np.ndarray:
+    return _cross_validate(model_name)[0]
+
+
+def held_out_results(model_name: ModelName) -> tuple[np.ndarray, np.ndarray]:
+    """What happened to people, and the estimate each got from a model that never saw them."""
+    if model_name == tehran_model.MODEL_NAME:
+        people = tehran_model.without_earlier_disease()
+        return people["cvd"].to_numpy(), people["unseen_risk"].to_numpy()
+    return get_evaluation_split()[2].to_numpy(), held_out_estimates(model_name)
+
+
+@lru_cache(maxsize=MODEL_CACHE_SIZE)
+def get_cross_validation_metrics(model_name: ModelName) -> CrossValidationMetrics:
+    """Stratified k-fold on the training split only, so the test set stays untouched.
+
+    The Tehran folds were made when the model was saved. They cover the whole group it is meant for and keep relatives together.
+    """
+    if model_name == tehran_model.MODEL_NAME:
+        people = tehran_model.at_risk_people()
+        outcomes, estimates = people["cvd"].to_numpy(), people["unseen_risk"].to_numpy()
+        valid_indices = list(people.groupby("fold").indices.values())
+    else:
+        outcomes = get_evaluation_split()[2].to_numpy()
+        estimates, valid_indices = _cross_validate(model_name)
+    aucs = [float(roc_auc_score(outcomes[index], estimates[index])) for index in valid_indices]
+    briers = [float(brier_score_loss(outcomes[index], estimates[index])) for index in valid_indices]
 
     return CrossValidationMetrics(
-        folds=CV_FOLDS,
+        folds=len(valid_indices),
         auc_roc_mean=round(float(np.mean(aucs)), 4),
         auc_roc_std=round(float(np.std(aucs)), 4),
         brier_score_mean=round(float(np.mean(briers)), 4),
@@ -272,12 +359,12 @@ def get_cross_validation_metrics(model_name: ModelName) -> CrossValidationMetric
 
 def predict_risk(request: RiskPredictionRequest) -> RiskPredictionResponse:
     model = get_model(request.model_name)
-    input_frame = pd.DataFrame([_feature_payload(request)], columns=FEATURE_COLUMNS)
-    risk_score = round(float(model.predict_proba(input_frame)[0][1]), 4)
-    risk_level = _model_risk_level(model, input_frame, risk_score)
+    patient = input_frame(request)
+    risk_score = round(float(model.predict_proba(patient)[0][1]), 4)
+    risk_level = _model_risk_level(model, patient, risk_score)
     predicted_class = 1 if risk_level == "high" else 0
     explanation = _build_explanation(request)
-    xai = _build_xai_explanation(request.model_name, model, input_frame, risk_score, risk_level)
+    xai = _build_xai_explanation(request.model_name, model, patient, risk_score, risk_level)
 
     return RiskPredictionResponse(
         model_name=request.model_name,
@@ -285,7 +372,7 @@ def predict_risk(request: RiskPredictionRequest) -> RiskPredictionResponse:
         predicted_class=predicted_class,
         risk_level=risk_level,
         explanation=explanation,
-        model_version=f"{MODEL_VERSION_PREFIX}-{request.model_name}",
+        model_version=model_version(request.model_name),
         xai=xai,
     )
 
@@ -307,7 +394,7 @@ def get_score_card() -> ScoreCardResponse:
         model_name="fasterrisk",
         intercept=card.intercept,
         multiplier=card.multiplier,
-        items=[ScoreCardItem(feature=rule.feature, threshold=rule.threshold, label=rule.label, points=points)
+        items=[ScoreCardItem(feature=rule.feature, threshold=rule.threshold, label=current_label(rule), points=points)
                for rule, points in card.rules],
         score_to_risk=[ScoreToRisk(total_points=total, risk=round(float(card.points_to_risk(total)), 4))
                        for total in card.score_range()],
@@ -332,30 +419,10 @@ def get_score_card() -> ScoreCardResponse:
     )
 
 
-def score_all_models(request: RiskPredictionRequest) -> ModelScoresResponse:
-    """Risk score from every model without XAI, used to show clinicians model agreement."""
-    input_frame = pd.DataFrame([_feature_payload(request)], columns=FEATURE_COLUMNS)
-    scores = []
-    for info in MODEL_INFOS:
-        model = get_model(info.name)
-        risk_score = round(float(model.predict_proba(input_frame)[0][1]), 4)
-        points = int(model.total_points(input_frame)[0]) if isinstance(model, ScoreCardModel) else None
-        scores.append(
-            ModelScore(
-                model_name=info.name,
-                risk_score=risk_score,
-                risk_level=_model_risk_level(model, input_frame, risk_score),
-                total_points=points,
-            )
-        )
-    return ModelScoresResponse(scores=scores)
-
-
 def compute_global_shap(model_name: ModelName) -> GlobalShapResponse:
     try:
         model = get_model(model_name)
-        X, _ = load_heart_disease_data()
-        sample = _global_shap_sample(X)
+        sample = _global_shap_sample(study_inputs(model_name))
         explainer, shap_input, explainer_type = _global_shap_explainer_and_input(model_name, model, sample)
         if explainer_type == "KernelExplainer":
             # Release the sampler between examples so a chart cannot monopolize predictions.
@@ -365,14 +432,14 @@ def compute_global_shap(model_name: ModelName) -> GlobalShapResponse:
             ])
         else:
             raw_values = explainer.shap_values(shap_input)
-        shap_values = _class_one_matrix(raw_values)
+        shap_values = _class_one_matrix(raw_values, len(sample.columns))
         if len(shap_values) != len(sample) or not np.isfinite(shap_values).all():
             raise ValueError("Global SHAP returned incomplete or non-finite contributions.")
-        feature_importance = _global_feature_importance(shap_values)
+        feature_importance = _global_feature_importance(shap_values, list(sample.columns))
 
         return GlobalShapResponse(
             model_name=model_name,
-            dataset_name=DATASET_NAME,
+            dataset_name=model_dataset(model_name),
             samples_explained=len(sample),
             explainer_type=explainer_type,
             feature_importance=feature_importance,
@@ -385,7 +452,7 @@ def compute_global_shap(model_name: ModelName) -> GlobalShapResponse:
     except Exception as error:
         return GlobalShapResponse(
             model_name=model_name,
-            dataset_name=DATASET_NAME,
+            dataset_name=model_dataset(model_name),
             samples_explained=0,
             explainer_type=None,
             feature_importance=[],
@@ -494,12 +561,6 @@ def _save_model_artifact(model_name: ModelName, model: Any) -> None:
         temporary.replace(target)
 
 
-def _feature_payload(request: RiskPredictionRequest) -> dict[str, float | int]:
-    payload = request.model_dump()
-    payload.pop("model_name", None)
-    return payload
-
-
 def _model_risk_level(model: Any, input_frame: pd.DataFrame, risk_score: float) -> str:
     """The score card's band comes from its points; the ML classifiers' from their probability."""
     if isinstance(model, ScoreCardModel):
@@ -519,21 +580,30 @@ def _build_explanation(request: RiskPredictionRequest) -> list[str]:
     explanation: list[str] = []
 
     if request.current_smoker == 1:
-        explanation.append(
-            f"Current smoking ({request.cigs_per_day:g} cigarettes/day) is a modifiable factor that raises cardiovascular risk."
-        )
+        amount = "" if request.cigs_per_day is None else f" ({request.cigs_per_day:g} cigarettes/day)"
+        explanation.append(f"Current smoking{amount} is a modifiable factor that raises cardiovascular risk.")
     if request.sys_bp >= 140 or request.dia_bp >= 90:
         treated = " despite BP medication" if request.bp_meds == 1 else ""
         explanation.append(
             f"Blood pressure of {request.sys_bp:g}/{request.dia_bp:g} mmHg is in the hypertensive range{treated}."
         )
-    if request.tot_chol >= 240:
-        explanation.append(f"Total cholesterol of {request.tot_chol:g} mg/dL is high (>= 240 mg/dL).")
+    cholesterol = round(request.tot_chol / CHOLESTEROL_MG_PER_MMOL, 1)
+    if cholesterol >= 6.2:  # 240 mg/dL; compared as shown, so 6.2 is never both "high" and not
+        explanation.append(f"Total cholesterol of {cholesterol:.1f} mmol/L is high (6.2 mmol/L or higher).")
+    hdl = None if request.hdl is None else round(request.hdl / CHOLESTEROL_MG_PER_MMOL, 1)
+    lowest_hdl, who = (1.0, "men") if request.sex == 1 else (1.2, "women")
+    if hdl is not None and hdl < lowest_hdl:
+        explanation.append(f"HDL cholesterol of {hdl:.1f} mmol/L is low (below {lowest_hdl:.1f} mmol/L for {who}).")
     if request.diabetes == 1 or request.glucose >= 126:
         explanation.append("Diabetes or elevated glucose contributes to cardiovascular risk.")
-    if request.bmi >= 30:
+    if request.bmi is not None and request.bmi >= 30:
         explanation.append(f"BMI of {request.bmi:g} is in the obese range.")
-    if request.prevalent_stroke == 1:
+    if request.model_name == tehran_model.MODEL_NAME and (request.prevalent_stroke == 1 or request.prevalent_chd == 1):
+        history = "Earlier heart disease" if request.prevalent_chd == 1 else "A previous stroke"
+        explanation.append(
+            f"{history} means this patient already has cardiovascular disease and is at high risk whatever the model estimates."
+        )
+    elif request.prevalent_stroke == 1:
         explanation.append(
             "A previous stroke means this patient already has cardiovascular disease. The models were trained "
             "on people who had not had one, so this first-event estimate does not apply."
@@ -542,8 +612,12 @@ def _build_explanation(request: RiskPredictionRequest) -> list[str]:
     if not explanation:
         explanation.append("No strongly elevated modifiable risk factors were found in the recorded values.")
 
-    min_age, max_age = TRAINING_AGE_RANGE
-    if not min_age <= request.age <= max_age:
+    min_age, max_age = age_range(request.model_name)
+    if request.model_name == tehran_model.MODEL_NAME and request.age < min_age:
+        explanation.append(f"There isn't enough data to estimate 10-year risk under age {min_age}: nobody in the study was younger.")
+    elif request.model_name == tehran_model.MODEL_NAME and request.age > max_age:
+        explanation.append(f"Few people in the study were older than {max_age}, so this estimate is less certain.")
+    elif not min_age <= request.age <= max_age:
         explanation.append(
             f"Age {request.age} is outside the {min_age}-{max_age} range of the training data, "
             "so this estimate is an extrapolation."
@@ -552,25 +626,24 @@ def _build_explanation(request: RiskPredictionRequest) -> list[str]:
     return explanation
 
 
-@lru_cache(maxsize=1)
-def _background_sample() -> pd.DataFrame:
+@lru_cache(maxsize=MODEL_CACHE_SIZE)
+def _background_sample(model_name: ModelName) -> pd.DataFrame:
     # Keep the reference population stable across assessments.
-    X, _ = load_heart_disease_data()
-    complete = X.dropna()
+    complete = study_inputs(model_name).dropna()
     sample_size = min(BACKGROUND_SAMPLE_SIZE, len(complete))
     return complete.sample(n=sample_size, random_state=42).reset_index(drop=True)
 
 
 # Only the trained models and reference data are shared. Kernel SHAP mutates its
 # working arrays during a prediction, and LIME advances its random generator.
-def _lime_explainer() -> Any:
+def _lime_explainer(background: pd.DataFrame) -> Any:
     from lime.lime_tabular import LimeTabularExplainer
 
-    binary = {"sex", "current_smoker", "bp_meds", "prevalent_stroke", "prevalent_hyp", "diabetes"}
+    binary = {"sex", "current_smoker", "bp_meds", "prevalent_stroke", "prevalent_hyp", "diabetes", "earlier_disease"}
     return LimeTabularExplainer(
-        training_data=_background_sample().to_numpy(dtype=float, copy=True),
-        feature_names=FEATURE_COLUMNS,
-        categorical_features=[i for i, name in enumerate(FEATURE_COLUMNS) if name in binary],
+        training_data=background.to_numpy(dtype=float, copy=True),
+        feature_names=list(background.columns),
+        categorical_features=[i for i, name in enumerate(background.columns) if name in binary],
         class_names=["No CVD within 10 years", "CVD within 10 years"],
         mode="classification",
         discretize_continuous=True,
@@ -581,7 +654,7 @@ def _lime_explainer() -> Any:
 def _tree_shap_explainer(model_name: ModelName, model: Any) -> Any:
     import shap
 
-    background = _background_sample()
+    background = _background_sample(model_name)
 
     if model_name == "xgboost":
         background_data = model.imputer.transform(background)
@@ -607,7 +680,7 @@ def _build_xai_explanation(
 ) -> XaiExplanation:
     try:
         shap_explanation = _build_shap_explanation(model_name, model, input_frame, risk_score)
-        lime_explanation = _build_lime_explanation(model, input_frame)
+        lime_explanation = _build_lime_explanation(model_name, model, input_frame)
     except Exception as error:
         # Batch predictions can mark this row failed. Never substitute a different
         # attribution method or save an incomplete explanation under either name.
@@ -656,10 +729,10 @@ def _build_shap_explanation(
         explainer = _tree_shap_explainer(model_name, model)
         raw_values = explainer.shap_values(_tree_model_input(model_name, model, input_frame))
     else:
-        explainer = _kernel_shap_explainer(model)
+        explainer = _kernel_shap_explainer(model, _background_sample(model_name))
         raw_values = _kernel_shap_values(explainer, input_frame.to_numpy(dtype=float))
 
-    values = _class_one_matrix(raw_values)
+    values = _class_one_matrix(raw_values, len(input_frame.columns))
     base_value = _class_one_base_value(explainer.expected_value)
     # The public risk score is rounded to four decimals. Allow half a unit
     # at that precision plus a small margin for tree arithmetic.
@@ -668,7 +741,7 @@ def _build_shap_explanation(
     return ShapExplanation(
         base_value=round(base_value, 6),
         final_value=risk_score,
-        contributions=_contributions_from_values(values[0]),
+        contributions=_contributions_from_values(values[0], list(input_frame.columns)),
     )
 
 
@@ -684,36 +757,37 @@ def _kernel_shap_values(explainer: Any, inputs: np.ndarray, *, seed: int = 42) -
             np.random.set_state(previous)
 
 
-def _kernel_shap_explainer(model: Any) -> Any:
+def _kernel_shap_explainer(model: Any, background: pd.DataFrame) -> Any:
     import shap
 
     def predict_positive(data: Any) -> np.ndarray:
-        frame = pd.DataFrame(data, columns=FEATURE_COLUMNS)
+        frame = pd.DataFrame(data, columns=background.columns)
         return model.predict_proba(frame)[:, 1]
 
-    return shap.KernelExplainer(predict_positive, _background_sample().to_numpy(dtype=float, copy=True))
+    return shap.KernelExplainer(predict_positive, background.to_numpy(dtype=float, copy=True))
 
 
-def _build_lime_explanation(model: Any, input_frame: pd.DataFrame) -> LimeExplanation:
-    explainer = _lime_explainer()
+def _build_lime_explanation(model_name: ModelName, model: Any, input_frame: pd.DataFrame) -> LimeExplanation:
+    explainer = _lime_explainer(_background_sample(model_name))
+    features = list(input_frame.columns)
 
     def predict(data: Any) -> np.ndarray:
-        frame = pd.DataFrame(data, columns=FEATURE_COLUMNS)
+        frame = pd.DataFrame(data, columns=features)
         return model.predict_proba(frame)
 
     explanation = explainer.explain_instance(
         data_row=input_frame.iloc[0].to_numpy(dtype=float),
         predict_fn=predict,
-        num_features=len(FEATURE_COLUMNS),
+        num_features=len(features),
         labels=(1,),
     )
     weights = explanation.local_exp[1]
     values_by_index = dict(weights)
-    indices = range(len(FEATURE_COLUMNS))
+    indices = range(len(features))
     if len(weights) != len(indices) or values_by_index.keys() != set(indices):
         raise ValueError("LIME must report exactly one weight per feature.")
     values = [values_by_index[index] for index in indices]
-    return LimeExplanation(contributions=_contributions_from_values(values))
+    return LimeExplanation(contributions=_contributions_from_values(values, features))
 
 
 def _tree_model_input(model_name: ModelName, model: Any, input_frame: pd.DataFrame) -> np.ndarray:
@@ -755,13 +829,13 @@ def _global_shap_explainer_and_input(model_name: ModelName, model: Any, sample: 
 
     # LinearExplainer would report logistic regression in log-odds; KernelExplainer keeps every
     # model's global SHAP in probability units, matching the per-patient explanations.
-    if model_name in ("logistic_regression", "neural_network", "fasterrisk"):
-        return _kernel_shap_explainer(model), sample.to_numpy(dtype=float), "KernelExplainer"
+    if model_name in ("tehran_network", "logistic_regression", "neural_network", "fasterrisk"):
+        return _kernel_shap_explainer(model, _background_sample(model_name)), sample.to_numpy(dtype=float), "KernelExplainer"
 
     raise ValueError(f"Global SHAP is not supported for model: {model_name}")
 
 
-def _class_one_matrix(raw_values: Any) -> np.ndarray:
+def _class_one_matrix(raw_values: Any, features: int) -> np.ndarray:
     if hasattr(raw_values, "values"):
         raw_values = raw_values.values
 
@@ -774,18 +848,16 @@ def _class_one_matrix(raw_values: Any) -> np.ndarray:
 
     if values.ndim != 2:
         raise ValueError(f"Expected SHAP values with 2 dimensions, received shape {values.shape}.")
-    if values.shape[1] != len(FEATURE_COLUMNS):
-        raise ValueError(
-            f"Expected {len(FEATURE_COLUMNS)} SHAP feature columns, received {values.shape[1]}."
-        )
+    if values.shape[1] != features:
+        raise ValueError(f"Expected {features} SHAP feature columns, received {values.shape[1]}.")
 
     return values
 
 
-def _global_feature_importance(shap_values: np.ndarray) -> list[GlobalShapFeatureImportance]:
+def _global_feature_importance(shap_values: np.ndarray, features: list[str]) -> list[GlobalShapFeatureImportance]:
     mean_abs_shap = np.abs(shap_values).mean(axis=0)
     ranked = sorted(
-        zip(FEATURE_COLUMNS, mean_abs_shap, strict=True),
+        zip(features, mean_abs_shap, strict=True),
         key=lambda item: float(item[1]),
         reverse=True,
     )
@@ -844,13 +916,13 @@ def _class_one_base_value(expected_value: Any) -> float:
     return baseline
 
 
-def _contributions_from_values(values: Any) -> list[FeatureContribution]:
+def _contributions_from_values(values: Any, features: list[str]) -> list[FeatureContribution]:
     values = np.asarray(values, dtype=float)
-    if values.shape != (len(FEATURE_COLUMNS),) or not np.isfinite(values).all():
+    if values.shape != (len(features),) or not np.isfinite(values).all():
         raise ValueError("Expected one finite contribution per input feature.")
     return [
         FeatureContribution(feature=feature, value=round(float(value), 6))
-        for feature, value in zip(FEATURE_COLUMNS, values, strict=True)
+        for feature, value in zip(features, values, strict=True)
     ]
 
 

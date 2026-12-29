@@ -14,7 +14,7 @@ after(() => vite.close());
 const { formatFeatureValue, riskPercent } = await vite.ssrLoadModule('/src/pages/domain-expert/utils.ts');
 const { ClinicalReview } = await vite.ssrLoadModule('/src/pages/domain-expert/components/ClinicalReview.tsx');
 const { INPUT_LABELS } = await vite.ssrLoadModule('/src/pages/domain-expert/reviews/reviewLabels.ts');
-const { featureMeta } = await vite.ssrLoadModule('/src/pages/domain-expert/constants.ts');
+const { studyOf } = await vite.ssrLoadModule('/src/pages/domain-expert/studies.ts');
 
 test('risk is shown as a whole percentage', () => {
   assert.equal(riskPercent(0.326), '33%');
@@ -33,14 +33,16 @@ test('rounding never moves a risk into the next band', () => {
   assert.equal(riskPercent(0.194), '19%');
 });
 
-test('lab values show mmol/L first, with the mg/dL the model used', () => {
-  assert.equal(formatFeatureValue('tot_chol', 247.5), '6.4 mmol/L (247.5 mg/dL)');
-  assert.equal(formatFeatureValue('glucose', 97.3), '5.4 mmol/L (97.3 mg/dL)');
-  assert.equal(formatFeatureValue('tot_chol', 193.4), '5.0 mmol/L (193.4 mg/dL)');
+test('lab values show mmol/L only', () => {
+  assert.equal(formatFeatureValue('tot_chol', 247.5), '6.4 mmol/L');
+  assert.equal(formatFeatureValue('glucose', 97.3), '5.4 mmol/L');
+  assert.equal(formatFeatureValue('tot_chol', 193.4), '5.0 mmol/L');
   assert.equal(formatFeatureValue('sys_bp', 152), '152 mmHg');
   assert.equal(formatFeatureValue('glucose', null), 'Not recorded');
-  assert.equal(INPUT_LABELS.find((row) => row.key === 'total_cholesterol').format(247.5), '6.4 mmol/L (247.5 mg/dL)');
+  assert.equal(INPUT_LABELS.find((row) => row.key === 'total_cholesterol').format(247.5), '6.4 mmol/L');
 });
+
+const noContext = { available: false, reason: 'unavailable', peers: null, model_range: null, track_record: null };
 
 function page(change = {}) {
   const assessment = {
@@ -49,17 +51,16 @@ function page(change = {}) {
     assessed_at: '2026-12-20T03:00:00Z', patient_case_id: null, input_features: { tot_chol: 247.5, glucose: 97.3 },
     patient: null, reviews: [], my_review: null, safety: { score_applies: true, risk_category: 'high', alerts: [] }, ...change,
   };
-  const agreement = { available: true, scores: [{ model_name: 'random_forest', risk_score: 0.26304, risk_level: 'high' }], spread: null, agrees: null, message: null };
-  return renderToStaticMarkup(createElement(ClinicalReview, { clinicianId: 'c', assessment, agreement, onAssessmentChange() {} }));
+  return renderToStaticMarkup(createElement(ClinicalReview, { clinicianId: 'c', assessment, context: noContext, onAssessmentChange() {} }));
 }
 
-test('the result page has no two-decimal risks and shows labs in both units', () => {
+test('the result page has no two-decimal risks and shows labs in mmol/L only', () => {
   const html = page();
   assert.match(html, />33%</);
-  assert.match(html, />26%</);
   assert.doesNotMatch(html, /\d\.\d\d%/);
-  assert.match(html, /6\.4 mmol\/L \(247\.5 mg\/dL\)/);
-  assert.match(html, /Total cholesterol of 6\.4 mmol\/L \(247\.5 mg\/dL\) is high/);
+  assert.match(html, /6\.4 mmol\/L/);
+  assert.doesNotMatch(html, /mg\/dL/);
+  assert.match(html, /Total cholesterol of 6\.4 mmol\/L is high/);
 });
 
 test('every result says on screen that it is not a diagnosis', () => {
@@ -70,7 +71,7 @@ test('every result says on screen that it is not a diagnosis', () => {
 });
 
 function conflictingExplanation() {
-  const rows = (values) => Object.keys(featureMeta).map((feature) => ({ feature, value: values[feature] ?? 0 }));
+  const rows = (values) => studyOf('logistic_regression').inputs.map((feature) => ({ feature, value: values[feature] ?? 0 }));
   return {
     shap: { base_value: 0.1, final_value: 0.326, contributions: rows({ age: 0.15, sex: 0.1, sys_bp: -0.024 }) },
     lime: { contributions: rows({ age: -0.1, sex: -0.1, sys_bp: 0.1, diabetes: -0.2 }) },
@@ -78,12 +79,21 @@ function conflictingExplanation() {
   };
 }
 
-test('LIME appears only in the technical comparison, with a note on why it differs', () => {
+test('LIME numbers appear only in the technical comparison, with a note on why they differ', () => {
   const [result, comparison] = page({ xai: conflictingExplanation() }).split('Technical comparison: SHAP and LIME');
-  // The drivers come from SHAP, which adds up to the estimate, so a LIME conflict is no reason to doubt them.
-  assert.match(result, /about 15\.0 percentage points/);
-  assert.doesNotMatch(result, /LIME/);
+  // The points come from SHAP, which adds up to the estimate. LIME only says whether it points the same way.
+  assert.match(result, /\+15\.0/);
+  assert.match(result, /It differs for /);
+  assert.doesNotMatch(result, /local weight/);
   assert.match(comparison, /LIME asks a different question/);
   assert.match(comparison, /a condition the patient does not have/);
   assert.match(comparison, /When they differ, use SHAP/);
+});
+
+test('the technical comparison starts closed, so the main result is what clinicians read', () => {
+  const html = page({ xai: conflictingExplanation() });
+  const [opening] = html.match(/<details[^>]*><summary[^>]*>(?:(?!<\/summary>).)*All readings and technical details/) ?? [];
+  assert.ok(opening, 'the comparison is not in a fold');
+  assert.doesNotMatch(opening, /^<details[^>]*\sopen(=|\s|>)/);
+  assert.match(html.slice(html.indexOf(opening)), /<\/summary>.*Technical comparison: SHAP and LIME.*Rank agreement.*<\/details>/s);
 });

@@ -20,5 +20,7 @@
 !server-ml/requirements-fasterrisk.txt
 !server-ml/app/**/*.py
 !server-ml/app/resources/framingham_cvd.csv
+!server-ml/app/resources/tehran_network.json
+!server-ml/app/resources/tehran_people.csv
 !server-ml/app/score_cards/framingham.json
 !server-ml/scripts/save_global_shap.py

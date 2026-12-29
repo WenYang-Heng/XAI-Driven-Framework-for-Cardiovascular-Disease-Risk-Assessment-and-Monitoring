@@ -64,6 +64,7 @@ function ScheduleWorkspace({ doctorUserId }: { doctorUserId: string }) {
 
   return (
     <section className="flex min-w-0 flex-col gap-3">
+      <h1 className="text-2xl font-bold tracking-tight text-slate-950">Schedule</h1>
       <ScheduleToolbar
         view={view}
         onViewChange={setView}
@@ -85,7 +86,7 @@ function ScheduleWorkspace({ doctorUserId }: { doctorUserId: string }) {
       ) : null}
 
       {/* Fills the rest of the window; the grid scrolls inside it. The Up next panel joins it on wide screens. */}
-      <div className="grid h-[calc(100vh-14rem)] min-h-[520px] gap-3 xl:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="grid h-[calc(100vh-15.5rem)] min-h-[520px] gap-3 xl:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-h-0 min-w-0">
           {gridProps ? (
             view === "week" ? <WeekView {...gridProps} /> : <DayView {...gridProps} />

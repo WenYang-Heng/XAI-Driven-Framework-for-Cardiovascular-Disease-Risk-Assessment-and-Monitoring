@@ -14,10 +14,11 @@ sys.path.insert(0, str(PROJECT_ROOT))
 import httpx
 
 from app.schemas import ModelName
-from app.services.risk_model import MODEL_VERSION_PREFIX, compute_global_shap
+from app.services.risk_model import compute_global_shap, model_version
 
 
 MODEL_NAMES: tuple[ModelName, ...] = (
+    "tehran_network",
     "xgboost",
     "random_forest",
     "logistic_regression",
@@ -120,7 +121,7 @@ def _save_global_shap(model_name: ModelName, *, local: bool = False) -> None:
     if local:
         directory = PROJECT_ROOT.parent / "server-api" / "data" / "global-shap"
         directory.mkdir(parents=True, exist_ok=True)
-        version = f"{MODEL_VERSION_PREFIX}-{model_name}"
+        version = model_version(model_name)
         row = _payload(model_name, global_shap)
         row.update(global_explanation_id=f"local-{version}", generated_at=row["updated_at"],
                    ml_models={"model_name": model_name, "model_version": version})

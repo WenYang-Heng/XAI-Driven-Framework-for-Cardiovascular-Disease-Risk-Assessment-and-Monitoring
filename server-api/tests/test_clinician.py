@@ -6,7 +6,7 @@ import pytest
 from fastapi import Header
 from fastapi.testclient import TestClient
 
-from app.features import FEATURE_COLUMNS, validate_features
+from app.features import FEATURE_COLUMNS, required_inputs, validate_features
 from app.main import app
 from app.models import ModelMetricsResponse, PredictionResponse
 from app.services import auth, clinical, ml_client, storage
@@ -63,16 +63,7 @@ def in_memory_backend(monkeypatch):
             },
         )
 
-    async def fake_scores(features: dict) -> list[dict]:
-        return [
-            {"model_name": "logistic_regression", "risk_score": 0.24, "risk_level": "high"},
-            {"model_name": "random_forest", "risk_score": 0.21, "risk_level": "high"},
-            {"model_name": "xgboost", "risk_score": 0.09, "risk_level": "low"},
-            {"model_name": "neural_network", "risk_score": 0.22, "risk_level": "high"},
-        ]
-
     monkeypatch.setattr(ml_client, "predict", fake_predict)
-    monkeypatch.setattr(ml_client, "predict_scores", fake_scores)
     return calls
 
 
@@ -86,6 +77,7 @@ def _create_patient(**overrides) -> dict:
         "cigs_per_day": 20,
         "bp_meds": 0,
         "prevalent_stroke": 0,
+        "prevalent_chd": 0,
         "prevalent_hyp": 1,
         "diabetes": 0,
         "history_source": "self_reported",
@@ -96,7 +88,7 @@ def _create_patient(**overrides) -> dict:
     return response.json()["patient"]
 
 
-TODAY_READINGS = {"sys_bp": 150, "dia_bp": 95, "heart_rate": 80, "height_cm": 175, "weight_kg": 88, "tot_chol": 260, "glucose": 90}
+TODAY_READINGS = {"sys_bp": 150, "dia_bp": 95, "heart_rate": 80, "height_cm": 175, "weight_kg": 88, "tot_chol": 260, "hdl": 45, "glucose": 90}
 
 
 def _assess(patient_case_id: str, **overrides) -> dict:
@@ -126,14 +118,13 @@ def test_assessment_uses_default_model_and_records_sources(in_memory_backend):
 
     body = _assess(patient["patient_case_id"])
 
-    sent = in_memory_backend[0]
+    [sent] = in_memory_backend  # no other model is run
     assert sent["model_name"] == "logistic_regression"
-    assert set(sent) == {*FEATURE_COLUMNS, "model_name"}
+    assert set(sent) == {*required_inputs("logistic_regression"), "model_name"}
     assert sent["bmi"] == 28.7
     assert body["inputs"]["ready"] is True
     assert body["inputs"]["fields"]["sys_bp"]["source"] == "clinician"
-    assert body["model_agreement"]["agrees"] is False
-    assert "disagree" in body["model_agreement"]["message"]
+    assert "model_agreement" not in body
     stored = storage._requests[0]
     assert stored["feature_set"] == "framingham"
     assert stored["input_sources"]["current_smoker"]["source"] == "self_reported"
@@ -158,7 +149,7 @@ def test_old_lab_results_are_flagged_stale():
     client.post(
         f"/api/clinician/patients/{patient['patient_case_id']}/measurements",
         params={"clinician_id": CLINICIAN},
-        json={"tot_chol": 210, "glucose": 88, "measured_at": two_years_ago, "source": "lab"},
+        json={"tot_chol": 210, "hdl": 45, "glucose": 88, "measured_at": two_years_ago, "source": "lab"},
     )
     client.post(
         f"/api/clinician/patients/{patient['patient_case_id']}/measurements",
@@ -279,9 +270,11 @@ def test_legacy_prediction_endpoint_accepts_framingham_payload(in_memory_backend
         "cigs_per_day": 0,
         "bp_meds": 0,
         "prevalent_stroke": 0,
+        "prevalent_chd": 0,
         "prevalent_hyp": 0,
         "diabetes": 0,
         "tot_chol": 200,
+        "hdl": 50,
         "sys_bp": 120,
         "dia_bp": 80,
         "bmi": 23,
@@ -298,35 +291,16 @@ def test_legacy_prediction_endpoint_accepts_framingham_payload(in_memory_backend
 
 def test_validate_features_catches_inconsistent_smoking():
     values = {feature: 0 for feature in FEATURE_COLUMNS} | {
-        "age": 50, "tot_chol": 200, "sys_bp": 120, "dia_bp": 80, "bmi": 23, "heart_rate": 70, "glucose": 80,
+        "age": 50, "tot_chol": 200, "hdl": 50, "sys_bp": 120, "dia_bp": 80, "bmi": 23, "heart_rate": 70, "glucose": 80,
         "cigs_per_day": 10,
     }
 
-    assert validate_features(values) == ["cigs_per_day must be 0 when current_smoker is 0."]
-
-
-def test_models_in_same_band_agree_even_with_wide_spread(monkeypatch):
-    async def same_band_scores(features: dict) -> list[dict]:
-        return [
-            {"model_name": "logistic_regression", "risk_score": 0.43, "risk_level": "high"},
-            {"model_name": "random_forest", "risk_score": 0.32, "risk_level": "high"},
-            {"model_name": "xgboost", "risk_score": 0.42, "risk_level": "high"},
-            {"model_name": "neural_network", "risk_score": 0.50, "risk_level": "high"},
-        ]
-
-    monkeypatch.setattr(ml_client, "predict_scores", same_band_scores)
-    patient = _create_patient()
-
-    agreement = _assess(patient["patient_case_id"])["model_agreement"]
-
-    assert agreement["agrees"] is True
-    assert agreement["spread"] == 0.18
-    assert agreement["message"] is None
+    assert validate_features(values, "logistic_regression") == ["cigs_per_day must be 0 when current_smoker is 0."]
 
 
 QUICK_FEATURES = {
-    "sex": 1, "age": 58, "current_smoker": 1, "cigs_per_day": 15, "bp_meds": 0, "prevalent_stroke": 0,
-    "prevalent_hyp": 1, "diabetes": 0, "tot_chol": 240, "sys_bp": 150, "dia_bp": 95, "bmi": 28, "heart_rate": 80, "glucose": 90,
+    "sex": 1, "age": 58, "current_smoker": 1, "cigs_per_day": 15, "bp_meds": 0, "prevalent_stroke": 0, "prevalent_chd": 0,
+    "prevalent_hyp": 1, "diabetes": 0, "tot_chol": 240, "hdl": 45, "sys_bp": 150, "dia_bp": 95, "bmi": 28, "heart_rate": 80, "glucose": 90,
 }
 
 
@@ -378,20 +352,6 @@ def test_quick_assessment_can_be_linked_to_a_patient_once():
         json={"clinician_id": CLINICIAN, "patient_case_id": patient["patient_case_id"]},
     )
     assert again.status_code == 409
-
-
-def test_explain_scores_saved_inputs_with_another_model(in_memory_backend):
-    body = _quick_assess()
-
-    response = client.post(
-        f"/api/clinician/assessments/{body['result_id']}/explain",
-        json={"clinician_id": CLINICIAN, "model_name": "xgboost"},
-    )
-
-    assert response.status_code == 200, response.text
-    assert response.json()["prediction"]["model_name"] == "xgboost"
-    assert in_memory_backend[-1]["model_name"] == "xgboost"
-    assert in_memory_backend[-1]["glucose"] == 90
 
 
 def test_history_filters_by_review_status_and_patient():
@@ -598,17 +558,6 @@ def test_assessment_cannot_use_the_retired_score_card():
     assert _rejects_model_name(response), response.text
 
 
-def test_saved_assessment_cannot_be_explained_with_the_score_card():
-    body = _quick_assess()
-
-    response = client.post(
-        f"/api/clinician/assessments/{body['result_id']}/explain",
-        json={"clinician_id": CLINICIAN, "model_name": "fasterrisk"},
-    )
-
-    assert _rejects_model_name(response), response.text
-
-
 def test_prediction_api_rejects_the_score_card():
     response = client.post("/api/predictions", json={**QUICK_FEATURES, "model_name": "fasterrisk"})
 
@@ -628,22 +577,6 @@ def test_score_card_is_not_offered_as_an_active_model():
     active = [item["model_name"] for item in items if item["is_active"]]
     assert "fasterrisk" not in active
     assert "logistic_regression" in active
-
-
-def test_model_agreement_leaves_out_the_score_card(monkeypatch):
-    async def scores_with_card(features: dict) -> list[dict]:
-        return [
-            {"model_name": "logistic_regression", "risk_score": 0.24, "risk_level": "high"},
-            {"model_name": "fasterrisk", "risk_score": 0.05, "risk_level": "low"},
-        ]
-
-    monkeypatch.setattr(ml_client, "predict_scores", scores_with_card)
-    patient = _create_patient()
-
-    agreement = _assess(patient["patient_case_id"])["model_agreement"]
-
-    assert [score["model_name"] for score in agreement["scores"]] == ["logistic_regression"]
-    assert agreement["agrees"] is True
 
 
 def test_score_card_endpoint_is_gone():
@@ -749,5 +682,102 @@ def test_legacy_outcome_stays_readable_and_out_of_comparisons():
     assert detail["outcome"] == "unknown"
     assert clinical.overview(CLINICIAN)["rising_risk"] == []
     assert [r["outcome"] for r in clinical.patient_timeline(patient["patient_case_id"])] == ["cvd_10y", "unknown"]
-    assert client.get(f"/api/clinician/assessments/{first['result_id']}/agreement",
-                      params={"clinician_id": CLINICIAN}).json()["agreement"]["available"] is False
+    assert client.get(f"/api/clinician/assessments/{first['result_id']}/context",
+                      params={"clinician_id": CLINICIAN}).json()["context"]["available"] is False
+
+
+# --- What puts an estimate in context: typical person, model range, similar estimates ---
+CONTEXT = {
+    "available": True, "reason": None, "model_name": "logistic_regression", "risk_score": 0.24,
+    "peers": {"count": 258, "typical_risk": 0.2, "effects": [{"factor": "blood_pressure", "value": 0.04}]},
+    "model_range": {"low": 0.2, "high": 0.29, "refits": 300},
+    "track_record": {"low": 0.2, "high": 0.28, "people": 150, "events": 33},
+}
+
+
+@pytest.fixture
+def ml_context(monkeypatch):
+    calls: list[dict] = []
+    reply = dict(CONTEXT)
+
+    async def fake_context(payload: dict) -> dict:
+        calls.append(payload)
+        if "error" in reply:
+            raise reply["error"]
+        return reply
+
+    monkeypatch.setattr(ml_client, "predict_context", fake_context)
+    return calls, reply
+
+
+def _context(result_id: str, session: str = "clinician"):
+    return client.get(f"/api/clinician/assessments/{result_id}/context",
+                      params={"clinician_id": OTHER_CLINICIAN if session == "other" else CLINICIAN},
+                      headers={"test-session": session})
+
+
+def test_context_is_worked_out_from_the_saved_inputs_and_model(ml_context):
+    calls, _ = ml_context
+    result = _assess(_create_patient()["patient_case_id"])
+
+    response = _context(result["result_id"])
+
+    assert response.status_code == 200
+    assert response.json()["context"] == CONTEXT
+    assert calls[0]["model_name"] == "logistic_regression"
+    assert calls[0]["sys_bp"] == TODAY_READINGS["sys_bp"]
+    assert set(calls[0]) == {*required_inputs("logistic_regression"), "model_name"}
+
+
+def test_context_is_left_out_when_the_model_has_changed_since_the_assessment(ml_context):
+    _, reply = ml_context
+    result = _assess(_create_patient()["patient_case_id"])
+    reply["risk_score"] = 0.26
+
+    context = _context(result["result_id"]).json()["context"]
+
+    assert context == {"available": False, "reason": "model_changed", "peers": None, "model_range": None, "track_record": None}
+
+
+def test_context_passes_on_why_the_model_service_left_it_out(ml_context):
+    _, reply = ml_context
+    result = _assess(_create_patient()["patient_case_id"])
+    reply.update(available=False, reason="age_outside_study", peers=None, model_range=None, track_record=None)
+
+    assert _context(result["result_id"]).json()["context"]["reason"] == "age_outside_study"
+
+
+def test_context_does_not_break_the_page_when_the_model_service_is_down(ml_context):
+    _, reply = ml_context
+    result = _assess(_create_patient()["patient_case_id"])
+    reply["error"] = httpx.ConnectError("down")
+
+    response = _context(result["result_id"])
+
+    assert response.status_code == 200
+    assert response.json()["context"]["available"] is False
+    assert response.json()["context"]["reason"] == "unavailable"
+
+
+def test_no_context_when_the_score_does_not_apply_or_the_model_is_retired(ml_context):
+    calls, _ = ml_context
+    stroke = _assess(_create_patient(prevalent_stroke=1)["patient_case_id"])
+    assert _context(stroke["result_id"]).json()["context"]["reason"] == "not_applicable"
+
+    result = _assess(_create_patient()["patient_case_id"])
+    storage._results[-1]["model_name"] = "fasterrisk"
+    storage._requests[-1]["model_name"] = "fasterrisk"
+    assert _context(result["result_id"]).json()["context"]["reason"] == "not_applicable"
+
+    storage._results[-1].update(model_name="logistic_regression", outcome="unknown")
+    assert _context(result["result_id"]).json()["context"]["reason"] == "not_applicable"
+    assert calls == []
+
+
+def test_context_of_a_quick_assessment_is_private_to_its_clinician(ml_context):
+    features = {**dict.fromkeys(FEATURE_COLUMNS, 0), "age": 50, "tot_chol": 200, "hdl": 50, "sys_bp": 120, "dia_bp": 80,
+                "bmi": 24, "heart_rate": 70, "glucose": 90}
+    created = client.post("/api/clinician/assessments", json={"clinician_id": CLINICIAN, "features": features}).json()
+    assert _context(created["result_id"]).status_code == 200
+    assert _context(created["result_id"], "other").status_code == 404
+    assert _context(created["result_id"], "patient").status_code == 403

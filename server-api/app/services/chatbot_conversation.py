@@ -132,7 +132,7 @@ def _their_factors(latest: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _other_factors(latest: dict[str, Any]) -> list[str]:
-    """What the score looked at that does not raise it: "Cholesterol: normal (under 200 mg/dL)", or "not entered"."""
+    """What the score looked at that does not raise it: "Cholesterol: normal (under 5.2 mmol/L)", or "not entered"."""
     explanation = latest.get("explanation")
     card = explanation.get("score_card") if isinstance(explanation, dict) else None
     others = [item for item in (card or {}).get("factors") or [] if not item.get("applies") and item.get("label")]

@@ -1,6 +1,7 @@
+import { cholesterolText } from "../../../../lib/labUnits";
 import { bmiFor, CARD_CUT_OFFS } from "../../action-plan/targets";
 import type { ChatbotWhatIf, WhatIfLevers } from "../chatbotApi";
-import { CHOLESTEROL_LABELS, CHOLESTEROL_STEP, DIASTOLIC_STEP, GLUCOSE_LABELS, RANGES, SYSTOLIC_STEP, WEIGHT_GROUP_LABELS, WEIGHT_STEP_KG, bpAtTarget, bpSpec, savedValues, type Intake } from "./fineTune";
+import { CHOLESTEROL_LABELS, DIASTOLIC_STEP, GLUCOSE_LABELS, RANGES, SYSTOLIC_STEP, WEIGHT_GROUP_LABELS, WEIGHT_STEP_KG, bpAtTarget, bpSpec, savedValues, stepCholesterol, type Intake } from "./fineTune";
 import { fromTo } from "./whatIfText";
 
 /** The factors of the score a patient can change, in the order the controls are shown. */
@@ -45,8 +46,11 @@ export function stepFactor(baseline: Intake, levers: WhatIfLevers, control: Step
     return next !== null && inside(next, RANGES.weight) ? { factor: "weight", spec: { kg: round1(next) } } : null;
   }
   if (control === "cholesterol") {
-    const next = mgdl === null ? null : mgdl + sign * CHOLESTEROL_STEP;
-    return next !== null && inside(next, RANGES.cholesterol) ? { factor: "cholesterol", spec: { mgdl: next } } : null;
+    const next = mgdl === null ? null : stepCholesterol(mgdl, sign);
+    if (next === null) return null;
+    // Back at the saved value as shown: the saved value itself, not another one that rounds to the same text.
+    const { cholesterol: own } = savedValues(baseline);
+    return { factor: "cholesterol", spec: { mgdl: own !== null && cholesterolText(own) === cholesterolText(next) ? own : next } };
   }
   if (systolic === null || (control === "diastolic" && diastolic === null)) return null;
   const top = control === "systolic" ? systolic + sign * SYSTOLIC_STEP : systolic;
@@ -100,7 +104,7 @@ export function factorSummary(factor: Factor, baseline: Intake, levers: WhatIfLe
     const category = (labels: Record<string, string>, value: string | null) => labels[value ?? ""] ?? NOT_ENTERED;
     if (factor === "smoking") return tried.smoking ? "Quit" : "Smoker";
     if (factor === "glucose") return category(GLUCOSE_LABELS, glucose);
-    if (factor === "cholesterol") return mgdl !== null ? `${mgdl} mg/dL` : category(CHOLESTEROL_LABELS, cholesterolCategory);
+    if (factor === "cholesterol") return mgdl !== null ? cholesterolText(mgdl) : category(CHOLESTEROL_LABELS, cholesterolCategory);
     if (factor === "weight") {
       if (tried.weight?.category === "healthy" && saved.height) return "Healthy weight";
       return kg !== null ? `${kg} kg` : WEIGHT_GROUP_LABELS[weightGroup ?? ""] ?? NOT_ENTERED;

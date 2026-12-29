@@ -161,7 +161,7 @@ export function ItemEditorDialog({
 
         <fieldset className="grid gap-3 rounded-2xl bg-slate-50 p-4">
           <legend className="sr-only">Goal</legend>
-          <p className="text-[11px] font-bold uppercase tracking-wider text-cyan-800">Goal</p>
+          <p className="text-xs font-semibold text-cyan-800">Goal</p>
           <TextField
             label="Target"
             value={form.target}

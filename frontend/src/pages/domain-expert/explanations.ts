@@ -1,17 +1,16 @@
-import { featureMeta } from './constants';
-import type { FeatureContribution, XaiExplanation } from './types';
+import { studyOf } from './studies';
+import type { FeatureContribution, ModelKey, XaiExplanation } from './types';
 
-const inputs = Object.keys(featureMeta);
-
-function complete(rows: FeatureContribution[] | undefined) {
+function complete(rows: FeatureContribution[] | undefined, inputs: string[]) {
   return Array.isArray(rows) && rows.length === inputs.length
     && new Set(rows.map((row) => row?.feature)).size === inputs.length
     && rows.every((row) => inputs.includes(row?.feature) && Number.isFinite(row.value));
 }
 
 /** Check saved assessments too, including those produced before the concurrency fix. */
-export function explanationMatches(xai: XaiExplanation | null | undefined, score: number): xai is XaiExplanation {
-  if (!xai || !complete(xai.shap?.contributions) || !complete(xai.lime?.contributions)) return false;
+export function explanationMatches(xai: XaiExplanation | null | undefined, score: number, model: ModelKey): xai is XaiExplanation {
+  const { inputs } = studyOf(model);
+  if (!xai || !complete(xai.shap?.contributions, inputs) || !complete(xai.lime?.contributions, inputs)) return false;
   const { base_value, final_value, contributions } = xai.shap;
   if (![base_value, final_value, score].every((value) => Number.isFinite(value) && value >= 0 && value <= 1)) return false;
   // Older responses rounded each of the contributions, baseline and score to four decimals.
@@ -31,11 +30,13 @@ export function compareDirection(shap?: number, lime?: number): AgreementStatus 
 
 export function deriveAgreement(xai: XaiExplanation) {
   const lime = new Map(xai.lime.contributions.map(({ feature, value }) => [feature, value]));
-  const results = xai.shap.contributions.map(({ feature, value }) => compareDirection(value, lime.get(feature)));
-  const matchCount = results.filter((result) => result === "Match").length;
-  const comparable = matchCount + results.filter((result) => result === "Conflict").length;
-  if (!comparable) return { level: "Unavailable", matchCount, comparable };
+  const withStatus = (status: AgreementStatus) =>
+    xai.shap.contributions.filter(({ feature, value }) => compareDirection(value, lime.get(feature)) === status).map(({ feature }) => feature);
+  const matchCount = withStatus("Match").length;
+  const conflicts = withStatus("Conflict");
+  const comparable = matchCount + conflicts.length;
+  if (!comparable) return { level: "Unavailable", matchCount, comparable, conflicts };
   const ratio = matchCount / comparable;
   const level = ratio >= 0.75 ? "High" : ratio >= 0.4 ? "Moderate" : "Low";
-  return { level, matchCount, comparable };
+  return { level, matchCount, comparable, conflicts };
 }

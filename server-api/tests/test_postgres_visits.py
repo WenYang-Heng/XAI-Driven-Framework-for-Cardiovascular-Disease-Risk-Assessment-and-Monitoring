@@ -26,12 +26,12 @@ def test_visit_commit_retry_and_history_in_postgres(monkeypatch):
         cursor.execute("insert into auth.users (id) values (%s)", (clinician,))
     patient = asyncio.run(clinical.create_patient({
         "clinician_id": clinician, "date_of_birth": "1974-02-04", "sex": 1, "current_smoker": 0,
-        "bp_meds": 0, "prevalent_stroke": 0, "prevalent_hyp": 0, "diabetes": 0,
+        "bp_meds": 0, "prevalent_stroke": 0, "prevalent_chd": 0, "prevalent_hyp": 0, "diabetes": 0,
     }))
     case = patient["patient_case_id"]
     payload = {"submission_id": str(uuid4()), "clinician_id": clinician, "history": {"diabetes": 1},
                "measurement": {"sys_bp": 125, "dia_bp": 80, "bmi": 24, "glucose": 91,
-                               "tot_chol": 182, "heart_rate": 66}, "visit_label": "first visit"}
+                               "tot_chol": 182, "hdl": 46, "heart_rate": 66}, "visit_label": "first visit"}
     barrier = None
 
     async def predict(_):
@@ -42,11 +42,7 @@ def test_visit_commit_retry_and_history_in_postgres(monkeypatch):
                                         "lime": {"contributions": []}, "summary": []},
                                   model_version="framingham-cvd10-logistic_regression")
 
-    async def scores(_):
-        return []
-
     monkeypatch.setattr(ml_client, "predict", predict)
-    monkeypatch.setattr(ml_client, "predict_scores", scores)
     insert = storage._insert
 
     async def interrupted(table, data):

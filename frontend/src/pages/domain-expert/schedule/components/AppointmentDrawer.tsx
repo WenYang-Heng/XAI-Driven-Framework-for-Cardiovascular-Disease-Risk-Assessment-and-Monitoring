@@ -20,7 +20,7 @@ type AppointmentDrawerProps = {
 function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid gap-1">
-      <dt className="text-xs font-semibold uppercase tracking-wide text-muted">{label}</dt>
+      <dt className="text-xs font-semibold text-muted">{label}</dt>
       <dd className="break-words text-sm text-slate-800">{children}</dd>
     </div>
   );

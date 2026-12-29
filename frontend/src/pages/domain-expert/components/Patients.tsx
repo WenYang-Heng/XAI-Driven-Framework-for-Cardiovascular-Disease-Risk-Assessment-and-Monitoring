@@ -1,22 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Search, UserPlus, Users, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Users, X } from 'lucide-react';
 import type { HistoryKey, Patient, PatientListItem } from '../types';
-import { featureMeta, historyKeys } from '../constants';
+import { featureMeta, framinghamOnly, historyKeys } from '../constants';
 import { ApiError, clinicianApi } from '../api';
-import { formatDate } from '../utils';
+import { formatDate, patientFacts, patientName } from '../utils';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardHeader } from '../../../components/ui/Card';
-import { EmptyState, ErrorBanner, LoadingCard, ReviewStatusBadge, RiskPill, SelectField, TextField } from './Shared';
+import { DataTable, LinkRow, Segments } from '../../../components/workspace';
+import { EmptyState, ErrorBanner, LoadingCard, ReviewStatusBadge, RiskPill, SearchBox, SelectField, TextField } from './Shared';
 
-export function Patients({
-  clinicianId,
-  onOpenPatient,
-  onNewPatient,
-}: {
-  clinicianId: string;
-  onOpenPatient: (patientCaseId: string) => void;
-  onNewPatient: () => void;
-}) {
+export function Patients({ clinicianId, onNewPatient }: { clinicianId: string; onNewPatient: () => void }) {
   const [query, setQuery] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const [patients, setPatients] = useState<PatientListItem[] | null>(null);
@@ -43,40 +37,19 @@ export function Patients({
   }, [clinicianId, query, showArchived]);
 
   return (
-    <div className="space-y-6">
-      <Card className="p-4">
-        <div className="flex flex-col gap-3 md:flex-row md:items-center">
-          <label className="flex min-h-12 flex-1 items-center gap-3 rounded-2xl border border-slate-200 px-4 focus-within:border-cyan-400 focus-within:ring-4 focus-within:ring-cyan-100">
-            <Search className="h-4 w-4 text-slate-400" />
-            <input
-              className="w-full bg-transparent text-sm outline-none"
-              placeholder="Search by name or patient reference"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </label>
-          <div className="flex rounded-2xl border border-slate-200 p-1 text-sm font-semibold" role="group" aria-label="Patient status">
-            {([["Active", false], ["Archived", true]] as const).map(([label, archived]) => (
-              <button
-                key={label}
-                type="button"
-                aria-pressed={showArchived === archived}
-                onClick={() => {
-                  setPatients(null);
-                  setShowArchived(archived);
-                }}
-                className={`min-h-10 rounded-xl px-4 ${showArchived === archived ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <Button onClick={onNewPatient}>
-            <UserPlus className="h-4 w-4" />
-            New patient
-          </Button>
-        </div>
-      </Card>
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <Segments
+          label="Which patients"
+          value={showArchived ? "archived" : "active"}
+          options={[{ value: "active", label: "Active" }, { value: "archived", label: "Archived" }]}
+          onChange={(view) => {
+            setPatients(null);
+            setShowArchived(view === "archived");
+          }}
+        />
+        <SearchBox label="Search by name or reference" value={query} onChange={setQuery} />
+      </div>
 
       {error ? <ErrorBanner message={error.message} details={error.details} /> : null}
       {!patients && !error ? <LoadingCard label="Loading patients…" /> : null}
@@ -97,37 +70,23 @@ export function Patients({
       ) : null}
 
       {patients?.length ? (
-        <Card className="overflow-x-auto p-0">
-          <table className="w-full min-w-[720px] text-left text-sm">
-            <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-              <tr>
-                <th className="px-5 py-3 font-bold">Patient</th>
-                <th className="px-5 py-3 font-bold">Latest risk</th>
-                <th className="px-5 py-3 font-bold">Last assessed</th>
-                <th className="px-5 py-3 font-bold">Review</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {patients.map((patient) => (
-                <tr
-                  key={patient.patient_case_id}
-                  onClick={() => onOpenPatient(patient.patient_case_id)}
-                  className="cursor-pointer transition hover:bg-cyan-50/50"
-                >
-                  <td className="px-5 py-4">
-                    <p className="font-semibold text-slate-900">{patient.display_name || patient.patient_reference_id}</p>
-                    <p className="text-xs text-slate-500">{patient.patient_reference_id}</p>
-                  </td>
-                  <td className="px-5 py-4"><RiskPill level={patient.latest_risk_level} score={patient.latest_risk_score} safety={patient.latest_safety} /></td>
-                  <td className="px-5 py-4 text-slate-600">{formatDate(patient.latest_assessed_at)}</td>
-                  <td className="px-5 py-4">
-                    {patient.latest_result_id ? <ReviewStatusBadge status={patient.latest_review_status} /> : "–"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Card>
+        <DataTable label="Patients" head={["Patient", "Latest risk", "Last assessed", "Review"]}>
+          {patients.map((patient) => (
+            <LinkRow key={patient.patient_case_id} to={`/patients/${patient.patient_case_id}`}>
+              <td className="px-4 py-3.5">
+                <Link to={`/patients/${patient.patient_case_id}`} className="font-semibold text-slate-950 hover:text-cyan-700 hover:underline">
+                  {patientName(patient)}
+                </Link>
+                <span className="block text-xs text-slate-600">{patientFacts(patient)}</span>
+              </td>
+              <td className="px-4 py-3.5"><RiskPill level={patient.latest_risk_level} score={patient.latest_risk_score} safety={patient.latest_safety} /></td>
+              <td className="px-4 py-3.5">{formatDate(patient.latest_assessed_at)}</td>
+              <td className="px-4 py-3.5">
+                {patient.latest_result_id ? <ReviewStatusBadge status={patient.latest_review_status} /> : "–"}
+              </td>
+            </LinkRow>
+          ))}
+        </DataTable>
       ) : null}
     </div>
   );
@@ -152,13 +111,7 @@ export function NewPatientForm({
   const [error, setError] = useState<ApiError | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
-  const setField = (key: HistoryKey, value: string) =>
-    setHistory((current) => ({
-      ...current,
-      [key]: value,
-      // Non-smokers smoke zero cigarettes; keep the two fields consistent.
-      ...(key === "current_smoker" && value === "0" ? { cigs_per_day: "0" } : {}),
-    }));
+  const setField = (key: HistoryKey, value: string) => setHistory((current) => ({ ...current, [key]: value }));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -214,7 +167,7 @@ export function NewPatientForm({
             options={[["1", "Male"], ["0", "Female"]]}
           />
           {historyKeys
-            .filter((key) => key !== "sex" && key !== "cigs_per_day")
+            .filter((key) => key !== "sex" && !framinghamOnly.includes(key))
             .map((key) => (
               <SelectField
                 key={key}
@@ -224,13 +177,6 @@ export function NewPatientForm({
                 options={yesNo}
               />
             ))}
-          <TextField
-            label="Cigarettes per day"
-            type="number"
-            value={history.cigs_per_day ?? ""}
-            onChange={(value) => setField("cigs_per_day", value)}
-            disabled={history.current_smoker === "0"}
-          />
           <SelectField
             label="History reported by"
             value={historySource}

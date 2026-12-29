@@ -8,23 +8,40 @@ import urllib.request
 
 from app.services.database import database_enabled, get_connection
 
-features = dict(sex=0, age=35, current_smoker=0, cigs_per_day=0, bp_meds=0, prevalent_stroke=0,
-                prevalent_hyp=0, diabetes=0, tot_chol=165, sys_bp=110, dia_bp=70, bmi=22, heart_rate=65, glucose=85)
-request = urllib.request.Request("http://ml:8001/predict", data=json.dumps({
-    **features, "model_name": "logistic_regression",
-}).encode(), headers={"Content-Type": "application/json"})
-with urllib.request.urlopen(request, timeout=60) as response:
-    prediction = json.load(response)
-for method in ("shap", "lime"):
-    rows = prediction["xai"][method]["contributions"]
-    assert len(rows) == len(features) and {row["feature"] for row in rows} == set(features)
-    assert all(math.isfinite(row["value"]) for row in rows)
-shap = prediction["xai"]["shap"]
-assert abs(shap["base_value"] + sum(row["value"] for row in shap["contributions"]) - prediction["risk_score"]) < 0.00007
-for model in ("logistic_regression", "random_forest", "xgboost", "neural_network"):
+FRAMINGHAM = dict(sex=0, age=35, current_smoker=0, cigs_per_day=0, bp_meds=0, prevalent_stroke=0,
+                  prevalent_hyp=0, diabetes=0, tot_chol=165, sys_bp=110, dia_bp=70, bmi=22, heart_rate=65, glucose=85)
+PATIENT = {**FRAMINGHAM, "prevalent_chd": 0, "hdl": 55}
+# The inputs each explanation must cover.
+TEHRAN_INPUTS = {"sex", "age", "current_smoker", "bp_meds", "diabetes", "tot_chol", "hdl", "sys_bp", "glucose", "earlier_disease"}
+MODELS = {"tehran_network": TEHRAN_INPUTS,
+          **dict.fromkeys(("logistic_regression", "random_forest", "xgboost", "neural_network"), set(FRAMINGHAM))}
+
+
+def ask(path, model):
+    request = urllib.request.Request("http://ml:8001" + path, data=json.dumps({**PATIENT, "model_name": model}).encode(),
+                                     headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return json.load(response)
+
+
+for model in ("tehran_network", "logistic_regression"):
+    prediction = ask("/predict", model)
+    for method in ("shap", "lime"):
+        rows = prediction["xai"][method]["contributions"]
+        assert len(rows) == len(MODELS[model]) and {row["feature"] for row in rows} == MODELS[model]
+        assert all(math.isfinite(row["value"]) for row in rows)
+    shap = prediction["xai"]["shap"]
+    assert abs(shap["base_value"] + sum(row["value"] for row in shap["contributions"]) - prediction["risk_score"]) < 0.00007
+    context = ask("/predict/context", model)
+    effects = sum(row["value"] for row in context["peers"]["effects"])
+    assert abs(context["peers"]["typical_risk"] + effects - prediction["risk_score"]) < 0.00007
+    if model == "logistic_regression":
+        assert context["model_range"]["low"] <= prediction["risk_score"] <= context["model_range"]["high"]
+# With a hosted database, apply the Tehran migration before this release: it adds that model's chart.
+for model, inputs in MODELS.items():
     with urllib.request.urlopen(f"http://127.0.0.1:8000/api/models/{model}/global-shap", timeout=20) as response:
-        assert len(json.load(response)["feature_importance"]) == len(features)
-print("Verified a synthetic prediction, SHAP, LIME and four global charts.")
+        assert len(json.load(response)["feature_importance"]) == len(inputs)
+print("Verified two synthetic predictions with SHAP, LIME and the same-age comparison, and five global charts.")
 if not database_enabled():
     print("Demo storage is in memory. An API restart clears application records.")
 else:

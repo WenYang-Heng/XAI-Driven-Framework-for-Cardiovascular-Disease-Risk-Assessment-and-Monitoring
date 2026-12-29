@@ -407,10 +407,10 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
     let active = true;
     getMyDoctor(userId)
       .then((mine) => {
-        if (active) setAssignedDoctor(mine.doctor.full_name);
+        if (active) setAssignedDoctor(mine?.doctor.full_name ?? null);
       })
       .catch(() => {
-        // No doctor yet or appointments unavailable: the chatbot falls back to general prompts.
+        // Appointments unavailable: the chatbot falls back to general prompts.
       });
     return () => {
       active = false;
@@ -770,6 +770,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
                   setBookingRequest(request);
                   changePage("appointments");
                 }}
+                onDoctorChosen={setAssignedDoctor}
               />
             ) : null}
             {activePage === "reminders" ? (
@@ -789,6 +790,7 @@ export function PatientDashboard({ currentUser, onLogout }: { currentUser?: Curr
                 onRemindersChanged={refreshReminders}
                 bookingRequest={bookingRequest}
                 onBookingRequestHandled={() => setBookingRequest(null)}
+                onDoctorChosen={setAssignedDoctor}
               />
             ) : null}
             {activePage === "navigator" ? <CareNavigator /> : null}

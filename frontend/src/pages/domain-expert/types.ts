@@ -1,4 +1,5 @@
 export type ModelKey =
+  | "tehran_network"
   | "random_forest"
   | "xgboost"
   | "logistic_regression"
@@ -15,9 +16,11 @@ export type FeatureKey =
   | "cigs_per_day"
   | "bp_meds"
   | "prevalent_stroke"
+  | "prevalent_chd"
   | "prevalent_hyp"
   | "diabetes"
   | "tot_chol"
+  | "hdl"
   | "sys_bp"
   | "dia_bp"
   | "bmi"
@@ -30,6 +33,7 @@ export type HistoryKey =
   | "cigs_per_day"
   | "bp_meds"
   | "prevalent_stroke"
+  | "prevalent_chd"
   | "prevalent_hyp"
   | "diabetes";
 
@@ -43,7 +47,7 @@ export type DomainExpertUser = {
 // =========================
 // Navigation
 // =========================
-export type NavKey = "home" | "patients" | "assessments" | "reviews" | "schedule" | "model";
+export type NavKey = "home" | "patients" | "assessments" | "reviews" | "schedule";
 
 // =========================
 // Model output + XAI
@@ -73,59 +77,6 @@ export type PredictionResult = {
   explanation: string[];
   model_version: string;
   xai: XaiExplanation;
-};
-
-export type ModelPerformance = {
-  model_name: ModelKey;
-  accuracy: number;
-  precision: number;
-  sensitivity_recall: number;
-  specificity: number;
-  f1_score: number;
-  auc_roc: number;
-  brier_score?: number | null;
-  decision_threshold?: number | null;
-  cross_validation?: {
-    folds: number;
-    auc_roc_mean: number;
-    auc_roc_std: number;
-    brier_score_mean: number;
-    brier_score_std: number;
-  } | null;
-  confusion_matrix: {
-    true_negative: number;
-    false_positive: number;
-    false_negative: number;
-    true_positive: number;
-  };
-};
-
-export type GlobalShapFeatureImportance = {
-  rank: number;
-  feature: string;
-  display_name?: string | null;
-  mean_abs_shap: number;
-};
-
-export type GlobalShapExplanation = {
-  global_explanation_id: string;
-  model_id: string;
-  dataset_name?: string | null;
-  samples_explained?: number | null;
-  explainer_type?: string | null;
-  feature_importance: GlobalShapFeatureImportance[];
-  summary_text?: string | null;
-  generation_status?: string | null;
-  generated_at?: string | null;
-};
-
-export type ModelSummary = {
-  model_name: ModelKey;
-  display_name: string;
-  model_version?: string | null;
-  dataset_name?: string | null;
-  is_active?: boolean | null;
-  is_default: boolean;
 };
 
 // =========================
@@ -173,6 +124,7 @@ export type Measurement = {
   weight_kg?: number | null;
   bmi?: number | null;
   tot_chol?: number | null;
+  hdl?: number | null;
   glucose?: number | null;
   notes?: string | null;
   /** Set when the assessment this reading was taken for was marked as entered in error. */
@@ -180,7 +132,7 @@ export type Measurement = {
 };
 
 export type MeasurementInput = Partial<
-  Record<"sys_bp" | "dia_bp" | "heart_rate" | "height_cm" | "weight_kg" | "bmi" | "tot_chol" | "glucose", number>
+  Record<"sys_bp" | "dia_bp" | "heart_rate" | "height_cm" | "weight_kg" | "bmi" | "tot_chol" | "hdl" | "glucose", number>
 > & { source?: Measurement["source"] };
 
 export type PrefillField = {
@@ -193,18 +145,37 @@ export type PrefillField = {
 
 export type Prefill = {
   patient_case_id: string;
-  fields: Record<FeatureKey, PrefillField>;
+  /** What the default model needs. The form asks for exactly these. */
+  fields: Partial<Record<FeatureKey, PrefillField>>;
   missing: FeatureKey[];
   stale: FeatureKey[];
   ready: boolean;
 };
 
-export type ModelAgreement = {
+export type FactorKey =
+  | "blood_pressure"
+  | "smoking"
+  | "cholesterol"
+  | "hdl"
+  | "glucose"
+  | "bmi"
+  | "heart_rate"
+  /** Only when comparing with the average study participant: same-age peers share these. */
+  | "age"
+  | "sex"
+  | "stroke"
+  | "earlier_disease";
+
+/** Puts an estimate in context. Worked out when the result is opened (server-ml services/estimate_context.py). */
+export type EstimateContext = {
   available: boolean;
-  scores: { model_name: ModelKey; risk_score: number; risk_level: RiskLevel; is_selected?: boolean }[];
-  spread: number | null;
-  agrees: boolean | null;
-  message: string | null;
+  reason?: "age_outside_study" | "model_changed" | "not_applicable" | "unavailable" | null;
+  /** A typical study participant of the same age and sex, and what each factor adds or takes off (probability). */
+  peers: { count: number; typical_risk: number; effects: { factor: FactorKey; value: number }[] } | null;
+  /** Logistic regression only. */
+  model_range: { low: number; high: number; refits: number } | null;
+  /** Null when too few study participants had a similar estimate. */
+  track_record: { low: number; high: number; people: number; events: number } | null;
 };
 
 export type AssessmentRunResponse = {
@@ -215,18 +186,17 @@ export type AssessmentRunResponse = {
   patient_reference_id: string | null;
   model_name: ModelKey;
   prediction: PredictionResult;
-  model_agreement: ModelAgreement;
   inputs: Prefill | null;
 };
 
 /** Guideline rules worked out by server-api from the saved inputs (services/clinical_safety.py). */
 export type ClinicalSafety = {
-  /** False when a first-event score does not apply, e.g. after a stroke. */
+  /** False when no percentage is shown: after heart disease or a stroke, or under 30. */
   score_applies: boolean;
-  /** The category to act on: a guideline rule wins over the model's band. */
-  risk_category: RiskLevel;
+  /** The category to act on: a guideline rule wins over the model's band. Null when there is not enough data for one. */
+  risk_category: RiskLevel | null;
   /** Most urgent first. */
-  alerts: { code: string; severity: "urgent" | "warning"; title: string; message: string }[];
+  alerts: { code: string; severity: "urgent" | "warning" | "info"; title: string; message: string }[];
 };
 
 export type ReviewStatus = "draft" | "signed_off";

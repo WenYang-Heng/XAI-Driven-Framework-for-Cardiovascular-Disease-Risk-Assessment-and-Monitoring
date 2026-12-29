@@ -92,7 +92,7 @@ Pretend **you are Encik Rahman**, a made-up person. Use only these details. When
 | Height and weight | 170 cm, 78 kg |
 | Blood pressure | 148/92 |
 | Told by a doctor that he has high blood pressure | No |
-| Cholesterol | Above normal (200–239 mg/dL) |
+| Cholesterol | Above normal (5.2–6.1 mmol/L) |
 | Blood glucose | Normal |
 | Smoking | Yes, 10 or more cigarettes a day |
 | Regular physical activity | No |

@@ -31,6 +31,9 @@ for name in ("SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY"):
 os.environ["SUPABASE_PUBLISHABLE_KEY"] = dotenv_values(ROOT.parent / "frontend" / ".env")["VITE_SUPABASE_PUBLISHABLE_KEY"]
 os.environ.update(OPENAI_API_KEY="qa-fake", ACTION_PLAN_GENERATOR="slots", ACTION_PLAN_V2_ENABLED="true",
                   OPENAI_ACTION_PLAN_MODEL="gpt-6-luna", OPENAI_CHATBOT_MODEL="gpt-6-luna")
+# The scripts send messages faster than a person would. Set AI_LIMIT_PER_PERSON to try the limit itself.
+os.environ.setdefault("AI_LIMIT_PER_PERSON", "0")
+os.environ.setdefault("AI_LIMIT_PER_DAY", "0")
 
 import openai  # noqa: E402
 import uvicorn  # noqa: E402

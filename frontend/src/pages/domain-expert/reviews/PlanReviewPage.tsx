@@ -9,9 +9,9 @@ import { DoctorChip, MoreDetails, PillarHeading, SafetyChip } from "../../patien
 import { ReviewChip, type ReviewChipKind } from "../../patient/action-plan/ReviewStatus";
 import { SCREENING_QUESTIONS } from "../../patient/action-plan/safetyMessages";
 import type { PlanItem } from "../../patient/action-plan/types";
-import { PageHeader } from "../components/Layout";
+import { PageHeader } from "../../../components/workspace";
 import { ErrorBanner, LoadingCard } from "../components/Shared";
-import { formatDate } from "../utils";
+import { formatDate, riskPercent } from "../utils";
 import { reviewsApi, ReviewApiError, type ItemFeedback, type Pillar, type ReviewDetail, type ReviewItem, type ReviewStatus } from "../reviewsApi";
 import { FinishReviewDialog } from "./FinishReviewDialog";
 import { ItemEditorDialog, RemoveItemDialog, type EditorTarget } from "./ItemDialogs";
@@ -102,7 +102,7 @@ export function PlanReviewPage() {
         crumbs={crumbs}
         subtitle={
           <>
-            {detail.patient.full_name} · {plan.title || "Action plan"} · made {formatDate(plan.created_at)}
+            {detail.patient.full_name}. {plan.title || "Action plan"}, made {formatDate(plan.created_at)}.
           </>
         }
         actions={
@@ -223,12 +223,12 @@ function PatientContext({ detail, yesAnswers, onOpenInstructions }: { detail: Re
   return (
     <aside className="grid gap-4 lg:sticky lg:top-5" aria-label="Patient context">
       <Card className="p-5">
-        <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Estimated 10-year risk</p>
+        <p className="text-sm font-semibold text-slate-600">Estimated 10-year risk</p>
         <p className="mt-1 text-2xl font-bold text-slate-950">
-          {typeof assessment.risk_score === "number" ? `${Math.round(assessment.risk_score * 100)}%` : "–"}
+          {riskPercent(assessment.risk_score)}
           {assessment.risk_category ? <span className="ml-2 text-sm font-semibold text-slate-600">{humanize(assessment.risk_category)}</span> : null}
         </p>
-        <p className="text-xs text-slate-500">Model estimate · assessed {formatDate(assessment.assessed_at ?? assessment.created_at)}</p>
+        <p className="text-xs text-slate-500">Model estimate, assessed {formatDate(assessment.assessed_at ?? assessment.created_at)}</p>
 
         {inputs.length ? (
           <dl className="mt-4 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">

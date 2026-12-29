@@ -5,7 +5,8 @@ from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.models import ChatbotMessageRequest, ChatbotMessageResponse
-from app.services import auth, chatbot_service
+from app.services import ai_events, ai_usage_limit, auth, chatbot_service
+from app.services.ai_usage_limit import VisitorAddress
 from app.services.chatbot_what_if import InvalidLevers
 
 
@@ -19,12 +20,13 @@ INVALID_LEVERS = {"code": "INVALID_WHAT_IF", "message": "That what-if can't be t
 
 
 @router.post("/message", response_model=ChatbotMessageResponse)
-async def send_chatbot_message(request: ChatbotMessageRequest, credentials: Credentials) -> dict:
+async def send_chatbot_message(request: ChatbotMessageRequest, credentials: Credentials, address: VisitorAddress) -> dict:
     if not request.message.strip():
         raise HTTPException(status_code=422, detail="Message cannot be empty.")
     if payload := chatbot_service.safety_payload(request.message):
         return payload
     actor = await auth.optional_actor(credentials)
+    ai_usage_limit.count_use(actor.id if actor else address, "chatbot")
 
     try:
         return await chatbot_service.generate_chatbot_message(
@@ -38,11 +40,12 @@ async def send_chatbot_message(request: ChatbotMessageRequest, credentials: Cred
     except InvalidLevers as error:
         raise HTTPException(status_code=422, detail=INVALID_LEVERS) from error
     except Exception as error:
+        ai_events.record("chatbot", "error")
         raise HTTPException(status_code=500, detail=f"Unable to generate chatbot reply: {error}") from error
 
 
 @router.post("/stream")
-async def stream_chatbot_message(request: ChatbotMessageRequest, credentials: Credentials) -> StreamingResponse:
+async def stream_chatbot_message(request: ChatbotMessageRequest, credentials: Credentials, address: VisitorAddress) -> StreamingResponse:
     """Same request as /message; the reply arrives as server-sent events (`delta` ... `done`).
     The `done` payload has the same shape as the /message response.
 
@@ -53,6 +56,7 @@ async def stream_chatbot_message(request: ChatbotMessageRequest, credentials: Cr
     if payload := chatbot_service.safety_payload(request.message):
         return StreamingResponse(iter([chatbot_service._sse("done", payload)]), media_type="text/event-stream")
     actor = await auth.optional_actor(credentials)
+    ai_usage_limit.count_use(actor.id if actor else address, "chatbot")
 
     try:
         turn = await chatbot_service.prepare_turn(
@@ -67,6 +71,7 @@ async def stream_chatbot_message(request: ChatbotMessageRequest, credentials: Cr
         raise HTTPException(status_code=422, detail=INVALID_LEVERS) from error
     except Exception:
         # Retrieval never raises, but never leave the client hanging.
+        ai_events.record("chatbot", "error")
         return StreamingResponse(
             iter([chatbot_service._sse("error", {"detail": "Unable to generate chatbot reply."})]),
             media_type="text/event-stream",

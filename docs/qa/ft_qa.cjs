@@ -78,19 +78,19 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
   {
     await save(BASE);
     const { context, page, log, net, drawer } = await session(browser, 1440);
-    await ask(page, drawer, "What if I quit smoking and my cholesterol is 230?");
-    let card = cards(drawer).last(); await inline(card).getByText("230 mg/dL").waitFor();
+    await ask(page, drawer, "What if I quit smoking and my cholesterol is 6.0?");
+    let card = cards(drawer).last(); await inline(card).getByText("6.0 mmol/L").waitFor();
     const original = await hero(card), chatBefore = net.chat.length;
     let text = await inline(card).innerText();
     check("A", "only this result's two controls, without heading, goals or notes", /Smoking/.test(text) && /Cholesterol/.test(text) && !/Weight|Blood pressure|Blood sugar|Goal|milestone|check-in/.test(text) && !/Fine-tune/.test(await card.innerText()), text);
     const compare = card.getByRole("button", { name: "Compare", exact: true });
 
-    const minus = card.getByRole("button", { name: "Lower cholesterol by 10 mg/dL" }), simBefore = net.simulate.length;
-    for (let i = 0; i < 4; i += 1) await minus.click({ delay: 0 });
+    const minus = card.getByRole("button", { name: "Lower cholesterol by 0.2 mmol/L" }), simBefore = net.simulate.length;
+    for (let i = 0; i < 5; i += 1) await minus.click({ delay: 0 });
     await settle(card); text = await card.innerText();
-    const [ok190, seen190] = await matches(card, { ...QUIT, total_cholesterol: 190 });
-    check("A", "fast taps settle on 190 mg/dL: figures and bars are the server's", ok190 && /Quit smoking · Cholesterol 240 → 190 mg\/dL/.test(text), seen190 + text.slice(0, 200));
-    check("A", "fast taps ask fewer times than tapped, and send no message", net.simulate.length - simBefore < 4 && net.chat.length === chatBefore, net.simulate.length - simBefore);
+    const [ok190, seen190] = await matches(card, { ...QUIT, total_cholesterol: 193 });
+    check("A", "fast taps settle on 5.0 mmol/L: figures and bars are the server's", ok190 && /Quit smoking · Cholesterol 6.2 → 5.0 mmol\/L/.test(text), seen190 + text.slice(0, 200));
+    check("A", "fast taps ask fewer times than tapped, and send no message", net.simulate.length - simBefore < 5 && net.chat.length === chatBefore, net.simulate.length - simBefore);
     check("A", "nothing of the Risk Explorer on the card", !/High risk|out of 100|100-people|Where to start/.test(text), text.slice(0, 300));
     await page.screenshot({ path: path.join(SHOTS, "ft_1440_live.png") });
 
@@ -98,59 +98,59 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     let delayed = false;
     await page.route("**/patient-assessments/simulate", async (route) => {
       const body = JSON.parse(route.request().postData());
-      if (body.scenario.total_cholesterol === 180 && !delayed) { delayed = true; await new Promise((r) => setTimeout(r, 1500)); }
-      await route.continue({ url: route.request().url() }).catch(() => {});
+      if (body.scenario.total_cholesterol === 186 && !delayed) { delayed = true; await new Promise((r) => setTimeout(r, 1500)); }
+      await route.fallback().catch(() => {});
     });
-    await minus.click(); await page.waitForTimeout(260); // 180 in flight (delayed)
+    await minus.click(); await page.waitForTimeout(260); // 4.8 (186) in flight (delayed)
     text = await card.innerText();
     check("A", "while calculating: no old figure, and comparing and the main question are off", /Calculating/.test(text) && (await card.locator("[data-scenario-label]").count()) === 0 && !/percentage points/.test(text) && (await compare.isDisabled()) && ((await how(card).count()) === 0 || (await how(card).isDisabled())), text);
     await minus.click(); await settle(card); await page.waitForTimeout(1600);
-    const [ok170, seen170] = await matches(card, { ...QUIT, total_cholesterol: 170 });
-    check("A", "a late answer for an older tap is ignored (170 mg/dL)", ok170 && /170 mg\/dL/.test(await card.innerText()), seen170);
+    const [ok170, seen170] = await matches(card, { ...QUIT, total_cholesterol: 178 });
+    check("A", "a late answer for an older tap is ignored (4.6 mmol/L)", ok170 && /4\.6 mmol\/L/.test(await card.innerText()), seen170);
     await page.unroute("**/patient-assessments/simulate");
 
     // Compare what is shown, with a new scenario
     const tunedLabel = await hero(card), sim = drawer.getByRole("region", { name: "Lifestyle Simulator" });
     await compare.click(); await sim.locator("[data-hero]").getByText(tunedLabel).first().waitFor(); await sim.getByRole("button", { name: /^See what changed/ }).click(); const cmp = (await sim.locator("[data-breakdown]").allInnerTexts()).map((line) => line.replace(/\s+/g, " "));
-    check("A", "Compare: the adjusted result is Scenario A, and B is still to be made", /Quit smoking/.test(cmp[0]) && /Cholesterol 240 → 170 mg\/dL/.test(cmp[0]) && /Nothing changed yet/.test(cmp[1]) && (await sim.getByRole("tab", { name: "Scenario B", exact: true }).getAttribute("aria-selected")) === "true" && net.chat.length === chatBefore, JSON.stringify(cmp));
+    check("A", "Compare: the adjusted result is Scenario A, and B is still to be made", /Quit smoking/.test(cmp[0]) && /Cholesterol 6.2 → 4.6 mmol\/L/.test(cmp[0]) && /Nothing changed yet/.test(cmp[1]) && (await sim.getByRole("tab", { name: "Scenario B", exact: true }).getAttribute("aria-selected")) === "true" && net.chat.length === chatBefore, JSON.stringify(cmp));
     await page.screenshot({ path: path.join(SHOTS, "ft_1440_compare.png") }); await sim.getByRole("button", { name: /^Back/ }).click();
     check("A", "back on the card, as it was", (await hero(card)) === tunedLabel && (await compare.evaluate((el) => el === document.activeElement)));
 
     // Taken back, tried again, everything back, Reset
-    await press(card, "Keep"); const [okKeep, seenKeep] = await matches(card, { total_cholesterol: 170 });
+    await press(card, "Keep"); const [okKeep, seenKeep] = await matches(card, { total_cholesterol: 178 });
     check("A", "taking smoking back keeps its control", okKeep && !/Quit smoking/.test(await card.innerText()) && (await card.getByRole("button", { name: "Quit", exact: true }).count()) === 1, seenKeep);
-    await press(card, "Quit"); check("A", "and it can be tried again", (await matches(card, { ...QUIT, total_cholesterol: 170 }))[0]);
+    await press(card, "Quit"); check("A", "and it can be tried again", (await matches(card, { ...QUIT, total_cholesterol: 178 }))[0]);
     await press(card, "Reset");
-    check("A", "Reset restores this card's own result", (await hero(card)) === original && /240 → 230 mg\/dL/.test(await card.innerText()) && (await card.getByRole("button", { name: "Reset" }).count()) === 0, await card.innerText());
-    await press(card, "Keep"); await press(card, "Raise cholesterol by 10 mg/dL"); text = await card.innerText();
+    check("A", "Reset restores this card's own result", (await hero(card)) === original && /6.2 → 6.0 mmol\/L/.test(await card.innerText()) && (await card.getByRole("button", { name: "Reset" }).count()) === 0, await card.innerText());
+    await press(card, "Keep"); await press(card, "Raise cholesterol by 0.2 mmol/L"); text = await card.innerText();
     check("A", "everything taken back: says so, with nothing to reach", /Same values as your check-in/.test(text) && /No change on this score/.test(text) && (await how(card).count()) === 0, text);
     await press(card, "Reset");
 
     // Scoring down
     await page.route("**/patient-assessments/simulate", (route) => route.fulfill({ status: 503, contentType: "application/json", body: '{"detail":"down"}' }));
-    await card.getByRole("button", { name: "Lower cholesterol by 10 mg/dL" }).click(); await settle(card); text = await card.innerText();
+    await card.getByRole("button", { name: "Lower cholesterol by 0.2 mmol/L" }).click(); await settle(card); text = await card.innerText();
     check("A", "scoring down: says so with no figure for the change, and Try again and Reset", /Can't be worked out right now/.test(text) && (await card.locator('[data-bar="next"]').count()) === 0 && (await card.getByRole("button", { name: "Try again" }).count()) === 1 && (await card.getByRole("button", { name: "Reset" }).count()) === 1, text.slice(0, 300));
     await page.unroute("**/patient-assessments/simulate"); await press(card, "Try again");
-    check("A", "Try again scores it", (await matches(card, { ...QUIT, total_cholesterol: 220 }))[0]);
+    check("A", "Try again scores it", (await matches(card, { ...QUIT, total_cholesterol: 224 }))[0]);
 
     // Follow-ups are about what the card shows
-    for (let i = 0; i < 3; i += 1) await press(card, "Lower cholesterol by 10 mg/dL");
+    for (let i = 0; i < 4; i += 1) await press(card, "Lower cholesterol by 0.2 mmol/L");
     const shown = await hero(card);
     await drawer.getByLabel("Close chatbot").click(); await page.getByLabel("Open Virtual Care Navigator").click(); card = cards(drawer).last();
-    await inline(card).getByText("190 mg/dL").waitFor(); await settle(card);
-    check("A", "closing and opening the chat keeps the adjustment", (await hero(card)) === shown && /240 → 190 mg\/dL/.test(await card.innerText()), await hero(card));
+    await inline(card).getByText("5.0 mmol/L").waitFor(); await settle(card);
+    check("A", "closing and opening the chat keeps the adjustment", (await hero(card)) === shown && /6.2 → 5.0 mmol\/L/.test(await card.innerText()), await hero(card));
     const before = await cards(drawer).count(); await how(card).click(); await idle(page);
-    check("A", "'How do I get there?' is sent with exactly the adjusted changes, and the card stays", JSON.stringify(net.chat.at(-1).what_if_levers) === JSON.stringify({ smoking: { action: "quit" }, cholesterol: { mgdl: 190 } }) && (await cards(drawer).count()) === before && (await hero(card)) === shown, JSON.stringify(net.chat.at(-1).what_if_levers));
+    check("A", "'How do I get there?' is sent with exactly the adjusted changes, and the card stays", JSON.stringify(net.chat.at(-1).what_if_levers) === JSON.stringify({ smoking: { action: "quit" }, cholesterol: { mgdl: 193 } }) && (await cards(drawer).count()) === before && (await hero(card)) === shown, JSON.stringify(net.chat.at(-1).what_if_levers));
     await ask(page, drawer, "What if I also lose 2 kg?");
     const newest = cards(drawer).last(); await settle(newest);
-    check("A", "'also' builds on the adjusted values", (await matches(newest, { ...QUIT, total_cholesterol: 190, weight: 80 }))[0] && /190 mg\/dL/.test(await newest.innerText()) && /82 → 80 kg/.test(await newest.innerText()), await newest.innerText());
+    check("A", "'also' builds on the adjusted values", (await matches(newest, { ...QUIT, total_cholesterol: 193, weight: 80 }))[0] && /5\.0 mmol\/L/.test(await newest.innerText()) && /82 → 80 kg/.test(await newest.innerText()), await newest.innerText());
     check("A", "the earlier card has no controls left", (await inline(cards(drawer).first()).count()) === 0 && (await cards(drawer).first().getByRole("button", { name: "Compare" }).count()) === 1);
 
     // Three changes: the full editor, with every change
     check("A", "three changes: no controls on the card, a way to the editor", (await inline(newest).count()) === 0 && (await newest.getByRole("button", { name: "Adjust these changes" }).count()) === 1);
     const sent = net.chat.length, combined = await hero(newest); await newest.getByRole("button", { name: "Adjust these changes" }).click();
     const editor = drawer.getByRole("region", { name: "Lifestyle Simulator" }); await editor.locator("[data-scenario-label]").waitFor(); text = await editor.innerText();
-    check("A", "the simulator opens with all three, scored the same, without a message", (await editor.locator("[data-scenario-label]").innerText()) === combined && /80 kg/.test(text) && /190 mg\/dL/.test(text) && (await editor.getByRole("button", { name: /^Undo the/ }).count()) === 3 && net.chat.length === sent, text.slice(0, 400));
+    check("A", "the simulator opens with all three, scored the same, without a message", (await editor.locator("[data-scenario-label]").innerText()) === combined && /80 kg/.test(text) && /5\.0 mmol\/L/.test(text) && (await editor.getByRole("button", { name: /^Undo the/ }).count()) === 3 && net.chat.length === sent, text.slice(0, 400));
     await editor.getByRole("button", { name: /^Back/ }).click();
 
     // Unsafe
@@ -174,7 +174,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     const { context, page, log, net, drawer } = await session(browser, 375);
     await ask(page, drawer, "What if I get to a healthy weight and my cholesterol is normal?");
     let card = cards(drawer).last(); const weight = card.getByLabel("Weight group"), cholesterol = card.getByLabel("Cholesterol", { exact: true }); await weight.waitFor();
-    check("B", "category answers: one list each with the tried value, no made-up number", (await weight.inputValue()) === "healthy" && (await cholesterol.inputValue()) === "normal" && !/ kg|mg\/dL/.test(await inline(card).innerText()), await inline(card).innerText());
+    check("B", "category answers: one list each with the tried value, no made-up number", (await weight.inputValue()) === "healthy" && (await cholesterol.inputValue()) === "normal" && !/ kg|mmol\/L/.test(await inline(card).innerText()), await inline(card).innerText());
     const chatBefore = net.chat.length; await weight.selectOption("obese"); await settle(card);
     const [okB, seenB] = await matches(card, { weight_category: "obese", cholesterol_input_type: "category", cholesterol_category: "normal" }, B);
     check("B", "another choice is scored at once, without a message", okB && net.chat.length === chatBefore, seenB);

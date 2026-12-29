@@ -5,19 +5,15 @@ import type {
   AssessmentFilters,
   AssessmentListItem,
   AssessmentRunResponse,
+  EstimateContext,
   FeatureKey,
-  GlobalShapExplanation,
   HistoryKey,
   MeasurementInput,
-  ModelAgreement,
   ModelKey,
-  ModelPerformance,
-  ModelSummary,
   Overview,
   Patient,
   PatientDetail,
   PatientListItem,
-  PredictionResult,
   Prefill,
   Review,
   ReviewInput,
@@ -79,7 +75,11 @@ export const clinicianApi = {
       })}`,
     ).then((body) => body.items),
 
-  runQuickAssessment: (clinicianId: string, features: Record<FeatureKey, number>, visitLabel?: string) =>
+  /** What the default model needs, for a form without a patient to pre-fill it from. */
+  assessmentInputs: (clinicianId: string) =>
+    request<{ inputs: FeatureKey[] }>(`/api/clinician/assessment-inputs?${query({ clinician_id: clinicianId })}`).then((body) => body.inputs),
+
+  runQuickAssessment: (clinicianId: string, features: Partial<Record<FeatureKey, number>>, visitLabel?: string) =>
     request<AssessmentRunResponse>("/api/clinician/assessments", {
       method: "POST",
       body: JSON.stringify({ clinician_id: clinicianId, features, visit_label: visitLabel }),
@@ -91,16 +91,10 @@ export const clinicianApi = {
       body: JSON.stringify({ clinician_id: clinicianId, patient_case_id: patientCaseId }),
     }).then((body) => body.assessment),
 
-  agreement: (clinicianId: string, resultId: string) =>
-    request<{ agreement: ModelAgreement }>(
-      `/api/clinician/assessments/${resultId}/agreement?${query({ clinician_id: clinicianId })}`,
-    ).then((body) => body.agreement),
-
-  explain: (clinicianId: string, resultId: string, modelName: ModelKey) =>
-    request<{ prediction: PredictionResult }>(`/api/clinician/assessments/${resultId}/explain`, {
-      method: "POST",
-      body: JSON.stringify({ clinician_id: clinicianId, model_name: modelName }),
-    }).then((body) => body.prediction),
+  context: (clinicianId: string, resultId: string) =>
+    request<{ context: EstimateContext }>(
+      `/api/clinician/assessments/${resultId}/context?${query({ clinician_id: clinicianId })}`,
+    ).then((body) => body.context),
 
   listPatients: (clinicianId: string, q?: string, archived = false) =>
     request<{ items: PatientListItem[] }>(
@@ -131,6 +125,12 @@ export const clinicianApi = {
     request<{ patient: Patient }>("/api/clinician/patients", {
       method: "POST",
       body: JSON.stringify({ clinician_id: clinicianId, ...payload }),
+    }).then((body) => body.patient),
+
+  setDateOfBirth: (clinicianId: string, patientCaseId: string, dateOfBirth: string) =>
+    request<{ patient: Patient }>(`/api/clinician/patients/${patientCaseId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ clinician_id: clinicianId, date_of_birth: dateOfBirth }),
     }).then((body) => body.patient),
 
   patient: (clinicianId: string, patientCaseId: string) =>
@@ -171,11 +171,4 @@ export const clinicianApi = {
       method: "PUT",
       body: JSON.stringify({ clinician_id: clinicianId, ...payload }),
     }).then((body) => body.review),
-};
-
-export const modelApi = {
-  list: () => request<{ items: ModelSummary[]; default_model: ModelKey }>("/api/admin/models"),
-  metrics: (modelName: ModelKey) => request<ModelPerformance>(`/api/models/${modelName}/metrics`),
-  globalShap: (modelName: ModelKey) => request<GlobalShapExplanation>(`/api/models/${modelName}/global-shap`),
-  allMetrics: () => request<{ metrics: ModelPerformance[] }>("/api/models/metrics").then((body) => body.metrics),
 };

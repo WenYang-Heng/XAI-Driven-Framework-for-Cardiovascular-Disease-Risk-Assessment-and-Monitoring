@@ -10,6 +10,8 @@ export type ActionPlanPageProps = {
   onRemindersChanged?: () => void;
   /** Opens appointment booking, pre-filled with why the visit is needed and a suggested latest date. */
   onBookAppointment?: (request: { reason: string; suggestBefore: Date }) => void;
+  /** Called with the doctor's name when a first review request makes the chosen clinician the patient's doctor. */
+  onDoctorChosen?: (name: string) => void;
   /** Latest assessment, to mark which "How to reach your targets" topics apply ("For you"). */
   guidanceAssessment?: AssessmentHistoryItem | null;
 };

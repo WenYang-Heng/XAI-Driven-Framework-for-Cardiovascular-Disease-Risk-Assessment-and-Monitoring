@@ -18,6 +18,7 @@ from app.models import (
     PatientSimulationRequest,
 )
 from app.services import (
+    ai_events,
     chatbot_ai_service,
     chatbot_conversation,
     chatbot_education,
@@ -43,6 +44,7 @@ from app.services.chatbot_numbers import check_in_date, explanation_problem, fir
 from app.services.chatbot_router import WHICH_FIRST, WHY, Route, asks_about_mine, asks_to_simplify, is_bare_follow_up, is_small_talk, normalise, route, split_parts, split_questions
 from app.services.chatbot_records import Limits, Records, Unavailable, factors_of, is_current_score, moment_of
 from app.services.chatbot_what_if import ParsedWhatIf
+from app.services.openai_models import AICall
 
 
 MAX_HISTORY_MESSAGES = 6
@@ -110,6 +112,10 @@ class PreparedTurn:
     about: list[str] = field(default_factory=list)  # which records the question was about, for the links under the reply
     # Set when the reply may give the patient advice: checked before the reply is shown.
     limits: Limits | None = None
+    # How the message was answered, for the admin counts.
+    outcome: ai_events.Outcome = "prepared"
+    reason: str | None = None
+    ai_call: AICall = field(default_factory=AICall)
 
     @property
     def needs_ai(self) -> bool:
@@ -167,6 +173,7 @@ def safety_payload(message: str) -> dict[str, Any] | None:
 
 
 def _fixed_payload(text: str, urgent: bool) -> dict[str, Any]:
+    ai_events.record("chatbot", "emergency" if urgent else "prepared")
     return {
         "reply": text,
         "suggested_questions": [],
@@ -201,6 +208,7 @@ def _ai_arguments(turn: PreparedTurn) -> dict[str, Any]:
         "conversation_history": turn.history,
         "retrieved_knowledge": turn.retrieved_knowledge,
         "what_if_block": turn.what_if_block,
+        "call": turn.ai_call,
     }
 
 
@@ -218,7 +226,7 @@ def _ai_text(turn: PreparedTurn) -> str | None:
         text = _take_proposals(turn, result["reply"])
         return _checked(turn, text)
     except Exception as error:
-        _log(f"fallback_used reason={_safe_reason(error)}")
+        _ai_failed(turn, error)
         return None
 
 
@@ -229,23 +237,50 @@ def _take_proposals(turn: PreparedTurn, text: str) -> str:
     return reply
 
 
+def _ai_failed(turn: PreparedTurn, error: Exception, note: str = "") -> None:
+    _log(f"fallback_used reason={_safe_reason(error)}{note}")
+    if isinstance(error, UnsupportedFigure):
+        turn.outcome, turn.reason = "blocked", "risk_figure"
+    elif isinstance(error, UnsupportedClaim):
+        turn.outcome, turn.reason = "blocked", "ldl_claim"
+    elif isinstance(error, BreaksALimit):
+        turn.outcome, turn.reason = "blocked", _limit_code(str(error))
+    else:
+        turn.outcome, turn.reason = "unavailable", ai_events.failure_reason(error)
+
+
+def _limit_code(problem: str) -> str:
+    return "food_to_avoid" if problem == "food to avoid" else "exercise_limit"
+
+
+def _count(turn: PreparedTurn) -> None:
+    ai_events.record("chatbot", turn.outcome, turn.reason, chatbot_ai_service.chatbot_model() if turn.needs_ai else None, turn.ai_call)
+
+
 def _checked(turn: PreparedTurn, text: str | None) -> str | None:
     text = (text or "").strip()
     if not text:
+        turn.outcome, turn.reason = "unavailable", "empty"
         return None
+    code = "risk_figure"
     if turn.what_if_turn is not None:
+        code = "score_explanation"
         problem = explanation_problem(text, turn.what_if.change_direction if turn.what_if else None)
         if turn.what_if and mentions_the_score(text):
             problem = problem or "explains the score"
     else:
         problem = "unsupported figure" if _wrong_number(turn, text, _known_figures(turn)) else None
     if chatbot_teaching.invents_ldl(text):
-        problem, turn.claimed_ldl = problem or "states an LDL or HDL the app does not have", True
-    if turn.limits is not None and (broken := broken_limit(text, turn.limits)):
-        problem = problem or broken
+        turn.claimed_ldl = True
+        if not problem:
+            problem, code = "states an LDL or HDL the app does not have", "ldl_claim"
+    if not problem and turn.limits is not None and (problem := broken_limit(text, turn.limits)):
+        code = _limit_code(problem)
     if problem:
         _log(f"reply_refused reason={problem}")
+        turn.outcome, turn.reason = "blocked", code
         return None
+    turn.outcome = "ai_answer"
     return text
 
 
@@ -290,7 +325,7 @@ def stream_chatbot_events(turn: PreparedTurn) -> Iterator[str]:
         _take_proposals(turn, "".join(tail))
         _log(f"openai_stream_success latency_ms={int((time.perf_counter() - turn.started_at) * 1000)}")
     except Exception as error:
-        _log(f"fallback_used reason={_safe_reason(error)} streamed_chars={len(shown)}")
+        _ai_failed(turn, error, f" streamed_chars={len(shown)}")
         turn.claimed_ldl = isinstance(error, UnsupportedClaim)
         reply = None
 
@@ -307,8 +342,8 @@ def _safe_pieces(turn: PreparedTurn, deltas: Iterable[str], known: str) -> Itera
             raise UnsupportedFigure
         if chatbot_teaching.invents_ldl(text):
             raise UnsupportedClaim
-        if turn.limits is not None and broken_limit(text, turn.limits):
-            raise BreaksALimit
+        if turn.limits is not None and (broken := broken_limit(text, turn.limits)):
+            raise BreaksALimit(broken)
 
     text, given, whole = "", 0, 0  # `given`: how much was shown; `whole`: how much is in finished, checked sentences
     for delta in deltas:
@@ -352,7 +387,7 @@ def _streamed_whole(turn: PreparedTurn) -> str | None:
         text = _take_proposals(turn, "".join(chatbot_ai_service.stream_ai_reply(**_ai_arguments(turn))))
         return _checked(turn, text)
     except Exception as error:
-        _log(f"fallback_used reason={_safe_reason(error)}")
+        _ai_failed(turn, error)
         return None
 
 
@@ -489,7 +524,9 @@ async def _prepare_question(turn: PreparedTurn, recent: list[ChatbotHistoryMessa
     if actor is not None and subject is not None and subject.kind == "unanswered" and _YES.search(normalise(question)):
         stated = chatbot_what_if.stated_change(subject.message)
         if stated is not None and stated.offered:
-            await _prepare_what_if(turn, chatbot_what_if.parse(chatbot_what_if.as_question(stated.levers)[1]), [], actor)
+            offered = chatbot_what_if.parse(chatbot_what_if.as_question(stated.levers)[1])
+            offered.levers = stated.levers  # the question rounds cholesterol to mmol/L; what the patient typed is scored
+            await _prepare_what_if(turn, offered, [], actor)
             return
 
     # The AI sees the conversation as well; answers from records and what-if numbers are taken out of it.
@@ -999,6 +1036,7 @@ async def _latest_baseline(user_id: str) -> Baseline:
 def _out_of_scope(turn: PreparedTurn) -> dict[str, Any]:
     latency_ms = int((time.perf_counter() - turn.started_at) * 1000)
     _log(f"scope_blocked latency_ms={latency_ms}")
+    ai_events.record("chatbot", "off_topic")
     return {"reply": OUT_OF_SCOPE_RESPONSE, "suggested_questions": _suggestions(turn, unrecognised=True), "sources": [], "urgent": False, "show_actions": False, "actions": []}
 
 
@@ -1043,6 +1081,7 @@ def _what_if_reply(turn: PreparedTurn, explanation: str) -> str:
 
 def _finish(turn: PreparedTurn, ai_text: str | None) -> dict[str, Any]:
     """The reply payload. `ai_text` is the checked AI text, or None to use the prepared one."""
+    _count(turn)
     reply = ai_text or ("" if turn.what_if_turn is not None else _fallback_reply(turn))
     if turn.what_if_turn is None and turn.prepared is None and turn.record_text is None and ai_text is None and not (turn.limits is not None and turn.limits.urgent):
         reply = _within_limits(reply, turn.limits)

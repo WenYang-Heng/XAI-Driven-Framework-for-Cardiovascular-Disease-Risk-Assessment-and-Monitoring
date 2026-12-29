@@ -7,19 +7,25 @@ from app.schemas import (
     BatchPredictionRowResult,
     BatchPredictionSummary,
     ModelName,
+    ONLY_FRAMINGHAM,
     RiskPredictionRequest,
+    own_inputs,
 )
 from app.services.dataset import FEATURE_COLUMNS
 from app.services.risk_model import predict_risk
 
 
-REQUIRED_COLUMNS = FEATURE_COLUMNS
+def required_columns(model_name: ModelName) -> list[str]:
+    """The columns this model reads. Any other column in the file is ignored."""
+    shared = [name for name in FEATURE_COLUMNS if name not in ONLY_FRAMINGHAM]
+    return [*shared, *own_inputs(model_name)]
 
 
 def predict_batch(df: Any, model_name: ModelName) -> BatchPredictionResponse:
     results: list[BatchPredictionRowResult] = []
 
-    missing_columns = [column for column in REQUIRED_COLUMNS if column not in df.columns]
+    required = required_columns(model_name)
+    missing_columns = [column for column in required if column not in df.columns]
     if missing_columns:
         missing = ", ".join(missing_columns)
         return BatchPredictionResponse(
@@ -40,7 +46,7 @@ def predict_batch(df: Any, model_name: ModelName) -> BatchPredictionResponse:
 
     for index, row in df.iterrows():
         row_number = int(index) + 1
-        row_dict = row[REQUIRED_COLUMNS].where(row[REQUIRED_COLUMNS].notnull(), None).to_dict()
+        row_dict = row[required].where(row[required].notnull(), None).to_dict()
         row_dict["model_name"] = model_name
 
         try:

@@ -8,8 +8,8 @@ import sys
 
 from fastapi import APIRouter, HTTPException, Query
 
-from app.models import ActionPlanGenerateRequest, ActionPlanItemRequest
-from app.services import action_plan_service
+from app.models import ActionPlanGenerateRequest, ActionPlanItemRequest, ActionPlanReviewRequest
+from app.services import action_plan_service, ai_usage_limit
 from app.services.action_plan_allocation import UNBUILDABLE_MESSAGE, PlanUnbuildable
 from app.services.action_plan_service import ActionPlanConflict, ActionPlanForbidden, ActionPlanNotFound
 from app.services.auth import Session
@@ -32,6 +32,7 @@ def get_action_plan(assessment_id: str, actor: Session, user_id: str | None = Qu
 @router.post("/generate")
 async def generate_action_plan(request: ActionPlanGenerateRequest, actor: Session) -> dict:
     user_id = actor.own_id(request.user_id)
+    ai_usage_limit.count_use(user_id, "action_plan")
     try:
         action_plan = await action_plan_service.generate_action_plan(
             assessment_id=request.assessment_id,
@@ -57,6 +58,7 @@ async def swap_action_item(
 ) -> dict:
     """Replace one action with an AI-written alternative for the same risk factor."""
     user_id = actor.own_id(request.user_id if request else None)
+    ai_usage_limit.count_use(user_id, "action_plan")
     try:
         action_plan = await action_plan_service.swap_action_item(action_plan_id, action_item_id, user_id)
     except ActionPlanNotFound as error:
@@ -84,10 +86,11 @@ def remove_action_item(action_plan_id: str, action_item_id: str, actor: Session,
 
 
 @router.post("/{action_plan_id}/request-review")
-def request_review(action_plan_id: str, actor: Session) -> dict:
-    """"Ask my doctor to review": queues the plan for the patient's doctor (assigning one if needed). Idempotent."""
+def request_review(action_plan_id: str, actor: Session, request: ActionPlanReviewRequest | None = None) -> dict:
+    """"Ask my doctor to review": queues the plan for the patient's doctor. Without one, `doctor_id` is their choice. Idempotent."""
+    doctor_id = str(request.doctor_id) if request and request.doctor_id else None
     try:
-        action_plan = action_plan_service.request_review(action_plan_id, actor.id)
+        action_plan = action_plan_service.request_review(action_plan_id, actor.id, doctor_id)
     except ActionPlanNotFound as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except ActionPlanConflict as error:

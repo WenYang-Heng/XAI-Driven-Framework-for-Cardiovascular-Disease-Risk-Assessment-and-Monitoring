@@ -157,7 +157,7 @@ def test_stream_done_payload_carries_the_card(signed_in, history, fake_ml, ai):
 def test_follow_up_chips_stack_the_patients_other_score_lines(signed_in, history, fake_ml, ai):
     turn = ask("What if I quit smoking?")["what_if_turn"]
     labels = [chip["label"] for chip in turn["chips"]]
-    assert "+ Weight milestone" in labels and "+ Cholesterol below 200" in labels
+    assert "+ Weight milestone" in labels and "+ Cholesterol below 5.2 mmol/L" in labels
     assert "+ Quit smoking" not in labels
     assert all(chip["from_chip"] for chip in turn["chips"] if chip["label"].startswith("+"))
     assert {"Which change should I start with?", "How do I get there?"} <= set(labels)

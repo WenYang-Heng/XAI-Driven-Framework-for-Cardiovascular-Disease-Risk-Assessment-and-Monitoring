@@ -108,7 +108,7 @@ def test_they_lead_from_understanding_to_the_patient_to_what_to_do(chat, history
     second = chat.ask(first[0])["suggested_questions"]
     assert second == ["What is the difference between total cholesterol and LDL?", "Is my cholesterol raising my risk?", "What if my cholesterol was normal?"]
     third = chat.ask(second[1])
-    assert "Total cholesterol 200" in third["reply"] and third["suggested_questions"][0] == "What if my cholesterol was normal?"
+    assert "Total cholesterol 5.2 mmol/L" in third["reply"] and third["suggested_questions"][0] == "What if my cholesterol was normal?"
 
 
 def test_a_factor_that_is_not_theirs_is_not_turned_into_a_scenario(chat, ai_down):  # noqa: F811

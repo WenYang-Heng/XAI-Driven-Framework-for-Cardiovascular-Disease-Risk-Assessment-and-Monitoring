@@ -263,9 +263,9 @@ function NumbersStep({ form, updateField, readOnly = false, problems }: { form: 
         value={form.cholesterolInputType === "unknown" ? "unknown" : form.cholesterolCategory}
         columns="two"
         options={[
-          ["normal", "Normal", "< 200 mg/dL"],
-          ["above_normal", "Above normal", "200–239 mg/dL"],
-          ["well_above_normal", "Well above normal", "≥ 240 mg/dL"],
+          ["normal", "Normal", "< 5.2 mmol/L"],
+          ["above_normal", "Above normal", "5.2–6.1 mmol/L"],
+          ["well_above_normal", "Well above normal", "≥ 6.2 mmol/L"],
           ["unknown", "Not sure", "Left out of the estimate"],
         ]}
         readOnly={readOnly}
@@ -281,9 +281,9 @@ function NumbersStep({ form, updateField, readOnly = false, problems }: { form: 
         value={form.glucoseInputType === "unknown" ? "unknown" : form.glucoseCategory}
         columns="two"
         options={[
-          ["normal", "Normal", "< 100 mg/dL"],
-          ["above_normal", "Above normal", "100–125 mg/dL"],
-          ["well_above_normal", "Well above normal", "≥ 126 mg/dL"],
+          ["normal", "Normal", "< 5.6 mmol/L"],
+          ["above_normal", "Above normal", "5.6–6.9 mmol/L"],
+          ["well_above_normal", "Well above normal", "≥ 7.0 mmol/L"],
           ["unknown", "Not sure", "Left out of the estimate"],
         ]}
         readOnly={readOnly}

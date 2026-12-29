@@ -46,7 +46,7 @@ def test_only_important_words_are_corrected(message, read):
 
 @pytest.mark.parametrize("message,words,levers", [
     ("my bp is 128/82", "get your blood pressure to 128/82", {"blood_pressure": {"systolic": 128.0, "diastolic": 82.0}}),
-    ("my cholestrol is 190 already", "get your cholesterol to 190 mg/dL", {"cholesterol": {"mgdl": 190.0}}),
+    ("my cholestrol is 190 already", "get your cholesterol to 4.9 mmol/L", {"cholesterol": {"mgdl": 190.0}}),
     ("im still smoking but my weight is now 75kg", "weigh 75 kg", {"weight": {"kg": 75.0}}),
 ])
 def test_a_stated_change_is_asked_about_and_yes_scores_it(message, words, levers, chat, ai):  # noqa: F811
@@ -62,11 +62,12 @@ def test_the_yes_button_scores_exactly_that_change(chat):  # noqa: F811
     assert chip["label"] == "Yes, show me" and chat.ask(chip["message"], chip["from_chip"])["what_if"]["levers"] == {"weight": {"bmi": 24.0}}
 
 
+# Cholesterol is asked in mmol/L to one decimal, so these are amounts that decimal stands for exactly.
 @pytest.mark.parametrize("levers", [
     {"smoking": {"action": "quit"}}, {"weight": {"kg": 72.0}}, {"weight": {"delta_kg": -6.0}}, {"weight": {"delta_pct": -8.0}}, {"weight": {"bmi": 24.0}}, {"weight": {"category": "healthy"}},
     {"blood_pressure": {"systolic": 128.0, "diastolic": 82.0}}, {"blood_pressure": {"diastolic": 78.0}}, {"blood_pressure": {"delta_systolic": -20.0}}, {"blood_pressure": {"target": True}},
-    {"cholesterol": {"mgdl": 185.0}}, {"cholesterol": {"delta_pct": -15.0}}, {"cholesterol": {"delta_mgdl": -40.0}}, {"cholesterol": {"category": "normal"}}, {"glucose": {"category": "normal"}},
-    {"smoking": {"action": "quit"}, "weight": {"kg": 70.0}, "cholesterol": {"mgdl": 180.0}},
+    {"cholesterol": {"mgdl": 186.0}}, {"cholesterol": {"delta_pct": -15.0}}, {"cholesterol": {"delta_mgdl": -39.0}}, {"cholesterol": {"category": "normal"}}, {"glucose": {"category": "normal"}},
+    {"smoking": {"action": "quit"}, "weight": {"kg": 70.0}, "cholesterol": {"mgdl": 182.0}},
 ])
 def test_the_question_asked_back_means_the_same_change(levers):
     assert chatbot_what_if.parse(chatbot_what_if.as_question(levers)[1]).levers == levers

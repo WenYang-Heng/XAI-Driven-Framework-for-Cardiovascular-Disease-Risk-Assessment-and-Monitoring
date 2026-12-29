@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Minus, Plus } from "lucide-react";
+import { cholesterolText, LAB_UNIT } from "../../../../lib/labUnits";
 import type { FactorProps } from "./FactorControls";
 import { factorValues, steps, type Factor, type SteppedControl } from "./factorValues";
 import { CHOLESTEROL_LABELS, CHOLESTEROL_STEP, DIASTOLIC_STEP, GLUCOSE_LABELS, SYSTOLIC_STEP, WEIGHT_GROUP_LABELS, WEIGHT_STEP_KG, savedValues } from "./fineTune";
@@ -90,7 +91,7 @@ export function InlineControls({ factors, baseline, levers, setLever }: FactorPr
     cholesterol: () => (
       <Line name="Cholesterol">
         {values.mgdl !== null
-          ? stepper("cholesterol", "cholesterol", `${CHOLESTEROL_STEP} mg/dL`, `${values.mgdl} mg/dL`)
+          ? stepper("cholesterol", "cholesterol", `${CHOLESTEROL_STEP} ${LAB_UNIT}`, cholesterolText(values.mgdl))
           : choice("Cholesterol", CHOLESTEROL_LABELS, values.cholesterolCategory, saved.cholesterol !== null || isKnown(saved.cholesterolCategory, CHOLESTEROL_LABELS), (value) => setLever("cholesterol", value ? { category: value } : null))}
       </Line>
     ),

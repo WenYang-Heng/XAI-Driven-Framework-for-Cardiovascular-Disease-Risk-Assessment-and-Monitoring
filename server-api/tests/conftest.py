@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.main import app  # noqa: E402
-from app.services import appointments, auth, storage  # noqa: E402
+from app.services import ai_events, ai_usage_limit, appointments, auth, storage  # noqa: E402
 
 USER = "00000000-0000-0000-0000-00000000abcd"
 
@@ -93,6 +93,8 @@ def in_memory_storage(monkeypatch, request):
     for rows in (storage._action_plans, storage._action_items, storage._plan_reviews, storage._item_feedback):
         rows.clear()
     storage._care_directives.clear()
+    ai_usage_limit._uses.clear()
+    ai_events.clear()
     yield
 
 

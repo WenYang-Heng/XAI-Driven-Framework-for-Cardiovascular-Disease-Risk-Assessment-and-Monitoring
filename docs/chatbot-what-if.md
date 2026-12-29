@@ -48,7 +48,7 @@ Rule-based (regex and keyword lists), no AI. Output: changes for the 5 levers, p
 | Smoking | quit / stop / give up smoking, become a non-smoker | smoking off (only if the patient smokes) |
 | Weight | lose N kg, lose N%, weigh N kg, reach BMI N, get to a healthy weight | weight in kg (or weight group when no height is saved) |
 | Blood pressure | BP 130/85, bottom/lower number N, diastolic N, top number N, reach my target | systolic/diastolic; "my target" = CPG target (`targets.ts`) |
-| Cholesterol | cholesterol N mg/dL, N mmol/L (×38.67), below 200, normal | exact value or category, matching how it was entered |
+| Cholesterol | cholesterol N mmol/L, below 5.2, normal (N mg/dL is still understood) | exact value or category, matching how it was entered; replies and buttons are in mmol/L, saved values in mg/dL (×38.67) |
 | Blood sugar | blood sugar normal / out of the diabetes range | category (not offered with diagnosed diabetes: "manage with your doctor") |
 | Best achievable | best I could reach, lowest possible, everything | all changeable rules below their cut-offs (existing `best_achievable`) |
 | Not scored | exercise, walking, salt, diet, alcohol, sleep, stress | no number; listed in `unscored` so the reply gives guidance instead |

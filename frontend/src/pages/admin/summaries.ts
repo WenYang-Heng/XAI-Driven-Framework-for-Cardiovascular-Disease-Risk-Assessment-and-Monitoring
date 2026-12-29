@@ -1,6 +1,8 @@
-import { modelLabels } from "../domain-expert/constants";
+import { featureMeta, modelLabels } from "../domain-expert/constants";
+import type { FeatureKey } from "../domain-expert/types";
+import { toMmol } from "../../lib/labUnits";
 import { percent } from "../domain-expert/utils";
-import type { Drift, FairnessAttribute, Performance, Report, RiskCounts, TargetMetric } from "./types";
+import type { AiAssistant, Drift, DriftFeature, FailureReason, FairnessAttribute, Performance, Report, RiskCounts, TargetMetric } from "./types";
 
 export type Summary = { tone: "success" | "warning" | "soft"; title: string; detail: string };
 
@@ -30,7 +32,7 @@ export function actionLabel(action: string) {
 }
 
 /** "A", "A and B", "A, B and C" */
-function list(items: string[]) {
+export function list(items: string[]) {
   return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
@@ -66,17 +68,28 @@ export function fairnessFindings(attribute: Pick<FairnessAttribute, "groups">): 
   ]);
 }
 
-export function driftSummary(data: Pick<Drift, "ready" | "current_size" | "min_records" | "records_outside_training" | "features">): Summary {
+export function inputLabel(feature: Pick<DriftFeature, "feature" | "label">) {
+  if (feature.feature === "sex") return "Sex (share male)";
+  // "Cigarettes per Day" already says its unit.
+  const unit = feature.feature === "cigs_per_day" ? undefined : featureMeta[feature.feature as FeatureKey]?.unit;
+  return unit ? `${feature.label} (${unit})` : feature.label;
+}
+
+export function driftSummary(data: Pick<Drift, "ready" | "current_size" | "left_out" | "min_records" | "records_outside_training" | "features">): Summary {
+  const leftOut = data.left_out
+    ? ` ${data.left_out} assessment${data.left_out === 1 ? "" : "s"} made with another model ${data.left_out === 1 ? "was" : "were"} left out because ${data.left_out === 1 ? "it lacks" : "they lack"} an input this one reads.`
+    : "";
   const outside = data.records_outside_training
     ? `${data.records_outside_training} of ${data.current_size} assessments had a value outside the range the model learned from, so those estimates are less certain.`
     : data.current_size
       ? "Every value so far is inside the range the model learned from."
       : "Clinician assessments will be compared with the training patients as they come in.";
+  const detail = outside + leftOut;
   if (!data.ready) {
     return {
       tone: data.records_outside_training ? "warning" : "soft",
       title: `Too early to judge: ${data.current_size} of the ${data.min_records} assessments needed`,
-      detail: outside,
+      detail,
     };
   }
   const moved = data.features.filter((item) => item.status === "significant").map((item) => item.label);
@@ -85,8 +98,64 @@ export function driftSummary(data: Pick<Drift, "ready" | "current_size" | "min_r
     title: moved.length
       ? `Clearly different from the training patients: ${list(moved)}`
       : "No input is clearly different from the training patients",
-    detail: outside,
+    detail,
   };
+}
+
+// --- AI assistant ---
+
+export const MIN_AI_REQUESTS = 20;
+
+const failureReasons: Record<FailureReason, string> = {
+  no_key: "The server has no OpenAI key.",
+  timeout: "OpenAI is taking too long to answer.",
+  no_connection: "The server can't reach OpenAI.",
+  openai_limit: "OpenAI is refusing them: too many requests, or no credit left.",
+  rejected: "OpenAI is rejecting the key or the request.",
+  openai_error: "OpenAI is reporting an error.",
+  cut_off: "The answers are being cut off.",
+  empty: "The answers are coming back empty.",
+  other: "The server log has the cause.",
+};
+
+export function aiSummary(data: Pick<AiAssistant, "days" | "requests" | "last_24_hours" | "chat" | "month" | "alerts">): Summary {
+  const { requests, last_24_hours: today, month } = data;
+  const period = `in the last ${data.days} days`;
+  const budget = `${ringgit(month.cost_rm)} of the RM${month.budget_rm} budget for this month is used`;
+  if (data.alerts.includes("ai_failing")) {
+    return {
+      tone: "warning",
+      title: `The AI is failing: ${today.unavailable} of ${today.total} requests in the last 24 hours`,
+      detail: `${today.main_reason ? `${failureReasons[today.main_reason]} ` : ""}Patients are given answers written by the app instead.${
+        data.alerts.includes("budget") ? ` ${budget}.` : ""}`,
+    };
+  }
+  const counts = `In the last ${data.days} days, ${requests.unavailable} of ${requests.total} AI requests failed and the checks blocked ${data.chat.blocked} chat answers.`;
+  if (data.alerts.includes("budget")) return { tone: "warning", title: budget, detail: counts };
+  if (!requests.total && !data.chat.total) {
+    return { tone: "soft", title: `Nothing counted ${period}`, detail: "Chat messages and action plans are counted from the day this page went live." };
+  }
+  if (requests.total < MIN_AI_REQUESTS) {
+    return { tone: "soft", title: `Too early to judge: ${requests.total} AI request${requests.total === 1 ? "" : "s"} ${period}`, detail: counts };
+  }
+  if (requests.unavailable > 0.05 * requests.total) {
+    return { tone: "soft", title: `${requests.unavailable} of ${requests.total} AI requests failed ${period}`, detail: "Too few failed in the last 24 hours to raise an alert." };
+  }
+  return { tone: "success", title: `The AI is answering${month.budget_rm ? " and within budget" : ""}`, detail: counts };
+}
+
+/** A small share is never rounded down to nothing. */
+export function share(part: number, whole: number) {
+  if (!whole) return "–";
+  return part && part / whole < 0.01 ? "Under 1%" : percent(part / whole);
+}
+
+export function ringgit(value: number) {
+  return value && value < 0.01 ? "Under RM0.01" : `RM${value.toFixed(2)}`;
+}
+
+export function seconds(milliseconds: number | null) {
+  return milliseconds === null ? "–" : `${(milliseconds / 1000).toFixed(1)} s`;
 }
 
 // --- CSV ---
@@ -106,6 +175,7 @@ export function reportCsv(report: Report): string {
       .map(([measure, value]) => ["Assessment activity", item, measure, value]);
   const missing = (section: string): Row[] => [[section, "", "Not available when this report was made", ""]];
   const { overview, performance, fairness, drift } = report;
+  const model = performance?.models.find((item) => item.model_name === performance.default_model);
 
   const rows: Row[] = [
     ["Report", "", "Made at", report.generated_at],
@@ -118,21 +188,18 @@ export function reportCsv(report: Report): string {
       ["Assessment activity", day.day, "Clinician assessments", day.clinician],
       ["Assessment activity", day.day, "Patient check-ins", day.patient],
     ]),
-    ...(performance
-      ? performance.models.flatMap((model): Row[] => {
-          const name = modelLabels[model.model_name];
-          return [
-            ["Model performance", name, "Accuracy", model.accuracy],
-            ["Model performance", name, "AUC", model.auc_roc],
-            ["Model performance", name, "Average predicted risk", blank(model.calibration_metrics?.mean_predicted_risk)],
-            ["Model performance", name, "Observed event rate", blank(model.calibration_metrics?.observed_rate)],
-            ["Model performance", name, "Sensitivity at 10%", blank(model.moderate_cutoff?.sensitivity_recall)],
-            ["Model performance", name, "Specificity at 10%", blank(model.moderate_cutoff?.specificity)],
-            ["Model performance", name, "Sensitivity at 20%", model.sensitivity_recall],
-            ["Model performance", name, "Specificity at 20%", model.specificity],
-            ["Model performance", name, "Targets missed", model.below_target.map((key) => metricLabels[key]).join("; ") || "None"],
-          ];
-        })
+    ...(model
+      ? ([
+          ["Accuracy", model.accuracy],
+          ["AUC", model.auc_roc],
+          ["Average predicted risk", blank(model.calibration_metrics?.mean_predicted_risk)],
+          ["Observed event rate", blank(model.calibration_metrics?.observed_rate)],
+          ["Sensitivity at 10%", blank(model.moderate_cutoff?.sensitivity_recall)],
+          ["Specificity at 10%", blank(model.moderate_cutoff?.specificity)],
+          ["Sensitivity at 20%", model.sensitivity_recall],
+          ["Specificity at 20%", model.specificity],
+          ["Targets missed", model.below_target.map((key) => metricLabels[key]).join("; ") || "None"],
+        ] as const).map(([measure, value]): Row => ["Model performance", modelLabels[model.model_name], measure, value])
       : missing("Model performance")),
     ...(fairness
       ? fairness.attributes.flatMap((attribute) => attribute.groups.flatMap((group): Row[] => {
@@ -151,10 +218,10 @@ export function reportCsv(report: Report): string {
       ? [
           ["Input drift", "", "Assessments compared", drift.current_size] as Row,
           ...drift.features.flatMap((item): Row[] => [
-            ["Input drift", item.label, "Training average", item.training_mean],
-            ["Input drift", item.label, "Current average", blank(item.current_mean)],
-            ["Input drift", item.label, "Outside training range", item.outside_training],
-            ["Input drift", item.label, "PSI", item.psi ?? "Not enough data"],
+            ["Input drift", inputLabel(item), "Training average", toMmol(item.feature, item.training_mean)],
+            ["Input drift", inputLabel(item), "Current average", item.current_mean === null ? "" : toMmol(item.feature, item.current_mean)],
+            ["Input drift", inputLabel(item), "Outside training range", item.outside_training],
+            ["Input drift", inputLabel(item), "PSI", item.psi ?? "Not enough data"],
           ]),
         ]
       : missing("Input drift")),

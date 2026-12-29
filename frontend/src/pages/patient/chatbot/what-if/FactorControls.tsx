@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Lock, Minus, Plus } from "lucide-react";
+import { cholesterolText, LAB_UNIT } from "../../../../lib/labUnits";
 import { BMI_GOAL, CARD_CUT_OFFS, bpTargetFor } from "../../action-plan/targets";
 import type { WhatIfLevers } from "../chatbotApi";
 import { bpPreset, factorValues, steps, type Factor, type SetLever } from "./factorValues";
@@ -156,17 +157,17 @@ function CholesterolControl({ baseline, levers, setLever }: FactorProps) {
   const saved = savedValues(baseline);
   // A stepper when a number is in play, otherwise the categories the patient used.
   const { mgdl, cholesterolCategory } = factorValues(baseline, levers);
-  const cholesterolWas = saved.cholesterol !== null ? `${saved.cholesterol} mg/dL` : CHOLESTEROL_LABELS[saved.cholesterolCategory ?? ""] ?? null;
+  const cholesterolWas = saved.cholesterol !== null ? cholesterolText(saved.cholesterol) : CHOLESTEROL_LABELS[saved.cholesterolCategory ?? ""] ?? null;
   const step = steps(baseline, levers, setLever);
   if (mgdl !== null) {
     return (
-      <Row title="Cholesterol" was={levers.cholesterol ? cholesterolWas : null} note={`Score milestone: below ${CARD_CUT_OFFS.cholesterol} mg/dL.`}>
+      <Row title="Cholesterol" was={levers.cholesterol ? cholesterolWas : null} note={`Score milestone: below ${cholesterolText(CARD_CUT_OFFS.cholesterol)}.`}>
         <Stepper
           label="cholesterol"
           name="Total cholesterol"
-          value={<>{mgdl} mg/dL</>}
-          decrease={`Lower cholesterol by ${CHOLESTEROL_STEP} mg/dL`}
-          increase={`Raise cholesterol by ${CHOLESTEROL_STEP} mg/dL`}
+          value={cholesterolText(mgdl)}
+          decrease={`Lower cholesterol by ${CHOLESTEROL_STEP} ${LAB_UNIT}`}
+          increase={`Raise cholesterol by ${CHOLESTEROL_STEP} ${LAB_UNIT}`}
           stepLabel={`${CHOLESTEROL_STEP}`}
           {...step("cholesterol")}
         />

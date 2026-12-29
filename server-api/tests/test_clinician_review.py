@@ -401,15 +401,20 @@ def test_acute_bp_still_drops_a_doctor_exercise_item(client, patient, assigned, 
 # ---------- Ask my doctor to review ----------
 
 
-def test_request_review_assigns_a_doctor_and_is_idempotent(client, patient, doctors, monkeypatch):
+def test_request_review_goes_to_the_chosen_doctor_and_is_idempotent(client, patient, doctors, monkeypatch):
     plan = generate(client)
     url = f"/api/action-plans/{plan['action_plan_id']}/request-review"
     assert appointments.assigned_doctor_id(USER) is None
-    first = client.post(url)
+    # The choice is permanent, so it is never made for the patient, and only a doctor taking new patients will do.
+    unchosen = client.post(url)
+    assert unchosen.status_code == 409 and "Choose a clinician" in unchosen.json()["detail"]
+    assert client.post(url, json={"doctor_id": OTHER_DOCTOR}).status_code == 409
+    assert appointments.assigned_doctor_id(USER) is None
+    first = client.post(url, json={"doctor_id": DOCTOR})
     assert first.status_code == 200
     requested = first.json()["action_plan"]["review"]["requested_at"]
     assert requested and first.json()["action_plan"]["review"]["flags"] == ["patient_request"]
-    assert appointments.assigned_doctor_id(USER) == DOCTOR  # the doctor taking new patients
+    assert appointments.assigned_doctor_id(USER) == DOCTOR
     assert client.post(url).json()["action_plan"]["review"]["requested_at"] == requested
 
     as_doctor(monkeypatch)

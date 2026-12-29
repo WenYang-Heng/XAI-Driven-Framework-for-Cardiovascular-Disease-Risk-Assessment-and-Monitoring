@@ -113,8 +113,11 @@ test('a tap moves one step from the value in play, and back to the saved value i
   levers = step(levers, 'weight', -1);
   assert.deepEqual(levers, { weight: { kg: 78 } });
   levers = step(levers, 'cholesterol', 1);
-  assert.deepEqual(levers, { weight: { kg: 78 }, cholesterol: { mgdl: 250 } });
-  assert.deepEqual(step(step(levers, 'weight', 1), 'weight', 1), { cholesterol: { mgdl: 250 } });
+  assert.deepEqual(levers, { weight: { kg: 78 }, cholesterol: { mgdl: 248 } }); // 6.2 -> 6.4 mmol/L
+  assert.deepEqual(step(step(levers, 'weight', 1), 'weight', 1), { cholesterol: { mgdl: 248 } });
+  const other = { ...exact, total_cholesterol: 238 }; // 6.2 mmol/L as well
+  const down = stepFactor(other, {}, 'cholesterol', -1);
+  assert.deepEqual(stepFactor(other, { cholesterol: down.spec }, 'cholesterol', 1).spec, { mgdl: 238 });
   assert.equal(exact.weight, 82);
 });
 
@@ -380,7 +383,7 @@ test('the caveat for higher risks stays while either estimate is high, as on the
 
 // ---------- each change on its own ----------
 
-const TITLES = { smoking: ['smoker (10 or more a day)', 'non-smoker'], weight: ['82 kg', '80 kg'], cholesterol: ['240 mg/dL', '190 mg/dL'] };
+const TITLES = { smoking: ['smoker (10 or more a day)', 'non-smoker'], weight: ['82 kg', '80 kg'], cholesterol: ['6.2 mmol/L', '4.9 mmol/L'] };
 /** A result with an estimate for each change. */
 function compared(now, next, alone, more = {}) {
   const changes = Object.keys(alone).map((lever, index) => ({ lever, label: NAMES[lever], from_value: TITLES[lever][0], to_value: TITLES[lever][1], change_text: '', rank: index + 1, small_crossing: false, effect: Math.sign(alone[lever] - now) }));
@@ -420,7 +423,7 @@ test('a closed row shows the saved value, and the change when there is one', () 
   assert.deepEqual(row('smoking', { smoking: { action: 'quit' } }), { text: 'Smoker → quit', changed: true, editable: true });
   assert.deepEqual(row('weight', { weight: { kg: 78 } }), { text: '82 → 78 kg', changed: true, editable: true });
   assert.deepEqual(row('blood_pressure', { blood_pressure: { systolic: 139, diastolic: 89 } }), { text: '150/92 → 139/89 mmHg', changed: true, editable: true });
-  assert.deepEqual(row('cholesterol'), { text: '240 mg/dL', changed: false, editable: true });
+  assert.deepEqual(row('cholesterol'), { text: '6.2 mmol/L', changed: false, editable: true });
   assert.deepEqual(row('glucose', { glucose: { category: 'above_normal' } }), { text: 'Normal → prediabetes range', changed: true, editable: true });
 });
 

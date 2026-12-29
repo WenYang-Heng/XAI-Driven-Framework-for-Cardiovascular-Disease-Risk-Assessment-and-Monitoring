@@ -1,16 +1,16 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Download, Printer } from "lucide-react";
 import { Button } from "../../../components/ui/Button";
-import { Card } from "../../../components/ui/Card";
+import { Card, CardHeader } from "../../../components/ui/Card";
 import { Notice } from "../../../components/ui/Notice";
 import { reportCsv } from "../summaries";
 import type { Report } from "../types";
 import { adminRequest } from "../useAdminData";
-import { ActivityContent } from "./Activity";
 import { DriftContent } from "./Drift";
 import { FairnessContent } from "./Fairness";
 import { Choice, PERIODS, formatDateTime } from "./parts";
 import { PerformanceContent } from "./Performance";
+import { UsageContent } from "./Usage";
 
 function download(report: Report) {
   // The mark at the start makes Excel read the file as UTF-8.
@@ -42,30 +42,49 @@ export function Reports() {
 
   return (
     <div className="space-y-6">
-      <Card className="flex flex-wrap items-center gap-4 p-6 print:hidden">
+      <Card className="flex flex-wrap items-center gap-4 p-5 print:hidden">
         <Choice label="Period" value={days} options={PERIODS} onChange={setDays} />
-        <Button type="button" onClick={make} disabled={working}>{working ? "Making report…" : "Make report"}</Button>
+        <Button type="button" variant={report ? "secondary" : "primary"} onClick={make} disabled={working}>
+          {working ? "Making report…" : report ? "Make it again" : "Make report"}
+        </Button>
         {report ? (
           <>
-            <Button type="button" variant="secondary" onClick={() => window.print()}><Printer className="h-4 w-4" aria-hidden="true" /> Print or save as PDF</Button>
+            <Button type="button" onClick={() => window.print()}><Printer className="h-4 w-4" aria-hidden="true" /> Print or save as PDF</Button>
             <Button type="button" variant="secondary" onClick={() => download(report)}><Download className="h-4 w-4" aria-hidden="true" /> Download CSV</Button>
           </>
         ) : null}
       </Card>
       {error ? <Notice tone="danger" role="alert">{error}</Notice> : null}
       {report ? <ReportDocument report={report} /> : (
-        <p className="text-sm text-slate-600">One report with assessment activity, model performance, fairness and input drift. It holds totals only, with no patient details.</p>
+        <Card className="p-6">
+          <CardHeader title="What the report contains" subtitle="Totals only, with no patient details." />
+          <dl className="mt-4 grid gap-x-6 gap-y-1 text-sm leading-6 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-y-2">
+            {contents.map(([section, detail]) => (
+              <Fragment key={section}>
+                <dt className="font-semibold text-slate-950">{section}</dt>
+                <dd className="mb-2 text-slate-600 sm:mb-0">{detail}</dd>
+              </Fragment>
+            ))}
+          </dl>
+        </Card>
       )}
     </div>
   );
 }
 
+const contents = [
+  ["Usage", "Assessments per day, risk results and failures"],
+  ["Model performance", "The clinicians' default model against its targets"],
+  ["Fairness", "The default model for each sex and age group"],
+  ["Data drift", "Inputs here against the training patients"],
+];
+
 function ReportDocument({ report }: { report: Report }) {
   const sections = [
-    ["Assessment activity", <ActivityContent data={report.overview} />],
-    ["Model performance", report.performance ? <PerformanceContent data={report.performance} /> : null],
+    ["Usage", <UsageContent data={report.overview} />],
+    ["Model performance", report.performance ? <PerformanceContent data={report.performance} inReport /> : null],
     ["Fairness", report.fairness ? <FairnessContent data={report.fairness} /> : null],
-    ["Input drift", report.drift ? <DriftContent data={report.drift} /> : null],
+    ["Data drift", report.drift ? <DriftContent data={report.drift} /> : null],
   ] as const;
   return (
     <article className="space-y-8">

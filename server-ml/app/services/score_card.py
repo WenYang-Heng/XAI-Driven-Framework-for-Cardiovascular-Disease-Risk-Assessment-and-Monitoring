@@ -27,7 +27,8 @@ class Rule:
 
 
 # Clinically readable cut-offs FasterRisk can choose from, so every line on the
-# final card makes sense to a clinician. Yes/no fields use a threshold of 1.
+# final card makes sense to a clinician. Yes/no fields use a threshold of 1. Cholesterol and
+# glucose thresholds are in mg/dL, the unit of the data; their labels are in mmol/L.
 CANDIDATE_RULES = [
     Rule("sex", 1, "Male"),
     Rule("age", 40, "Age 40 or older"),
@@ -43,8 +44,8 @@ CANDIDATE_RULES = [
     Rule("prevalent_stroke", 1, "Has had a stroke"),
     Rule("prevalent_hyp", 1, "Diagnosed with hypertension"),
     Rule("diabetes", 1, "Has diabetes"),
-    Rule("tot_chol", 200, "Total cholesterol 200 mg/dL or higher"),
-    Rule("tot_chol", 240, "Total cholesterol 240 mg/dL or higher"),
+    Rule("tot_chol", 200, "Total cholesterol 5.2 mmol/L or higher"),
+    Rule("tot_chol", 240, "Total cholesterol 6.2 mmol/L or higher"),
     Rule("sys_bp", 120, "Systolic BP 120 mmHg or higher"),
     Rule("sys_bp", 130, "Systolic BP 130 mmHg or higher"),
     Rule("sys_bp", 140, "Systolic BP 140 mmHg or higher"),
@@ -55,9 +56,18 @@ CANDIDATE_RULES = [
     Rule("bmi", 25, "BMI 25 or higher (overweight)"),
     Rule("bmi", 30, "BMI 30 or higher (obese)"),
     Rule("heart_rate", 90, "Resting heart rate 90 bpm or higher"),
-    Rule("glucose", 100, "Glucose 100 mg/dL or higher"),
-    Rule("glucose", 126, "Glucose 126 mg/dL or higher"),
+    Rule("glucose", 100, "Glucose 5.6 mmol/L or higher"),
+    Rule("glucose", 126, "Glucose 7.0 mmol/L or higher"),
 ]
+
+_LABELS = {(rule.feature, rule.threshold): rule.label for rule in CANDIDATE_RULES}
+
+
+def current_label(rule: Rule) -> str:
+    """A trained card keeps the labels of the day it was trained. Show today's wording, so rewording a rule needs no
+    retraining."""
+    return _LABELS.get((rule.feature, rule.threshold), rule.label)
+
 
 # Number of rules on the card. 5-fold CV on the training split (10-year CVD outcome): AUC 0.731
 # with 4 rules, 0.749 with 5, 0.748 with 6, 0.755 with 7 (adds smoking), 0.757 with 8 (adds BMI).
@@ -116,7 +126,7 @@ class ScoreCardModel:
             {
                 "feature": rule.feature,
                 "threshold": rule.threshold,
-                "label": rule.label,
+                "label": current_label(rule),
                 "points": points,
                 "applies": bool(values[rule.feature] >= rule.threshold),
             }

@@ -27,6 +27,7 @@ from app.models import (
     PatientSimulationResponse,
 )
 from app.services import ml_client, score_card
+from app.services.lab_units import cholesterol_mmol, cholesterol_text, in_mmol
 
 
 # Factor key -> (label, intake fields). The order is also the last tie-break when ranking changes.
@@ -266,9 +267,11 @@ def _small_crossings(
             continue
         old, new = float(baseline_inputs[field]), float(alone_inputs[field])
         if before[field]["applies"] != line["applies"] and abs(new - old) <= SMALL_CROSSING_MARGIN[field]:
+            shown = cholesterol_mmol if field == "totChol" else float  # patients read cholesterol in mmol/L
             crossings.append(
                 PatientSimulationCrossing(
-                    lever=lever, field=field, label=line["label"], threshold=line["threshold"], from_value=old, to_value=new
+                    lever=lever, field=field, label=in_mmol(line["label"]), threshold=shown(line["threshold"]),
+                    from_value=shown(old), to_value=shown(new),
                 )
             )
     return crossings
@@ -320,7 +323,7 @@ def _describe(lever: str, request: PatientAssessmentRequest) -> str:
         return f"{request.weight:g} kg" if request.weight is not None else request.weight_category
     if lever == "cholesterol":
         if request.cholesterol_input_type == "exact" and request.total_cholesterol is not None:
-            return f"{request.total_cholesterol:g} mg/dL"
+            return cholesterol_text(request.total_cholesterol)
         return (request.cholesterol_category or "unknown").replace("_", " ")
     if lever == "glucose":
         return request.glucose_category.replace("_", " ")

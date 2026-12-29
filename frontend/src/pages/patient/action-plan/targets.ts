@@ -6,7 +6,7 @@
  * the 8-rule score switches off. They differ on purpose: real risk falls gradually towards the goal.
  */
 
-/** Card cut-offs (server-ml `score_cards/framingham.json`, 8-rule patient card). */
+/** Card cut-offs (server-ml `score_cards/framingham.json`, 8-rule patient card). Cholesterol is in mg/dL; show it with cholesterolText. */
 export const CARD_CUT_OFFS = {
   diastolic: 100,
   bmi: 25,

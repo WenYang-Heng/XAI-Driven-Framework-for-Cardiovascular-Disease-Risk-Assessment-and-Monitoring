@@ -1,22 +1,21 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { AlertTriangle, CheckCircle2, Play } from 'lucide-react';
+import { Play } from 'lucide-react';
 import type { AssessmentRunResponse, FeatureKey } from '../types';
 import { featureMeta } from '../constants';
 import { ApiError, clinicianApi } from '../api';
-import { fromMgdl, isLabKey, toMgdl, type LabUnit } from '../labUnits';
+import { toMgdl, typedLimits } from '../../../lib/labUnits';
+import { hdlProblem } from '../utils';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardHeader } from '../../../components/ui/Card';
-import { ErrorBanner, SelectField, TextField } from './Shared';
-import { LabUnitToggle } from './LabUnitToggle';
+import { ErrorBanner, FormStatus, SelectField, TextField } from './Shared';
 
 type FormKey = FeatureKey | "height_cm" | "weight_kg";
 
-const sections: { title: string; subtitle?: string; fields: FormKey[] }[] = [
+const sections: { title: string; fields: FormKey[] }[] = [
   { title: "About the patient", fields: ["sex", "age"] },
-  { title: "Medical history", fields: ["prevalent_hyp", "bp_meds", "diabetes", "prevalent_stroke"] },
-  { title: "Lifestyle", fields: ["current_smoker", "cigs_per_day"] },
-  { title: "Vitals", subtitle: "BMI, or height and weight", fields: ["sys_bp", "dia_bp", "heart_rate", "bmi", "height_cm", "weight_kg"] },
-  { title: "Lab results", fields: ["tot_chol", "glucose"] },
+  { title: "Medical history", fields: ["current_smoker", "cigs_per_day", "prevalent_hyp", "bp_meds", "diabetes", "prevalent_chd", "prevalent_stroke"] },
+  { title: "Vitals", fields: ["sys_bp", "dia_bp", "heart_rate", "bmi", "height_cm", "weight_kg"] },
+  { title: "Lab results", fields: ["tot_chol", "hdl", "glucose"] },
 ];
 
 const extraFields: Record<"height_cm" | "weight_kg", { label: string; unit: string; min: number; max: number }> = {
@@ -24,18 +23,19 @@ const extraFields: Record<"height_cm" | "weight_kg", { label: string; unit: stri
   weight_kg: { label: "Weight", unit: "kg", min: 25, max: 300 },
 };
 
-/** All 14 inputs entered by hand, for an assessment that isn't tied to a patient yet. */
+/** Everything the default model needs, entered by hand, for an assessment that isn't tied to a patient yet. */
 export function QuickAssessmentForm({
   clinicianId,
+  inputs,
   onCompleted,
   onCancel,
 }: {
   clinicianId: string;
+  inputs: FeatureKey[];
   onCompleted: (result: AssessmentRunResponse) => void;
   onCancel: () => void;
 }) {
   const [typed, setTyped] = useState<Partial<Record<FormKey, string>>>({});
-  const [labUnit, setLabUnit] = useState<LabUnit>("mg/dL");
   const [visitLabel, setVisitLabel] = useState("");
   const [error, setError] = useState<ApiError | null>(null);
   const [isRunning, setIsRunning] = useState(false);
@@ -56,17 +56,16 @@ export function QuickAssessmentForm({
 
   const errors: Partial<Record<FormKey, string>> = {};
   const values: Partial<Record<FeatureKey, number | null>> = {};
-  for (const key of Object.keys(featureMeta) as FeatureKey[]) {
+  for (const key of inputs) {
     const raw = key === "bmi" && !typed.bmi && bmiFromHeight ? String(bmiFromHeight) : typed[key];
     if (raw === undefined || raw === "") {
       values[key] = null;
       continue;
     }
     const meta = featureMeta[key];
-    const number = toMgdl(key, raw, labUnit);
+    const number = toMgdl(key, raw);
     if (meta.kind === "number" && (!Number.isFinite(number) || (meta.min !== undefined && number < meta.min) || (meta.max !== undefined && number > meta.max))) {
-      const low = fromMgdl(key, meta.min ?? 0, labUnit);
-      const high = fromMgdl(key, meta.max ?? 0, labUnit);
+      const [low, high] = typedLimits(key, [meta.min ?? 0, meta.max ?? 0]);
       errors[key] = `Enter a value between ${low} and ${high}.`;
       values[key] = null;
       continue;
@@ -76,7 +75,11 @@ export function QuickAssessmentForm({
   if (values.current_smoker === 0 && (values.cigs_per_day ?? 0) > 0) {
     errors.cigs_per_day = "Must be 0 for a non-smoker.";
   }
-  const missing = (Object.keys(featureMeta) as FeatureKey[]).filter((key) => values[key] === null || values[key] === undefined);
+  const hdlTooHigh = hdlProblem(values.tot_chol, values.hdl);
+  if (hdlTooHigh) {
+    errors.hdl = hdlTooHigh;
+  }
+  const missing = inputs.filter((key) => values[key] === null || values[key] === undefined);
   const canRun = !missing.length && !Object.keys(errors).length;
 
   async function submit(event: FormEvent) {
@@ -87,13 +90,15 @@ export function QuickAssessmentForm({
     setIsRunning(true);
     setError(null);
     try {
-      const result = await clinicianApi.runQuickAssessment(clinicianId, values as Record<FeatureKey, number>, visitLabel.trim() || undefined);
+      const result = await clinicianApi.runQuickAssessment(clinicianId, values as Partial<Record<FeatureKey, number>>, visitLabel.trim() || undefined);
       onCompleted(result);
     } catch (caught) {
       setError(caught as ApiError);
       setIsRunning(false);
     }
   }
+
+  const isAsked = (key: FormKey) => inputs.includes(key === "height_cm" || key === "weight_kg" ? "bmi" : key);
 
   const field = (key: FormKey) => {
     if (key === "height_cm" || key === "weight_kg") {
@@ -115,13 +120,12 @@ export function QuickAssessmentForm({
         />
       );
     }
-    const lab = isLabKey(key);
     return (
       <TextField
         key={key}
         label={meta.label}
         type="number"
-        unit={lab ? labUnit : meta.unit}
+        unit={meta.unit}
         value={key === "bmi" && !typed.bmi && bmiFromHeight ? String(bmiFromHeight) : typed[key] ?? ""}
         onChange={(value) => set(key, value)}
         disabled={key === "cigs_per_day" && typed.current_smoker === "0"}
@@ -130,9 +134,7 @@ export function QuickAssessmentForm({
         helperText={
           key === "bmi" && !typed.bmi && bmiFromHeight
             ? <span className="text-xs text-slate-500">From height and weight</span>
-            : lab && labUnit === "mmol/L" && values[key] !== null && values[key] !== undefined
-              ? <span className="text-xs text-slate-500">= {values[key]} mg/dL</span>
-              : undefined
+            : undefined
         }
       />
     );
@@ -143,12 +145,8 @@ export function QuickAssessmentForm({
       <form onSubmit={submit} className="min-w-0 space-y-6">
         {sections.map((section) => (
           <Card key={section.title} className="p-6">
-            <CardHeader
-              title={section.title}
-              subtitle={section.subtitle}
-              action={section.title === "Lab results" ? <LabUnitToggle unit={labUnit} onChange={setLabUnit} /> : undefined}
-            />
-            <div className="mt-5 grid gap-4 md:grid-cols-3">{section.fields.map(field)}</div>
+            <CardHeader title={section.title} subtitle={section.title === "Vitals" && isAsked("bmi") ? "BMI, or height and weight" : undefined} />
+            <div className="mt-5 grid gap-4 md:grid-cols-3">{section.fields.filter(isAsked).map(field)}</div>
           </Card>
         ))}
 
@@ -163,10 +161,12 @@ export function QuickAssessmentForm({
               </Button>
             </div>
           </div>
-          <p className={`mt-4 flex items-center gap-2 text-sm font-semibold ${missing.length ? "text-red-700" : "text-emerald-700"}`}>
-            {missing.length ? <AlertTriangle className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
-            {missing.length ? `Missing: ${missing.map((key) => featureMeta[key].label).join(", ")}` : "Ready"}
-          </p>
+          <div className="mt-4 space-y-2">
+            <FormStatus
+              missing={missing.filter((key) => !errors[key]).map((key) => featureMeta[key].label)}
+              toCorrect={(Object.keys(errors) as FeatureKey[]).map((key) => featureMeta[key].label)}
+            />
+          </div>
           {error ? <div className="mt-4"><ErrorBanner message={error.message} details={error.details} /></div> : null}
         </Card>
       </form>

@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Archive, ArchiveRestore, ArrowRight, CalendarClock, ClipboardPlus, History } from 'lucide-react';
+import { Archive, ArchiveRestore, ArrowRight, CalendarClock, ClipboardPlus } from 'lucide-react';
 import type { AssessmentListItem, FeatureKey, PatientDetail } from '../types';
 import { featureMeta } from '../constants';
 import { ApiError, clinicianApi } from '../api';
 import { useClinician } from '../ClinicianContext';
-import { formatDate, formatFeatureValue } from '../utils';
+import { formatDate, formatFeatureValue, patientFacts } from '../utils';
 import { Button } from '../../../components/ui/Button';
 import { Card, CardHeader } from '../../../components/ui/Card';
-import { PageHeader } from '../components/Layout';
+import { DataTable, PageHeader } from '../../../components/workspace';
 import { PatientPage } from '../components/PatientPage';
 import { ErrorBanner, LoadingCard, ReasonPanel, RiskPill } from '../components/Shared';
 
@@ -49,11 +49,7 @@ export function PatientDetailPage() {
   const header = (
     <PageHeader
       title={name}
-      subtitle={
-        detail
-          ? `${detail.patient.patient_reference_id}${detail.patient.date_of_birth ? ` · born ${formatDate(detail.patient.date_of_birth)}` : ""}`
-          : undefined
-      }
+      subtitle={detail ? patientFacts(detail.patient) : undefined}
       crumbs={[{ label: "Patients", to: "/patients" }, { label: name }]}
       actions={
         !detail ? undefined : isArchived ? (
@@ -114,8 +110,8 @@ export function PatientDetailPage() {
           }}
         />
       ) : null}
-      <PatientPage detail={detail} onNewAssessment={isArchived ? undefined : newAssessment} onOpenAssessment={(resultId) => navigate(`/assessments/${resultId}`)}>
-        {current[0]?.follow_up_on && !isArchived ? <FollowUpBanner latest={current[0]} onAssess={newAssessment} /> : null}
+      {current[0]?.follow_up_on && !isArchived ? <FollowUpBanner latest={current[0]} onAssess={newAssessment} /> : null}
+      <PatientPage detail={detail} onNewAssessment={isArchived ? undefined : newAssessment}>
         {latest && previous ? <SinceLastVisit latest={latest} previous={previous} /> : null}
       </PatientPage>
     </>
@@ -126,11 +122,11 @@ function FollowUpBanner({ latest, onAssess }: { latest: AssessmentListItem; onAs
   const days = Math.ceil((Date.parse(latest.follow_up_on as string) - Date.now()) / 86_400_000);
   const overdue = days < 0;
   return (
-    <div className={`flex flex-col gap-3 rounded-[22px] border p-5 sm:flex-row sm:items-center sm:justify-between ${overdue ? "border-red-200 bg-red-50" : "border-amber-200 bg-amber-50"}`}>
+    <div className={`mb-6 flex flex-col gap-3 rounded-xl border px-5 py-3 sm:flex-row sm:items-center sm:justify-between ${overdue ? "border-red-200 bg-red-50" : "border-amber-200 bg-amber-50"}`}>
       <p className={`flex items-center gap-2 text-sm font-semibold ${overdue ? "text-red-800" : "text-amber-800"}`}>
         <CalendarClock className="h-5 w-5" />
         Follow-up {overdue ? "was due" : "due"} {formatDate(latest.follow_up_on)}
-        {overdue ? ` (${-days} days overdue)` : days === 0 ? " (today)" : ` (in ${days} days)`}
+        {overdue ? `, ${-days} day${days === -1 ? "" : "s"} overdue` : days === 0 ? ", today" : `, in ${days} day${days === 1 ? "" : "s"}`}
       </p>
       <Button variant="secondary" onClick={onAssess}>Start follow-up assessment</Button>
     </div>
@@ -138,56 +134,46 @@ function FollowUpBanner({ latest, onAssess }: { latest: AssessmentListItem; onAs
 }
 
 /** What changed between the two most recent assessments. */
-function SinceLastVisit({ latest, previous }: { latest: AssessmentListItem; previous: AssessmentListItem }) {
+export function SinceLastVisit({ latest, previous }: { latest: AssessmentListItem; previous: AssessmentListItem }) {
   const now = latest.input_features ?? {};
   const before = previous.input_features ?? {};
   const changed = (Object.keys(featureMeta) as FeatureKey[]).filter(
     (key) => now[key] !== undefined && before[key] !== undefined && now[key] !== before[key],
   );
   const change = latest.risk_score - previous.risk_score;
-  const comparable = latest.safety?.score_applies !== false && previous.safety?.score_applies !== false;
+  const notComparable =
+    latest.safety?.score_applies === false || previous.safety?.score_applies === false
+      ? "Scores can't be compared: at least one visit has no percentage that applies to this patient."
+      : latest.model_name !== previous.model_name
+        ? "Scores can't be compared: the two visits used different models."
+        : null;
 
+  const color = change > 0 ? "text-red-700" : change < 0 ? "text-emerald-700" : "text-slate-700";
   return (
     <Card className="p-6">
-      <CardHeader
-        title="Since last visit"
-        subtitle={`${formatDate(previous.assessed_at)} → ${formatDate(latest.assessed_at)}`}
-        action={<History className="h-5 w-5 text-slate-400" />}
-      />
-      <div className="mt-5 grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
-        <div className="rounded-2xl bg-slate-50 p-5">
-          <p className="text-xs font-bold uppercase text-slate-500">Risk</p>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <RiskPill level={previous.risk_level} score={previous.risk_score} safety={previous.safety} />
-            <ArrowRight className="h-4 w-4 text-slate-400" />
-            <RiskPill level={latest.risk_level} score={latest.risk_score} safety={latest.safety} />
-          </div>
-          {comparable ? (
-            <p className={`mt-3 text-sm font-bold ${change > 0 ? "text-red-600" : change < 0 ? "text-emerald-600" : "text-slate-600"}`}>
-              Model estimate {change > 0 ? "+" : ""}{(change * 100).toFixed(1)} percentage points
-            </p>
-          ) : (
-            <p className="mt-3 text-sm text-slate-600">Scores can't be compared: the model does not apply to this patient.</p>
-          )}
-        </div>
-        <div className="space-y-4">
-          <div>
-            <p className="text-sm font-semibold text-slate-700">Inputs that changed</p>
-            {changed.length ? (
-              <ul className="mt-2 grid gap-2 sm:grid-cols-2">
-                {changed.map((key) => (
-                  <li key={key} className="rounded-xl border border-slate-200 px-3 py-2 text-sm">
-                    <span className="font-semibold text-slate-900">{featureMeta[key].label}:</span>{" "}
-                    <span className="text-slate-600">{formatFeatureValue(key, before[key])} → {formatFeatureValue(key, now[key])}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="mt-2 text-sm text-slate-500">No inputs changed between these visits.</p>
-            )}
-          </div>
-        </div>
+      <CardHeader title="Since last visit" subtitle={`${formatDate(previous.assessed_at)} to ${formatDate(latest.assessed_at)}`} />
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <RiskPill level={previous.risk_level} score={previous.risk_score} safety={previous.safety} />
+        <ArrowRight className="h-4 w-4 text-slate-500" aria-label="then" />
+        <RiskPill level={latest.risk_level} score={latest.risk_score} safety={latest.safety} />
+        {notComparable ? null : (
+          <p className={`ml-1 text-sm font-semibold ${color}`}>
+            Model estimate {change > 0 ? "+" : ""}{(change * 100).toFixed(1)} percentage points
+          </p>
+        )}
       </div>
+      {notComparable ? <p className="mt-3 text-sm text-slate-600">{notComparable}</p> : null}
+      {changed.length ? (
+        <DataTable narrow className="mt-5" label="Inputs that changed" head={["What changed", "Then", "Now"]}>
+          {changed.map((key) => (
+            <tr key={key}>
+              <th scope="row" className="px-4 py-2.5 font-semibold text-slate-950">{featureMeta[key].label}</th>
+              <td className="px-4 py-2.5 tabular-nums">{formatFeatureValue(key, before[key])}</td>
+              <td className="px-4 py-2.5 tabular-nums">{formatFeatureValue(key, now[key])}</td>
+            </tr>
+          ))}
+        </DataTable>
+      ) : <p className="mt-3 text-sm text-slate-600">No inputs changed between these visits.</p>}
     </Card>
   );
 }

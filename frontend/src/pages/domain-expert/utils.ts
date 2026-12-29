@@ -1,6 +1,7 @@
-import { featureLabels, featureMeta } from "./constants";
-import { fromMgdl, isLabKey } from "./labUnits";
-import type { FeatureContribution, FeatureKey } from "./types";
+import { differenceInYears, format } from "date-fns";
+import { featureMeta } from "./constants";
+import { isLabKey, LAB_UNIT, toMmol } from "../../lib/labUnits";
+import type { FeatureKey, Patient } from "./types";
 
 export function riskLabel(level?: string | null) {
   if (!level) {
@@ -46,17 +47,6 @@ export function riskPercent(risk?: number | null) {
     : `${whole}%`;
 }
 
-export function sortedByMagnitude(contributions: FeatureContribution[] = []) {
-  return [...contributions].sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
-}
-
-export function displayContributions(contributions: FeatureContribution[] = []) {
-  return contributions.map((item) => ({
-    ...item,
-    featureLabel: featureLabels[item.feature] ?? item.feature,
-  }));
-}
-
 export function formatFeatureValue(feature: string, value: number | null | undefined) {
   if (value === null || value === undefined) {
     return "Not recorded";
@@ -69,21 +59,37 @@ export function formatFeatureValue(feature: string, value: number | null | undef
     return value === 1 ? (meta.yes ?? "Yes") : (meta.no ?? "No");
   }
   if (isLabKey(feature)) {
-    return `${fromMgdl(feature, value, "mmol/L").toFixed(1)} mmol/L (${value} mg/dL)`;
+    return `${toMmol(feature, value).toFixed(1)} ${LAB_UNIT}`;
   }
   return meta.unit ? `${value} ${meta.unit}` : String(value);
 }
 
-/** Saved model comments quote cholesterol in mg/dL only; show the patient's value in both units. */
-export function withLabUnits(comment: string) {
-  return comment.replace(/^(Total cholesterol of )([\d.]+) mg\/dL/, (_, start, value) => start + formatFeatureValue("tot_chol", Number(value)));
+/** HDL is counted in total cholesterol. The API refuses the pair too. */
+export function hdlProblem(totalCholesterol?: number | null, hdl?: number | null) {
+  return totalCholesterol && hdl && hdl >= totalCholesterol ? "Must be lower than total cholesterol, which includes it." : null;
 }
 
+/** Model comments saved before the app moved to mmol/L quote cholesterol in the old unit. */
+export function withLabUnits(comment: string) {
+  return comment.replace(/([\d.]+) mg\/dL/g, (_, value) => formatFeatureValue("tot_chol", Number(value)));
+}
+
+/** "7 Dec 2026" in every browser language, as on the patient's pages. */
 export function formatDate(value?: string | null) {
   if (!value) {
     return "–";
   }
-  return new Date(value).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  return format(new Date(value), "d MMM yyyy");
+}
+
+/** "57 years old, female, reference P-001". What is not recorded is left out, and so is a reference already used as the name. */
+export function patientFacts(patient: Pick<Patient, "patient_reference_id" | "display_name" | "date_of_birth" | "sex">, today = new Date()) {
+  const facts = [
+    patient.date_of_birth ? `${differenceInYears(today, new Date(patient.date_of_birth))} years old` : null,
+    patient.sex === 1 ? "male" : patient.sex === 0 ? "female" : null,
+    patient.display_name ? `reference ${patient.patient_reference_id}` : null,
+  ].filter(Boolean).join(", ");
+  return `${facts.charAt(0).toUpperCase()}${facts.slice(1)}`;
 }
 
 export function ageLabel(days: number | null | undefined) {
@@ -98,4 +104,8 @@ export function ageLabel(days: number | null | undefined) {
   }
   const months = Math.round(days / 30);
   return months < 24 ? `${months} months ago` : `${Math.round(days / 365)} years ago`;
+}
+
+export function patientName(row: { display_name?: string | null; patient_reference_id?: string | null }) {
+  return row.display_name || row.patient_reference_id || "Quick assessment (no patient)";
 }

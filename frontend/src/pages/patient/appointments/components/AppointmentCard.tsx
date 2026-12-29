@@ -12,9 +12,10 @@ const HOUR = 60 * 60 * 1000;
 
 type AppointmentCardProps = {
   appointment: Appointment;
-  doctor: Doctor;
+  /** null when the patient no longer has a doctor; the session itself still stands. */
+  doctor: Doctor | null;
   /** Sessions can only be changed online up to this many hours before they start. */
-  cutoffHours: number;
+  cutoffHours: number | null;
   onReschedule?: () => void;
   onCancel?: () => void;
 };
@@ -23,8 +24,8 @@ type AppointmentCardProps = {
 export function AppointmentCard({ appointment, doctor, cutoffHours, onReschedule, onCancel }: AppointmentCardProps) {
   const soon = relativeDay(appointment.starts_at);
   const isSoon = soon === "Today" || soon === "Tomorrow";
-  const changeDeadline = new Date(new Date(appointment.starts_at).getTime() - cutoffHours * HOUR);
-  const canChange = Date.now() < changeDeadline.getTime();
+  const changeDeadline = cutoffHours === null ? null : new Date(new Date(appointment.starts_at).getTime() - cutoffHours * HOUR);
+  const canChange = changeDeadline === null || Date.now() < changeDeadline.getTime();
   const hasActions = Boolean(onReschedule || onCancel);
   const lockedNote = canChange ? undefined : `Within ${cutoffHours} hours of the session, changes can't be made online. Please contact the clinic.`;
 
@@ -53,11 +54,15 @@ export function AppointmentCard({ appointment, doctor, cutoffHours, onReschedule
           <ul className="mt-2 grid gap-1.5 text-sm text-slate-600">
             <DetailRow icon={Clock3}>{formatTimeRange(appointment.starts_at, appointment.ends_at)}</DetailRow>
             <DetailRow icon={Stethoscope}>{appointment.reason}</DetailRow>
-            <DetailRow icon={UserRound}>
-              With {doctor.full_name}
-              {specialty(doctor) ? `, ${specialty(doctor)}` : ""}
-            </DetailRow>
-            <DetailRow icon={MapPin}>In-person · {clinicName(doctor)}</DetailRow>
+            {doctor ? (
+              <>
+                <DetailRow icon={UserRound}>
+                  With {doctor.full_name}
+                  {specialty(doctor) ? `, ${specialty(doctor)}` : ""}
+                </DetailRow>
+                <DetailRow icon={MapPin}>In-person · {clinicName(doctor)}</DetailRow>
+              </>
+            ) : null}
           </ul>
         </div>
 
@@ -77,12 +82,14 @@ export function AppointmentCard({ appointment, doctor, cutoffHours, onReschedule
                 </Button>
               ) : null}
             </div>
-            <p className="flex items-start gap-1.5 text-xs leading-5 text-slate-600 md:text-right">
-              <Info aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500 md:hidden" />
-              {canChange
-                ? `Free to reschedule or cancel up to ${cutoffHours}h before (until ${formatDate(changeDeadline)}, ${formatTime(changeDeadline.toISOString())}).`
-                : `Less than ${cutoffHours}h to go: contact the clinic to change this session.`}
-            </p>
+            {changeDeadline ? (
+              <p className="flex items-start gap-1.5 text-xs leading-5 text-slate-600 md:text-right">
+                <Info aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500 md:hidden" />
+                {canChange
+                  ? `Free to reschedule or cancel up to ${cutoffHours}h before (until ${formatDate(changeDeadline)}, ${formatTime(changeDeadline.toISOString())}).`
+                  : `Less than ${cutoffHours}h to go: contact the clinic to change this session.`}
+              </p>
+            ) : null}
           </div>
         ) : null}
       </div>

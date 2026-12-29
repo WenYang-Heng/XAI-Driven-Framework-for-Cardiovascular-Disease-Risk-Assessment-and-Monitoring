@@ -7,7 +7,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from app.features import coerce_features, validate_features
 from app.models import BatchConfirmRequest, BatchPreviewRequest, ClinicalModelName
 from app.services.auth import Clinician
-from app.services import ml_client, storage
+from app.services import clinical_safety, ml_client, storage
 
 
 router = APIRouter(prefix="/api/batch", tags=["batch"])
@@ -46,6 +46,7 @@ async def preview_batch_upload(upload_id: str, request: BatchPreviewRequest, act
     rows = _read_rows_from_bytes(uploaded["content"], uploaded["file_name"])
     preview_rows = _preview_rows(
         rows=rows,
+        model_name=request.model_name,
         upload_id=upload_id,
         user_id=user_id,
         patient_reference_mode=request.patient_reference_mode,
@@ -72,6 +73,7 @@ async def confirm_batch_upload(upload_id: str, request: BatchConfirmRequest, act
     rows = _read_rows_from_bytes(uploaded["content"], uploaded["file_name"])
     preview_rows = _preview_rows(
         rows=rows,
+        model_name=request.model_name,
         upload_id=upload_id,
         user_id=user_id,
         patient_reference_mode=request.patient_reference_mode,
@@ -116,9 +118,12 @@ async def confirm_batch_upload(upload_id: str, request: BatchConfirmRequest, act
         request_id = None
         result_id = None
         patient_case_id = None
+        safety = None
         if 0 < result.row_number <= len(rows):
+            features = coerce_features(rows[result.row_number - 1], request.model_name)
+            safety = clinical_safety.assess(features, result.risk_level)
             request_payload = {
-                **coerce_features(rows[result.row_number - 1]),
+                **features,
                 "user_id": user_id,
                 "model_name": request.model_name,
                 "patient_reference_id": patient_reference_id,
@@ -161,6 +166,7 @@ async def confirm_batch_upload(upload_id: str, request: BatchConfirmRequest, act
                 "risk_score": result.risk_score,
                 "predicted_class": result.predicted_class,
                 "risk_level": result.risk_level,
+                "safety": safety,
                 "explanation": result.explanation or [],
                 "xai": result.xai.model_dump(mode="json") if result.xai else None,
             }
@@ -204,6 +210,7 @@ def _read_rows_from_bytes(content: bytes, file_name: str) -> list[dict[str, Any]
 
 def _preview_rows(
     rows: list[dict[str, Any]],
+    model_name: str,
     upload_id: str,
     user_id: str | None,
     patient_reference_mode: str,
@@ -213,7 +220,7 @@ def _preview_rows(
     seen_references: set[str] = set()
 
     for index, row in enumerate(rows, start=1):
-        errors = _validate_row(row)
+        errors = validate_features(row, model_name)
         patient_reference_id = _patient_reference_for_row(
             row,
             index,
@@ -259,10 +266,6 @@ def _patient_reference_for_row(
     if patient_reference_mode == "single_case":
         return (single_patient_reference_id or "").strip() or None
     return str(row.get("patient_reference_id") or "").strip() or None
-
-
-def _validate_row(row: dict[str, Any]) -> list[str]:
-    return validate_features(row)
 
 
 def _to_python(value: Any) -> Any:
