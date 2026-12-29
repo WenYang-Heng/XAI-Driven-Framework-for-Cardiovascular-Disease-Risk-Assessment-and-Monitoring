@@ -734,6 +734,9 @@ def _ensure_user_profile_database(user_id: str, default_role: str = "DOMAIN_EXPE
             cursor.execute(query, payload)
 
 
+TEHRAN_ANSWERS = ("hdl_cholesterol", "fasting_glucose", "bp_medication", "earlier_heart_disease", "earlier_stroke")
+
+
 async def save_patient_assessment(request_payload: dict[str, Any], prediction: dict[str, Any]) -> tuple[str, str]:
     user_id = request_payload["user_id"]
     await ensure_user_profile(user_id, default_role="GENERAL_USER")
@@ -783,6 +786,8 @@ async def save_patient_assessment(request_payload: dict[str, Any], prediction: d
         "cigarettes_per_day": request_payload.get("cigarettes_per_day"),
         "diagnosed_hypertension": request_payload.get("diagnosed_hypertension"),
         "created_at": _now(),
+        # Only the Tehran form has these, so the other form can still save before the migration that adds the columns.
+        **{name: request_payload[name] for name in TEHRAN_ANSWERS if name in request_payload},
     }
     if not database_enabled():
         _assessment_inputs.append(input_record)
@@ -830,7 +835,13 @@ def patient_assessment_history(user_id: str) -> list[dict[str, Any]]:
               ai.weight_category,
               ai.alcohol_intake,
               ai.cigarettes_per_day,
-              ai.diagnosed_hypertension
+              ai.diagnosed_hypertension,
+              -- Read through JSON, which gives null instead of an error before the migration that adds these columns.
+              to_jsonb(ai) -> 'hdl_cholesterol' as hdl_cholesterol,
+              to_jsonb(ai) -> 'fasting_glucose' as fasting_glucose,
+              to_jsonb(ai) ->> 'bp_medication' as bp_medication,
+              to_jsonb(ai) ->> 'earlier_heart_disease' as earlier_heart_disease,
+              to_jsonb(ai) ->> 'earlier_stroke' as earlier_stroke
             from public.assessments a
             left join public.assessments_input ai on ai.assessment_id = a.assessment_id
             where a.user_id = %(user_id)s

@@ -448,8 +448,10 @@ def test_the_new_answers_have_columns_with_the_limits_the_api_uses():
 
 def test_the_default_changes_only_in_its_own_last_migration():
     """The first file is applied before the release. The version that is live then does not know the new model."""
-    adds, switches = [path for path in MIGRATIONS if "tehran" in path.name]
+    adds, switches = [path for path in MIGRATIONS if "tehran_model" in path.name]
 
     assert "is_default = true" not in adds.read_text() and "not is_default" not in adds.read_text()
     assert "set is_default = true where model_name = 'tehran_network'" in switches.read_text()
-    assert switches == MIGRATIONS[-1]
+    assert MIGRATIONS.index(switches) > MIGRATIONS.index(adds)
+    later = MIGRATIONS[MIGRATIONS.index(switches) + 1:]
+    assert not [path.name for path in later if "is_default" in path.read_text(encoding="utf-8")]

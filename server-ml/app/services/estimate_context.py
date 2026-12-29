@@ -54,11 +54,13 @@ def get_estimate_context(request: RiskPredictionRequest) -> EstimateContext:
     model = risk_model.get_model(request.model_name)
     patient = risk_model.input_frame(request).astype(float)
     risk_score = round(float(model.predict_proba(patient)[0][1]), 4)
+    risk_level = risk_model.model_risk_level(model, patient, risk_score)
 
     min_age, max_age = risk_model.age_range(request.model_name)
     if not min_age <= request.age <= max_age:
         return EstimateContext(
             available=False, reason="age_outside_study", model_name=request.model_name, risk_score=risk_score,
+            risk_level=risk_level,
         )
 
     peers = peers_for(request.sex, request.age, request.model_name)
@@ -76,6 +78,7 @@ def get_estimate_context(request: RiskPredictionRequest) -> EstimateContext:
         available=True,
         model_name=request.model_name,
         risk_score=risk_score,
+        risk_level=risk_level,
         peers=PeerComparison(
             count=len(peers),
             typical_risk=round(typical_risk, 6),

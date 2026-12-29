@@ -4,10 +4,14 @@ Clients still send `user_id`; it is accepted only when it matches the signed-in 
 no sign-in: it scores the values it is sent, reads no saved record and stores nothing.
 """
 
-from fastapi import APIRouter, HTTPException, Query
+from typing import Annotated, Any
 
-from app.models import PatientAssessmentRequest, PatientSimulationRequest, PatientSimulationResponse
-from app.services import ml_client, score_card, simulation_safety, simulator, storage
+from fastapi import APIRouter, Body, HTTPException, Query
+from pydantic import Discriminator, Tag
+
+from app.features import TEHRAN_MODEL
+from app.models import PatientAssessmentRequest, PatientCheckInRequest, PatientSimulationRequest, PatientSimulationResponse
+from app.services import ml_client, patient_risk, score_card, simulation_safety, simulator, storage
 from app.services.auth import Session
 
 
@@ -26,18 +30,41 @@ SCENARIO_REJECTED = {
     "code": "INVALID_INPUT",
     "message": "This scenario can't be scored. Please check the values and try again.",
 }
+OTHER_FORM = {
+    "code": "FORM_CHANGED",
+    "message": "The questions have changed. Please refresh the page and answer them again.",
+}
+
+
+def _form_of(body: Any) -> str:
+    named = body.get("risk_model") if isinstance(body, dict) else getattr(body, "risk_model", None)
+    return "tehran" if named else "score_card"
+
+
+CheckIn = Annotated[
+    Annotated[PatientCheckInRequest, Tag("tehran")] | Annotated[PatientAssessmentRequest, Tag("score_card")], Discriminator(_form_of)
+]
+
+
+@router.get("/form")
+def get_form() -> dict:
+    """Which questions the assessment asks: the ones of the model in use."""
+    return {"risk_model": patient_risk.model_in_use()}
 
 
 @router.post("")
-async def create_patient_assessment(request: PatientAssessmentRequest, actor: Session) -> dict:
+async def create_patient_assessment(request: Annotated[CheckIn, Body()], actor: Session) -> dict:
     actor.own_id(request.user_id)
+    tehran = isinstance(request, PatientCheckInRequest)
+    if tehran != (patient_risk.model_in_use() == TEHRAN_MODEL):
+        raise HTTPException(status_code=409, detail=OTHER_FORM)
     try:
-        prediction = await ml_client.predict_score_card_patient_risk(request)
+        prediction = await (patient_risk.predict(request) if tehran else ml_client.predict_score_card_patient_risk(request))
     except Exception as error:
         await storage.log_failed_prediction(actor.id, error, role="GENERAL_USER")
         raise HTTPException(status_code=503, detail=SCORING_UNAVAILABLE) from error
     assessment_id, assessment_input_id = await storage.save_patient_assessment(
-        request.model_dump(),
+        patient_risk.to_save(request) if tehran else request.model_dump(),
         prediction.model_dump(),
     )
 

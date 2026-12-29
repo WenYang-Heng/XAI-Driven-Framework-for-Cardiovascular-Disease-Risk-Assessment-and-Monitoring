@@ -367,6 +367,38 @@ class PatientAssessmentRequest(BaseModel):
         return self
 
 
+class PatientCheckInRequest(BaseModel):
+    """A check-in for the clinicians' Tehran model. Every answer is needed and readings are exact (mg/dL), never a range or a guess.
+    The limits are the clinician's (ClinicalFeatures)."""
+
+    risk_model: Literal["tehran_network"]
+    user_id: str
+    age: int = Field(..., ge=18, le=100)
+    sex: PatientSex
+    height_cm: float = Field(..., ge=120, le=220)
+    weight: float = Field(..., ge=20, le=350)
+    systolic_bp: float = Field(..., ge=70, le=300)
+    diastolic_bp: float = Field(..., ge=40, le=160)
+    bp_medication: YesNo
+    total_cholesterol: float = Field(..., ge=80, le=700)
+    hdl_cholesterol: float = Field(..., ge=10, le=200)
+    fasting_glucose: float = Field(..., ge=40, le=500)
+    diabetes_history: YesNo
+    earlier_heart_disease: YesNo
+    earlier_stroke: YesNo
+    smoking_status: SmokingStatus
+    activity_level: ActivityLevel
+    alcohol_intake: YesNo
+
+    @model_validator(mode="after")
+    def readings_fit_together(self) -> "PatientCheckInRequest":
+        if self.diastolic_bp >= self.systolic_bp:
+            raise ValueError("diastolic_bp must be lower than systolic_bp")
+        if self.hdl_cholesterol >= self.total_cholesterol:
+            raise ValueError("hdl_cholesterol must be lower than total_cholesterol")
+        return self
+
+
 class PatientSimulationRequest(BaseModel):
     """What-if simulation: the patient's current inputs and a modified scenario.
 
@@ -491,8 +523,9 @@ class PatientSimulationResponse(BaseModel):
 
 
 class PatientAssessmentPrediction(BaseModel):
-    risk_score: float = Field(..., ge=0, le=1)
-    risk_level: PatientRiskLevel
+    # None when no percentage applies; the level is None too when there is not enough data for one.
+    risk_score: float | None = Field(..., ge=0, le=1)
+    risk_level: PatientRiskLevel | None
     confidence_level: PatientConfidenceLevel
     prediction_method: str
     estimated_inputs: dict[str, float | None]

@@ -211,6 +211,7 @@ class EstimateContext(BaseModel):
     reason: Literal["age_outside_study"] | None = None
     model_name: ModelName
     risk_score: float
+    risk_level: RiskBand
     peers: PeerComparison | None = None
     model_range: ModelRange | None = Field(None, description="Logistic regression only")
     track_record: TrackRecord | None = Field(None, description="Left out when too few people had a similar estimate")

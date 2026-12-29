@@ -258,3 +258,13 @@ def test_figures_quoted_in_the_readme(group, row):
 
     readme = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
     assert f"| {row} ({len(people):,}, {had_event.sum()} events) | {found:.1%} | {left_out:.1%} |" in readme
+
+
+# --- The patient side asks for the estimate and its reasons in one request ---
+
+
+@pytest.mark.parametrize("changes", [{}, {"sys_bp": 112, "current_smoker": 0, "tot_chol": 170, "glucose": 85}, {"age": 71, "diabetes": 1}, {"age": 85}, {"sex": 0, "age": 33}])
+def test_the_comparison_has_the_same_estimate_and_band_as_the_prediction(changes):
+    body = {"model_name": "tehran_network", **MAN, **changes}
+    context, predicted = client.post("/predict/context", json=body).json(), client.post("/predict", json=body).json()
+    assert (context["risk_score"], context["risk_level"]) == (predicted["risk_score"], predicted["risk_level"])

@@ -361,7 +361,7 @@ def predict_risk(request: RiskPredictionRequest) -> RiskPredictionResponse:
     model = get_model(request.model_name)
     patient = input_frame(request)
     risk_score = round(float(model.predict_proba(patient)[0][1]), 4)
-    risk_level = _model_risk_level(model, patient, risk_score)
+    risk_level = model_risk_level(model, patient, risk_score)
     predicted_class = 1 if risk_level == "high" else 0
     explanation = _build_explanation(request)
     xai = _build_xai_explanation(request.model_name, model, patient, risk_score, risk_level)
@@ -561,7 +561,7 @@ def _save_model_artifact(model_name: ModelName, model: Any) -> None:
         temporary.replace(target)
 
 
-def _model_risk_level(model: Any, input_frame: pd.DataFrame, risk_score: float) -> str:
+def model_risk_level(model: Any, input_frame: pd.DataFrame, risk_score: float) -> str:
     """The score card's band comes from its points; the ML classifiers' from their probability."""
     if isinstance(model, ScoreCardModel):
         return score_band(int(model.total_points(input_frame)[0]))
