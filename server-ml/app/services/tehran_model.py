@@ -26,8 +26,6 @@ MODEL_NAME = "tehran_network"
 MODEL_VERSION = "tehran-cvd10-tehran_network"
 DATASET_NAME = "Tehran Lipid and Glucose Study"
 EARLIER_DISEASE = "earlier_disease"
-# Asked for by this model and not by the Framingham ones.
-EXTRA_INPUTS = ("hdl", "prevalent_chd")
 # Nobody in the study was younger than 30. Above 79 there are too few people of the same age to compare with.
 AGE_RANGE = (30, 79)
 

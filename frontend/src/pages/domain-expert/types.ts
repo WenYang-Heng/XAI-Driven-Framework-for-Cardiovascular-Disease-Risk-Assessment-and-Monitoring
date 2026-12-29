@@ -145,7 +145,8 @@ export type PrefillField = {
 
 export type Prefill = {
   patient_case_id: string;
-  fields: Record<FeatureKey, PrefillField>;
+  /** What the default model needs. The form asks for exactly these. */
+  fields: Partial<Record<FeatureKey, PrefillField>>;
   missing: FeatureKey[];
   stale: FeatureKey[];
   ready: boolean;

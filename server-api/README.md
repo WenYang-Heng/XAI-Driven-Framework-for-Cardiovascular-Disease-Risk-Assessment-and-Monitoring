@@ -17,7 +17,12 @@ Storage backend, in order of preference:
 
 All tables have RLS enabled with no policies, so this service must use the secret/service-role key or a direct DB connection.
 
-Model inputs are the 16 features defined in `app/features.py`: the 14 Framingham ones plus `hdl` and `prevalent_chd` (earlier heart disease) for the Tehran model, which is the default. Batch files need all 16 columns, with cholesterol, HDL and glucose in mg/dL. Assessments saved before 2026-12-28 have 14 and still open.
+`app/features.py` defines 16 model inputs, but an assessment asks for, sends and saves only what its model needs (`required_inputs`):
+
+- **Tehran model (default), 12:** `sex`, `age`, `current_smoker`, `bp_meds`, `prevalent_stroke`, `prevalent_chd` (earlier heart disease), `diabetes`, `tot_chol`, `hdl`, `sys_bp`, `dia_bp`, `glucose`. The model reads all but `dia_bp`, which the very high blood pressure warning needs.
+- **Framingham models, 15:** the same without `hdl`, plus `cigs_per_day`, `prevalent_hyp`, `bmi` and `heart_rate`. A request without them is refused, never filled with a guess.
+
+Batch files need the columns of the chosen model, with cholesterol, HDL and glucose in mg/dL. Extra columns are ignored. Older assessments have other inputs saved and still open.
 
 Safety rules (`app/services/clinical_safety.py`) come before the model: earlier heart disease or a previous stroke is always high risk and has no percentage, and nobody under 30 gets a percentage from the Tehran model.
 
@@ -87,18 +92,17 @@ Patient-linked assessment submissions accept a UUID `submission_id`. Reuse it wh
 | --- | --- | --- |
 | `GET` | `/api/clinician/overview?clinician_id=` | Home page: counts, needs review, rising risk (band up or +5 points since last visit), follow-ups due within 14 days, risk mix, recent |
 | `GET` | `/api/clinician/assessments?clinician_id=&status=&risk_level=&patient_case_id=&unlinked=&q=` | Assessment history with filters |
-| `POST` | `/api/clinician/assessments` | Quick assessment without a patient (`{"features": {...all 14...}}`) |
+| `POST` | `/api/clinician/assessments` | Quick assessment without a patient (`{"features": {...}}`, the inputs the default model needs) |
 | `POST` | `/api/clinician/assessments/{result_id}/link` | Attach a quick assessment to a patient (once) |
-| `GET` | `/api/clinician/assessments/{result_id}/agreement?clinician_id=` | Every model's risk for a saved assessment |
-| `POST` | `/api/clinician/assessments/{result_id}/explain` | SHAP + LIME for the saved inputs with another model (`{"model_name": "xgboost"}`); saves nothing |
+| `GET` | `/api/clinician/assessment-inputs?clinician_id=` | The inputs the default model needs, so the quick form knows what to ask |
 | `GET` | `/api/clinician/worklist?clinician_id=` | Unreviewed assessments (highest risk first), drafts, recently signed off |
 | `GET` | `/api/clinician/patients?clinician_id=&q=` | My patients with their latest risk |
 | `POST` | `/api/clinician/patients` | Create a patient profile (demographics + history, with a source tag) |
 | `GET` | `/api/clinician/patients/{id}?clinician_id=` | Profile, measurements and assessment timeline |
 | `PATCH` | `/api/clinician/patients/{id}` | Update profile/history (provenance updated per field) |
 | `POST` | `/api/clinician/patients/{id}/measurements?clinician_id=` | Record vitals/labs (BMI derived from height and weight) |
-| `GET` | `/api/clinician/patients/{id}/prefill?clinician_id=` | All 16 model inputs with source, age in days, staleness and missing fields |
-| `POST` | `/api/clinician/patients/{id}/assessments` | Save today's readings and confirmed history, run the default model, return prediction + model agreement |
+| `GET` | `/api/clinician/patients/{id}/prefill?clinician_id=` | The inputs the default model needs, with source, age in days, staleness and missing fields |
+| `POST` | `/api/clinician/patients/{id}/assessments` | Save today's readings and confirmed history, run the default model, return the prediction |
 | `GET` | `/api/clinician/assessments/{result_id}?clinician_id=` | Assessment with inputs, XAI, patient and reviews |
 | `PUT` | `/api/clinician/assessments/{result_id}/review` | Save a draft verdict or sign off (`sign_off: true` requires `clinical_action`; signed-off reviews are locked). Optional `follow_up_on` date |
 

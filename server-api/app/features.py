@@ -26,9 +26,9 @@ FEATURE_COLUMNS = [
     "glucose",
 ]
 
-# Asked for since the Tehran model became the default. Assessments saved before that have only the Framingham inputs.
-ADDED_INPUTS = ("prevalent_chd", "hdl")
-FRAMINGHAM_INPUTS = [feature for feature in FEATURE_COLUMNS if feature not in ADDED_INPUTS]
+# What the four Framingham models read. Assessments saved before the Tehran model became the default have exactly these.
+FRAMINGHAM_INPUTS = [feature for feature in FEATURE_COLUMNS if feature not in ("prevalent_chd", "hdl")]
+ONLY_FRAMINGHAM = ("cigs_per_day", "prevalent_hyp", "bmi", "heart_rate")
 
 TEHRAN_MODEL = "tehran_network"
 # As in server-ml's tehran_network.json. "earlier_disease" is a previous stroke or earlier heart disease.
@@ -108,6 +108,14 @@ def model_inputs(model_name: str) -> list[str]:
     return TEHRAN_INPUTS if model_name == TEHRAN_MODEL else FRAMINGHAM_INPUTS
 
 
+def required_inputs(model_name: str) -> list[str]:
+    """What an assessment asks for, sends and saves: the inputs its model reads, and the two that only the warning rules
+    may need (diastolic pressure and earlier heart disease)."""
+    if model_name == TEHRAN_MODEL:
+        return [feature for feature in FEATURE_COLUMNS if feature not in ONLY_FRAMINGHAM]
+    return [feature for feature in FEATURE_COLUMNS if feature != "hdl"]
+
+
 def model_version(model_name: str) -> str:
     return f"{'tehran' if model_name == TEHRAN_MODEL else 'framingham'}-cvd10-{model_name}"
 
@@ -123,19 +131,22 @@ def input_value(feature: str, values: dict[str, Any]) -> Any:
     return values.get(feature)
 
 
-def is_complete(saved: dict[str, Any]) -> bool:
-    """A saved assessment with every input of its time, so it can be scored again."""
-    return set(saved) in (set(FEATURE_COLUMNS), set(FRAMINGHAM_INPUTS))
+def is_complete(saved: dict[str, Any], model_name: str) -> bool:
+    """A saved assessment with everything its model reads, so it can be scored again."""
+    # Framingham assessments from before the Tehran model have no "prevalent_chd".
+    needed = required_inputs(model_name) if model_name == TEHRAN_MODEL else FRAMINGHAM_INPUTS
+    return all(saved.get(feature) is not None for feature in needed)
 
 
-def validate_features(values: dict[str, Any]) -> list[str]:
-    """Return human-readable errors for missing or out-of-range inputs."""
-    missing = [feature for feature in FEATURE_COLUMNS if values.get(feature) in (None, "")]
+def validate_features(values: dict[str, Any], model_name: str) -> list[str]:
+    """Return human-readable errors for missing or out-of-range inputs. Values the model does not need are ignored."""
+    required = required_inputs(model_name)
+    missing = [feature for feature in required if values.get(feature) in (None, "")]
     if missing:
         return [f"Missing required fields: {', '.join(missing)}"]
 
     errors = []
-    for feature in FEATURE_COLUMNS:
+    for feature in required:
         try:
             number = float(values[feature])
         except (TypeError, ValueError):
@@ -151,19 +162,19 @@ def validate_features(values: dict[str, Any]) -> list[str]:
         if not low <= number <= high:
             errors.append(f"{feature} must be between {low:g} and {high:g}.")
 
-    if not errors and float(values["current_smoker"]) == 0 and float(values["cigs_per_day"]) > 0:
+    if not errors and "cigs_per_day" in required and float(values["current_smoker"]) == 0 and float(values["cigs_per_day"]) > 0:
         errors.append("cigs_per_day must be 0 when current_smoker is 0.")
-    if not errors and float(values["hdl"]) >= float(values["tot_chol"]):
+    if not errors and "hdl" in required and float(values["hdl"]) >= float(values["tot_chol"]):
         errors.append("hdl must be lower than tot_chol, which includes it.")
     return errors
 
 
-def coerce_features(values: dict[str, Any]) -> dict[str, float | int]:
-    """Cast validated inputs to the numeric types server-ml expects. Older assessments do not have the added inputs."""
+def coerce_features(values: dict[str, Any], model_name: str) -> dict[str, float | int]:
+    """The model's own inputs, as the numeric types server-ml expects. An older saved assessment may lack one."""
     return {
         feature: int(float(values[feature])) if feature in BINARY_FIELDS or feature == "age" else float(values[feature])
-        for feature in FEATURE_COLUMNS
-        if feature in values or feature not in ADDED_INPUTS
+        for feature in required_inputs(model_name)
+        if values.get(feature) is not None
     }
 
 

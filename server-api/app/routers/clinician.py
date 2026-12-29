@@ -9,7 +9,6 @@ from app.models import (
     AssessmentCreate,
     ClinicalReviewRequest,
     EnteredInErrorRequest,
-    ExplainRequest,
     LinkAssessmentRequest,
     MeasurementCreate,
     PatientProfileCreate,
@@ -120,6 +119,11 @@ async def get_prefill(patient_case_id: str, clinician_id: ClinicianID) -> dict:
     return {"success": True, **await _handle(lambda: clinical.prefill(patient_case_id, clinician_id))}
 
 
+@router.get("/assessment-inputs")
+async def get_assessment_inputs(actor: Clinician) -> dict:
+    return {"success": True, **clinical.assessment_inputs()}
+
+
 @router.post("/patients/{patient_case_id}/assessments", status_code=201)
 async def create_assessment(patient_case_id: str, request: AssessmentCreate, actor: Clinician) -> dict:
     actor.own_id(request.clinician_id)
@@ -179,21 +183,6 @@ async def link_assessment(result_id: str, request: LinkAssessmentRequest, actor:
     return {"success": True, "assessment": assessment}
 
 
-@router.get("/assessments/{result_id}/agreement")
-async def get_agreement(result_id: str, clinician_id: ClinicianID) -> dict:
-    return {"success": True, "agreement": await _handle(lambda: clinical.assessment_agreement(result_id, clinician_id))}
-
-
 @router.get("/assessments/{result_id}/context")
 async def get_context(result_id: str, clinician_id: ClinicianID) -> dict:
     return {"success": True, "context": await _handle(lambda: clinical.assessment_context(result_id, clinician_id))}
-
-
-@router.post("/assessments/{result_id}/explain")
-async def explain_assessment(result_id: str, request: ExplainRequest, actor: Clinician) -> dict:
-    actor.own_id(request.clinician_id)
-    prediction = await _handle(
-        lambda: clinical.explain_with_model(result_id, str(request.clinician_id), request.model_name)
-    )
-    return {"success": True, "prediction": prediction}
-

@@ -103,14 +103,11 @@ def ml(monkeypatch):
                  "lime": {"contributions": []}, "summary": []},
         )
 
-    async def scores(_):
-        return []
-
     async def card(request):
         return score_card_prediction(request)
 
     for name, stub in {"get_all_model_metrics": all_metrics, "get_reference_score": reference, "get_fairness": fairness,
-                       "compute_drift": drift, "predict": predict, "predict_scores": scores,
+                       "compute_drift": drift, "predict": predict,
                        "predict_score_card_patient_risk": card}.items():
         monkeypatch.setattr(ml_client, name, stub)
     return state

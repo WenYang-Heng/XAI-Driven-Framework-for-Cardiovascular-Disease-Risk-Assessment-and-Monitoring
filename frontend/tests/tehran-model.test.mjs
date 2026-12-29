@@ -23,7 +23,9 @@ const { hdlProblem } = await load('domain-expert/utils.ts');
 const { ClinicalReview } = await load('domain-expert/components/ClinicalReview.tsx');
 const { ExplanationComparison } = await load('domain-expert/components/ExplanationComparison.tsx');
 const { QuickAssessmentForm } = await load('domain-expert/components/QuickAssessmentForm.tsx');
+const { AssessmentFields } = await load('domain-expert/components/AssessmentForm.tsx');
 const { PatientPage } = await load('domain-expert/components/PatientPage.tsx');
+const { NewPatientForm } = await load('domain-expert/components/Patients.tsx');
 const { FormStatus, RiskPill } = await load('domain-expert/components/Shared.tsx');
 const { SinceLastVisit } = await load('domain-expert/pages/PatientDetailPage.tsx');
 const { DriftContent } = await load('admin/components/Drift.tsx');
@@ -45,6 +47,10 @@ const xai = {
   lime: { contributions: rows({ sys_bp: 0.05, hdl: 0.02, current_smoker: 0.03, tot_chol: 0.01 }) },
   summary: [],
 };
+// What server-api says each model needs. The first list is the Tehran model's.
+const asked = ['sex', 'age', 'current_smoker', 'bp_meds', 'prevalent_stroke', 'prevalent_chd', 'diabetes', 'tot_chol', 'hdl', 'sys_bp', 'dia_bp', 'glucose'];
+const askedByFramingham = [...asked.filter((key) => key !== 'hdl'), 'cigs_per_day', 'prevalent_hyp', 'bmi', 'heart_rate'];
+const onlyFramingham = /Cigarettes per day|Hypertension|Height|Weight|BMI|[Hh]eart rate/;
 const effects = (values) => Object.entries(values).map(([factor, value]) => ({ factor, value }));
 const context = {
   available: true, reason: null,
@@ -79,9 +85,67 @@ test('an explanation is checked against the inputs of its own model', () => {
 });
 
 test('the quick form asks for HDL and earlier heart disease', () => {
-  const html = render(QuickAssessmentForm, { clinicianId: 'c', onCompleted() {}, onCancel() {} });
+  const html = render(QuickAssessmentForm, { clinicianId: 'c', inputs: asked, onCompleted() {}, onCancel() {} });
   assert.match(html, /HDL cholesterol/);
   assert.match(html, /Earlier heart disease/);
+});
+
+const quickForm = (inputs) => render(QuickAssessmentForm, { clinicianId: 'c', inputs, onCompleted() {}, onCancel() {} });
+const prefillOf = (keys) => ({
+  patient_case_id: 'p', missing: keys, stale: [], ready: false,
+  fields: Object.fromEntries(keys.map((key) => [key, { value: null, source: null, recorded_at: null, days_old: null, stale: false }])),
+});
+const patientForm = (keys) => render(AssessmentFields, { clinicianId: 'c', patientCaseId: 'p', prefill: prefillOf(keys), onCompleted() {}, onCancel() {} });
+
+test('both forms ask only for what the Tehran model needs', () => {
+  for (const html of [quickForm(asked), patientForm(asked)]) {
+    assert.doesNotMatch(text(html), onlyFramingham);
+    assert.match(html, /Diastolic BP/); // for the very high blood pressure warning
+    assert.equal(html.match(/<(input|select)[^>]*(type="(number|date)"|<select|class="mt-2 min-h-12)/g).length, 12);
+  }
+});
+
+test('when a Framingham model is the default, both forms ask for its inputs instead', () => {
+  for (const html of [quickForm(askedByFramingham), patientForm(askedByFramingham)]) {
+    for (const label of ['Cigarettes per day', 'Hypertension', 'Height', 'Weight', 'BMI', 'Resting heart rate']) assert.match(html, new RegExp(label));
+    assert.doesNotMatch(html, /HDL/);
+  }
+});
+
+test('a new patient record asks for the history the Tehran model reads', () => {
+  const html = text(render(NewPatientForm, { clinicianId: 'c', onCreated() {}, onCancel() {} }));
+  assert.match(html, /Current smoker/);
+  assert.match(html, /Earlier heart disease/);
+  assert.doesNotMatch(html, onlyFramingham);
+});
+
+test('the patient record shows what is no longer asked only when it was recorded', () => {
+  const record = (patient, reading) => text(renderPage(PatientPage, {
+    detail: {
+      patient: { patient_case_id: 'p', patient_reference_id: 'P-1', case_status: 'active', ...patient }, assessments: [],
+      measurements: [{ measurement_id: 'm', measured_at: '2026-12-01', source: 'clinician', sys_bp: 148, dia_bp: 92, ...reading }],
+    },
+  }));
+  assert.doesNotMatch(record({ current_smoker: 1 }, {}), onlyFramingham);
+  const older = record({ current_smoker: 1, cigs_per_day: 15, prevalent_hyp: 0 }, { bmi: 28.4 });
+  assert.match(older, /Cigarettes per day 15/);
+  assert.match(older, /Hypertension No/);
+  assert.match(older, /BMI.*28\.4/);
+  assert.doesNotMatch(older, /heart rate/i);
+});
+
+test('the result lists the readings that were asked for, with no blanks', () => {
+  const input_features = Object.fromEntries(asked.map((key) => [key, inputs[key]]));
+  const html = text(page({ input_features }));
+  assert.doesNotMatch(html, onlyFramingham);
+  assert.match(html, /Diastolic BP 92 mmHg/);
+});
+
+test('an old reading is a caution only when the estimate used it', () => {
+  const old = { source: 'clinician', recorded_at: null, stale: true };
+  const main = (change) => text(beforeDetails(page(change)));
+  assert.match(main({ input_sources: { bmi: old, dia_bp: old, tot_chol: old } }), /Out-of-date readings were used: total cholesterol, diastolic BP\./);
+  assert.doesNotMatch(main({ input_sources: { bmi: old, heart_rate: old } }), /Out-of-date/);
 });
 
 test('HDL is part of total cholesterol, so it can never be as high', () => {
@@ -231,7 +295,7 @@ test('the clinician workspace has no Model page', () => {
 
 test('number fields accept decimals, so Enter runs the assessment', () => {
   // Without this, the browser only allows whole steps from the last value and blocks 8.4 mmol/L when Enter is pressed.
-  const form = render(QuickAssessmentForm, { clinicianId: 'c', onCompleted() {}, onCancel() {} });
+  const form = quickForm(askedByFramingham); // the longest form
   const fields = form.match(/<input[^>]*type="number"[^>]*>/g);
   assert.ok(fields.length >= 9);
   fields.forEach((field) => assert.match(field, /step="any"/));
@@ -253,6 +317,6 @@ test('the drift page shows labs in mmol/L and says how many assessments were lef
   const html = text(render(DriftContent, { data }));
   assert.match(html, /Total cholesterol \(mmol\/L\) 5\.2 6\.4 2\.1–10\.3/);
   assert.match(html, /Earlier heart disease or stroke 13% 0% Both/);
-  assert.match(driftSummary(data).detail, /3 older assessments without HDL or earlier heart disease were left out/);
+  assert.match(driftSummary(data).detail, /3 assessments made with another model were left out because they lack an input this one reads/);
   assert.doesNotMatch(driftSummary({ ...data, left_out: 0 }).detail, /left out/);
 });

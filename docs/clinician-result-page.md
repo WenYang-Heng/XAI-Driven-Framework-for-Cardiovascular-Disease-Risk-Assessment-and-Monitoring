@@ -16,7 +16,7 @@ question: why this estimate, and not the estimate of a typical person of the sam
    clinical factor, with one sentence that sums it up. One line below says whether LIME backs up SHAP; it is not a second set of numbers.
 3. **How similar estimates turned out.** People in the study with a similar estimate, and how many had an event.
 4. **Your review.** The risk judgement starts empty, so the model's answer is not suggested to the clinician.
-5. **All readings and technical details.** Closed. Holds all the inputs, how the numbers were worked out, and SHAP next to LIME for
+5. **All readings and technical details.** Closed. Holds the inputs that were asked for, how the numbers were worked out, and SHAP next to LIME for
    the model that made the assessment. Other models' estimates were removed on 2026-12-29 ([why](workspace-layout.md#one-model-on-screen)).
 
 Shown above the fold when they apply: guideline alerts, an age outside the study's range, and out-of-date readings.

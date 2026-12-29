@@ -5,6 +5,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from app.features import required_inputs
+
 
 # Models a stored result or a metrics report can name. "fasterrisk" (the FasterRisk score card) is kept in
 # server-ml only as a benchmark, so older results and its metrics may still name it.
@@ -29,19 +31,20 @@ class ClinicalFeatures(BaseModel):
     sex: Literal[0, 1]
     age: int = Field(..., ge=18, le=100)
     current_smoker: Literal[0, 1]
-    cigs_per_day: float = Field(..., ge=0, le=100)
     bp_meds: Literal[0, 1]
     prevalent_stroke: Literal[0, 1]
     prevalent_chd: Literal[0, 1]
-    prevalent_hyp: Literal[0, 1]
     diabetes: Literal[0, 1]
     tot_chol: float = Field(..., ge=80, le=700)
-    hdl: float = Field(..., ge=10, le=200)
     sys_bp: float = Field(..., ge=70, le=300)
     dia_bp: float = Field(..., ge=40, le=160)
-    bmi: float = Field(..., ge=12, le=70)
-    heart_rate: float = Field(..., ge=30, le=200)
     glucose: float = Field(..., ge=40, le=500)
+    # Only some models read these. See features.required_inputs.
+    hdl: float | None = Field(None, ge=10, le=200)
+    cigs_per_day: float | None = Field(None, ge=0, le=100)
+    prevalent_hyp: Literal[0, 1] | None = None
+    bmi: float | None = Field(None, ge=12, le=70)
+    heart_rate: float | None = Field(None, ge=30, le=200)
 
 
 class PredictionRequest(ClinicalFeatures):
@@ -50,6 +53,13 @@ class PredictionRequest(ClinicalFeatures):
     assessment_date: date | None = None
     visit_label: str | None = Field(None, max_length=120)
     model_name: ClinicalModelName = Field("tehran_network")
+
+    @model_validator(mode="after")
+    def model_has_its_own_inputs(self) -> "PredictionRequest":
+        missing = [name for name in required_inputs(self.model_name) if getattr(self, name) is None]
+        if missing:
+            raise ValueError(f"{self.model_name} also needs: {', '.join(missing)}")
+        return self
 
 
 class FeatureContribution(BaseModel):
@@ -970,7 +980,7 @@ class ClinicalReviewRequest(BaseModel):
 
 
 class QuickAssessmentCreate(BaseModel):
-    """An assessment that is not tied to a patient yet (all inputs entered by hand)."""
+    """An assessment that is not tied to a patient yet (every input entered by hand)."""
 
     clinician_id: UUID
     features: dict[str, float]
@@ -980,11 +990,6 @@ class QuickAssessmentCreate(BaseModel):
 class LinkAssessmentRequest(BaseModel):
     clinician_id: UUID
     patient_case_id: UUID
-
-
-class ExplainRequest(BaseModel):
-    clinician_id: UUID
-    model_name: ClinicalModelName
 
 
 # Records are corrected, never deleted, so every correction must say why.

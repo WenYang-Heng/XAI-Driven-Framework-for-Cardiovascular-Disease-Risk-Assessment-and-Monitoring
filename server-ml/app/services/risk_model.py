@@ -39,8 +39,6 @@ from app.schemas import (
     ModelMetricsListResponse,
     ModelMetricsResponse,
     ModelName,
-    ModelScore,
-    ModelScoresResponse,
     RiskPredictionRequest,
     RiskPredictionResponse,
     ReferenceScore,
@@ -201,13 +199,12 @@ def age_range(model_name: ModelName) -> tuple[int, int]:
     return tehran_model.AGE_RANGE if model_name == tehran_model.MODEL_NAME else TRAINING_AGE_RANGE
 
 
-def input_frame(request: RiskPredictionRequest, model_name: ModelName | None = None) -> pd.DataFrame:
-    """One patient as the model reads them. A model other than the requested one can be given, to compare them."""
-    name = model_name or request.model_name
+def input_frame(request: RiskPredictionRequest) -> pd.DataFrame:
+    """One patient as the model reads them."""
     values = request.model_dump()
-    if name == tehran_model.MODEL_NAME:
+    if request.model_name == tehran_model.MODEL_NAME:
         values = tehran_model.with_study_inputs(values)
-    return pd.DataFrame([values], columns=model_inputs(name))
+    return pd.DataFrame([values], columns=model_inputs(request.model_name))
 
 
 def study_inputs(model_name: ModelName) -> pd.DataFrame:
@@ -422,27 +419,6 @@ def get_score_card() -> ScoreCardResponse:
     )
 
 
-def score_all_models(request: RiskPredictionRequest) -> ModelScoresResponse:
-    """Risk score from every model without XAI, used to show clinicians model agreement."""
-    scores = []
-    for info in MODEL_INFOS:
-        if info.name == tehran_model.MODEL_NAME and request.missing_extra_inputs():
-            continue  # an assessment saved before HDL and earlier heart disease were asked for
-        model = get_model(info.name)
-        patient = input_frame(request, info.name)
-        risk_score = round(float(model.predict_proba(patient)[0][1]), 4)
-        points = int(model.total_points(patient)[0]) if isinstance(model, ScoreCardModel) else None
-        scores.append(
-            ModelScore(
-                model_name=info.name,
-                risk_score=risk_score,
-                risk_level=_model_risk_level(model, patient, risk_score),
-                total_points=points,
-            )
-        )
-    return ModelScoresResponse(scores=scores)
-
-
 def compute_global_shap(model_name: ModelName) -> GlobalShapResponse:
     try:
         model = get_model(model_name)
@@ -604,9 +580,8 @@ def _build_explanation(request: RiskPredictionRequest) -> list[str]:
     explanation: list[str] = []
 
     if request.current_smoker == 1:
-        explanation.append(
-            f"Current smoking ({request.cigs_per_day:g} cigarettes/day) is a modifiable factor that raises cardiovascular risk."
-        )
+        amount = "" if request.cigs_per_day is None else f" ({request.cigs_per_day:g} cigarettes/day)"
+        explanation.append(f"Current smoking{amount} is a modifiable factor that raises cardiovascular risk.")
     if request.sys_bp >= 140 or request.dia_bp >= 90:
         treated = " despite BP medication" if request.bp_meds == 1 else ""
         explanation.append(
@@ -621,7 +596,7 @@ def _build_explanation(request: RiskPredictionRequest) -> list[str]:
         explanation.append(f"HDL cholesterol of {hdl:.1f} mmol/L is low (below {lowest_hdl:.1f} mmol/L for {who}).")
     if request.diabetes == 1 or request.glucose >= 126:
         explanation.append("Diabetes or elevated glucose contributes to cardiovascular risk.")
-    if request.bmi >= 30:
+    if request.bmi is not None and request.bmi >= 30:
         explanation.append(f"BMI of {request.bmi:g} is in the obese range.")
     if request.model_name == tehran_model.MODEL_NAME and (request.prevalent_stroke == 1 or request.prevalent_chd == 1):
         history = "Earlier heart disease" if request.prevalent_chd == 1 else "A previous stroke"

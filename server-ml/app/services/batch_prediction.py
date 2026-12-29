@@ -7,16 +7,18 @@ from app.schemas import (
     BatchPredictionRowResult,
     BatchPredictionSummary,
     ModelName,
+    ONLY_FRAMINGHAM,
     RiskPredictionRequest,
+    own_inputs,
 )
-from app.services import tehran_model
 from app.services.dataset import FEATURE_COLUMNS
 from app.services.risk_model import predict_risk
 
 
 def required_columns(model_name: ModelName) -> list[str]:
-    extra = tehran_model.EXTRA_INPUTS if model_name == tehran_model.MODEL_NAME else ()
-    return [*FEATURE_COLUMNS, *extra]
+    """The columns this model reads. Any other column in the file is ignored."""
+    shared = [name for name in FEATURE_COLUMNS if name not in ONLY_FRAMINGHAM]
+    return [*shared, *own_inputs(model_name)]
 
 
 def predict_batch(df: Any, model_name: ModelName) -> BatchPredictionResponse:

@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Users, X } from 'lucide-react';
 import type { HistoryKey, Patient, PatientListItem } from '../types';
-import { featureMeta, historyKeys } from '../constants';
+import { featureMeta, framinghamOnly, historyKeys } from '../constants';
 import { ApiError, clinicianApi } from '../api';
 import { formatDate, patientFacts, patientName } from '../utils';
 import { Button } from '../../../components/ui/Button';
@@ -111,13 +111,7 @@ export function NewPatientForm({
   const [error, setError] = useState<ApiError | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
-  const setField = (key: HistoryKey, value: string) =>
-    setHistory((current) => ({
-      ...current,
-      [key]: value,
-      // Non-smokers smoke zero cigarettes; keep the two fields consistent.
-      ...(key === "current_smoker" && value === "0" ? { cigs_per_day: "0" } : {}),
-    }));
+  const setField = (key: HistoryKey, value: string) => setHistory((current) => ({ ...current, [key]: value }));
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -173,7 +167,7 @@ export function NewPatientForm({
             options={[["1", "Male"], ["0", "Female"]]}
           />
           {historyKeys
-            .filter((key) => key !== "sex" && key !== "cigs_per_day")
+            .filter((key) => key !== "sex" && !framinghamOnly.includes(key))
             .map((key) => (
               <SelectField
                 key={key}
@@ -183,13 +177,6 @@ export function NewPatientForm({
                 options={yesNo}
               />
             ))}
-          <TextField
-            label="Cigarettes per day"
-            type="number"
-            value={history.cigs_per_day ?? ""}
-            onChange={(value) => setField("cigs_per_day", value)}
-            disabled={history.current_smoker === "0"}
-          />
           <SelectField
             label="History reported by"
             value={historySource}

@@ -11,11 +11,10 @@ import { ErrorBanner, FormStatus, SelectField, TextField } from './Shared';
 
 type FormKey = FeatureKey | "height_cm" | "weight_kg";
 
-const sections: { title: string; subtitle?: string; fields: FormKey[] }[] = [
+const sections: { title: string; fields: FormKey[] }[] = [
   { title: "About the patient", fields: ["sex", "age"] },
-  { title: "Medical history", fields: ["prevalent_hyp", "bp_meds", "diabetes", "prevalent_chd", "prevalent_stroke"] },
-  { title: "Lifestyle", fields: ["current_smoker", "cigs_per_day"] },
-  { title: "Vitals", subtitle: "BMI, or height and weight", fields: ["sys_bp", "dia_bp", "heart_rate", "bmi", "height_cm", "weight_kg"] },
+  { title: "Medical history", fields: ["current_smoker", "cigs_per_day", "prevalent_hyp", "bp_meds", "diabetes", "prevalent_chd", "prevalent_stroke"] },
+  { title: "Vitals", fields: ["sys_bp", "dia_bp", "heart_rate", "bmi", "height_cm", "weight_kg"] },
   { title: "Lab results", fields: ["tot_chol", "hdl", "glucose"] },
 ];
 
@@ -24,13 +23,15 @@ const extraFields: Record<"height_cm" | "weight_kg", { label: string; unit: stri
   weight_kg: { label: "Weight", unit: "kg", min: 25, max: 300 },
 };
 
-/** All 16 inputs entered by hand, for an assessment that isn't tied to a patient yet. */
+/** Everything the default model needs, entered by hand, for an assessment that isn't tied to a patient yet. */
 export function QuickAssessmentForm({
   clinicianId,
+  inputs,
   onCompleted,
   onCancel,
 }: {
   clinicianId: string;
+  inputs: FeatureKey[];
   onCompleted: (result: AssessmentRunResponse) => void;
   onCancel: () => void;
 }) {
@@ -55,7 +56,7 @@ export function QuickAssessmentForm({
 
   const errors: Partial<Record<FormKey, string>> = {};
   const values: Partial<Record<FeatureKey, number | null>> = {};
-  for (const key of Object.keys(featureMeta) as FeatureKey[]) {
+  for (const key of inputs) {
     const raw = key === "bmi" && !typed.bmi && bmiFromHeight ? String(bmiFromHeight) : typed[key];
     if (raw === undefined || raw === "") {
       values[key] = null;
@@ -78,7 +79,7 @@ export function QuickAssessmentForm({
   if (hdlTooHigh) {
     errors.hdl = hdlTooHigh;
   }
-  const missing = (Object.keys(featureMeta) as FeatureKey[]).filter((key) => values[key] === null || values[key] === undefined);
+  const missing = inputs.filter((key) => values[key] === null || values[key] === undefined);
   const canRun = !missing.length && !Object.keys(errors).length;
 
   async function submit(event: FormEvent) {
@@ -89,13 +90,15 @@ export function QuickAssessmentForm({
     setIsRunning(true);
     setError(null);
     try {
-      const result = await clinicianApi.runQuickAssessment(clinicianId, values as Record<FeatureKey, number>, visitLabel.trim() || undefined);
+      const result = await clinicianApi.runQuickAssessment(clinicianId, values as Partial<Record<FeatureKey, number>>, visitLabel.trim() || undefined);
       onCompleted(result);
     } catch (caught) {
       setError(caught as ApiError);
       setIsRunning(false);
     }
   }
+
+  const isAsked = (key: FormKey) => inputs.includes(key === "height_cm" || key === "weight_kg" ? "bmi" : key);
 
   const field = (key: FormKey) => {
     if (key === "height_cm" || key === "weight_kg") {
@@ -142,8 +145,8 @@ export function QuickAssessmentForm({
       <form onSubmit={submit} className="min-w-0 space-y-6">
         {sections.map((section) => (
           <Card key={section.title} className="p-6">
-            <CardHeader title={section.title} subtitle={section.subtitle} />
-            <div className="mt-5 grid gap-4 md:grid-cols-3">{section.fields.map(field)}</div>
+            <CardHeader title={section.title} subtitle={section.title === "Vitals" && isAsked("bmi") ? "BMI, or height and weight" : undefined} />
+            <div className="mt-5 grid gap-4 md:grid-cols-3">{section.fields.filter(isAsked).map(field)}</div>
           </Card>
         ))}
 
