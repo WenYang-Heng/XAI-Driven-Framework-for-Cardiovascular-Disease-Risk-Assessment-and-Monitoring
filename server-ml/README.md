@@ -1,6 +1,6 @@
 # server-ml
 
-FastAPI machine learning service that estimates **10-year cardiovascular disease (CVD) risk**. The clinician side uses the [Tehran model](#tehran-model-the-clinician-default). Four models trained on the Framingham Heart Study teaching dataset are kept for the technical comparison, and the patient side has its own score card.
+FastAPI machine learning service that estimates **10-year cardiovascular disease (CVD) risk**. The clinician side uses the [Tehran model](#tehran-model-the-clinician-default). Four models trained on the Framingham Heart Study teaching dataset are kept for older assessments and as a fallback, and the patient side has its own score card.
 
 The Framingham dataset ships with the service at `app/resources/framingham_cvd.csv` (4,240 rows; 3,730 are used after dropping rows with a missing value and people who had already had a stroke), so no download is needed. Its models are trained on demand and cached as `.pkl` artifacts.
 

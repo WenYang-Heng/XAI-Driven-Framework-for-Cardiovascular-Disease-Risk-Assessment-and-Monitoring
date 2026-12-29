@@ -43,11 +43,11 @@ test('missing, duplicate and non-finite features cannot masquerade as zero', () 
 });
 
 test('agreement excludes neutral and near-zero pairs and matches by feature name', () => {
-  assert.deepEqual(deriveAgreement(explanation()), { level: 'Unavailable', matchCount: 0, comparable: 0 });
+  assert.deepEqual(deriveAgreement(explanation()), { level: 'Unavailable', matchCount: 0, comparable: 0, conflicts: [] });
   const xai = explanation(
     { age: 0.03, glucose: -0.03, bmi: 0.001, sex: 0 },
     { age: 0.01, glucose: 0.04, bmi: -0.1, sex: -0.2 },
   );
   xai.lime.contributions.reverse();
-  assert.deepEqual(deriveAgreement(xai), { level: 'Moderate', matchCount: 1, comparable: 2 });
+  assert.deepEqual(deriveAgreement(xai), { level: 'Moderate', matchCount: 1, comparable: 2, conflicts: ['glucose'] });
 });

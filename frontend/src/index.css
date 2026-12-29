@@ -48,6 +48,12 @@ html {
   scroll-behavior: smooth;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
 body {
   min-width: 320px;
   min-height: 100vh;
@@ -55,10 +61,8 @@ body {
   background: var(--background);
 }
 
-button,
-input,
-select,
-textarea {
+/* Not in the clinician and admin workspaces: this rule beats Tailwind's text classes, so buttons there would lose their size and weight. */
+:is(button, input, select, textarea):where(:not(.workspace *)) {
   font: inherit;
 }
 
@@ -70,10 +74,16 @@ button {
   min-height: 100vh;
 }
 
+/* On <body> while a clinician or admin workspace is open (WorkspaceShell), so dialogs match too. These pages hold many panels, so
+   a border is enough and shadows are left out. */
+.workspace {
+  --card-radius: 14px;
+  --shadow-soft: none;
+  font-family: var(--font-sans);
+}
+
 .shadow-soft {
-  box-shadow:
-    0 18px 50px rgba(15, 23, 42, 0.08),
-    0 1px 2px rgba(15, 23, 42, 0.04);
+  box-shadow: var(--shadow-soft, 0 18px 50px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04));
 }
 
 .form-input {

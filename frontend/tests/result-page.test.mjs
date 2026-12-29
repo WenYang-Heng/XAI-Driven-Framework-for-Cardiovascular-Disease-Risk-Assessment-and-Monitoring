@@ -11,7 +11,7 @@ const vite = await createServer({
   optimizeDeps: { noDiscovery: true },
 });
 after(() => vite.close());
-const { agreementText, buildEffects, effectSentence, effectTitle, peopleIn100, scaleMax } = await vite.ssrLoadModule('/src/pages/domain-expert/effects.ts');
+const { buildEffects, effectSentence, effectTitle, limeSentence, peopleIn100, scaleMax } = await vite.ssrLoadModule('/src/pages/domain-expert/effects.ts');
 const { ClinicalReview } = await vite.ssrLoadModule('/src/pages/domain-expert/components/ClinicalReview.tsx');
 const { studyOf } = await vite.ssrLoadModule('/src/pages/domain-expert/studies.ts');
 
@@ -35,10 +35,6 @@ const context = {
   track_record: { low: 0.25, high: 0.35, people: 129, events: 32 },
 };
 const missing = (reason) => ({ available: false, reason, peers: null, model_range: null, track_record: null });
-const agreement = {
-  available: true, spread: 0.05, agrees: true, message: null,
-  scores: ['logistic_regression', 'random_forest', 'xgboost', 'neural_network'].map((model_name) => ({ model_name, risk_score: 0.28, risk_level: 'high' })),
-};
 const assessment = {
   outcome: 'cvd_10y', result_id: 'r', request_id: 'q', model_name: 'logistic_regression', risk_score: 0.297, risk_level: 'high',
   predicted_class: 1, explanation: ['Blood pressure of 148/92 mmHg is in the hypertensive range.'], xai,
@@ -48,7 +44,7 @@ const assessment = {
 
 function page(change = {}, props = {}) {
   return renderToStaticMarkup(createElement(ClinicalReview, {
-    clinicianId: 'c', assessment: { ...assessment, ...change }, agreement, context, onAssessmentChange() {}, ...props,
+    clinicianId: 'c', assessment: { ...assessment, ...change }, context, onAssessmentChange() {}, ...props,
   }));
 }
 const text = (html) => html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ');
@@ -66,14 +62,23 @@ test('the steps run from a typical person of the same age and sex to this patien
   assert.equal(result.rows[1].reading, '15 a day');
 });
 
-test('LIME is a check on direction, and only where both effects are big enough', () => {
-  const checks = Object.fromEntries(buildEffects(assessment, context).rows.map((row) => [row.label, row.check]));
-  assert.deepEqual(checks, {
-    'Blood pressure': 'agrees', Smoking: 'agrees', BMI: 'differs', Cholesterol: 'small', 'Heart rate, glucose': 'small',
-  });
+test('LIME is checked input by input against the same people as SHAP, in one sentence', () => {
+  const sentence = (lime, change = {}) => limeSentence({ ...assessment, xai: { ...xai, lime: { contributions: contributions(lime) }, ...change } });
+  // Diabetes has a LIME weight but no SHAP value here, so there is nothing to compare.
+  assert.equal(sentence({ age: 0.02, sex: 0.03, sys_bp: 0.05, prevalent_hyp: 0.017, cigs_per_day: 0.015, tot_chol: 0.01, diabetes: -0.037 }),
+    'Cross-check: a second method, LIME, points the same way as SHAP for all 6 inputs with a clear effect, compared with the average person in the study.');
+  assert.match(sentence({ age: 0.02, sex: 0.03, sys_bp: -0.05, tot_chol: -0.01 }), /for 2 of 4 inputs with a clear effect, .* It differs for total cholesterol and systolic BP\.$/);
+  assert.match(sentence({ age: 0.02 }), /for the only input with a clear effect/);
+  assert.equal(sentence({}), null);
   // A saved explanation that does not add up to the score is not used for the check either.
-  const broken = { ...assessment, xai: { ...xai, shap: { ...xai.shap, base_value: 0.4 } } };
-  assert.ok(buildEffects(broken, context).rows.every((row) => row.check === null));
+  assert.equal(sentence({ age: 0.02 }, { shap: { ...xai.shap, base_value: 0.4 } }), null);
+});
+
+test('the steps carry no LIME verdict, because they compare with other people than LIME does', () => {
+  const html = beforeDetails(page());
+  assert.doesNotMatch(text(html), /differs|too small|a tick/);
+  assert.equal((html.match(/<th scope="col"/g) ?? []).length, 3);
+  assert.match(text(html), /Cross-check: a second method, LIME/);
 });
 
 test('without a same-age comparison the saved SHAP values are used, and still add up', () => {
@@ -132,19 +137,11 @@ test('the scale always has room for the estimate and its range', () => {
   assert.equal(scaleMax(0.93, null), 1);
 });
 
-test('the other models are summed up in one line, and a disagreement names the model', () => {
-  assert.equal(agreementText(agreement, 'xgboost'), 'All 4 models say high risk.');
-  const mixed = { ...agreement, agrees: false, scores: agreement.scores.map((score) => (score.model_name === 'xgboost' ? { ...score, risk_level: 'moderate', risk_score: 0.17 } : score)) };
-  assert.equal(agreementText(mixed, 'xgboost'), '3 of 4 models say high risk. XGBoost says moderate (17%).');
-  assert.equal(agreementText(null, 'xgboost'), null);
-  assert.equal(agreementText({ ...agreement, available: false, scores: [] }, 'xgboost'), null);
-});
-
 test('the main page shows the estimate, range, reasons and track record without technical numbers', () => {
   const main = text(beforeDetails(page()));
   assert.match(main, /30% High risk/);
   assert.match(main, /about 30 in 100 people with these readings/);
-  assert.match(main, /Model range 23% to 37%\. All 4 models say high risk\./);
+  assert.match(main, /Model range 23% to 37%\./);
   assert.match(main, /Why 30% and not 20%\?/);
   assert.match(main, /\+5\.3/);
   assert.match(main, /They do not show how much treatment would lower the risk/);
@@ -198,8 +195,8 @@ test('a guideline category is never softened by a reassuring model figure', () =
     { context: { ...context, model_range: { low: 0.03, high: 0.06, refits: 300 } } },
   );
   assert.match(text(html), /High risk Set by guideline, not by the model/);
-  // Not in the closed details either: a list of "Low" models would contradict the alert.
-  assert.doesNotMatch(text(html), /Model range|models say|similar estimates|Each model's estimate/i);
+  // Not in the closed details either.
+  assert.doesNotMatch(text(html), /Model range|similar estimates/i);
 });
 
 test('the printed report keeps the readings, and leaves the closed details out', () => {

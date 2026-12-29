@@ -53,8 +53,7 @@ function page(risk_level, risk_score, safety) {
     predicted_class: 0, explanation: ['A saved model comment.'], xai: null, assessed_at: '2026-12-20T03:00:00Z', patient_case_id: null,
     input_features: { sys_bp: 194, dia_bp: 122 }, patient: null, reviews: [], my_review: null, safety,
   };
-  const agreement = { available: true, scores: ['random_forest', 'xgboost'].map((model_name) => ({ model_name, risk_score: 0.0777, risk_level: 'low' })), spread: null, agrees: null, message: null };
-  return renderToStaticMarkup(createElement(ClinicalReview, { clinicianId: 'c', assessment, agreement, context: noContext, onAssessmentChange() {} }));
+  return renderToStaticMarkup(createElement(ClinicalReview, { clinicianId: 'c', assessment, context: noContext, onAssessmentChange() {} }));
 }
 
 test('very high blood pressure shows an alert and never a "Low risk" headline', () => {
@@ -64,14 +63,13 @@ test('very high blood pressure shows an alert and never a "Low risk" headline', 
   assert.match(html, /High risk/);
   assert.doesNotMatch(html, /Low risk/);
   assert.match(html, /CVD risk of 4%/); // the model output stays visible, as secondary information
-  assert.doesNotMatch(html, /models say|Each model|8%/); // other low estimates would contradict the alert
 });
 
-test('previous stroke hides the score, its reasons and the other models', () => {
+test('previous stroke hides the score and its reasons', () => {
   const html = page('high', 0.4424, stroke);
   assert.match(html, /this score does not apply/);
   assert.doesNotMatch(html, /44\.24|44%/);
-  assert.doesNotMatch(html, /Why |What drives|models say|Each model|A saved model comment/);
+  assert.doesNotMatch(html, /Why |What drives|A saved model comment/);
   assert.match(html, /Your review/);
 });
 
@@ -84,7 +82,7 @@ test('the review names the guideline category, and never suggests the model band
 test('an ordinary result is unchanged', () => {
   const html = page('low', 0.0424, plain('low'));
   assert.match(html, /Low risk/);
-  assert.match(html, /All 2 models say low risk/);
+  assert.match(html, />4%</);
   assert.doesNotMatch(html, /role="alert"/);
 });
 

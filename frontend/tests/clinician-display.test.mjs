@@ -51,14 +51,12 @@ function page(change = {}) {
     assessed_at: '2026-12-20T03:00:00Z', patient_case_id: null, input_features: { tot_chol: 247.5, glucose: 97.3 },
     patient: null, reviews: [], my_review: null, safety: { score_applies: true, risk_category: 'high', alerts: [] }, ...change,
   };
-  const agreement = { available: true, scores: [{ model_name: 'random_forest', risk_score: 0.26304, risk_level: 'high' }], spread: null, agrees: null, message: null };
-  return renderToStaticMarkup(createElement(ClinicalReview, { clinicianId: 'c', assessment, agreement, context: noContext, onAssessmentChange() {} }));
+  return renderToStaticMarkup(createElement(ClinicalReview, { clinicianId: 'c', assessment, context: noContext, onAssessmentChange() {} }));
 }
 
 test('the result page has no two-decimal risks and shows labs in mmol/L only', () => {
   const html = page();
   assert.match(html, />33%</);
-  assert.match(html, />26%</);
   assert.doesNotMatch(html, /\d\.\d\d%/);
   assert.match(html, /6\.4 mmol\/L/);
   assert.doesNotMatch(html, /mg\/dL/);
@@ -85,7 +83,7 @@ test('LIME numbers appear only in the technical comparison, with a note on why t
   const [result, comparison] = page({ xai: conflictingExplanation() }).split('Technical comparison: SHAP and LIME');
   // The points come from SHAP, which adds up to the estimate. LIME only says whether it points the same way.
   assert.match(result, /\+15\.0/);
-  assert.match(result, /differs/);
+  assert.match(result, /It differs for /);
   assert.doesNotMatch(result, /local weight/);
   assert.match(comparison, /LIME asks a different question/);
   assert.match(comparison, /a condition the patient does not have/);

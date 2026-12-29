@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { Button } from "../../../components/ui/Button";
 import { Card } from "../../../components/ui/Card";
 import { Notice } from "../../../components/ui/Notice";
+import { DataTable } from "../../../components/workspace";
 import type { Summary } from "../summaries";
 
 /** Checked with the dataviz palette validator: they stay apart for colour-blind readers. */
@@ -39,28 +40,39 @@ export function SummaryNotice({ summary }: { summary: Summary }) {
   );
 }
 
-export function Stat({ label, value, detail }: { label: string; value: ReactNode; detail?: ReactNode }) {
+/** The page's main counts in one panel. */
+export function Stats({ items }: { items: { label: string; value: ReactNode; detail?: ReactNode }[] }) {
   return (
-    <Card className="p-5">
-      <p className="text-sm font-semibold text-slate-600">{label}</p>
-      <p className="mt-2 text-3xl font-bold tracking-tight text-slate-950">{value}</p>
-      {detail ? <p className="mt-1 text-sm text-slate-600">{detail}</p> : null}
+    <Card className="overflow-hidden">
+      <dl className="grid gap-px bg-slate-200 sm:grid-cols-2 xl:grid-cols-4">
+        {items.map((item) => (
+          <div key={item.label} className="bg-white p-5">
+            <dt className="text-sm text-slate-600">{item.label}</dt>
+            <dd className="mt-1 text-2xl font-bold tracking-tight text-slate-950">{item.value}</dd>
+            {item.detail ? <dd className="mt-1 text-sm text-slate-600">{item.detail}</dd> : null}
+          </div>
+        ))}
+      </dl>
     </Card>
   );
 }
 
-/** `narrow`: few enough columns to fit a phone without scrolling sideways. */
-export function Table({ head, children, label, narrow = false }: { head: string[]; children: ReactNode; label: string; narrow?: boolean }) {
+/** A share as a thin bar beside its figure. Every bar is the same width at 100%, so lengths compare between rows. Left out on a phone
+    and on paper, where the table needs the room. */
+export function ShareBar({ value, children }: { value: number; children: ReactNode }) {
   return (
-    <div className="mt-5 overflow-x-auto rounded-[18px] border border-slate-200">
-      <table className={`w-full text-left text-sm ${narrow ? "" : "min-w-[640px]"}`} aria-label={label}>
-        <thead className="bg-slate-50 text-xs text-slate-600">
-          <tr>{head.map((title) => <th key={title} scope="col" className="px-4 py-3 font-bold">{title}</th>)}</tr>
-        </thead>
-        <tbody className="divide-y divide-slate-100 text-slate-700">{children}</tbody>
-      </table>
+    <div className="flex items-center gap-3 print:flex-wrap print:gap-1">
+      <div className="hidden h-2 w-28 shrink-0 overflow-hidden rounded-full bg-slate-100 sm:block print:hidden" aria-hidden="true">
+        <div className="h-2 rounded-full" style={{ width: `${value * 100}%`, background: CHART.here }} />
+      </div>
+      {children}
     </div>
   );
+}
+
+/** Table inside a card, under its heading. */
+export function Table(props: Omit<ComponentProps<typeof DataTable>, "className">) {
+  return <DataTable {...props} className="mt-5" />;
 }
 
 export function Choice<T extends string | number>({ label, value, options, onChange }: {

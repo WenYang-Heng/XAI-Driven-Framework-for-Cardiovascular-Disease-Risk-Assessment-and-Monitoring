@@ -145,7 +145,7 @@ test('CSV export has every section and cannot run formulas in a spreadsheet', ()
     generated_at: '2026-12-22T09:00:00+00:00', days: 30, unavailable: ['drift'],
     overview: { days: 30, clinician: { total: 2, low: 1, moderate: 0, high: 1 }, patient: { total: 1, low: 1, moderate: 0, high: 0 },
       active_users: 2, failed_runs: 0, daily: [{ day: '2026-12-22', clinician: 2, patient: 1 }] },
-    performance: { ...performance(), targets: {}, history: [] },
+    performance: { default_model: 'logistic_regression', models: [model(), model({ model_name: 'xgboost' })], targets: {}, history: [] },
     fairness: { model_name: 'logistic_regression', attributes: [{ label: 'Sex', groups: [group('=Women, "all"')] }] },
     drift: null,
   });
@@ -156,6 +156,7 @@ test('CSV export has every section and cannot run formulas in a spreadsheet', ()
   assert.ok(lines.includes('Model performance,Logistic Regression,Sensitivity at 20%,0.3582'));
   assert.ok(lines.includes('Model performance,Logistic Regression,Sensitivity at 10%,0.6567'));
   assert.ok(lines.includes('Model performance,Logistic Regression,Average predicted risk,0.0958'));
+  assert.doesNotMatch(csv, /XGBoost/); // only the default model is reported
   assert.ok(lines.some((line) => line.startsWith(`Fairness (Logistic Regression),"'=Women, ""all""",`)));
   assert.ok(lines.includes('Input drift,,Not available when this report was made,'));
 });
