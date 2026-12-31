@@ -5,8 +5,8 @@ FastAPI frontend-facing backend for the cardiovascular disease risk assessment s
 The service is responsible for:
 
 - proxying model and prediction requests to `server-ml`
-- validating single and batch prediction inputs
-- storing prediction, upload, batch-row, and activity history
+- validating prediction inputs
+- storing prediction and activity history
 - exposing history and admin summary endpoints for the frontend
 
 Storage backend, in order of preference:
@@ -22,7 +22,7 @@ All tables have RLS enabled with no policies, so this service must use the secre
 - **Tehran model (default), 12:** `sex`, `age`, `current_smoker`, `bp_meds`, `prevalent_stroke`, `prevalent_chd` (earlier heart disease), `diabetes`, `tot_chol`, `hdl`, `sys_bp`, `dia_bp`, `glucose`. The model reads all but `dia_bp`, which the very high blood pressure warning needs.
 - **Framingham models, 15:** the same without `hdl`, plus `cigs_per_day`, `prevalent_hyp`, `bmi` and `heart_rate`. A request without them is refused, never filled with a guess.
 
-Batch files need the columns of the chosen model, with cholesterol, HDL and glucose in mg/dL. Extra columns are ignored. Older assessments have other inputs saved and still open.
+Older assessments have other inputs saved and still open.
 
 Safety rules (`app/services/clinical_safety.py`) come before the model: earlier heart disease or a previous stroke is always high risk and has no percentage, and nobody under 30 gets a percentage from the Tehran model.
 
@@ -60,10 +60,7 @@ Open:
 - `GET /api/models`
 - `GET /api/models/{model_name}/metrics`
 - `POST /api/predictions`
-- `POST /api/predictions/batch`
 - `GET /api/history/predictions/{user_id}`
-- `GET /api/history/uploads/{user_id}`
-- `GET /api/history/uploads/detail/{upload_id}`
 - `POST /api/activity/login`, `POST /api/activity/logout`: record the signed-in user's sign-in or sign-out
 - `GET /api/admin/overview?days=30`: assessments by risk level and day, active users, failed runs
 - `GET /api/admin/ai-assistant?days=30`: chat and action plan results, OpenAI failures, tokens and estimated cost (counts only, see [the design](../docs/ai-assistant-monitoring.md))

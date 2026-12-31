@@ -1,13 +1,7 @@
-import io
-
-import pandas as pd
 from fastapi.testclient import TestClient
 
 from app.main import app
 from app.schemas import (
-    BatchPredictionResponse,
-    BatchPredictionRowResult,
-    BatchPredictionSummary,
     DatasetSummary,
     FeatureContribution,
     GlobalShapFeatureImportance,
@@ -228,80 +222,6 @@ def test_global_shap_supports_neural_network_kernel_explainer(monkeypatch):
     assert response.json()["feature_importance"][0]["rank"] == 1
 
 
-def test_batch_rejects_unsupported_file_type():
-    response = client.post(
-        "/predict/batch",
-        data={"model_name": "random_forest"},
-        files={"file": ("upload.txt", b"bad", "text/plain")},
-    )
-
-    assert response.status_code == 400
-
-
-def test_batch_handles_valid_csv(monkeypatch):
-    from app.routers import batch
-
-    monkeypatch.setattr(
-        batch,
-        "predict_batch",
-        lambda df, model_name: BatchPredictionResponse(
-            model_name=model_name,
-            summary=BatchPredictionSummary(total_rows=1, successful_rows=1, failed_rows=0),
-            results=[
-                BatchPredictionRowResult(
-                    row_number=1,
-                    risk_score=0.72,
-                    predicted_class=1,
-                    risk_level="high",
-                    explanation=["Rule-based explanation."],
-                    xai=_xai_payload(0.72),
-                    model_version="uci-heart-random_forest",
-                    status="success",
-                )
-            ],
-        ),
-    )
-
-    response = client.post(
-        "/predict/batch",
-        data={"model_name": "random_forest"},
-        files={"file": ("upload.csv", _csv_bytes(), "text/csv")},
-    )
-
-    assert response.status_code == 200
-    assert response.json()["summary"]["successful_rows"] == 1
-    assert len(response.json()["results"][0]["xai"]["shap"]["contributions"]) == 14
-
-
-def test_batch_returns_failed_row_for_invalid_values(monkeypatch):
-    from app.routers import batch
-
-    monkeypatch.setattr(
-        batch,
-        "predict_batch",
-        lambda df, model_name: BatchPredictionResponse(
-            model_name=model_name,
-            summary=BatchPredictionSummary(total_rows=1, successful_rows=0, failed_rows=1),
-            results=[
-                BatchPredictionRowResult(
-                    row_number=1,
-                    status="failed",
-                    error_message="age must be greater than or equal to 18",
-                )
-            ],
-        ),
-    )
-
-    response = client.post(
-        "/predict/batch",
-        data={"model_name": "random_forest"},
-        files={"file": ("upload.csv", _csv_bytes(age=-1), "text/csv")},
-    )
-
-    assert response.status_code == 200
-    assert response.json()["results"][0]["status"] == "failed"
-
-
 def _prediction_payload() -> dict:
     return {
         "model_name": "logistic_regression",
@@ -320,13 +240,6 @@ def _prediction_payload() -> dict:
         "heart_rate": 75,
         "glucose": 85,
     }
-
-
-def _csv_bytes(age: int = 55) -> bytes:
-    data = pd.DataFrame([{**_prediction_payload(), "age": age}]).drop(columns=["model_name"])
-    buffer = io.StringIO()
-    data.to_csv(buffer, index=False)
-    return buffer.getvalue().encode()
 
 
 def _xai_payload(final_value: float) -> XaiExplanation:

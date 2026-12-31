@@ -288,65 +288,6 @@ def test_an_assessment_without_a_band_does_not_break_the_lists(tehran_by_default
         assert _get("assessments", risk_level=level)["items"] == []
 
 
-def test_a_batch_row_carries_the_same_rules(tehran_by_default, monkeypatch):
-    from app.models import BatchPredictionResponse
-
-    people = [{**QUICK_FEATURES, "age": 25}, {**QUICK_FEATURES, "prevalent_chd": 1}, QUICK_FEATURES]
-    text = "\n".join([",".join(QUICK_FEATURES), *(",".join(str(person[name]) for name in QUICK_FEATURES) for person in people)])
-
-    async def batch(content, file_name, file_type, model_name):
-        row = {"status": "success", "risk_score": 0.04, "risk_level": "low", "predicted_class": 0, "model_version": TEHRAN_VERSION}
-        return BatchPredictionResponse(
-            model_name=model_name, summary={"total_rows": 3, "successful_rows": 3, "failed_rows": 0},
-            results=[{"row_number": number, **row} for number in (1, 2, 3)],
-        )
-
-    monkeypatch.setattr(ml_client, "predict_batch_bytes", batch)
-    upload = client.post("/api/batch/uploads", data={"model_name": "tehran_network", "patient_reference_mode": "auto_generate"},
-                         files={"file": ("people.csv", text, "text/csv")}).json()["upload_id"]
-    result = client.post(f"/api/batch/uploads/{upload}/confirm",
-                         json={"model_name": "tehran_network", "patient_reference_mode": "auto_generate"}).json()
-    assert [row["safety"]["risk_category"] for row in result["results"]] == [None, "high", "low"]
-
-
-def test_a_batch_file_without_the_new_columns_says_which_are_missing():
-    names = [name for name in QUICK_FEATURES if name not in ("hdl", "prevalent_chd")]
-    text = ",".join(names) + "\n" + ",".join(str(QUICK_FEATURES[name]) for name in names)
-    upload = client.post("/api/batch/uploads", data={"model_name": "tehran_network", "patient_reference_mode": "auto_generate"},
-                         files={"file": ("people.csv", text, "text/csv")}).json()["upload_id"]
-    row = client.post(f"/api/batch/uploads/{upload}/preview", json={
-        "upload_id": upload, "model_name": "tehran_network", "patient_reference_mode": "auto_generate",
-    }).json()["rows"][0]
-    assert row["status"] == "invalid"
-    assert "hdl" in row["errors"][0] and "prevalent_chd" in row["errors"][0]
-
-
-def test_a_batch_file_needs_only_what_its_model_reads(monkeypatch):
-    from app.models import BatchPredictionResponse
-
-    async def batch(content, file_name, file_type, model_name):
-        row = {"status": "success", "risk_score": 0.04, "risk_level": "low", "predicted_class": 0, "model_version": TEHRAN_VERSION}
-        return BatchPredictionResponse(model_name=model_name, summary={"total_rows": 1, "successful_rows": 1, "failed_rows": 0},
-                                       results=[{"row_number": 1, **row}])
-
-    monkeypatch.setattr(ml_client, "predict_batch_bytes", batch)
-
-    def send(person, model_name):
-        text = ",".join(person) + "\n" + ",".join(str(value) for value in person.values())
-        choice = {"model_name": model_name, "patient_reference_mode": "auto_generate"}
-        upload = client.post("/api/batch/uploads", data=choice, files={"file": ("people.csv", text, "text/csv")}).json()["upload_id"]
-        [row] = client.post(f"/api/batch/uploads/{upload}/preview", json={"upload_id": upload, **choice}).json()["rows"]
-        return upload, choice, row
-
-    # A blank or odd value in a column the model does not read is ignored, like any other extra column.
-    for person in (SHORT, {**SHORT, "bmi": "", "heart_rate": 9999}):
-        upload, choice, row = send(person, "tehran_network")
-        assert row["status"] == "valid", row["errors"]
-        [done] = client.post(f"/api/batch/uploads/{upload}/confirm", json=choice).json()["results"]
-        assert set(_get(f"assessments/{done['result_id']}")["assessment"]["input_features"]) == ASKED
-    assert send(SHORT, "logistic_regression")[2]["errors"] == ["Missing required fields: cigs_per_day, prevalent_hyp, bmi, heart_rate"]
-
-
 # --- assessments saved before the change ---
 def test_an_older_assessment_is_put_in_context_with_its_own_model_and_inputs(tehran_by_default):
     result_id = _quick().json()["result_id"]
@@ -434,7 +375,7 @@ MIGRATIONS = sorted((Path(__file__).parents[2] / "supabase" / "migrations").glob
 ALL_SQL = "\n".join(path.read_text(encoding="utf-8") for path in MIGRATIONS)
 
 
-@pytest.mark.parametrize("table", ["ml_models", "prediction_requests", "prediction_results", "uploaded_files", "model_metric_snapshots"])
+@pytest.mark.parametrize("table", ["ml_models", "prediction_requests", "prediction_results", "model_metric_snapshots"])
 def test_the_database_accepts_every_model_name(table):
     checks = re.findall(rf"add constraint {table}_model_name_check\s+check \(model_name in \(([^)]*)\)\)", ALL_SQL)
 
@@ -446,10 +387,17 @@ def test_the_new_answers_have_columns_with_the_limits_the_api_uses():
     assert re.search(r"alter table public\.patient_measurements\s+add column if not exists hdl numeric check \(hdl between 10 and 200\)", ALL_SQL)
 
 
-def test_the_default_changes_only_in_its_own_last_migration():
+def test_the_default_changes_only_in_its_own_migration_after_the_first():
     """The first file is applied before the release. The version that is live then does not know the new model."""
     adds, switches = [path for path in MIGRATIONS if "tehran" in path.name]
 
     assert "is_default = true" not in adds.read_text() and "not is_default" not in adds.read_text()
     assert "set is_default = true where model_name = 'tehran_network'" in switches.read_text()
-    assert switches == MIGRATIONS[-1]
+    assert not any("set is_default = true" in path.read_text() for path in MIGRATIONS if path.name > switches.name)
+
+
+def test_batch_prediction_and_its_tables_are_gone():
+    dropped = [path.name for path in MIGRATIONS if "drop table if exists public.uploaded_files;" in path.read_text()]
+    assert dropped and all(f"public.{table}" not in path.read_text() for table in ("uploaded_files", "batch_prediction_rows")
+                           for path in MIGRATIONS if path.name > dropped[0])
+    assert not [route.path for route in client.app.routes if "batch" in route.path or "uploads" in route.path]

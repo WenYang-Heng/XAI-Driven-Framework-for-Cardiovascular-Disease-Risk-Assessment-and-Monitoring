@@ -3,7 +3,6 @@ import json
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
@@ -11,7 +10,6 @@ from app.main import app
 from app.schemas import DriftRequest, RiskPredictionRequest
 from app.services import estimate_context, monitoring, tehran_model as tehran
 from app.services import risk_model as risk
-from app.services.batch_prediction import predict_batch
 
 client = TestClient(app)
 FRAMINGHAM_ONLY = dict(sex=1, age=55, current_smoker=1, cigs_per_day=20, bp_meds=1, prevalent_stroke=0, prevalent_hyp=1, diabetes=0,
@@ -145,27 +143,6 @@ def test_notes_on_the_readings():
 @pytest.mark.parametrize("path", ["/predict/scores", "/api/v1/predict/scores"])
 def test_there_is_no_way_to_run_every_model_at_once(path):
     assert client.post(path, json=MAN).status_code == 404
-
-
-# --- Batch files ---
-
-
-def test_batch_rows_need_the_two_new_columns_for_this_model_only():
-    done = predict_batch(pd.DataFrame([MAN]), "tehran_network").results[0]
-    assert done.status == "success" and done.risk_score == predict().risk_score
-    assert predict_batch(pd.DataFrame([FRAMINGHAM_ONLY]), "logistic_regression").results[0].status == "success"
-    failed = predict_batch(pd.DataFrame([FRAMINGHAM_ONLY]), "tehran_network").results[0]
-    assert failed.status == "failed" and "hdl, prevalent_chd" in failed.error_message
-
-
-def test_a_batch_file_needs_only_the_columns_its_model_reads():
-    done = predict_batch(pd.DataFrame([SHORT]), "tehran_network").results[0]
-    assert done.status == "success" and done.risk_score == predict().risk_score
-    # Columns this model does not read are ignored, blank or not.
-    spare = predict_batch(pd.DataFrame([{**MAN, "bmi": None, "heart_rate": 9999}]), "tehran_network").results[0]
-    assert spare.status == "success" and spare.risk_score == done.risk_score
-    failed = predict_batch(pd.DataFrame([{**SHORT, "hdl": 42}]), "logistic_regression").results[0]
-    assert failed.status == "failed" and "cigs_per_day, prevalent_hyp, bmi, heart_rate" in failed.error_message
 
 
 # --- Context ---

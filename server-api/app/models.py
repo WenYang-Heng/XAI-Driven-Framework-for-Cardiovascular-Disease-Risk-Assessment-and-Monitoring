@@ -16,8 +16,6 @@ ClinicalModelName = Literal["tehran_network", "xgboost", "random_forest", "neura
 RiskLevel = Literal["low", "moderate", "high"]
 UserRole = Literal["ADMIN", "DOMAIN_EXPERT", "GENERAL_USER"]
 PatientCaseStatus = Literal["active", "archived"]
-BatchRowStatus = Literal["success", "failed"]
-PreviewRowStatus = Literal["valid", "invalid"]
 
 
 class PatientSummary(BaseModel):
@@ -218,70 +216,6 @@ class GlobalShapExplanationResponse(BaseModel):
     generated_at: datetime | None = None
     updated_at: datetime | None = None
     ml_models: GlobalShapModelInfo | None = None
-
-
-class BatchPredictionRowResult(BaseModel):
-    row_number: int = Field(..., ge=1)
-    patient_reference_id: str | None = Field(None, max_length=64)
-    risk_score: float | None = Field(None, ge=0, le=1)
-    predicted_class: Literal[0, 1] | None = None
-    risk_level: RiskLevel | None = None
-    explanation: list[str] | None = None
-    xai: XaiExplanation | None = None
-    model_version: str | None = None
-    status: BatchRowStatus
-    error_message: str | None = None
-
-
-class BatchPredictionSummary(BaseModel):
-    total_rows: int = Field(..., ge=0)
-    successful_rows: int = Field(..., ge=0)
-    failed_rows: int = Field(..., ge=0)
-
-
-class BatchPredictionResponse(BaseModel):
-    model_name: ModelName
-    summary: BatchPredictionSummary
-    results: list[BatchPredictionRowResult]
-
-
-PatientReferenceMode = Literal["csv_column", "auto_generate", "single_case"]
-
-
-class BatchUploadResponse(BaseModel):
-    success: bool
-    upload_id: UUID
-
-
-class BatchPreviewRequest(BaseModel):
-    upload_id: UUID
-    user_id: UUID | None = None
-    model_name: ClinicalModelName
-    patient_reference_mode: PatientReferenceMode = "csv_column"
-    single_patient_reference_id: str | None = Field(None, max_length=64)
-
-
-class BatchPreviewRow(BaseModel):
-    row_number: int = Field(..., ge=1)
-    patient_reference_id: str | None = Field(None, max_length=64)
-    status: PreviewRowStatus
-    errors: list[str] = Field(default_factory=list)
-    will_create_patient_case: bool = False
-    existing_patient_case_id: UUID | None = None
-
-
-class BatchPreviewResponse(BaseModel):
-    success: bool
-    upload_id: UUID
-    summary: dict[str, int]
-    rows: list[BatchPreviewRow]
-
-
-class BatchConfirmRequest(BaseModel):
-    user_id: UUID | None = None
-    model_name: ClinicalModelName
-    patient_reference_mode: PatientReferenceMode = "csv_column"
-    single_patient_reference_id: str | None = Field(None, max_length=64)
 
 
 class ActivityLogEntry(BaseModel):

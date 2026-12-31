@@ -13,7 +13,6 @@ from app.routers import (  # noqa: E402
     activity,
     admin,
     appointments,
-    batch,
     chatbot,
     clinician,
     clinician_action_plans,
@@ -47,7 +46,6 @@ app.include_router(action_plans.router)
 app.include_router(chatbot.router)
 app.include_router(models.router)
 app.include_router(predictions.router)
-app.include_router(batch.router)
 app.include_router(history.router)
 app.include_router(admin.router)
 app.include_router(activity.router)
