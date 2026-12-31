@@ -47,7 +47,7 @@ Both now start from the whole study and are compared input by input. See [XAI_fo
 - **Work it out when the page is opened (chosen).** No migration, and older
   assessments get the new page. If the model has changed since the assessment, the numbers no longer match the saved
   estimate and are not shown.
-- **Save it with each prediction.** Would need no second request, but adds work to every batch row and leaves older
+- **Save it with each prediction.** Would need no second request, but adds work to every prediction and leaves older
   assessments without it.
 - **Work it out in the browser.** No API change, but the study data and model would have to be sent to the browser.
 

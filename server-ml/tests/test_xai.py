@@ -10,7 +10,6 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.schemas import FeatureContribution, RiskPredictionRequest
 from app.services import risk_model as risk
-from app.services.batch_prediction import predict_batch
 
 
 LOW = dict(age=35, sex=0, current_smoker=0, cigs_per_day=0, bp_meds=0, prevalent_stroke=0,
@@ -126,8 +125,6 @@ def test_invalid_shap_is_never_substituted_or_saved_as_success(monkeypatch, fail
     assert response.status_code == 503
     assert "SHAP" in response.json()["detail"]
     assert "sensitive details" not in response.text
-    row = predict_batch(pd.DataFrame([LOW]), "logistic_regression").results[0]
-    assert row.status == "failed" and row.xai is None
 
 
 @pytest.mark.parametrize("last", [[], [(12, 0)], [(13, np.inf)]])

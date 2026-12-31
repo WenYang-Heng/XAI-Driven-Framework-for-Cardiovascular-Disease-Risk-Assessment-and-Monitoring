@@ -43,7 +43,7 @@ MODELS = ("xgboost", "random_forest", "neural_network", "logistic_regression", "
 def backend(request, monkeypatch):
     monkeypatch.setitem(app.dependency_overrides, auth.verified_actor, lambda test_session=Header("admin"): ACCOUNTS[test_session])
     for name in ("_requests", "_results", "_activity_logs", "_profiles", "_assessments", "_assessment_inputs",
-                 "_model_metric_snapshots", "_patient_cases", "_feedback", "_xai_explanations", "_uploads", "_batch_rows"):
+                 "_model_metric_snapshots", "_patient_cases", "_feedback", "_xai_explanations"):
         monkeypatch.setattr(storage, name, [])
     monkeypatch.setattr(clinical, "_memory_default_model", clinical.DEFAULT_MODEL_FALLBACK)
     if request.param == "postgres":
@@ -114,7 +114,7 @@ def ml(monkeypatch):
 
 
 def take_offline(monkeypatch):
-    for name in ("get_all_model_metrics", "get_reference_score", "get_fairness", "compute_drift", "predict", "predict_batch_bytes",
+    for name in ("get_all_model_metrics", "get_reference_score", "get_fairness", "compute_drift", "predict",
                  "predict_score_card_patient_risk"):
         monkeypatch.setattr(ml_client, name, offline)
 
@@ -132,15 +132,6 @@ def patient_check_in() -> httpx.Response:
 def direct_prediction() -> httpx.Response:
     return client.post("/api/predictions", headers={"test-session": "clinician"},
                        json={"user_id": CLINICIAN, "model_name": "xgboost", **FEATURES})
-
-
-def batch_upload() -> httpx.Response:
-    row = ",".join(FEATURES) + "\n" + ",".join(str(value) for value in FEATURES.values())
-    upload = client.post("/api/batch/uploads", headers={"test-session": "clinician"},
-                         data={"user_id": CLINICIAN, "model_name": "xgboost"}, files={"file": ("demo.csv", row, "text/csv")})
-    assert upload.status_code == 200, upload.text
-    return client.post(f"/api/batch/uploads/{upload.json()['upload_id']}/confirm", headers={"test-session": "clinician"},
-                       json={"user_id": CLINICIAN, "model_name": "xgboost", "patient_reference_mode": "auto_generate"})
 
 
 def backdate(backend: str, days: int) -> None:
@@ -330,7 +321,7 @@ def test_only_sign_in_events_can_be_posted():
     assert client.post("/api/activity/delete-everything", headers={"test-session": "clinician"}).status_code == 422
 
 
-@pytest.mark.parametrize("run", [assess, direct_prediction, batch_upload, patient_check_in])
+@pytest.mark.parametrize("run", [assess, direct_prediction, patient_check_in])
 def test_a_failed_run_is_logged_without_health_data(ml, monkeypatch, run):
     take_offline(monkeypatch)
     assert run().status_code in (502, 503)

@@ -30,7 +30,7 @@ Browser
 Keep the boundaries intact:
 
 -   Frontend application requests go to `server-api`; the application API calls `server-ml` for inference/model operations.
--   `server-api` owns user/profile, patient-case, assessment, batch workflow, feedback, and history operations.
+-   `server-api` owns user/profile, patient-case, assessment, feedback, and history operations.
 -   `server-ml` owns dataset loading, model training/evaluation, prediction, and explanation generation.
 -   Do not put model training in `server-api`, persistence logic in `server-ml`, or direct database queries in React components.
 -   `frontend/src/lib/supabase.ts` is the browser Supabase client. Never expose a Supabase secret/service-role key in Vite variables.
@@ -72,12 +72,10 @@ Keep the boundaries intact:
 │   └── app/
 │       ├── main.py                 # ML FastAPI app/router registration
 │       ├── schemas.py              # ML request/response schemas
-│       ├── routers/                # Prediction, batch, dataset, health
-│       ├── services/
-│       │   ├── dataset.py          # UCI data loading and cleaning
-│       │   ├── risk_model.py       # Models, metrics, inference, XAI
-│       │   └── batch_prediction.py # Per-row batch inference
-│       └── utils/file_parser.py    # CSV/XLS/XLSX parsing
+│       ├── routers/                # Prediction, dataset, health
+│       └── services/
+│           ├── dataset.py          # UCI data loading and cleaning
+│           └── risk_model.py       # Models, metrics, inference, XAI
 └── supabase/
     ├── migrations/                 # Database schema migrations
     └── seed/                       # ML model seed records
@@ -90,8 +88,8 @@ Keep the boundaries intact:
 -   `src/pages/auth/`: authentication screens. Login/registration requires `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`; without them the auth page shows a "Supabase is not configured" error.
 -   `src/pages/patient/PatientDashboard.tsx`: patient dashboard, risk explorer (with best achievable), action plan ("How to reach your targets" is built but hidden by `SHOW_TARGET_GUIDANCE` in `action-plan/ActionPlanPage.tsx`), reminders, appointments, and the care navigator chat. What-if questions are answered in the chat (`chatbot/what-if/`, `docs/chatbot-what-if.md`), scored by server-api `simulator.py`.
 -   `src/pages/domain-expert/DomainExpertDashboard.tsx`: domain-expert workflow coordinator.
-    -   `components/NewAssessment.tsx`: single and batch inputs.
-    -   `components/Results.tsx`: prediction and batch results.
+    -   `components/NewAssessment.tsx`: assessment inputs.
+    -   `components/Results.tsx`: prediction results.
     -   `components/Xai.tsx`: XAI visualisation.
     -   `components/History.tsx`: assessment history.
     -   `components/Layout.tsx`: sidebar and page layout.
@@ -115,8 +113,7 @@ Frontend stack: React 19, TypeScript/TSX, Vite, Tailwind CSS v4, `lucide-react`,
 | `health.py`      | Health check                                 |
 | `models.py`      | Model list and metrics proxy                 |
 | `predictions.py` | Single prediction, feedback, result deletion |
-| `batch.py`       | Batch upload, preview, confirmation          |
-| `history.py`     | Prediction and upload history                |
+| `history.py`     | Prediction history                           |
 | `profile.py`     | Profile read/upsert/update                   |
 | `patients.py`    | Patient-case list/create/search              |
 | `admin.py`       | Admin summary                                |
@@ -128,14 +125,6 @@ Frontend stack: React 19, TypeScript/TSX, Vite, Tailwind CSS v4, `lucide-react`,
 3.  `services/ml_client.py` sends the feature payload to `server-ml`.
 4.  `services/storage.py` persists the request/result and related identifiers.
 5.  The API returns the prediction and request/result/patient-case identifiers.
-
-### Batch flow
-
-Keep the staged workflow intact:
-
-1.  `POST /api/batch/uploads` stores file content and upload metadata.
-2.  `POST /api/batch/uploads/{upload_id}/preview` validates rows and resolves patient-reference mapping.
-3.  `POST /api/batch/uploads/{upload_id}/confirm` runs inference through `server-ml`, stores row outcomes, and updates upload history/status.
 
 ### Persistence modes
 
@@ -151,15 +140,13 @@ Keep the staged workflow intact:
 -   `app/schemas.py`: Pydantic ML request/response schemas.
 -   `services/dataset.py`: loads UCI ML Heart Disease dataset ID `45` using `ucimlrepo`, selects features, cleans missing values, and creates the dataset summary. A fallback CSV path is supported if present.
 -   `services/risk_model.py`: model construction, cached training, evaluation metrics, prediction, risk-level assignment, and SHAP/LIME explanation construction.
--   `services/batch_prediction.py`: processes rows independently and returns row-level success/failure.
--   `utils/file_parser.py`: parses uploaded CSV, XLS, and XLSX files.
 -   `routers/`: thin HTTP handlers; keep model/data logic in services.
 
 Supported `model_name` keys: `logistic_regression` (default), `random_forest`, `xgboost`, `neural_network`. Use these keys in API calls, not UI display labels.
 
 ### Shared 13-feature input contract
 
-Keep names and categorical encodings consistent across frontend forms, batch templates, `server-api`, `server-ml`, and stored input features.
+Keep names and categorical encodings consistent across frontend forms, `server-api`, `server-ml`, and stored input features.
 
 | Field      | Meaning / accepted values     |
 | ---------- | ----------------------------- |
@@ -181,7 +168,7 @@ Prediction response includes `risk_score` (0–1), `predicted_class` (0/1), `ris
 
 ## Supabase schema
 
--   `migrations/001_backend_schema.sql`: profiles, ML models, prediction requests/results, uploads, batch rows, metric snapshots, activity logs.
+-   `migrations/001_backend_schema.sql`: profiles, ML models, prediction requests/results, metric snapshots, activity logs (its two batch upload tables are dropped by `20261231090000_drop_batch_prediction.sql`).
 -   `migrations/002_core_platform_upgrade.sql`: patient cases, model/request relationships, XAI records, domain-expert feedback, fairness/drift snapshots, indexes, and update triggers.
 -   `seed/seed_ml_models.sql`: seeds the four supported ML model records.
 
@@ -244,7 +231,7 @@ Frontend scripts are `dev`, `build`, `lint`, and `preview`. There is no frontend
 
 1.  Trace the existing flow before editing: frontend component → API contract → router → service → persistence/ML client.
 2.  Keep the three layers separate and follow existing module boundaries.
-3.  When changing request/response fields, update Pydantic schemas, frontend TypeScript types, payload helpers, and batch templates together.
+3.  When changing request/response fields, update Pydantic schemas, frontend TypeScript types and payload helpers together.
 4.  Treat the 13-feature contract as shared across all layers.
 5.  Use a new Supabase migration for schema changes and update storage logic in the same change.
 6.  Do not silently swap sample data for live data or present mock values as real measurements.
@@ -265,7 +252,6 @@ Frontend scripts are `dev`, `build`, `lint`, and `preview`. There is no frontend
 | Admin monitoring UI              | `frontend/src/pages/admin/AdminAIMonitoringPanel.tsx`                                        |
 | API validation                   | `server-api/app/models.py`, `server-ml/app/schemas.py`                                       |
 | Prediction orchestration/storage | `server-api/app/routers/predictions.py`, `server-api/app/services/storage.py`                |
-| Batch processing                 | `server-api/app/routers/batch.py`, `server-ml/app/services/batch_prediction.py`              |
 | Model logic                      | `server-ml/app/services/risk_model.py`                                                       |
 | Dataset loading                  | `server-ml/app/services/dataset.py`                                                          |
 | Database schema                  | `supabase/migrations/`                                                                       |

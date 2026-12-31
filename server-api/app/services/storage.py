@@ -26,8 +26,6 @@ LOCAL_SHAP_DIR = Path(__file__).resolve().parents[2] / "data" / "global-shap"
 
 _requests: list[dict[str, Any]] = []
 _results: list[dict[str, Any]] = []
-_uploads: list[dict[str, Any]] = []
-_batch_rows: list[dict[str, Any]] = []
 _activity_logs: list[dict[str, Any]] = []
 _patient_cases: list[dict[str, Any]] = []
 _feedback: list[dict[str, Any]] = []
@@ -41,7 +39,6 @@ _plan_reviews: list[dict[str, Any]] = []
 _item_feedback: list[dict[str, Any]] = []
 _reminders: list[dict[str, Any]] = []
 _model_metric_snapshots: list[dict[str, Any]] = []
-_upload_files: dict[str, dict[str, Any]] = {}
 _profiles: list[dict[str, Any]] = []
 
 
@@ -538,7 +535,6 @@ def search_patient_cases(patient_reference_id: str | None = None, user_id: str |
 async def save_prediction(
     request_payload: dict[str, Any],
     prediction: dict[str, Any],
-    entry_type: str = "single",
     input_sources: dict[str, Any] | None = None,
     measurement_id: str | None = None,
     attach_patient: bool = True,
@@ -569,7 +565,7 @@ async def save_prediction(
         "input_features": input_features,
         "input_sources": input_sources,
         "measurement_id": measurement_id,
-        "entry_type": entry_type,
+        "entry_type": "single",
         "source": "server-api",
         "assessment_date": _assessment_date(request_payload.get("assessment_date")),
         "visit_label": request_payload.get("visit_label"),
@@ -1971,100 +1967,6 @@ def feedback_for_result(result_id: str) -> list[dict[str, Any]]:
     return [item for item in _feedback if item["result_id"] == result_id]
 
 
-async def create_upload(
-    user_id: str | None,
-    file_name: str,
-    file_type: str,
-    model_name: str,
-    patient_reference_mode: str = "csv_column",
-    content: bytes | None = None,
-) -> str:
-    await ensure_user_profile(user_id)
-    upload_id = str(uuid4())
-    model_id = _model_id(model_name)
-    record = {
-        "upload_id": upload_id,
-        "user_id": user_id,
-        "model_id": model_id,
-        "file_name": file_name,
-        "file_type": file_type,
-        "model_name": model_name,
-        "patient_reference_mode": patient_reference_mode,
-        "total_rows": 0,
-        "successful_rows": 0,
-        "failed_rows": 0,
-        "upload_status": "pending",
-        "created_at": _now(),
-        "updated_at": _now(),
-    }
-    _uploads.append(record)
-    if content is not None:
-        _upload_files[upload_id] = {
-            "user_id": user_id,
-            "content": content,
-            "file_name": file_name,
-            "file_type": file_type,
-            "model_name": model_name,
-            "patient_reference_mode": patient_reference_mode,
-        }
-    inserted = await _insert("uploaded_files", {key: value for key, value in record.items() if key != "upload_id"})
-    persisted_upload_id = inserted.get("upload_id", upload_id)
-    if persisted_upload_id != upload_id:
-        record["upload_id"] = persisted_upload_id
-        if content is not None:
-            _upload_files[persisted_upload_id] = _upload_files.pop(upload_id)
-    return persisted_upload_id
-
-
-def get_upload_file(upload_id: str) -> dict[str, Any] | None:
-    return _upload_files.get(upload_id)
-
-
-def set_upload_file(upload_id: str, payload: dict[str, Any]) -> None:
-    _upload_files[upload_id] = payload
-
-
-async def update_upload(upload_id: str, total_rows: int, successful_rows: int, failed_rows: int, status: str) -> None:
-    update_payload = {
-        "total_rows": total_rows,
-        "successful_rows": successful_rows,
-        "failed_rows": failed_rows,
-        "upload_status": status,
-        "updated_at": _now(),
-    }
-    for upload in _uploads:
-        if upload["upload_id"] == upload_id:
-            upload.update(**update_payload)
-            break
-    _update_database("uploaded_files", "upload_id", upload_id, update_payload)
-
-
-async def save_batch_row(
-    upload_id: str,
-    row_number: int,
-    status: str,
-    error_message: str | None = None,
-    request_id: str | None = None,
-    result_id: str | None = None,
-    patient_case_id: str | None = None,
-    patient_reference_id: str | None = None,
-) -> None:
-    record = {
-        "batch_row_id": str(uuid4()),
-        "upload_id": upload_id,
-        "request_id": request_id,
-        "result_id": result_id,
-        "patient_case_id": patient_case_id,
-        "patient_reference_id": patient_reference_id,
-        "row_number": row_number,
-        "status": status,
-        "error_message": error_message,
-        "created_at": _now(),
-    }
-    _batch_rows.append(record)
-    await _insert("batch_prediction_rows", {key: value for key, value in record.items() if key != "batch_row_id"})
-
-
 def prediction_history(user_id: str) -> list[dict[str, Any]]:
     if database_enabled():
         return _query_database(
@@ -2137,39 +2039,3 @@ def prediction_history(user_id: str) -> list[dict[str, Any]]:
             }
         )
     return sorted(items, key=lambda item: item["created_at"], reverse=True)
-
-
-def upload_history(user_id: str) -> list[dict[str, Any]]:
-    if database_enabled():
-        return _query_database(
-            """
-            select *
-            from public.uploaded_files
-            where user_id = %(user_id)s
-            order by created_at desc
-            """,
-            {"user_id": user_id},
-        )
-
-    return sorted(
-        [upload for upload in _uploads if upload.get("user_id") == user_id],
-        key=lambda item: item["created_at"],
-        reverse=True,
-    )
-
-
-def upload_detail(upload_id: str, user_id: str) -> list[dict[str, Any]]:
-    if database_enabled():
-        return _query_database(
-            """
-            select *
-            from public.batch_prediction_rows
-            where upload_id = %(upload_id)s and exists (select 1 from public.uploaded_files u where u.upload_id = %(upload_id)s and u.user_id = %(user_id)s)
-            order by row_number asc
-            """,
-            {"upload_id": upload_id, "user_id": user_id},
-        )
-
-    if not any(u["upload_id"] == upload_id and u.get("user_id") == user_id for u in _uploads):
-        return []
-    return [row for row in _batch_rows if row.get("upload_id") == upload_id]

@@ -10,7 +10,7 @@ import { Choice, Loadable, PERIODS, Table, formatDateTime } from "./parts";
 const PAGE_SIZE = 20;
 const CATEGORIES: { value: LogCategory | ""; label: string }[] = [
   { value: "", label: "Everything" }, { value: "sign_in", label: "Sign-ins" }, { value: "assessment", label: "Assessments" },
-  { value: "patient", label: "Patient records" }, { value: "plan", label: "Plans and reminders" }, { value: "batch", label: "Batch uploads" },
+  { value: "patient", label: "Patient records" }, { value: "plan", label: "Plans and reminders" },
   { value: "admin", label: "Admin actions" }, { value: "other", label: "Other" },
 ];
 const roleLabels: Record<string, string> = { ADMIN: "Administrator", DOMAIN_EXPERT: "Clinician", GENERAL_USER: "Patient" };

@@ -32,7 +32,6 @@ SNAPSHOT_COLUMNS = (
 ACTIVITY_CATEGORIES = {
     "sign_in": ("USER_LOGIN", "USER_LOGOUT"),
     "admin": ("DEFAULT_MODEL", "DOMAIN EXPERT", "REPORT"),
-    "batch": ("BATCH", "UPLOAD"),
     "assessment": ("PREDICTION", "ASSESSMENT", "FEEDBACK"),
     "plan": ("ACTION_PLAN", "REMINDER"),
     "patient": ("PATIENT", "MEASUREMENT"),
