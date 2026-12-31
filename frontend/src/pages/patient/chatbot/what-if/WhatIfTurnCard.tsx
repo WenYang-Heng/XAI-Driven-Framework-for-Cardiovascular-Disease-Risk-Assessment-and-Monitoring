@@ -3,7 +3,7 @@ import { ArrowRight, ClipboardList, CloudOff, Leaf, MessageCircleQuestion, Rotat
 import type { ChatbotChip, ChatbotWhatIfTurn } from "../chatbotApi";
 import { ChipButton } from "./WhatIfCard";
 import { WhatIfExplanations } from "./WhatIfExplanations";
-import { HABIT_NAMES } from "./whatIfText";
+import { HABIT_NAMES, offered } from "./whatIfText";
 
 type WhatIfTurnCardProps = {
   turn: ChatbotWhatIfTurn;
@@ -21,7 +21,7 @@ type WhatIfTurnCardProps = {
  * assessment, scoring unavailable, or nothing to change. None of these ever shows a risk number.
  */
 export function WhatIfTurnCard({ turn, isLatest, busy, pendingChip, onChip, onRetry, onOpenRiskExplorer }: WhatIfTurnCardProps) {
-  const chips = isLatest ? turn.chips : [];
+  const chips = isLatest ? turn.chips.filter((chip) => offered(chip.message)) : [];
   const chipRow = chips.length ? (
     <div className="flex flex-wrap gap-2">
       {chips.map((chip) => (

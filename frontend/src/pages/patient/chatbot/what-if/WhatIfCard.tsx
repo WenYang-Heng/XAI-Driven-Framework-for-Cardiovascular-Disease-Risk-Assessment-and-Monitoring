@@ -10,7 +10,7 @@ import { useFineTune } from "./useFineTune";
 import { useSteadyPlace } from "./useSteadyPlace";
 import { WarningBanner, isDanger } from "./WarningBanner";
 import { WarningPointer } from "./WarningPointer";
-import { HABIT_NAMES, HIGH_RISK_CAVEAT, HOW_TO_GET_THERE, LEVER_NAMES, chanceOf, checkInDate, doctorNote, isTehranCard, leverTitle, scenarioTitle, smallCrossingText } from "./whatIfText";
+import { HABIT_NAMES, HIGH_RISK_CAVEAT, HOW_TO_GET_THERE, LEVER_NAMES, SHOW_HOW_TO_GET_THERE, chanceOf, checkInDate, doctorNote, isTehranCard, leverTitle, scenarioTitle, smallCrossingText } from "./whatIfText";
 
 type WhatIfCardProps = {
   whatIf: ChatbotWhatIf;
@@ -84,7 +84,7 @@ export function WhatIfCard(props: WhatIfCardProps) {
     if (reported) onAdjust(original, reported, known ? whatIf : null);
   }, [original, reported, known, whatIf, onAdjust]);
   const chips = turn?.chips ?? [];
-  const how = goal && whatIf.changes.length + Number(whatIf.best_achievable_only) > 0 && !props.howOffered;
+  const how = SHOW_HOW_TO_GET_THERE && goal && whatIf.changes.length + Number(whatIf.best_achievable_only) > 0 && !props.howOffered;
   const more = chips.filter((chip) => chip.message !== HOW_TO_GET_THERE && (chip.from_chip ? !danger : goal && whatIf.changes.length !== 1));
   const levers = adjusted ? tune.levers : props.whatIf.levers;
   const toggle = (part: typeof open) => () => setOpen((current) => (current === part ? null : part));

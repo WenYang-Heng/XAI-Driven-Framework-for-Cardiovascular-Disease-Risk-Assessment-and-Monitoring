@@ -39,6 +39,12 @@ export const HIGH_RISK_CAVEAT = "This estimate may be less accurate at higher ri
 
 export const HOW_TO_GET_THERE = "How do I get there?";
 
+/** Hidden for now: the chat, the what-if card and the simulator offer no "How do I get there?" button. Typing it is still answered. */
+export const SHOW_HOW_TO_GET_THERE = false;
+
+/** False for a "How do I get there?" suggestion while it is hidden. */
+export const offered = (message: string) => SHOW_HOW_TO_GET_THERE || message !== HOW_TO_GET_THERE;
+
 /** What the percentage is a chance of. Results stored before there were two models came from the score card. */
 export const isTehranCard = (card: Pick<ChatbotWhatIf, "method">) => card.method === "tehran_network";
 export const chanceOf = (card: Pick<ChatbotWhatIf, "method">) => (isTehranCard(card) ? "heart disease or a stroke" : "a heart attack or stroke");

@@ -33,6 +33,10 @@ const MAX_ITEMS = 10;
 /** Standing instructions (header button, left-column card and panel). Hidden for now. */
 const SHOW_STANDING_INSTRUCTIONS = false;
 
+/** "How to start", "How to track" and "If it gets hard" under each card's "More". Hidden for now, as on the patient's plan;
+ * "More" then only opens the guideline sources, and only when there are some. */
+const SHOW_COACHING_STEPS = false;
+
 const STATUS_TEXT: Record<ReviewStatus, string> = {
   not_reviewed: "Not reviewed yet",
   reviewed: "Reviewed",
@@ -485,6 +489,7 @@ function ItemCard({
   const CategoryIcon = category.icon;
   const verdict = latestVerdict(feedback, item.action_item_id);
   const fromDoctor = item.locked || item.source === "doctor";
+  const hasMore = SHOW_COACHING_STEPS || Boolean(plan.guidelineSources?.length);
 
   return (
     <article className={`${SURFACE} p-5 sm:p-6`}>
@@ -525,6 +530,7 @@ function ItemCard({
           <Trash2 aria-hidden="true" className="h-4 w-4" />
           Remove
         </Button>
+        {hasMore ? (
         <button
           type="button"
           aria-expanded={open}
@@ -534,9 +540,10 @@ function ItemCard({
           {open ? "Less" : "More"}
           <ChevronDown aria-hidden="true" className={`h-4 w-4 motion-safe:transition-transform ${open ? "rotate-180" : ""}`} />
         </button>
+        ) : null}
       </footer>
 
-      {open ? <MoreDetails plan={plan} /> : null}
+      {open && hasMore ? <MoreDetails plan={plan} showSteps={SHOW_COACHING_STEPS} /> : null}
     </article>
   );
 }

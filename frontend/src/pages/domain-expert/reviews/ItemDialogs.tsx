@@ -45,6 +45,10 @@ function formFor(target: EditorTarget): Form {
   };
 }
 
+/** The goal (target, times a week, days) and "If it gets hard" in the action editor. Hidden for now, as on the patient's plan:
+ * an edit keeps the saved goal, and an added action gets the title as its target, once a week. */
+const SHOW_GOAL_AND_COACHING = false;
+
 const sameDays = (a: Weekday[], b: Weekday[]) => a.length === b.length && a.every((day) => b.includes(day));
 
 /** Only what the doctor changed, so the feedback row's before/after shows the real edit. */
@@ -159,6 +163,7 @@ export function ItemEditorDialog({
           </p>
         ) : null}
 
+        {SHOW_GOAL_AND_COACHING ? (
         <fieldset className="grid gap-3 rounded-2xl bg-slate-50 p-4">
           <legend className="sr-only">Goal</legend>
           <p className="text-xs font-semibold text-cyan-800">Goal</p>
@@ -198,9 +203,12 @@ export function ItemEditorDialog({
             </div>
           </div>
         </fieldset>
+        ) : null}
 
         <TextArea label="Why this matters (optional)" value={form.reason} onChange={(value) => set("reason", value)} maxLength={600} rows={2} />
-        <TextArea label="If it gets hard (optional)" value={form.barrier_plan} onChange={(value) => set("barrier_plan", value)} maxLength={300} rows={2} />
+        {SHOW_GOAL_AND_COACHING ? (
+          <TextArea label="If it gets hard (optional)" value={form.barrier_plan} onChange={(value) => set("barrier_plan", value)} maxLength={300} rows={2} />
+        ) : null}
 
         <ReasonCodesField
           codes={codes}

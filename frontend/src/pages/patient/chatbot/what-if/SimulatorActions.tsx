@@ -1,6 +1,6 @@
 import type { ChatbotWhatIf } from "../chatbotApi";
 import { worthReaching } from "./simulationInsights";
-import { HOW_TO_GET_THERE } from "./whatIfText";
+import { HOW_TO_GET_THERE, SHOW_HOW_TO_GET_THERE } from "./whatIfText";
 
 type SimulatorActionsProps = {
   card: ChatbotWhatIf;
@@ -19,7 +19,7 @@ export function SimulatorActions({ card, changed, settled, busy, name, onShow, o
   const ready = changed && settled && !busy;
   const goal = worthReaching(card);
   return (
-    <div className="grid shrink-0 grid-cols-2 gap-2.5 border-t border-slate-200 bg-white px-4 pb-4 pt-3">
+    <div className={`grid shrink-0 ${SHOW_HOW_TO_GET_THERE ? "grid-cols-2" : "grid-cols-1"} gap-2.5 border-t border-slate-200 bg-white px-4 pb-4 pt-3`}>
       <button
         type="button"
         disabled={!ready}
@@ -28,6 +28,7 @@ export function SimulatorActions({ card, changed, settled, busy, name, onShow, o
       >
         <span className="text-sm font-semibold">{name ? `Show ${name} in chat` : "Show in chat"}</span>
       </button>
+      {SHOW_HOW_TO_GET_THERE ? (
       <button
         type="button"
         disabled={!ready || !goal}
@@ -37,6 +38,7 @@ export function SimulatorActions({ card, changed, settled, busy, name, onShow, o
       >
         <span className="text-sm font-semibold">{HOW_TO_GET_THERE}</span>
       </button>
+      ) : null}
     </div>
   );
 }

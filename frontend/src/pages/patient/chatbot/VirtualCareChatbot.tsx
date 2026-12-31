@@ -21,7 +21,7 @@ import { WhatIfTurnCard } from "./what-if/WhatIfTurnCard";
 import { adviceText, triedText } from "./what-if/replyText";
 import { sameLevers } from "./what-if/fineTune";
 import { worthReaching } from "./what-if/simulationInsights";
-import { HOW_TO_GET_THERE, looksLikeWhatIf } from "./what-if/whatIfText";
+import { HOW_TO_GET_THERE, SHOW_HOW_TO_GET_THERE, looksLikeWhatIf, offered } from "./what-if/whatIfText";
 import { pageKey, pageQuestions } from "./guidedQuestions";
 import { keepScrollInside } from "./keepScrollInside";
 import { replyActions, type ChatAction } from "./chatPersonalisation";
@@ -116,7 +116,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
   const guidedQuestions = hasConversation && (lastMessage?.urgent || lastMessage?.tone === "error" || (answeredHere && lastMessage.whatIfTurn))
     ? []
     : followUps
-      ? serverQuestions.filter((question) => question !== HOW_TO_GET_THERE || !lastCard || worthReaching(lastCard))
+      ? serverQuestions.filter((question) => offered(question) && (question !== HOW_TO_GET_THERE || !lastCard || worthReaching(lastCard)))
       : pageQuestions(pageContext, messages.filter((message) => message.role === "user").map((message) => message.content));
   const lastReplyId = [...messages].reverse().find((message) => message.role === "assistant")?.id;
   const showTypingDots = isLoading && !messages.some((message) => message.streaming && message.content);
@@ -353,7 +353,7 @@ export function VirtualCareChatbot({ userId, onAction }: { userId?: string; onAc
         whatIfTurn: {
           status: "card",
           assessment_id: whatIf.assessment_id,
-          chips: worthReaching(whatIf) ? [{ label: HOW_TO_GET_THERE, message: HOW_TO_GET_THERE, from_chip: false }] : [],
+          chips: SHOW_HOW_TO_GET_THERE && worthReaching(whatIf) ? [{ label: HOW_TO_GET_THERE, message: HOW_TO_GET_THERE, from_chip: false }] : [],
           unscored: [],
           salt_substitute: false,
           notes: [],

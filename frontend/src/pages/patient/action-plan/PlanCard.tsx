@@ -28,6 +28,12 @@ import type { ActionPlanBarrier, Pillar, PlanItem, RiskDriver } from "./types";
 /** The "Your goal" box under each card. Hidden for now: its target often repeats the card title. */
 const SHOW_GOAL_BOX = false;
 
+/** "How to start", "How to track" and "If it gets hard" under "More". Hidden for now, here and in the clinician's review (PlanReviewPage). */
+const SHOW_COACHING_STEPS = false;
+
+/** The "More" button on the patient's cards, which also opens the guideline sources. Hidden for now. */
+const SHOW_MORE_BUTTON = false;
+
 const BARRIER_LABELS: Record<ActionPlanBarrier, string> = {
   busy: "Busy",
   low_energy: "Low energy",
@@ -192,6 +198,7 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
   // Set by the doctor: no swap or remove (server-api refuses them too).
   const fromDoctor = plan.locked || plan.source === "doctor";
   const showMenu = !safety && !fromDoctor;
+  const hasMore = SHOW_MORE_BUTTON && (SHOW_COACHING_STEPS || Boolean(plan.guidelineSources?.length));
 
   return (
     <article
@@ -248,15 +255,17 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
         {actions.renderReminder(plan)}
 
         <div className="ml-auto flex items-center gap-1">
-          <button
-            type="button"
-            aria-expanded={moreOpen}
-            onClick={() => setMoreOpen((open) => !open)}
-            className="flex min-h-11 items-center gap-1.5 rounded-2xl px-3 text-sm font-semibold text-cyan-700 transition hover:bg-cyan-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100"
-          >
-            {moreOpen ? "Less" : "More"}
-            <ChevronDown aria-hidden="true" className={`h-4 w-4 motion-safe:transition-transform ${moreOpen ? "rotate-180" : ""}`} />
-          </button>
+          {hasMore ? (
+            <button
+              type="button"
+              aria-expanded={moreOpen}
+              onClick={() => setMoreOpen((open) => !open)}
+              className="flex min-h-11 items-center gap-1.5 rounded-2xl px-3 text-sm font-semibold text-cyan-700 transition hover:bg-cyan-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100"
+            >
+              {moreOpen ? "Less" : "More"}
+              <ChevronDown aria-hidden="true" className={`h-4 w-4 motion-safe:transition-transform ${moreOpen ? "rotate-180" : ""}`} />
+            </button>
+          ) : null}
           {showMenu ? (
             <CardMenu
               title={plan.title}
@@ -299,7 +308,7 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
         </p>
       ) : null}
 
-      {moreOpen ? <MoreDetails plan={plan} /> : null}
+      {moreOpen && hasMore ? <MoreDetails plan={plan} showSteps={SHOW_COACHING_STEPS} /> : null}
     </article>
   );
 }
@@ -415,7 +424,7 @@ function CardMenu({
 }
 
 /** Coaching steps in the order you'd use them: start, then track, then what to do when it gets hard. */
-export function MoreDetails({ plan }: { plan: PlanItem }) {
+export function MoreDetails({ plan, showSteps = true }: { plan: PlanItem; showSteps?: boolean }) {
   const steps = [
     plan.goal && plan.nextStep ? { label: "How to start", icon: Flag, tone: "indigo" as const, text: plan.nextStep } : null,
     plan.measure ? { label: "How to track", icon: Target, tone: "emerald" as const, text: plan.measure } : null,
@@ -425,7 +434,7 @@ export function MoreDetails({ plan }: { plan: PlanItem }) {
 
   return (
     <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4 motion-safe:animate-rise-in">
-      {steps.length ? (
+      {showSteps && steps.length ? (
         <ol className="grid gap-2 sm:grid-cols-3">
           {steps.map((step, index) => (
             <Detail key={step.label} number={index + 1} label={step.label} icon={step.icon} tone={step.tone}>
