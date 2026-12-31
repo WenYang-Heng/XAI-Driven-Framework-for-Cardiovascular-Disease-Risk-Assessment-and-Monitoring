@@ -1,4 +1,4 @@
-"""The clinician inputs, shared by predictions, batch uploads and clinician workflows, and which of them each model reads."""
+"""The clinician inputs, shared by predictions and clinician workflows, and which of them each model reads."""
 
 from datetime import date, datetime
 from typing import Any

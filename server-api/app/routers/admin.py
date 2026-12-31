@@ -51,7 +51,7 @@ def get_activity_logs(
     page_size: int = Query(10, ge=1, le=100),
     search: str = Query("", max_length=100),
     sort_order: Literal["asc", "desc"] = "desc",
-    category: Literal["sign_in", "assessment", "patient", "plan", "batch", "admin", "other"] | None = None,
+    category: Literal["sign_in", "assessment", "patient", "plan", "admin", "other"] | None = None,
     status: Literal["success", "failed"] | None = None,
     days: int | None = Query(None, ge=1, le=365),
 ) -> dict:

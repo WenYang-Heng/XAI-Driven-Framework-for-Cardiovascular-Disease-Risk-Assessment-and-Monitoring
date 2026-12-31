@@ -216,30 +216,6 @@ class EstimateContext(BaseModel):
     track_record: TrackRecord | None = Field(None, description="Left out when too few people had a similar estimate")
 
 
-class BatchPredictionRowResult(BaseModel):
-    row_number: int
-    risk_score: float | None = None
-    predicted_class: int | None = None
-    risk_level: str | None = None
-    explanation: list[str] | None = None
-    xai: XaiExplanation | None = None
-    model_version: str | None = None
-    status: Literal["success", "failed"]
-    error_message: str | None = None
-
-
-class BatchPredictionSummary(BaseModel):
-    total_rows: int
-    successful_rows: int
-    failed_rows: int
-
-
-class BatchPredictionResponse(BaseModel):
-    model_name: ModelName
-    summary: BatchPredictionSummary
-    results: list[BatchPredictionRowResult]
-
-
 class ModelInfo(BaseModel):
     name: ModelName
     display_name: str

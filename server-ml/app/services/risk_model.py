@@ -682,8 +682,7 @@ def _build_xai_explanation(
         shap_explanation = _build_shap_explanation(model_name, model, input_frame, risk_score)
         lime_explanation = _build_lime_explanation(model_name, model, input_frame)
     except Exception as error:
-        # Batch predictions can mark this row failed. Never substitute a different
-        # attribution method or save an incomplete explanation under either name.
+        # Never substitute a different attribution method or save an incomplete explanation under either name.
         raise ExplanationError("Could not verify SHAP and LIME for this prediction. Please retry.") from error
     summary = _build_xai_summary(
         risk_level,

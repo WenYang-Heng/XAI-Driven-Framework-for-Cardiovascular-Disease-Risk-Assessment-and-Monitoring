@@ -98,7 +98,7 @@ The prediction endpoint supports six model names:
 
 Use `model_name` in the prediction request body to choose the model. If omitted, the service uses `logistic_regression`. The app always sends a name: the default chosen by the admin.
 
-Each request runs one model and needs only that model's inputs. `hdl` and `prevalent_chd` are required for the Tehran model; `cigs_per_day`, `prevalent_hyp`, `bmi` and `heart_rate` for the Framingham ones. A missing input is an error, never a guess. Batch files follow the same rule by column.
+Each request runs one model and needs only that model's inputs. `hdl` and `prevalent_chd` are required for the Tehran model; `cigs_per_day`, `prevalent_hyp`, `bmi` and `heart_rate` for the Framingham ones. A missing input is an error, never a guess.
 
 ### Tehran model (the clinician default)
 
@@ -198,7 +198,7 @@ Each assessment gets fresh explainers. The trained models and a fixed sample of 
 
 **LIME** fits a local approximation using the same reference sample, a fresh random generator seeded with 42, and categorical treatment for binary inputs. LIME weights describe the local approximation. They should not be summed with the SHAP baseline. LIME measures how the estimate responds when an input is not the patient's value, while SHAP compares the patient with the reference group. LIME can therefore rank an absent, uncommon condition highly: for logistic regression in a check of 200 test patients it put diabetes in the top five for all 195 who did not have it, and it shared about 3 of the top 5 factors with the model's own weights. The clinician result page uses SHAP for the main result, with a tick where LIME points the same way; LIME weights appear only in the technical comparison. The comparison table counts direction only when both absolute values are at least 0.005. This is a display convention.
 
-The service checks every weight from each method (10 for the Tehran model, 14 for the others) and verifies the SHAP total against the score. If verification fails, `/predict` returns HTTP 503. Batch requests mark just the affected row as failed. Run `python -m pytest tests/test_xai.py` to check these safeguards, including concurrent assessments.
+The service checks every weight from each method (10 for the Tehran model, 14 for the others) and verifies the SHAP total against the score. If verification fails, `/predict` returns HTTP 503. Run `python -m pytest tests/test_xai.py` to check these safeguards, including concurrent assessments.
 
 ### Global SHAP for a local demo
 
@@ -340,17 +340,6 @@ Invoke-RestMethod http://localhost:8001/api/v1/models/random_forest/metrics
 ```
 
 Metrics include accuracy, precision, sensitivity/recall, specificity, F1 score, AUC-ROC, Brier score, the decision threshold, 5-fold cross-validation (mean ± SD AUC and Brier), and confusion matrix values.
-
-## Example Batch Prediction
-
-```powershell
-Invoke-RestMethod `
-  -Uri http://localhost:8001/predict/batch `
-  -Method Post `
-  -Form @{ model_name = "random_forest"; file = Get-Item ".\data\samples\sample_prediction_upload.csv" }
-```
-
-CSV, XLSX, and XLS uploads are supported. Invalid rows return row-level errors instead of failing the entire upload.
 
 ## Framingham Risk Score Card (FasterRisk)
 

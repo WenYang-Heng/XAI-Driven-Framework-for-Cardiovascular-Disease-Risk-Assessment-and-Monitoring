@@ -124,7 +124,7 @@ export type AiAssistant = {
   requests_without_price: number;
 };
 
-export type LogCategory = "sign_in" | "assessment" | "patient" | "plan" | "batch" | "admin" | "other";
+export type LogCategory = "sign_in" | "assessment" | "patient" | "plan" | "admin" | "other";
 
 export type LogEntry = {
   log_id: string;
