@@ -55,7 +55,7 @@ _MATCH: dict[str, tuple[tuple[str, ...], str | None]] = {
     "ldl_or_hdl": ((r"\bldl\b|\bbad cholesterol\b", r"\bhdl\b|\bgood cholesterol\b"), r"\bdifference\b|\btriglycerides?\b"),
     "top_or_bottom_number": ((r"\bsystolic\b|\b(?:top|upper|first)\b", r"\bdiastolic\b|\bbottom\b|\b(?:lower|second) (?:one|number|reading|figure|value)\b", r"\bblood pressure\b|\bbp\b|\b(?:sys|dia)tolic\b|\bnumbers?\b"), None),
     "eggs": ((r"\beggs?\b",), r"\b(?:or|than|versus|vs)\b|\bwhites?\b"),
-    "coconut_or_olive_oil": ((r"\bcoconut oil\b|\bghee\b|\bsantan\b", r"\bolive oil\b"), None),
+    "coconut_or_olive_oil": ((r"\bcoconut oil\b",), r"\bhair\b|\bskin\b"),
     "vaping": ((r"\bvap(?:e|es|ing)\b|\be-?cig\w*",), r"\bshisha\b"),
     "red_wine": ((r"\bwine\b|\balcohol\b|\bbeer\b", r"\bheart\b|\bhealth\w*\b|\bcholesterol\b"), r"\b(?:or|than|versus|vs)\b"),
     "waist_or_bmi": ((r"\bwaist\b|\bbelly\b|\btummy\b", r"\bbmi\b|\bweight\b"), r"\blose\b|\blosing\b"),
@@ -88,7 +88,8 @@ def find(message: str, before: str = "") -> dict[str, Any] | None:
 
 def reply(position: dict[str, Any]) -> str:
     """The settled answer as the patient reads it when the AI does not write one."""
-    return f"**{position['verdict']}** {position['why']}\n\n{position['exception']} {position['so']}"
+    rest = " ".join(part for part in (position["exception"], position["so"]) if part)
+    return f"**{position['verdict']}** {position['why']}\n\n{rest}"
 
 
 def about_the_form(message: str) -> str | None:
@@ -97,7 +98,8 @@ def about_the_form(message: str) -> str | None:
 
 
 def for_ai(position: dict[str, Any]) -> dict[str, str]:
-    return {"verdict": position["verdict"], "main_reason": position["why"], "one_exception": position["exception"], "what_to_do": position["so"]}
+    found = {"verdict": position["verdict"], "main_reason": position["why"], "one_exception": position["exception"], "what_to_do": position["so"]}
+    return {name: text for name, text in found.items() if text}
 
 
 def excerpts(position: dict[str, Any]) -> list[dict[str, Any]]:
@@ -129,7 +131,7 @@ def guidance(message: str, position: dict[str, Any] | None) -> str:
     """For the AI. No figures in here: the number check would take them for figures the reply may use."""
     lines = ["They want a decision, so decide. The first sentence is the answer: name the one that matters more, or say plainly that it is good, bad, better or worse."]
     if position is not None:
-        lines.append("\"settled_answer\" holds what the guidelines conclude. Give that verdict, in your own words, and do not soften it.")
+        lines.append("\"settled_answer\" holds what the guidelines conclude. Give that verdict, in your own words, and do not soften it. Use only what it and the excerpts say: no health claim, food or tip of your own.")
     elif about_them(message):
         lines.append("Choose for this person: if the context lists what raises their estimate, biggest first, the one highest on that list that they asked about and can change is the answer. Name it with their value if it is given, and say that it weighs most in their estimate. Otherwise choose the value furthest from normal.")
     else:

@@ -1,5 +1,5 @@
 {
-  "description": "Questions the guidelines settle, with the answer the chat gives: a verdict, the reason, the one exception that matters and what follows. Added after a GP found the answers too generic (UAT, January 2027). Quotes are word for word. An exception without a source in brackets is general knowledge and needs a clinician's eye first.",
+  "description": "Questions the guidelines settle, with the answer the chat gives: a verdict, the reason, an exception that matters and what follows. Added after a GP found the answers too generic (UAT, January 2027). Quotes are word for word. Every health statement has to be borne out by the quotes of its position (owner's rule, 2027-01-01).",
   "checked_on": "2027-01-01",
   "clinician_review": "not reviewed",
   "positions": [
@@ -7,9 +7,9 @@
       "id": "ldl_or_hdl",
       "question": "Which matters more, LDL or HDL?",
       "verdict": "LDL matters more.",
-      "why": "It is the cholesterol that builds up in artery walls and helps cause heart attacks and strokes, so it is the main one doctors aim to lower (Malaysian Dyslipidaemia CPG 2023).",
+      "why": "It plays a major part in causing heart and blood vessel disease, so it is the main one doctors aim to lower (Malaysian Dyslipidaemia CPG 2023).",
       "exception": "Low HDL is still a warning sign, but raising it with medicine has not been shown to protect the heart (Malaysian Dyslipidaemia CPG 2023).",
-      "so": "Put lowering LDL first: eat less fried and fatty food. Exercise and not smoking also help your HDL.",
+      "so": "Eating a lot of saturated fat raises LDL (US NHLBI Blood Cholesterol Causes), so start there. Exercise, losing weight and not smoking help raise HDL (Malaysian Dyslipidaemia CPG 2023).",
       "evidence": [
         {
           "source_id": "dyslipidaemia_2023",
@@ -34,6 +34,11 @@
           "page": 81,
           "section": "Low HDL cholesterol",
           "text": "For increasing HDL-C levels, modifying lifestyle with increased exercise250,540 and dietary modification (reduction in simple carbohydrate, sucrose/fructose consumption), weight reduction, smoking cessation 560, rather than drug treatment, is recommended."
+        },
+        {
+          "source_id": "nhlbi_cholesterol",
+          "section": "What raises cholesterol",
+          "text": "An unhealthy lifestyle is the most common cause of high “bad” LDL cholesterol or low “good” HDL cholesterol. Eating a lot of foods high in saturated fats raises “bad” LDL cholesterol levels. Saturated fats are found in fatty cuts of red meat and dairy products. Smoking lowers HDL cholesterol, particularly in women, and raises LDL cholesterol."
         }
       ]
     },
@@ -43,7 +48,7 @@
       "verdict": "From about age 50, the top number matters more.",
       "why": "It tends to rise with age, and it predicts heart attacks and strokes better than the bottom number (Malaysian Hypertension CPG 2018).",
       "exception": "Under 50, the bottom number tells you more (Malaysian Hypertension CPG 2018).",
-      "so": "A reading that stays high in either number still needs checking.",
+      "so": "Either one can be too high: 140 or more at the top, or 90 or more at the bottom, if it stays there (Malaysian Hypertension CPG 2018).",
       "evidence": [
         {
           "source_id": "msh_hypertension_2018",
@@ -56,16 +61,22 @@
           "page": 77,
           "section": "Blood pressure in older adults",
           "text": "SBP increases linearly with age, leading to an increase in prevalence of isolated systolic hypertension in the older adult. SBP is a better predictor of cardiovascular events than DBP."
+        },
+        {
+          "source_id": "msh_hypertension_2018",
+          "page": 28,
+          "section": "Classification of blood pressure",
+          "text": "Hypertension is diagnosed when readings of 140/90 or higher persist"
         }
       ]
     },
     {
       "id": "eggs",
       "question": "Are eggs bad for cholesterol?",
-      "verdict": "Eggs are fine for most people; fried and fatty food matters much more.",
+      "verdict": "Eggs are not the main problem; saturated fat matters much more.",
       "why": "The cholesterol in eggs has only a small effect on the cholesterol in your blood, and 4 to 7 eggs a week was not linked to more heart disease (Malaysian CVD Prevention CPG 2017).",
-      "exception": "What comes with the egg can be the real problem: frying oil, butter or fatty meat.",
-      "so": "Keep the eggs, and cut down on what they are fried in.",
+      "exception": "Meat and fried food are different, because they often bring saturated fat along with the cholesterol (Malaysian CVD Prevention CPG 2017).",
+      "so": "So cut down on those rather than on eggs.",
       "evidence": [
         {
           "source_id": "cvd_prevention_2017",
@@ -84,10 +95,10 @@
     {
       "id": "coconut_or_olive_oil",
       "question": "Is coconut oil healthier than olive oil?",
-      "verdict": "Olive oil is the better choice for your heart.",
+      "verdict": "Coconut oil is not the healthier choice.",
       "why": "Coconut oil is rich in saturated fat (Malaysian Dyslipidaemia CPG 2023), the kind that raises LDL (\"bad\") cholesterol (US NHLBI Blood Cholesterol Causes).",
-      "exception": "It only helps if it replaces saturated fat: olive oil added on top gives no benefit (Malaysian Dyslipidaemia CPG 2023).",
-      "so": "Use it in place of coconut oil, santan or ghee, not as an extra.",
+      "exception": "Olive oil only helps if it replaces saturated fat; added on top it gives no benefit (Malaysian Dyslipidaemia CPG 2023).",
+      "so": "The clearest evidence is for oils such as corn or soybean oil in place of saturated fat (Malaysian CVD Prevention CPG 2017).",
       "evidence": [
         {
           "source_id": "dyslipidaemia_2023",
@@ -99,6 +110,18 @@
           "source_id": "nhlbi_cholesterol",
           "section": "What raises cholesterol",
           "text": "An unhealthy lifestyle is the most common cause of high “bad” LDL cholesterol or low “good” HDL cholesterol. Eating a lot of foods high in saturated fats raises “bad” LDL cholesterol levels. Saturated fats are found in fatty cuts of red meat and dairy products. Smoking lowers HDL cholesterol, particularly in women, and raises LDL cholesterol."
+        },
+        {
+          "source_id": "cvd_prevention_2017",
+          "page": 58,
+          "section": "Fats",
+          "text": "Omega-6 Fatty Acid - This consists of linoleic acid, an essential fatty acid that can be found in vegetable oils such as soybean, corn, and safflower."
+        },
+        {
+          "source_id": "cvd_prevention_2017",
+          "page": 59,
+          "section": "Fats",
+          "text": "When PUFA is used to replace SFA, there is consistent data that CV events and coronary mortality are reduced."
         }
       ]
     },
@@ -107,8 +130,8 @@
       "question": "Is vaping safer for the heart than smoking?",
       "verdict": "Vaping is not a safe choice for your heart.",
       "why": "The vapour is harmful, its long-term safety is unknown, and it is not recommended (Malaysian CVD Prevention CPG 2017).",
-      "exception": "If you vape to stay off cigarettes, do not go back to smoking; plan to stop vaping as well.",
-      "so": "Aim to stop both. A quit-smoking clinic can help.",
+      "exception": "Smoking is a strong cause of heart and blood vessel disease as well (Malaysian CVD Prevention CPG 2017), so swapping one for the other is not the answer.",
+      "so": "The mQuit service can help you stop smoking (Malaysian CVD Prevention CPG 2017).",
       "evidence": [
         {
           "source_id": "cvd_prevention_2017",
@@ -121,6 +144,18 @@
           "page": 78,
           "section": "Electronic Cigarettes",
           "text": "The use of e-cigarettes and shisha are not recommended."
+        },
+        {
+          "source_id": "cvd_prevention_2017",
+          "page": 78,
+          "section": "Electronic Cigarettes",
+          "text": "Smoking is an independent and strong cause of CVD."
+        },
+        {
+          "source_id": "cvd_prevention_2017",
+          "page": 76,
+          "section": "Smoking Cessation Interventions",
+          "text": "The committee recommends that these patients be referred to the MQuit Services. Currently this smoking cessation service is being implemented at all health clinics throughout the country, selected pharmacies and online. More information is available at www.JomQuit.com.my"
         }
       ]
     },
@@ -130,13 +165,19 @@
       "verdict": "Alcohol is not worth drinking for your heart, and that includes red wine.",
       "why": "The advice is not to start drinking for health benefits (Malaysian Dyslipidaemia CPG 2023).",
       "exception": "If you already drink, keep it low and avoid binge drinking (Malaysian Dyslipidaemia CPG 2023).",
-      "so": "Moving more and not smoking do far more for your heart than wine could.",
+      "so": "Not drinking at all is advised where possible (Malaysian Dyslipidaemia CPG 2023).",
       "evidence": [
         {
           "source_id": "dyslipidaemia_2023",
           "page": 46,
           "section": "Alcohol",
           "text": "The recommendation is one should not start drinking alcohol for health benefits.166  Those individuals who do drink, should not exceed 1 drink/day (10gm/day) in non-pregnant females or 2 drinks/day (20gm/day) in males. Binge drinking should be avoided."
+        },
+        {
+          "source_id": "dyslipidaemia_2023",
+          "page": 27,
+          "section": "Therapeutic Lifestyle Changes",
+          "text": "Advise abstinence whenever possible."
         }
       ]
     },
@@ -145,7 +186,7 @@
       "question": "Which matters more, waist size or BMI?",
       "verdict": "Your waist tells you more than your BMI.",
       "why": "Fat around the belly is a stronger sign of future diabetes and heart disease than BMI is (Malaysian CVD Prevention CPG 2017).",
-      "exception": "The two work best together, so BMI is still worth knowing (Malaysian CVD Prevention CPG 2017).",
+      "exception": "The two should be used together, so BMI is still worth knowing (Malaysian CVD Prevention CPG 2017).",
       "so": "Measure your waist: aim for under 90 cm for men and under 80 cm for women (Malaysian CVD Prevention CPG 2017).",
       "evidence": [
         {
@@ -159,10 +200,10 @@
     {
       "id": "walking_or_weights",
       "question": "Which is better for the heart, walking or lifting weights?",
-      "verdict": "Walking, or anything else that gets you breathing faster, comes first for your heart.",
-      "why": "Most of your weekly activity should be this kind: at least 150 minutes at a moderate pace (WHO Physical Activity Guidelines 2020).",
-      "exception": "Strength exercise does not replace it, but 2 days a week of it gives extra benefit (WHO Physical Activity Guidelines 2020).",
-      "so": "If you only have time for one, walk.",
+      "verdict": "Walking comes first for your heart.",
+      "why": "At least 150 minutes a week of activity at a moderate pace is advised (WHO Physical Activity Guidelines 2020).",
+      "exception": "Strength exercise on 2 days a week gives extra benefit (WHO Physical Activity Guidelines 2020). Add it once you have been active for at least 4 weeks (Malaysian CVD Prevention CPG 2017).",
+      "so": "Any activity is better than none (Malaysian CVD Prevention CPG 2017).",
       "evidence": [
         {
           "source_id": "who_pa_2020",
@@ -175,6 +216,18 @@
           "page": 12,
           "section": "Strength exercise for adults",
           "text": "Adults should also do musclestrengthening activities at moderate or greater intensity that involve all major muscle groups on 2 or more days a week, as these provide additional health benefits."
+        },
+        {
+          "source_id": "cvd_prevention_2017",
+          "page": 70,
+          "section": "Physical activity",
+          "text": "Any amount of physical activity (PA) is better than none"
+        },
+        {
+          "source_id": "cvd_prevention_2017",
+          "page": 73,
+          "section": "Physical activity",
+          "text": "Candidates for strength training should be involving in moderate intensity aerobic PA for at least 4 weeks."
         }
       ]
     },
@@ -183,14 +236,26 @@
       "question": "Is a short walk worth it?",
       "verdict": "Yes, even a short walk is worth it.",
       "why": "Any amount of activity is better than none (Malaysian CVD Prevention CPG 2017).",
-      "exception": "More still gives more benefit, so treat it as a start.",
-      "so": "Pick a time you can keep every day, then add a few minutes when it feels easy.",
+      "exception": "Over time, aim to reach at least 150 minutes a week (Malaysian CVD Prevention CPG 2017).",
+      "so": "Ten minutes a day is a good way to start (Malaysian CVD Prevention CPG 2017).",
       "evidence": [
         {
           "source_id": "cvd_prevention_2017",
           "page": 70,
           "section": "Physical activity",
           "text": "Any amount of physical activity (PA) is better than none; adults engaging in any amount of PA gain some form of health benefits."
+        },
+        {
+          "source_id": "cvd_prevention_2017",
+          "page": 73,
+          "section": "Physical activity",
+          "text": "Start with 60 min/ week of PA time, this can be broken down to daily, 3 days/ week or once-aweek commitment (i.e. 10 minutes daily"
+        },
+        {
+          "source_id": "cvd_prevention_2017",
+          "page": 73,
+          "section": "Physical activity",
+          "text": "Intensity: moderate intensity aerobic PA Duration: 150 min/ week"
         }
       ]
     },
@@ -199,8 +264,8 @@
       "question": "Do garlic or fish oil supplements lower blood pressure?",
       "verdict": "Garlic and fish oil are not a reliable way to lower blood pressure.",
       "why": "The evidence that supplements like these help is limited (Malaysian Hypertension CPG 2018).",
-      "exception": "Garlic in your cooking is fine; just do not count on it as a treatment.",
-      "so": "Eating less salt, moving more and losing extra weight work better (Malaysian Hypertension CPG 2018).",
+      "exception": "",
+      "so": "What is recommended is eating less salt, regular activity and losing extra weight (Malaysian Hypertension CPG 2018).",
       "evidence": [
         {
           "source_id": "msh_hypertension_2018",
@@ -219,10 +284,10 @@
     {
       "id": "quit_or_cut_down",
       "question": "Is it enough to cut down on smoking?",
-      "verdict": "Stopping completely is clearly better than cutting down.",
+      "verdict": "Stopping completely is the goal; smoking a little is not safe.",
       "why": "Any amount of smoking, even now and then, damages the heart and blood vessels (US NHLBI Smoking and Your Heart).",
-      "exception": "Cutting down is useful as a step towards a quit date, not as the goal.",
-      "so": "Set a quit date and ask a quit-smoking clinic for support.",
+      "exception": "If stopping at once is too hard, cutting down step by step to quit works about as well (Malaysian CVD Prevention CPG 2017).",
+      "so": "The mQuit service can help (Malaysian CVD Prevention CPG 2017).",
       "evidence": [
         {
           "source_id": "nhlbi_smoking",
@@ -231,19 +296,25 @@
         },
         {
           "source_id": "cvd_prevention_2017",
-          "page": 75,
-          "section": "Smoking Intervention",
-          "text": "There is significant reduction on morbidity within the first 6 months of quitting and the risks of CVD almost equals the risk of never smokers after 10-15 years of cessation."
+          "page": 76,
+          "section": "Smoking Cessation Interventions",
+          "text": "A meta-analysis showed that abrupt cessation and smoking reduction produced comparable quit rates in smokers."
+        },
+        {
+          "source_id": "cvd_prevention_2017",
+          "page": 76,
+          "section": "Smoking Cessation Interventions",
+          "text": "The committee recommends that these patients be referred to the MQuit Services. Currently this smoking cessation service is being implemented at all health clinics throughout the country, selected pharmacies and online. More information is available at www.JomQuit.com.my"
         }
       ]
     },
     {
       "id": "smoking_or_pressure",
       "question": "Which is worse for the heart, smoking or high blood pressure?",
-      "verdict": "They are about equally harmful, until blood pressure gets very high: then the pressure is worse.",
-      "why": "Smoking by itself about doubles the risk of heart disease and stroke (Malaysian CVD Prevention CPG 2017). So does every 20-point rise in the top blood pressure number (Malaysian Hypertension CPG 2018).",
+      "verdict": "Neither is clearly worse: each one can about double your risk.",
+      "why": "Smoking by itself about doubles the risk (Malaysian CVD Prevention CPG 2017). Every 20-point rise in the top blood pressure number about doubles the risk of dying from a stroke or heart disease (Malaysian Hypertension CPG 2018).",
       "exception": "Smoking on top of another risk factor is far worse than smoking alone, because the risks multiply (Malaysian CVD Prevention CPG 2017).",
-      "so": "If you have both, work on both: each one makes a big difference.",
+      "so": "So if you have both, work on both.",
       "evidence": [
         {
           "source_id": "cvd_prevention_2017",
@@ -264,9 +335,22 @@
       "question": "Why does the app ask for HDL and not LDL?",
       "verdict": "The model behind your estimate was built with total cholesterol and HDL, so those are the two it needs.",
       "why": "Together they show how much of your cholesterol is not the protective kind, which includes LDL.",
-      "exception": "That does not make LDL less important: for your heart, LDL is the main one to lower.",
-      "so": "If your blood test lists LDL, ask the clinic what it means for you.",
-      "evidence": []
+      "exception": "That does not make LDL less important: LDL is the main one doctors aim to lower.",
+      "so": "",
+      "evidence": [
+        {
+          "source_id": "dyslipidaemia_2023",
+          "page": 31,
+          "section": "Non-HDL cholesterol",
+          "text": "LDL remnants, IDL, LDL-C and lipoprotein(a)) present in plasma."
+        },
+        {
+          "source_id": "dyslipidaemia_2023",
+          "page": 44,
+          "section": "LDL cholesterol goals",
+          "text": "LDL-C is the primary target of therapy."
+        }
+      ]
     }
   ]
 }

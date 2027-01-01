@@ -4,83 +4,83 @@ In user acceptance testing a GP found the chat's answers too generic: asked whet
 
 ## Answers for a clinician to check
 
-The app gives these when a question matches. **No clinician has checked them yet.** Statements without a source in brackets are general knowledge, not from a guideline. Two deserve the closest look: the smoking and blood pressure comparison, which combines figures from two guidelines, and the advice to people who vape to stay off cigarettes.
+The app gives these when a question matches. **No clinician has checked them yet.** Revised later the same day: every health statement now names the source that says it, and statements without one were taken out. Two verdicts changed because they claimed more than the guidelines do: olive oil (the evidence is clearest for oils such as corn or soybean) and smoking against high blood pressure (no guideline ranks them). The replies under "Before and after" were given before this revision.
 
 **Which matters more, LDL or HDL?**
 
-LDL matters more. It is the cholesterol that builds up in artery walls and helps cause heart attacks and strokes, so it is the main one doctors aim to lower (Malaysian Dyslipidaemia CPG 2023). Low HDL is still a warning sign, but raising it with medicine has not been shown to protect the heart (Malaysian Dyslipidaemia CPG 2023). Put lowering LDL first: eat less fried and fatty food. Exercise and not smoking also help your HDL.
+LDL matters more. It plays a major part in causing heart and blood vessel disease, so it is the main one doctors aim to lower (Malaysian Dyslipidaemia CPG 2023). Low HDL is still a warning sign, but raising it with medicine has not been shown to protect the heart (Malaysian Dyslipidaemia CPG 2023). Eating a lot of saturated fat raises LDL (US NHLBI Blood Cholesterol Causes), so start there. Exercise, losing weight and not smoking help raise HDL (Malaysian Dyslipidaemia CPG 2023).
 
 Agree / change to: ____________________
 
 **Which blood pressure number matters more, the top or the bottom?**
 
-From about age 50, the top number matters more. It tends to rise with age, and it predicts heart attacks and strokes better than the bottom number (Malaysian Hypertension CPG 2018). Under 50, the bottom number tells you more (Malaysian Hypertension CPG 2018). A reading that stays high in either number still needs checking.
+From about age 50, the top number matters more. It tends to rise with age, and it predicts heart attacks and strokes better than the bottom number (Malaysian Hypertension CPG 2018). Under 50, the bottom number tells you more (Malaysian Hypertension CPG 2018). Either one can be too high: 140 or more at the top, or 90 or more at the bottom, if it stays there (Malaysian Hypertension CPG 2018).
 
 Agree / change to: ____________________
 
 **Are eggs bad for cholesterol?**
 
-Eggs are fine for most people; fried and fatty food matters much more. The cholesterol in eggs has only a small effect on the cholesterol in your blood, and 4 to 7 eggs a week was not linked to more heart disease (Malaysian CVD Prevention CPG 2017). What comes with the egg can be the real problem: frying oil, butter or fatty meat. Keep the eggs, and cut down on what they are fried in.
+Eggs are not the main problem; saturated fat matters much more. The cholesterol in eggs has only a small effect on the cholesterol in your blood, and 4 to 7 eggs a week was not linked to more heart disease (Malaysian CVD Prevention CPG 2017). Meat and fried food are different, because they often bring saturated fat along with the cholesterol (Malaysian CVD Prevention CPG 2017). So cut down on those rather than on eggs.
 
 Agree / change to: ____________________
 
 **Is coconut oil healthier than olive oil?**
 
-Olive oil is the better choice for your heart. Coconut oil is rich in saturated fat (Malaysian Dyslipidaemia CPG 2023), the kind that raises LDL ("bad") cholesterol (US NHLBI Blood Cholesterol Causes). It only helps if it replaces saturated fat: olive oil added on top gives no benefit (Malaysian Dyslipidaemia CPG 2023). Use it in place of coconut oil, santan or ghee, not as an extra.
+Coconut oil is not the healthier choice. Coconut oil is rich in saturated fat (Malaysian Dyslipidaemia CPG 2023), the kind that raises LDL ("bad") cholesterol (US NHLBI Blood Cholesterol Causes). Olive oil only helps if it replaces saturated fat; added on top it gives no benefit (Malaysian Dyslipidaemia CPG 2023). The clearest evidence is for oils such as corn or soybean oil in place of saturated fat (Malaysian CVD Prevention CPG 2017).
 
 Agree / change to: ____________________
 
 **Is vaping safer for the heart than smoking?**
 
-Vaping is not a safe choice for your heart. The vapour is harmful, its long-term safety is unknown, and it is not recommended (Malaysian CVD Prevention CPG 2017). If you vape to stay off cigarettes, do not go back to smoking; plan to stop vaping as well. Aim to stop both. A quit-smoking clinic can help.
+Vaping is not a safe choice for your heart. The vapour is harmful, its long-term safety is unknown, and it is not recommended (Malaysian CVD Prevention CPG 2017). Smoking is a strong cause of heart and blood vessel disease as well (Malaysian CVD Prevention CPG 2017), so swapping one for the other is not the answer. The mQuit service can help you stop smoking (Malaysian CVD Prevention CPG 2017).
 
 Agree / change to: ____________________
 
 **Is red wine or alcohol good for the heart?**
 
-Alcohol is not worth drinking for your heart, and that includes red wine. The advice is not to start drinking for health benefits (Malaysian Dyslipidaemia CPG 2023). If you already drink, keep it low and avoid binge drinking (Malaysian Dyslipidaemia CPG 2023). Moving more and not smoking do far more for your heart than wine could.
+Alcohol is not worth drinking for your heart, and that includes red wine. The advice is not to start drinking for health benefits (Malaysian Dyslipidaemia CPG 2023). If you already drink, keep it low and avoid binge drinking (Malaysian Dyslipidaemia CPG 2023). Not drinking at all is advised where possible (Malaysian Dyslipidaemia CPG 2023).
 
 Agree / change to: ____________________
 
 **Which matters more, waist size or BMI?**
 
-Your waist tells you more than your BMI. Fat around the belly is a stronger sign of future diabetes and heart disease than BMI is (Malaysian CVD Prevention CPG 2017). The two work best together, so BMI is still worth knowing (Malaysian CVD Prevention CPG 2017). Measure your waist: aim for under 90 cm for men and under 80 cm for women (Malaysian CVD Prevention CPG 2017).
+Your waist tells you more than your BMI. Fat around the belly is a stronger sign of future diabetes and heart disease than BMI is (Malaysian CVD Prevention CPG 2017). The two should be used together, so BMI is still worth knowing (Malaysian CVD Prevention CPG 2017). Measure your waist: aim for under 90 cm for men and under 80 cm for women (Malaysian CVD Prevention CPG 2017).
 
 Agree / change to: ____________________
 
 **Which is better for the heart, walking or lifting weights?**
 
-Walking, or anything else that gets you breathing faster, comes first for your heart. Most of your weekly activity should be this kind: at least 150 minutes at a moderate pace (WHO Physical Activity Guidelines 2020). Strength exercise does not replace it, but 2 days a week of it gives extra benefit (WHO Physical Activity Guidelines 2020). If you only have time for one, walk.
+Walking comes first for your heart. At least 150 minutes a week of activity at a moderate pace is advised (WHO Physical Activity Guidelines 2020). Strength exercise on 2 days a week gives extra benefit (WHO Physical Activity Guidelines 2020). Add it once you have been active for at least 4 weeks (Malaysian CVD Prevention CPG 2017). Any activity is better than none (Malaysian CVD Prevention CPG 2017).
 
 Agree / change to: ____________________
 
 **Is a short walk worth it?**
 
-Yes, even a short walk is worth it. Any amount of activity is better than none (Malaysian CVD Prevention CPG 2017). More still gives more benefit, so treat it as a start. Pick a time you can keep every day, then add a few minutes when it feels easy.
+Yes, even a short walk is worth it. Any amount of activity is better than none (Malaysian CVD Prevention CPG 2017). Over time, aim to reach at least 150 minutes a week (Malaysian CVD Prevention CPG 2017). Ten minutes a day is a good way to start (Malaysian CVD Prevention CPG 2017).
 
 Agree / change to: ____________________
 
 **Do garlic or fish oil supplements lower blood pressure?**
 
-Garlic and fish oil are not a reliable way to lower blood pressure. The evidence that supplements like these help is limited (Malaysian Hypertension CPG 2018). Garlic in your cooking is fine; just do not count on it as a treatment. Eating less salt, moving more and losing extra weight work better (Malaysian Hypertension CPG 2018).
+Garlic and fish oil are not a reliable way to lower blood pressure. The evidence that supplements like these help is limited (Malaysian Hypertension CPG 2018). What is recommended is eating less salt, regular activity and losing extra weight (Malaysian Hypertension CPG 2018).
 
 Agree / change to: ____________________
 
 **Is it enough to cut down on smoking?**
 
-Stopping completely is clearly better than cutting down. Any amount of smoking, even now and then, damages the heart and blood vessels (US NHLBI Smoking and Your Heart). Cutting down is useful as a step towards a quit date, not as the goal. Set a quit date and ask a quit-smoking clinic for support.
+Stopping completely is the goal; smoking a little is not safe. Any amount of smoking, even now and then, damages the heart and blood vessels (US NHLBI Smoking and Your Heart). If stopping at once is too hard, cutting down step by step to quit works about as well (Malaysian CVD Prevention CPG 2017). The mQuit service can help (Malaysian CVD Prevention CPG 2017).
 
 Agree / change to: ____________________
 
 **Which is worse for the heart, smoking or high blood pressure?**
 
-They are about equally harmful, until blood pressure gets very high: then the pressure is worse. Smoking by itself about doubles the risk of heart disease and stroke (Malaysian CVD Prevention CPG 2017). So does every 20-point rise in the top blood pressure number (Malaysian Hypertension CPG 2018). Smoking on top of another risk factor is far worse than smoking alone, because the risks multiply (Malaysian CVD Prevention CPG 2017). If you have both, work on both: each one makes a big difference.
+Neither is clearly worse: each one can about double your risk. Smoking by itself about doubles the risk (Malaysian CVD Prevention CPG 2017). Every 20-point rise in the top blood pressure number about doubles the risk of dying from a stroke or heart disease (Malaysian Hypertension CPG 2018). Smoking on top of another risk factor is far worse than smoking alone, because the risks multiply (Malaysian CVD Prevention CPG 2017). So if you have both, work on both.
 
 Agree / change to: ____________________
 
 **Why does the app ask for HDL and not LDL?**
 
-The model behind your estimate was built with total cholesterol and HDL, so those are the two it needs. Together they show how much of your cholesterol is not the protective kind, which includes LDL. That does not make LDL less important: for your heart, LDL is the main one to lower. If your blood test lists LDL, ask the clinic what it means for you.
+The model behind your estimate was built with total cholesterol and HDL, so those are the two it needs. Together they show how much of your cholesterol is not the protective kind, which includes LDL. That does not make LDL less important: LDL is the main one doctors aim to lower.
 
 Agree / change to: ____________________
 

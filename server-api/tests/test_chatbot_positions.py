@@ -1,6 +1,7 @@
 """A question that asks for a decision gets one (UAT with a GP, January 2027). Fictional patient, fake AI."""
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -19,7 +20,7 @@ SETTLED = {
     "ldl_or_hdl": ["Which is more important, HDL or LDL?", "HDL or LDL, which one matters more?", "Is LDL more important than HDL?", "Should I worry more about my LDL or my HDL?", "which is worse, good cholesterol being low or bad cholesterol being high"],
     "top_or_bottom_number": ["Which blood pressure number matters more, the top or the bottom?", "Is systolic more important than diastolic?"],
     "eggs": ["Are eggs bad for my cholesterol?", "Is it ok?|Are eggs safe to eat every day?"],
-    "coconut_or_olive_oil": ["Is coconut oil healthier than olive oil?", "Which is better, olive oil or ghee?"],
+    "coconut_or_olive_oil": ["Is coconut oil healthier than olive oil?", "Is coconut oil good for the heart?"],
     "vaping": ["Is vaping safer for my heart than smoking?", "Is vaping bad for the heart?"],
     "red_wine": ["Is red wine good for the heart?", "Is alcohol bad for your heart?"],
     "waist_or_bmi": ["Which matters more, waist size or BMI?"],
@@ -107,7 +108,7 @@ def test_the_settled_answer_is_shown_when_the_ai_fails(chat, monkeypatch):  # no
     monkeypatch.setattr(chatbot_ai_service, "generate_ai_reply", down)
     monkeypatch.setattr(chatbot_ai_service, "stream_ai_reply", down)
     body = chat.ask("Which is more important, HDL or LDL?")
-    assert body["reply"].startswith("**LDL matters more.**") and [source["name"] for source in body["sources"]] == ["Malaysian Dyslipidaemia CPG 2023"]
+    assert body["reply"].startswith("**LDL matters more.**") and {source["name"] for source in body["sources"]} == {"Malaysian Dyslipidaemia CPG 2023", "US NHLBI Blood Cholesterol Causes"}
 
 
 def test_a_refused_claim_about_their_ldl_falls_back_to_it(chat, says):  # noqa: F811
@@ -127,6 +128,22 @@ def test_every_position_passes_the_checks_an_ai_reply_has_to_pass(item):
     kept, count = support_citations(text, hits)
     assert count["removed"] == count["trimmed"] == 0 and check_citations(kept, hits)[0] == text
     assert len(text.split()) <= 90
+
+
+@pytest.mark.parametrize("item", DATA["positions"], ids=lambda item: item["id"])
+def test_every_health_statement_names_its_source(item):
+    """Owner's rule (2027-01-01): what is not in a source is not said. A sentence without one only draws the conclusion ("So ...")."""
+    if item["id"] == "why_hdl_not_ldl":
+        assert item["evidence"]  # about the app's own model; the quotes are kept for checking
+        return
+    for sentence in re.split(r"(?<=[.!?])\s+", f"{item['why']} {item['exception']} {item['so']}".strip()):
+        assert re.search(r"\((?:Malaysian|US|WHO) [^)]+\)", sentence) or sentence.startswith("So "), sentence
+
+
+def test_the_ai_is_told_to_add_nothing_of_its_own():
+    position = chatbot_positions.find("Does garlic lower blood pressure?")
+    assert "no health claim, food or tip of your own" in chatbot_positions.guidance("Does garlic lower blood pressure?", position)
+    assert "one_exception" not in chatbot_positions.for_ai(position) and "  " not in chatbot_positions.reply(position)
 
 
 def test_the_quotes_are_word_for_word():
