@@ -11,8 +11,8 @@ from app.services.lab_units import cholesterol_mmol
 
 
 def v2_enabled() -> bool:
-    """Opt in independently of the legacy/slots writer selection."""
-    return os.getenv("ACTION_PLAN_V2_ENABLED", "").strip().lower() in {"true", "1", "yes", "on"}
+    """On unless switched off, whichever generator is used."""
+    return (os.getenv("ACTION_PLAN_V2_ENABLED") or "true").strip().lower() in {"true", "1", "yes", "on"}
 
 
 def item_texts(item: dict) -> Iterator[str]:

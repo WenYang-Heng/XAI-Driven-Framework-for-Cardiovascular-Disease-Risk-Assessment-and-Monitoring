@@ -24,6 +24,7 @@ from dotenv import dotenv_values, load_dotenv  # noqa: E402
 load_dotenv(ROOT / ".env")
 from scripts.eval_action_plans import DATABASE_ENV_VARS, block_databases  # noqa: E402
 
+GENERATOR = os.environ.get("QA_GENERATOR", "slots")  # "rules" is what the app uses; the older scripts describe "slots"
 for name in list(os.environ):
     # Supabase Auth needs its URL and key; database and mail settings go.
     if (name in DATABASE_ENV_VARS and not name.startswith("SUPABASE")) or name.startswith("SMTP"):
@@ -32,7 +33,7 @@ for name in list(os.environ):
 for name in ("SUPABASE_SECRET_KEY", "SUPABASE_SERVICE_ROLE_KEY"):
     os.environ[name] = ""
 os.environ["SUPABASE_PUBLISHABLE_KEY"] = dotenv_values(ROOT.parent / "frontend" / ".env")["VITE_SUPABASE_PUBLISHABLE_KEY"]
-os.environ.update(OPENAI_API_KEY="qa-fake", ACTION_PLAN_GENERATOR="slots", ACTION_PLAN_V2_ENABLED="true",
+os.environ.update(OPENAI_API_KEY="qa-fake", ACTION_PLAN_GENERATOR=GENERATOR, ACTION_PLAN_V2_ENABLED="true",
                   OPENAI_ACTION_PLAN_MODEL="gpt-6-luna", OPENAI_CHATBOT_MODEL="gpt-6-luna")
 # The scripts send messages faster than a person would. Set AI_LIMIT_PER_PERSON to try the limit itself.
 os.environ.setdefault("AI_LIMIT_PER_PERSON", "0")

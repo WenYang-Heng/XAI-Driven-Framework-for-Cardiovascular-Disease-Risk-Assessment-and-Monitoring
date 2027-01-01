@@ -119,6 +119,22 @@ Slots was not better on every measure. The legacy generator scored higher with t
 
 Source: `docs/evaluation/luna-held-out/README.md`.
 
+### D.4 Is the language model needed?
+
+The examiners asked whether the AI generator was necessary and affordable. The same 11 reserved cases were therefore run on 1 January 2027 with the prepared cards only, without any request to the language model.
+
+| Measure | Prepared cards | Slots (22 December 2026) |
+|---|---|---|
+| Cases meeting every rule | 11/11 | 11/11 |
+| Limit, number or goal violations | 0 | 0 |
+| Risk factors covered | 100% | 100% |
+| Failed usefulness checks | 1 | 2 |
+| Generation cost per plan (RM) | 0 | 0.0029 |
+
+On these checks the wording by the language model brought no measurable benefit, so the prepared cards became the default. Every health statement, amount and target on them is linked to a passage of a Malaysian guideline. The language model writes only when a patient asks for a different action, and its text passes the same checks as before.
+
+The comparison has limits. The prepared cards were developed with these cases in view and were revised between the two dates, the checks do not measure how natural or varied the text is, and patients with similar risk factors now read similar wording.
+
 ## E. Limitations
 
 - **Population.** Framingham is a historical, mostly white US cohort. The cards have not been validated or recalibrated for Malaysians.

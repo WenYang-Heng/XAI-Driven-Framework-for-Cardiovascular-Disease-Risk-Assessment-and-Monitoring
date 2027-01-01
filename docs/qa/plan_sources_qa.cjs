@@ -1,3 +1,4 @@
+// With QA_GENERATOR=rules on the server it also checks that a new plan uses no AI and that a swap works.
 // Each action card shows its guideline in one line, with no "More". Needs a fresh qa_server.py (QA_PORT, default 8010), server-ml on 8001, vite on 5173.
 const path = require("path"), fs = require("fs");
 const { chromium } = require(path.join(process.env.USERPROFILE, "AppData/Local/npm-cache/_npx/420ff84f11983ee5/node_modules/playwright"));
@@ -23,11 +24,29 @@ let failed = 0; const check = (name, ok, detail = "") => { if (!ok) failed += 1;
       if (width < 800) { const menu = p.getByRole("button", { name: /menu/i }).first(); await p.waitForTimeout(1500); if (await menu.isVisible().catch(() => false)) await menu.click(); }
       await p.getByRole("button", { name: /^(Action )?Plan/ }).locator("visible=true").first().click(); await p.locator("article").first().waitFor(); await p.waitForTimeout(700);
       const cards = await p.locator("article").allInnerTexts(), sourced = plan.items.filter((i) => i.guideline_sources.length).length;
-      check(`${mode} ${width}: every sourced card says "Based on"`, cards.filter((c) => /Based on .+\(p\. \d/.test(c)).length === sourced, [sourced, cards]);
+      check(`${mode} ${width}: every sourced card says "Based on"`, cards.filter((c) => /Based on .+\(p\.\s\d/.test(c)).length === sourced, [sourced, cards]);
       check(`${mode} ${width}: no More, no coaching steps`, !cards.some((c) => /^(More|Less)$|How to start|How to track|If it gets hard/m.test(c)) , cards);
       check(`${mode} ${width}: fits, no page errors`, (await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0 && !log.length, log);
       await p.screenshot({ path: path.join(SHOTS, `plan-sources-${mode}-${width}.png`), fullPage: true }); await context.close();
     }
+  }
+  if (process.env.QA_GENERATOR === "rules") {
+    await fetch(`${API}/qa/ai/up`);
+    const plan = (await post("action-plans/generate", { assessment_id: id, user_id: BODY.user_id, regenerate: true, preferences: { time_per_day: "30+", main_barriers: ["cost"], readiness: "somewhat_ready", diets: [] } })).action_plan;
+    const calls = (await (await fetch(`${API}/qa/ai/calls`)).json()).calls;
+    check("rules: a new plan makes no AI request", calls.length === 0 && plan.generated_by === "rule_based" && plan.generation_metadata.generator === "rules", [calls, plan.generated_by]);
+    const context = await browser.newContext({ viewport: { width: 1440, height: 950 } });
+    await context.route("http://localhost:8000/**", (r) => r.continue({ url: r.request().url().replace("localhost:8000", `localhost:${PORT}`) }));
+    const p = await context.newPage(); p.setDefaultTimeout(10000);
+    await p.goto("http://localhost:5173/"); await p.fill('input[type="email"]', P); await p.locator('input[type="password"]').first().fill(pw); await p.locator('button[type="submit"]').click();
+    await p.getByRole("button", { name: /^Action Plan/ }).first().click(); await p.locator("article").first().waitFor(); await p.waitForTimeout(700);
+    await p.screenshot({ path: path.join(SHOTS, "plan-rules.png"), fullPage: true });
+    const title = plan.items.find((i) => i.pillar === "diet" && !i.template_id).title;
+    await p.getByRole("button", { name: `More options for “${title}”` }).click();
+    const [response] = await Promise.all([p.waitForResponse((r) => /\/swap$/.test(r.url())), p.getByRole("menuitem", { name: "Swap for another idea" }).click()]);
+    await p.waitForTimeout(600);
+    check("rules: a swap replaces that card only", response.status() === 200 && (await p.getByText(title, { exact: true }).count()) === 0 && (await p.locator("article").count()) === plan.items.length, response.status());
+    await context.close();
   }
   await browser.close(); console.log(failed ? `${failed} FAILED` : "ALL PASS"); process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log("STOPPED", e.message); process.exit(1); });

@@ -95,7 +95,7 @@ async def generate_action_plan(
     ai_model: str | None = action_plan_ai_service.action_plan_model()
     generator = action_plan_ai_service.plan_generator()
     metadata: dict[str, Any] = {
-        # legacy: the AI writes the whole plan; slots: the planner decides every item, the AI writes the text.
+        # rules: ready-made cards, no AI; legacy: the AI writes the whole plan; slots: the planner decides every item, the AI writes the text.
         "generator": generator,
         "fallback_used": False,
         "assessment_confidence": assessment.get("confidence_level"),
@@ -134,7 +134,11 @@ async def generate_action_plan(
     with (action_plan_ai_service.track_usage() as ai_usage,
           action_plan_ai_service.single_request() if capped else nullcontext() as cap):
         try:
-            if generator == "slots":
+            if generator == "rules":
+                generated_by, ai_model = "rule_based", None
+                plan = action_plan_fallback_service.generate_fallback_plan(assessment, assessment_input, preferences, constraints, carried)
+                quality = {"checked": True, "method": "vetted_templates", "auto_fixed": 0, "replaced": []}
+            elif generator == "slots":
                 plan, quality, slots = _generate_slots(assessment, assessment_input, preferences, constraints, carried)
                 # Structure only (factor, pillar, barriers, merged drivers): no text.
                 metadata["slots"] = [item.summary() for item in slots]
@@ -258,6 +262,10 @@ def _reuse_saved_goals(
         previous, metadata["plan_key"], lambda item: _session_cap(item, preferences, constraints),
         {tactic.barrier for tactic in constraints.barriers},
     )
+    # Ready-made cards never carry over AI wording from a plan made with another setting, nor the other way round.
+    used, now = ((previous or {}).get("generation_metadata") or {}).get("generator"), metadata["generator"]
+    if items is not None and used != now and "rules" in (used, now):
+        items, reason = None, "generator_changed"
     if items is not None:
         reason = _reuse_safety_problem(items, assessment, assessment_input, preferences, constraints) or reason
     metadata["reuse"] = {"reused": reason == "reused", "reason": reason, "from_plan": (previous or {}).get("action_plan_id")}
@@ -268,7 +276,7 @@ def _reuse_saved_goals(
         if key in previous_meta:
             metadata[key] = previous_meta[key]
     with action_plan_ai_service.track_usage() as ai_usage:
-        items, metadata["regeneration"] = action_plan_steps.vary_first_steps(
+        items, metadata["regeneration"] = (items, {"mode": "same_plan", "requests": 0, "accepted": 0}) if now == "rules" else action_plan_steps.vary_first_steps(
             items, preferences, constraints,
             allowed_for=lambda item: grounding.allowlist(
                 assessment_input, assessment.get("risk_score"),
@@ -481,7 +489,7 @@ async def swap_action_item(action_plan_id: str, action_item_id: str, user_id: st
     alternative: dict[str, Any] | None = None
     feedback: list[str] | None = None
     try:
-        if metadata.get("generator") == "slots":
+        if metadata.get("generator") in {"slots", "rules"}:
             alternative = _swap_slot(plan, item, meta, assessment, assessment_input, preferences, constraints, other_titles, allowed,
                                      peers, original)
         else:

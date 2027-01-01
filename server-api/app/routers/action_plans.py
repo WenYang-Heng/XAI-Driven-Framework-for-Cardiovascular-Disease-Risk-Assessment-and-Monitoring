@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 from app.models import ActionPlanGenerateRequest, ActionPlanItemRequest, ActionPlanReviewRequest
 from app.services import action_plan_service, ai_usage_limit
+from app.services.action_plan_ai_service import plan_generator
 from app.services.action_plan_allocation import UNBUILDABLE_MESSAGE, PlanUnbuildable
 from app.services.action_plan_service import ActionPlanConflict, ActionPlanForbidden, ActionPlanNotFound
 from app.services.auth import Session
@@ -32,7 +33,8 @@ def get_action_plan(assessment_id: str, actor: Session, user_id: str | None = Qu
 @router.post("/generate")
 async def generate_action_plan(request: ActionPlanGenerateRequest, actor: Session) -> dict:
     user_id = actor.own_id(request.user_id)
-    ai_usage_limit.count_use(user_id, "action_plan")
+    if plan_generator() != "rules":  # the ready-made cards cost nothing
+        ai_usage_limit.count_use(user_id, "action_plan")
     try:
         action_plan = await action_plan_service.generate_action_plan(
             assessment_id=request.assessment_id,

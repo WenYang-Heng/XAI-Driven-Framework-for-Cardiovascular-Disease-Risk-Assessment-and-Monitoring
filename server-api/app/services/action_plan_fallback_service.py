@@ -435,7 +435,7 @@ def _fit_exercise(item: dict[str, Any], exercise: Any, value_note: str | None = 
             "reason": (f"{value_note} " if value_note else "") + (
                 "Your doctor asked you to keep activity light for now. Easy walks keep you moving within that."
                 if getattr(exercise, "restricted_reason", None) == "doctor_instruction"
-                else "Light activity is a safe start while your blood pressure or risk category is high. Ask your doctor before doing more."
+                else "Light activity is a sensible start while your blood pressure or risk category is high. Ask your doctor before doing more."
             ),
             "timeframe": "This week",
             "specific_examples": ["Easy walk after dinner", "Gentle stretching", "Walk along a corridor or around the house"],

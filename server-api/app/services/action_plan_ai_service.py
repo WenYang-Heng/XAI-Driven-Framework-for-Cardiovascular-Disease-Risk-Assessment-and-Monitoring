@@ -42,7 +42,7 @@ SLOTS_PROMPT_VERSION_V2 = "action-plan-slots-v2-2026-12-22"
 # ACTION_PLAN_V2_ENABLED: the first-steps-only request on an eligible New plan (action_plan_steps).
 STEPS_PROMPT_VERSION = "action-plan-steps-v3-2026-12-22"
 STEPS_MAX_OUTPUT_TOKENS = 1000
-GENERATORS = ("legacy", "slots")
+GENERATORS = ("rules", "legacy", "slots")
 # The legacy prompt's word limits, frozen so its requests stay byte-identical. The usefulness check and the slots
 # prompt read the current limits from the rules file (usefulness.word_limits).
 LEGACY_WORD_LIMITS = {
@@ -63,10 +63,10 @@ def action_plan_model() -> str:
 
 
 def plan_generator() -> str:
-    """ACTION_PLAN_GENERATOR: "legacy" (default; the AI writes the whole plan) or "slots" (the planner decides
-    every item and the AI writes only their text)."""
-    value = os.getenv("ACTION_PLAN_GENERATOR", "legacy").strip().lower()
-    return value if value in GENERATORS else "legacy"
+    """ACTION_PLAN_GENERATOR: "rules" (default; the ready-made cards as written, AI only for a swap), "slots" (the planner
+    decides every item and the AI writes their text) or "legacy" (the AI writes the whole plan)."""
+    value = os.getenv("ACTION_PLAN_GENERATOR", "").strip().lower()
+    return value if value in GENERATORS else "rules"
 
 
 def temperature() -> float:
@@ -89,6 +89,8 @@ def _sampling() -> dict[str, Any]:
 
 def generation_settings(generator: str = "legacy") -> dict[str, Any]:
     """Saved in each plan's metadata so a plan can be traced to the prompt, model and settings that wrote it."""
+    if generator == "rules":
+        return {"ai_model": None}
     if generator == "slots":
         version, prompt = (SLOTS_PROMPT_VERSION_V2 if v2_enabled() else SLOTS_PROMPT_VERSION), _system_prompt_slots()
     else:
