@@ -2,7 +2,7 @@
 
 Numbers come only from the simulator result. Display rules match the frontend (`risk-display`/`RiskHero`):
 whole percentages rounded half up (as JavaScript's Math.round, not Python's round), "<1%" below half a percent,
-changes in percentage points worked out from the shown whole percentages, never relative percentages.
+changes as the difference between the two shown whole percentages ("12% lower"), never relative percentages.
 """
 
 import math
@@ -62,7 +62,7 @@ def natural_frequency(percentage: float) -> str:
 
 
 def describe_change(from_percentage: float, to_percentage: float) -> tuple[str, int]:
-    """Same wording as the frontend's describeChange: whole points from the shown figures."""
+    """Same wording as the frontend's describeChange: the difference between the shown figures."""
     exact = to_percentage - from_percentage
     if abs(exact) < 0.05:
         return "No change on this score", 0
@@ -70,9 +70,8 @@ def describe_change(from_percentage: float, to_percentage: float) -> tuple[str, 
     word = "lower" if direction < 0 else "higher"
     points = whole(to_percentage) - whole(from_percentage)
     if points == 0:
-        return f"Less than 1 percentage point {word}", direction
-    size = abs(points)
-    return f"{size} percentage {'point' if size == 1 else 'points'} {word}", direction
+        return f"Less than 1% {word}", direction
+    return f"{abs(points)}% {word}", direction
 
 
 # ---------- card ----------

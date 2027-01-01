@@ -106,7 +106,7 @@ def test_the_app_writes_the_numbers_and_the_ai_only_explains(signed_in, history,
     summary, explanation = body["reply"].split("\n\n", 1)
     assert explanation == text and body["what_if"]["scenario_label"] in summary
     sent = json.dumps(chatbot_ai_service.build_input_messages("q", calls[0]["page_context"], [], [], calls[0]["what_if_block"])[1])
-    for figure in (body["what_if"]["baseline_label"], body["what_if"]["scenario_label"], body["what_if"]["best_label"], "percentage point"):
+    for figure in (body["what_if"]["baseline_label"], body["what_if"]["scenario_label"], body["what_if"]["best_label"], "% lower"):
         assert figure not in sent
 
 
@@ -199,7 +199,7 @@ def test_no_change_is_explained(message, saved, words, signed_in, history, fake_
 def test_a_change_hidden_by_rounding_is_not_called_no_change(signed_in, history, fake_ml, ai):  # noqa: F811
     history[0] = history_item(age=30, sex="female", smoking_status="no", cigarettes_per_day=None, weight=60, total_cholesterol=210, diastolic_bp=80, systolic_bp=120)
     card = ask("What if my cholesterol is 190?")["what_if"]
-    assert card["change_text"].startswith("Less than 1 percentage point") and "rounding" in card["unchanged"][0]
+    assert card["change_text"].startswith("Less than 1%") and "rounding" in card["unchanged"][0]
 
 
 def test_only_the_part_that_did_nothing_is_explained(signed_in, history, fake_ml, ai):  # noqa: F811
@@ -267,4 +267,4 @@ def test_a_change_that_leaves_the_score_alone_is_never_called_higher_or_lower():
 
 def test_a_single_change_reads_the_same_on_its_own_as_in_the_result():
     card = scored_card(0.3613, 0.2425, 2)
-    assert card.changes[0].change_text == card.change_text == "12 percentage points lower"
+    assert card.changes[0].change_text == card.change_text == "12% lower"

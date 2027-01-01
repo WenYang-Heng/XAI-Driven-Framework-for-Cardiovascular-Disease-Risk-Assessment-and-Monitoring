@@ -168,7 +168,7 @@ def test_risk_change_compares_two_check_ins_from_the_same_score(chat, history): 
         check_in("first", risk_score=0.1199, created_at="2026-11-01T10:00:00"),
     ]
     reply = chat.ask("Has my risk improved?")["reply"]
-    assert "down from 12% (1 Nov 2026) to 7% (20 Dec 2026): 5 percentage points lower" in reply and "50%" not in reply
+    assert "down from 12% (1 Nov 2026) to 7% (20 Dec 2026): 5% lower" in reply and "50%" not in reply
     assert "No longer raising it: Smoking 10 or more cigarettes a day." in reply and "does not show what caused" in reply
 
 

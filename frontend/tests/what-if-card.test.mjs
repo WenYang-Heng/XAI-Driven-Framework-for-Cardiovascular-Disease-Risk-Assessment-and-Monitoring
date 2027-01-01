@@ -32,7 +32,7 @@ const WEIGHT_REASON = 'For weight, this score only changes when your BMI goes be
 const base = {
   assessment_id: 'a-1', card_version: 'v8', levers: { smoking: { action: 'quit' }, weight: { kg: 80 } }, best_achievable_only: false,
   baseline_percentage: 36, scenario_percentage: 24, best_percentage: 9, baseline_label: '36%', scenario_label: '24%', best_label: '9%',
-  baseline_band: 'high', scenario_band: 'high', best_band: 'low', change_text: '12 percentage points lower', change_direction: -1,
+  baseline_band: 'high', scenario_band: 'high', best_band: 'low', change_text: '12% lower', change_direction: -1,
   natural_frequency: 'About 24 out of 100 people', changes: [quit, lose], with_your_doctor: [], small_crossings: [], warnings: [], high_band_caveat: true,
   notes: [], disclaimer: 'Estimates only.', unchanged: [WEIGHT_REASON], moved: ['Quitting smoking lowers your estimate.'], assessed_at: '2026-12-23T01:00:00',
 };
@@ -57,7 +57,7 @@ test('closed, the card says what was tried, both estimates and the difference, e
   assert.match(shown, /Quit smoking · Weight 82 → 80 kg/);
   assert.match(shown, /10-year chance of a heart attack or stroke/);
   assert.match(shown, /check-in 23 Dec 2026/);
-  for (const once of ['36%', '24%', '12 percentage points lower', '10-year chance']) assert.equal(count(shown, once), 1, once);
+  for (const once of ['36%', '24%', '12% lower', '10-year chance']) assert.equal(count(shown, once), 1, once);
 });
 
 test('nothing from the Risk Explorer is repeated', () => {
@@ -83,7 +83,7 @@ test('one main action; the other suggestions wait behind "More"', () => {
 test('an earlier result keeps its figures and has no live controls', () => {
   for (const props of [{ isLatest: false }, { isCurrent: false }, { cleared: true }]) {
     const shown = text(html(base, props));
-    assert.match(shown, /36%.*24%.*12 percentage points lower/);
+    assert.match(shown, /36%.*24%.*12% lower/);
     assert.doesNotMatch(shown, /How do I get there|More\b|Adjust/);
     assert.doesNotMatch(html(base, props), /data-inline-controls/);
   }
@@ -169,8 +169,8 @@ test('unchanged and increased estimates read as what they are', () => {
   assert.match(text(same), /No change on this score/);
   assert.match(text(same), /For weight, this score only changes/);
   assert.match(same, /data-tone="neutral"/);
-  const more = html({ ...base, scenario_percentage: 57, scenario_label: '57%', change_text: '21 percentage points higher', change_direction: 1, changes: [change('glucose', 'Blood glucose', 'normal', 'above normal', 1, { worse: true })], moved: [], unchanged: [] });
-  assert.match(text(more), /21 percentage points higher/);
+  const more = html({ ...base, scenario_percentage: 57, scenario_label: '57%', change_text: '21% higher', change_direction: 1, changes: [change('glucose', 'Blood glucose', 'normal', 'above normal', 1, { worse: true })], moved: [], unchanged: [] });
+  assert.match(text(more), /21% higher/);
   assert.match(more, /data-tone="higher"/);
   assert.doesNotMatch(text(more), /How do I get there/);
 });
@@ -231,7 +231,7 @@ test('the title names each change with its values, and is honest when there is n
 
 // ---------- the text next to it ----------
 
-const RESULT = 'With these changes, your estimated 10-year chance of a heart attack or stroke would be about 24%, compared with 36% from your check-in on 23 Dec 2026 (12 percentage points lower).';
+const RESULT = 'With these changes, your estimated 10-year chance of a heart attack or stroke would be about 24%, compared with 36% from your check-in on 23 Dec 2026 (12% lower).';
 const NOT_A_DIAGNOSIS = 'This is an estimate from a points-based score, not a diagnosis.';
 
 test('the reply next to a card keeps the advice and drops what the card says', () => {
@@ -240,7 +240,7 @@ test('the reply next to a card keeps the advice and drops what the card says', (
 });
 
 test('a reply that does not match the card is shown in full', () => {
-  for (const reply of ['Hello.', RESULT.replace('24%', '25%'), RESULT.replace('12 percentage', '11 percentage')]) assert.equal(adviceText(reply, base), reply);
+  for (const reply of ['Hello.', RESULT.replace('24%', '25%'), RESULT.replace('12% lower', '11% lower')]) assert.equal(adviceText(reply, base), reply);
 });
 
 test('a caution is only dropped from the text when the card shows it', () => {

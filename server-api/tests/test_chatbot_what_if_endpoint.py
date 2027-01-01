@@ -246,7 +246,7 @@ def test_fallback_reply_quotes_only_the_card(signed_in, history, fake_ml, monkey
     monkeypatch.setattr(chatbot_rag_service, "retrieve_knowledge", lambda *args, **kwargs: [])
     body = ask("What if I quit smoking?")
     what_if = body["what_if"]
-    assert set(re.findall(r"<?\d+%", body["reply"])) == {what_if["baseline_label"], what_if["scenario_label"]}
+    assert set(re.findall(r"<?\d+%", body["reply"])) == {what_if["baseline_label"], what_if["scenario_label"], what_if["change_text"].split()[0]}
 
 
 def test_with_your_doctor_belongs_to_the_best_achievable_not_the_scenario(signed_in, history, fake_ml, monkeypatch):
@@ -324,8 +324,8 @@ def test_ordinary_questions_have_no_what_if(signed_in, history, fake_ml, ai):
 def test_rounding_matches_the_frontend():
     assert whole(84.5) == 85 and whole(2.5) == 3  # half up, as Math.round (Python's round gives 84 and 2)
     assert percent_label(0.4) == "<1%" and percent_label(0.5) == "1%"
-    assert describe_change(84.7, 29.8) == ("55 percentage points lower", -1)
-    assert describe_change(10.2, 10.4) == ("Less than 1 percentage point higher", 1)
+    assert describe_change(84.7, 29.8) == ("55% lower", -1)
+    assert describe_change(10.2, 10.4) == ("Less than 1% higher", 1)
     assert describe_change(12.0, 12.0) == ("No change on this score", 0)
 
 

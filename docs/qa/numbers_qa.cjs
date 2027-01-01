@@ -54,7 +54,7 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
     let text = await ask("What if I quit smoking?");
     check("AI text with invented numbers is replaced", !/3%, which|60%/.test(text) && /With changes/.test(text) && /quit date/.test(text), text);
     await qa("chat/reversed"); text = await ask("What if I quit smoking?");
-    check("AI text that reverses the result is replaced", !/be careful/.test(text) && /percentage points lower/.test(text), text);
+    check("AI text that reverses the result is replaced", !/be careful/.test(text) && /% lower/.test(text), text);
     await qa("chat/good"); text = await ask("What if I quit smoking?");
     check("a good explanation is shown under the app's numbers", /With changes[\s\S]*blood vessels/.test(text) && /check-in \d+ \w+ \d{4}/.test(text) && text.split("10-year chance").length === 2, text);
 
@@ -69,7 +69,7 @@ const save = async (changes) => { const r = await fetch(`http://${HOST}/api/pati
     await ask("What if I lose 1 kg?"); text = await ask("What if I also quit smoking?");
     check("the app credits smoking, not the 1 kg", /Quitting smoking accounts for the reduction in this estimate\. Changing your weight doesn't move it/.test(text), text);
     await cards.last().getByRole("button", { name: "Why this changed" }).click(); text = await cards.last().innerText();
-    check("why the 1 kg does not count is one tap away, once", text.split("For weight, this score only changes").length === 2 && /Smoking only\s+12 percentage points lower/.test(text), text);
+    check("why the 1 kg does not count is one tap away, once", text.split("For weight, this score only changes").length === 2 && /Smoking only\s+12% lower/.test(text), text);
     await page.screenshot({ path: path.join(SHOTS, "numbers_combined.png") });
     await qa("chat/down");
     text = await ask("What if I lose 2 kg?");

@@ -391,21 +391,21 @@ const TITLES = { smoking: ['smoker (10 or more a day)', 'non-smoker'], weight: [
 /** A result with an estimate for each change. */
 function compared(now, next, alone, more = {}) {
   const changes = Object.keys(alone).map((lever, index) => ({ lever, label: NAMES[lever], from_value: TITLES[lever][0], to_value: TITLES[lever][1], change_text: '', rank: index + 1, small_crossing: false, effect: Math.sign(alone[lever] - now) }));
-  return { ...result(now, next, alone, {}), changes, change_text: `${Math.abs(Math.round(next) - Math.round(now))} percentage points ${next < now ? 'lower' : 'higher'}`, ...more };
+  return { ...result(now, next, alone, {}), changes, change_text: `${Math.abs(Math.round(next) - Math.round(now))}% ${next < now ? 'lower' : 'higher'}`, ...more };
 }
 const rows = (card) => [...renderToStaticMarkup(createElement(ScenarioChanges, { card })).matchAll(/<tr[^>]*data-row[^>]*>(.*?)<\/tr>/g)].map(([, row]) => text(row).trim());
 
 test('each change is told on its own, with the difference from now', () => {
-  assert.deepEqual(rows(compared(36.1, 24.2, { smoking: 24.2, weight: 36.1 })), ['Quit smoking 12 percentage points lower 24%', 'Weight 82 → 80 kg No change on this score 36%']);
+  assert.deepEqual(rows(compared(36.1, 24.2, { smoking: 24.2, weight: 36.1 })), ['Quit smoking 12% lower 24%', 'Weight 82 → 80 kg No change on this score 36%']);
   const rise = rows(compared(24.2, 36.1, { cholesterol: 36.1, weight: 24.4 }));
-  assert.match(rise[0], /12 percentage points higher 36%/);
-  assert.match(rise[1], /Less than 1 percentage point higher 24%/); // a change smaller than a point is told as it is
+  assert.match(rise[0], /12% higher 36%/);
+  assert.match(rise[1], /Less than 1% higher 24%/); // a change smaller than a point is told as it is
 });
 
 test('the parts are never added up, and a missing single estimate is not made up', () => {
   const html = text(renderToStaticMarkup(createElement(ScenarioChanges, { card: compared(60, 30, { smoking: 40, cholesterol: 40 }) })));
   assert.match(html, /don&#x27;t add up/);
-  assert.deepEqual(rows(compared(36.1, 24.2, { smoking: 24.2 })), ['Quit smoking 12 percentage points lower 24%']); // one change: the result itself
+  assert.deepEqual(rows(compared(36.1, 24.2, { smoking: 24.2 })), ['Quit smoking 12% lower 24%']); // one change: the result itself
   for (const row of rows({ ...compared(36.1, 24.2, { smoking: 24.2, weight: 36.1 }), estimates: undefined })) assert.doesNotMatch(row, /%/);
 });
 
@@ -476,7 +476,7 @@ test('the breakdown is closed until asked for', () => {
 
 test('each scenario names its changes; nothing of an outdated result can be read', () => {
   const changes = (more) => renderToStaticMarkup(createElement(ScenarioChanges, { name: 'Scenario A', card: quitCard(), ...more }));
-  assert.match(text(changes({})), /Scenario A.*Quit smoking.*12 percentage points lower.*24%/);
+  assert.match(text(changes({})), /Scenario A.*Quit smoking.*12% lower.*24%/);
   assert.match(text(changes({ card: { ...quitCard(), warnings: [low] } })), /Too low/);
   assert.match(changes({ outdated: true }), /<section[^>]*invisible/);
   assert.match(text(changes({ card: null })), /Scenario A.*Nothing changed yet/);

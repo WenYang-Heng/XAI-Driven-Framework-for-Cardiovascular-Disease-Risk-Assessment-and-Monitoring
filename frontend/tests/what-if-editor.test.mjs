@@ -110,8 +110,8 @@ test('a change that leaves the score alone is never called higher or lower becau
 
 test('a change for the worse says so', () => {
   const result = card({ ...both, scenario: at(0.45, 45), changes: [change('cholesterol', 0.45, -2, 1)] }, { cholesterol: { mgdl: 250 } });
-  assert.equal(result.change_text, '9 percentage points higher');
-  assert.equal(result.changes[0].change_text, '9 percentage points higher');
+  assert.equal(result.change_text, '9% higher');
+  assert.equal(result.changes[0].change_text, '9% higher');
   assert.equal(result.changes[0].effect, 1);
 });
 

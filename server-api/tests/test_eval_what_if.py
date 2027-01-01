@@ -4,13 +4,13 @@ from scripts.eval_what_if import CASES, guard_reply
 
 CARD = {
     "baseline_label": "57%", "scenario_label": "43%", "best_label": "9%",
-    "change_text": "14 percentage points lower", "natural_frequency": "About 43 out of 100 people",
-    "changes": [{"change_text": "9 percentage points lower"}],
+    "change_text": "14% lower", "natural_frequency": "About 43 out of 100 people",
+    "changes": [{"change_text": "9% lower"}],
 }
 
 
 def test_a_grounded_reply_passes():
-    reply = "With these changes your estimate would be about 43%, compared with 57% now (14 percentage points lower). About 43 out of 100 people with these values."
+    reply = "With these changes your estimate would be about 43%, compared with 57% now (14% lower). About 43 out of 100 people with these values."
     assert guard_reply(reply, CARD) == []
 
 

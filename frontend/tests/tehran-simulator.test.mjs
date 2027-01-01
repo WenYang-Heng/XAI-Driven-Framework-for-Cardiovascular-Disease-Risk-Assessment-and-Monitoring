@@ -107,6 +107,6 @@ test('reasons talk about blood pressure, not its bottom number, and never about 
 });
 
 test('a chat reply is not repeated next to its card', () => {
-  const reply = 'With these changes, your estimated 10-year chance of heart disease or a stroke would be about 27%, compared with 38% from your check-in on 30 Dec 2026 (11 percentage points lower). This is a model estimate, not a diagnosis.\n\nSet a quit date.';
+  const reply = 'With these changes, your estimated 10-year chance of heart disease or a stroke would be about 27%, compared with 38% from your check-in on 30 Dec 2026 (11% lower). This is a model estimate, not a diagnosis.\n\nSet a quit date.';
   assert.equal(adviceText(reply, quit), 'Set a quit date.');
 });

@@ -92,7 +92,7 @@ const pct = (value) => (value < 0.5 ? "<1%" : `${Math.round(value)}%`);
 
     // The parts behind a tap: one at a time
     const toggle = (name) => card.getByRole("button", { name }); await toggle("Why this changed").click(); const why = await card.innerText();
-    check("why: the reason for the weight, and each change on its own", /For weight, this score only changes/.test(why) && /Weight only\s+No change on this score/.test(why) && /Smoking only\s+12 percentage points lower/.test(why) && /How the score works/.test(why) && /Limits of this estimate/.test(why) && /Your individual risk may differ/.test(why), why);
+    check("why: the reason for the weight, and each change on its own", /For weight, this score only changes/.test(why) && /Weight only\s+No change on this score/.test(why) && /Smoking only\s+12% lower/.test(why) && /How the score works/.test(why) && /Limits of this estimate/.test(why) && /Your individual risk may differ/.test(why), why);
     await show(card, "open-why");
     await toggle("More").click(); check("opening one part closes the other", (await toggle("Why this changed").getAttribute("aria-expanded")) === "false" && (await toggle("More").getAttribute("aria-expanded")) === "true"); await show(card, "open-more");
     const targets = await card.evaluate((el) => [...el.querySelectorAll("button, select")].map((b) => b.getBoundingClientRect().height)); check("every control is at least 44 px high", targets.every((value) => value >= 43.5), targets);

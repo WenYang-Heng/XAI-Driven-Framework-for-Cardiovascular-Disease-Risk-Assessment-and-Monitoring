@@ -51,7 +51,7 @@ const post = async (route, body) => { const r = await fetch(`http://${HOST}${rou
     let text = await ask("What is my latest risk?");
     check("latest risk is the saved one", text.includes(`${risk}%`) && /Your latest check-in, on \d+ \w+ \d{4}/.test(text), text);
     text = await ask("Has my risk improved?");
-    check("two check-ins are compared", /went up from \d+%.*percentage points higher/s.test(text) && /Now raising it:/.test(text), text);
+    check("two check-ins are compared", /went up from \d+%.*\d+% higher/s.test(text) && /Now raising it:/.test(text), text);
     text = await ask("Show me my plan");
     check("the saved plan is listed", plan.items.every((item) => text.includes(item.title)), [text, plan.items.map((item) => item.title)]);
     let quiet = await heard(); const looked = quiet.replies - start.replies;

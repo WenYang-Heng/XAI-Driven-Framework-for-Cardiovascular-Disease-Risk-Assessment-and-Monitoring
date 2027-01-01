@@ -3,7 +3,7 @@ import type { LucideIcon } from "lucide-react";
 
 /**
  * Shared risk display for patient pages (Risk Explorer best achievable, chat what-if cards): whole percentages,
- * changes in percentage points (never relative %), natural frequencies, and band pills that pair colour
+ * changes as the difference between the two percentages shown (never relative %), natural frequencies, and band pills that pair colour
  * with text and an icon (WCAG 1.4.1). server-api's chatbot_what_if_view.py uses the same rules.
  */
 
@@ -27,9 +27,9 @@ export function naturalFrequency(percentage: number) {
 }
 
 /**
- * The change between two estimates in whole percentage points, worked out from the rounded figures shown
- * on the page so the numbers always add up (e.g. 85% -> 30% is "55 percentage points lower"). A real change
- * smaller than one point says "Less than 1 percentage point".
+ * The change between two estimates: the difference between the rounded percentages shown on the page, so the
+ * numbers always add up (e.g. 85% -> 30% is "55% lower", not 65%). Show it next to both percentages, because
+ * "55% lower" alone can be read as a relative change. A real change smaller than one says "Less than 1%".
  */
 export function describeChange(fromPercentage: number, toPercentage: number) {
   const whole = Math.round(toPercentage) - Math.round(fromPercentage);
@@ -37,9 +37,8 @@ export function describeChange(fromPercentage: number, toPercentage: number) {
   if (Math.abs(exact) < 0.05) return { text: "No change on this score", direction: 0 as const };
   const direction = exact < 0 ? (-1 as const) : (1 as const);
   const word = direction < 0 ? "lower" : "higher";
-  if (whole === 0) return { text: `Less than 1 percentage point ${word}`, direction };
-  const size = Math.abs(whole);
-  return { text: `${size} percentage ${size === 1 ? "point" : "points"} ${word}`, direction };
+  if (whole === 0) return { text: `Less than 1% ${word}`, direction };
+  return { text: `${Math.abs(whole)}% ${word}`, direction };
 }
 
 export function RiskPill({ level, compact = false }: { level: RiskBand; compact?: boolean }) {

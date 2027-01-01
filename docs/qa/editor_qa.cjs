@@ -68,7 +68,7 @@ const pct = (value) => `${Math.round(value)}%`;
     // One change, then two: figures and table from one request each
     await expand("Smoking"); await press("Quit"); let expected = await simulate(QUIT);
     check("one change: the simulator's figure, and no table", (await figure()) === pct(expected.scenario.risk_percentage) && (await details.count()) === 0, await sim.innerText());
-    check("a changed factor is marked, and only that one", (await sim.locator("li[data-changed]").count()) === 1 && (await sim.locator("[data-dot]").count()) === 1 && /12 percentage points lower than now/.test(await sim.innerText()));
+    check("a changed factor is marked, and only that one", (await sim.locator("li[data-changed]").count()) === 1 && (await sim.locator("[data-dot]").count()) === 1 && /12% lower than now/.test(await sim.innerText()));
     await expand("Weight"); check("several factors can be open together", (await row("Smoking").getAttribute("aria-expanded")) === "true" && (await row("Weight").getAttribute("aria-expanded")) === "true");
     const requests = simulated.length; await press("Lower weight by 2 kg"); check("the breakdown starts closed", (await details.getAttribute("aria-expanded")) === "false" && (await sim.locator("tr[data-row]").count()) === 0); expected = await simulate({ ...QUIT, weight: 80 }); let rows = await table();
     const alone = Object.fromEntries(expected.changes.map((change) => [change.lever, pct(change.risk_score_alone * 100)]));
@@ -84,7 +84,7 @@ const pct = (value) => `${Math.round(value)}%`;
     // A slow answer: the last result must not stand in for the new changes
     let release; const slow = () => page.route("**/patient-assessments/simulate", async (route) => { await new Promise((r) => { release = r; }); await route.fallback(); });
     const old = await figure(); await slow(); await expand("Cholesterol"); await button("Lower cholesterol by 0.2 mmol/L").click(); await page.waitForTimeout(500); text = await sim.innerText();
-    check("while calculating: says so, and shows nothing of the last result", /Calculating/.test(text) && !text.includes(old) && !/percentage points|No change on this score|Quitting smoking alone/.test(text), text);
+    check("while calculating: says so, and shows nothing of the last result", /Calculating/.test(text) && !text.includes(old) && !/% (?:lower|higher)|No change on this score|Quitting smoking alone/.test(text), text);
     check("while calculating: nothing can be done with it", (await button("Show in chat").isDisabled()) && (await button("How do I get there?").isDisabled()));
     release(); await sim.locator("[data-scenario-label]").waitFor(); await page.unroute("**/patient-assessments/simulate"); await press("Undo the cholesterol change");
 
@@ -138,7 +138,7 @@ const pct = (value) => `${Math.round(value)}%`;
     await expand("Smoking"); await press("Quit"); const quitFigure = await figure(); await add.click(); await scored();
     check("the keyboard is on Scenario B after adding it", await tab("B").evaluate((el) => el === document.activeElement));
     check("comparing starts with the breakdown closed, and says what to do", (await details.getAttribute("aria-expanded")) === "false" && (await sim.locator("[data-breakdown]").count()) === 0 && /Change something in Scenario B/.test(await takeaway())); let sc = await scenarios();
-    check("Scenario B starts from the check-in, next to A", sc.length === 3 && sc[0] === "Now 36%" && sc[1] === `Scenario A Quit smoking 12 percentage points lower ${quitFigure}` && /^Scenario B Nothing changed yet/.test(sc[2]) && (await tab("B").getAttribute("aria-selected")) === "true" && (await tab("A").getAttribute("aria-selected")) === "false" && (await sim.getByRole("tablist").count()) === 1 && (await sim.getByRole("tabpanel", { name: "Scenario B" }).count()) === 1, sc);
+    check("Scenario B starts from the check-in, next to A", sc.length === 3 && sc[0] === "Now 36%" && sc[1] === `Scenario A Quit smoking 12% lower ${quitFigure}` && /^Scenario B Nothing changed yet/.test(sc[2]) && (await tab("B").getAttribute("aria-selected")) === "true" && (await tab("A").getAttribute("aria-selected")) === "false" && (await sim.getByRole("tablist").count()) === 1 && (await sim.getByRole("tabpanel", { name: "Scenario B" }).count()) === 1, sc);
     await expand("Weight"); await times(2, "Lower weight by 2 kg"); const lose = pct((await simulate({ weight: 78 })).scenario.risk_percentage); sc = await scenarios();
     check("B is scored by itself: A's change is not in it", (await figure()) === lose && /Weight 82 → 78 kg/.test(sc[2]) && !/smoking/i.test(sc[2]) && /Quit smoking/.test(sc[1]) && /^Scenario A is lower \(24% vs 36%\)\. Choose what you can keep up/.test(await takeaway()), [sc, await takeaway()]);
     check("three bars: now, A and B, with B marked", (await bars()).join() === "36,24,36" && /^Scenario B/.test(await sim.locator("[data-active-row]").innerText()), await bars()); await shot("compare");

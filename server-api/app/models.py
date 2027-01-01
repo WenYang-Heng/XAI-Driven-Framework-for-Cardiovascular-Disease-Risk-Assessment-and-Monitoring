@@ -800,7 +800,7 @@ class ChatbotWhatIfChange(BaseModel):
     label: str
     from_value: str
     to_value: str
-    change_text: str = Field(..., description="This change on its own, e.g. '9 percentage points lower'")
+    change_text: str = Field(..., description="This change on its own, e.g. '9% lower'")
     rank: int
     small_crossing: bool = False
     effect: Literal[-1, 0, 1] = Field(0, description="Which way this change moves the estimate")
@@ -824,7 +824,7 @@ class ChatbotWhatIf(BaseModel):
     baseline_band: PatientRiskLevel
     scenario_band: PatientRiskLevel
     best_band: PatientRiskLevel | None
-    change_text: str = Field(..., description="Change in percentage points, worked out from the shown whole percentages")
+    change_text: str = Field(..., description="The difference between the shown whole percentages, e.g. '12% lower'")
     change_direction: Literal[-1, 0, 1]
     natural_frequency: str
     changes: list[ChatbotWhatIfChange] = Field(default_factory=list)

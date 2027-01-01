@@ -180,7 +180,7 @@ def test_which_change_first_and_why_use_the_score_not_the_ai(chat, ai, searches)
     chat.ask("What if I quit smoking and lose 1 kg?")
     before = len(ai), len(searches)
     first = chat.ask("Which change should I start with?")["reply"]
-    assert "start with quitting smoking" in first and "percentage points lower" in first and "mQuit" in first
+    assert "start with quitting smoking" in first and "% lower" in first and "mQuit" in first
     why = chat.ask("why?")["reply"]
     assert "Quitting smoking lowers your estimate." in why and "your BMI goes below 25" in why
     assert (len(ai), len(searches)) == before

@@ -103,7 +103,7 @@ const overflow = (page) => page.evaluate(() => document.documentElement.scrollWi
     });
     await minus.click(); await page.waitForTimeout(260); // 4.8 (186) in flight (delayed)
     text = await card.innerText();
-    check("A", "while calculating: no old figure, and comparing and the main question are off", /Calculating/.test(text) && (await card.locator("[data-scenario-label]").count()) === 0 && !/percentage points/.test(text) && (await compare.isDisabled()) && ((await how(card).count()) === 0 || (await how(card).isDisabled())), text);
+    check("A", "while calculating: no old figure, and comparing and the main question are off", /Calculating/.test(text) && (await card.locator("[data-scenario-label]").count()) === 0 && !/% (?:lower|higher)/.test(text) && (await compare.isDisabled()) && ((await how(card).count()) === 0 || (await how(card).isDisabled())), text);
     await minus.click(); await settle(card); await page.waitForTimeout(1600);
     const [ok170, seen170] = await matches(card, { ...QUIT, total_cholesterol: 178 });
     check("A", "a late answer for an older tap is ignored (4.6 mmol/L)", ok170 && /4\.6 mmol\/L/.test(await card.innerText()), seen170);

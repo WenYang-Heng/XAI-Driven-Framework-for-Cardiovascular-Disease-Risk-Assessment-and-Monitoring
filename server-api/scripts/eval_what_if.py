@@ -122,6 +122,9 @@ ALLOWED_PERCENTS = {"34%", "24%", "10%", "20%"}  # calibration caveat and band c
 
 def guard_reply(reply: str, card: dict[str, Any] | None) -> list[str]:
     """Problems in a reply: relative percentages, or a %/points/frequency number not on the card."""
+    # The app states its own change as "12% lower": the difference between the two percentages shown, not a relative one.
+    for text in [card["change_text"], *(c["change_text"] for c in card.get("changes", []))] if card else []:
+        reply = re.sub(rf"(?<![\d.]){re.escape(text)}(?! risk)", "", reply, flags=re.IGNORECASE)
     problems = [f"relative: {match.group(0)!r}" for match in RELATIVE.finditer(reply)]
     labels = set(ALLOWED_PERCENTS)
     points: set[str] = set()
