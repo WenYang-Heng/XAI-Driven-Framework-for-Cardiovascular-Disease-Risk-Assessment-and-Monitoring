@@ -24,12 +24,23 @@ def predict(**changes):
 # --- The saved files ---
 
 
-def test_saved_weights_give_the_same_risks_as_the_training_code():
-    from scripts.tlgs_risk_model import DirectionNetwork
+def test_no_saved_weight_can_push_an_input_the_wrong_way():
+    # Training and its tests need TensorFlow (tests/test_tehran_keras.py). This checks the file the service reads.
+    saved = json.loads(tehran.NETWORK_PATH.read_text())
+    inputs, hidden = len(saved["inputs"]), saved["hidden"]
+    signs = np.array([-1 if name == "hdl" else 1 for name in saved["inputs"]])
+    assert len(saved["members"]) == 5
+    for weights in map(np.array, saved["members"]):
+        assert len(weights) == 59
+        assert (weights[:inputs] * signs >= 0).all()
+        assert (weights[inputs + 1:-2 * hidden].reshape(inputs, hidden) * signs[:, None] >= 0).all()
+        assert (weights[-hidden:] >= 0).all()
 
-    people = tehran.study_people().sample(200, random_state=1)
-    trained = DirectionNetwork.from_dict(json.loads(tehran.NETWORK_PATH.read_text()))
-    np.testing.assert_allclose(tehran.load_model().predict_proba(people)[:, 1], trained.risk(people), atol=1e-12)
+
+def test_training_had_settled_when_the_weights_were_saved():
+    # At the lowest error the average estimate equals the event rate. A gap means the last training steps were still moving.
+    people = tehran.training_people()
+    assert tehran.load_model().predict_proba(people)[:, 1].mean() == pytest.approx(people["cvd"].mean(), abs=0.001)
 
 
 def test_study_table_is_the_one_the_report_describes_and_identifies_nobody():
@@ -57,7 +68,8 @@ def test_framingham_metrics_say_who_they_are_about():
 
 def test_prediction_is_explained_with_the_models_own_ten_inputs():
     result = predict()
-    assert result.model_version == "tehran-cvd10-tehran_network"
+    # The Keras model of 2 January 2027. Assessments saved before it have "tehran-cvd10-tehran_network".
+    assert result.model_version == "tehran-cvd10-tehran_network-keras"
     for method in (result.xai.shap, result.xai.lime):
         assert [item.feature for item in method.contributions] == tehran.load_model().inputs
     total = result.xai.shap.base_value + sum(item.value for item in result.xai.shap.contributions)

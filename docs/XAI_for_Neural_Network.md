@@ -9,18 +9,22 @@ Which explanation (XAI) methods suit the neural network trained on the Tehran st
 
 ## The Tehran model in the app
 
-Checked on 28 December 2026.
+Checked on 28 December 2026. **The model was trained again in Keras on 2 January 2027: same design, new weights.** What was measured again is marked "2 January" (`server-ml/scripts/check_tehran_model.py`). The rest was measured on the earlier weights and not repeated, so quote it with that date.
 
 **It is a neural network:** the average of five small networks. Each has 10 inputs, one hidden layer of 4 neurons and a direct path from the inputs to the output. Every input can only act in its known direction: HDL lowers the estimate and the rest raise it. Two facts decide which XAI methods suit it: the directions are fixed, and there are five networks to compare.
 
 ### Do SHAP and LIME work on it?
 
-120 held-out people were explained.
+120 held-out people were explained (2 January).
 
 | Method | Result | Use it for |
 |---|---|---|
-| **SHAP** | Same as exact SHAP: no measurable error, same top 3 for everyone. Adds up to the estimate within 0.005 points | Main explanation |
-| **LIME** | Same direction as exact SHAP in 99.9% of cases, but the same top 3 inputs for only 36% of people | Direction only, never ranking |
+| **SHAP** | Same as exact SHAP: no measurable error, same top 3 for everyone. Adds up to the estimate within 0.005 points, the rounding of the estimate | Main explanation |
+| **LIME** | Same direction as exact SHAP in 99.8% of cases, but only 35% of the top 3 inputs in common, and the same three for 2% of people | Direction only, never ranking |
+
+**Correction (2 January):** this table used to say "the same top 3 inputs for only 36% of people". The 36% was the share of the top 3 in common. With the earlier weights, too, only 2% of people had the same three.
+
+**Average size of each input, in points of risk** (2 January)**:** age 5.2, earlier disease 3.9, sex 3.5, diabetes 3.3, blood pressure medicine 2.9, glucose 2.4, total cholesterol 2.4, systolic pressure 2.2, smoking 1.8, HDL 1.2.
 
 **Fixed on 28 December 2026: the LIME column on the result page was misleading.** It said "differs" at least once for 49 of 151 held-out people (52 of 583 rows), but input by input, against the same reference group, none of the 52 was a real conflict. The points compared the patient with people of the same age and sex, while LIME used the whole study, and LIME weights were added up inside a group. One sentence now replaces the column. It compares SHAP and LIME input by input against the same people.
 
@@ -42,16 +46,16 @@ The closest study asked 15 heart clinicians to compare three methods for one pat
 
 The reference is the same patient with smoking stopped and with systolic pressure, total cholesterol and glucose brought down to their limits. Readings already within the limits stay as they are. Age, sex, HDL, medicine, diabetes and earlier disease do not change. SHAP then shares out the difference.
 
-A made-up man of 58 (smoker, 148 mmHg, total cholesterol 6.0, HDL 1.1, glucose 5.8 mmol/L), with limits of 140 mmHg, 5.2 and 5.6 mmol/L:
+A made-up man of 58 (smoker, 148 mmHg, total cholesterol 6.0, HDL 1.1, glucose 5.8 mmol/L), with limits of 140 mmHg, 5.2 and 5.6 mmol/L (2 January; 34.5% with the earlier weights):
 
 | | Points |
 |---|---|
-| Estimate with all four at their limits | 15.8% |
-| Smoking | +11.5 |
-| Total cholesterol 6.0 (limit 5.2) | +4.7 |
-| Systolic pressure 148 (limit 140) | +2.2 |
+| Estimate with all four at their limits | 15.9% |
+| Smoking | +10.0 |
+| Total cholesterol 6.0 (limit 5.2) | +3.4 |
+| Systolic pressure 148 (limit 140) | +2.3 |
 | Glucose 5.8 (limit 5.6) | +0.3 |
-| **This patient's estimate** | **34.5%** |
+| **This patient's estimate** | **31.8%** |
 
 | Check on 465 held-out people without earlier disease, aged 30 to 79 | Result |
 |---|---|
@@ -78,17 +82,17 @@ A made-up man of 58 (smoker, 148 mmHg, total cholesterol 6.0, HDL 1.1, glucose 5
 |---|---|---|---|
 | Guaranteed reasons (abductive explanation) | The few readings that keep the estimate at 20% or more, whatever the others are within the study's usual range | 3 to 5 of 10 inputs were enough for 35 of the 37. 4,000 random tries per person never broke one. 0.5 ms | **Report only.** Correct and new for this kind of model, but clinicians ranked this style last. Below 20% it needs 6 to 9 inputs |
 | **What-if with a margin** (robust counterfactual) | The change that brings the estimate below 20% in all five networks | 177 people at 20% or more: one realistic target was enough for 86, and for 68 in all five networks. A change found exactly at the line held in all five for only 1 of 69 | **Add second**, on request and shown as a range |
-| **Spread of the five networks** | How sure the model is of this estimate | Average range 2.8 points, largest 12.3. For 5% of people the networks fall on both sides of 20%. The top input is the same in all five for 78% | **Add third**, as one line. The page shows no range for this model now |
+| **Spread of the five networks** | How sure the model is of this estimate | 2 January, 465 people: average range 1.8 points, largest 15.8; for 3% the networks fall on both sides of 20%. Earlier weights, 100 people: 2.8, 12.3 and 5%. The top input is the same in all five for 78% | **Add third**, as one line. The page shows no range for this model now |
 | Larger reference group | Steadier SHAP values | 1,500 people instead of 100 moves a value by 1.2 points at most; top 3 the same for 96% | Optional |
 | Risk age ("your risk is that of an 80-year-old") | One easy number | No answer for all 175 people at 20% or more: the matching age is above 79, where the study has little data | Rejected |
 | Ten curves in place of the network | The whole model on one page | Wrong by 5.5 points on average and 31 at most | Rejected |
 | Pairs of inputs | Inputs that act together | The strongest pair adds 2.2 points on average, 5.5 at most | Not needed |
 | Explanations written by AI | Easier reading | Not tried. Papers report many unfaithful texts without checks | Not advised |
 
-**Example, a made-up man of 58:** smoker, 148 mmHg systolic, total cholesterol 6.0, HDL 1.1 and glucose 5.8 mmol/L. The estimate is 34.5%, and 33.2% to 36.2% across the five networks.
+**Example, a made-up man of 58:** smoker, 148 mmHg systolic, total cholesterol 6.0, HDL 1.1 and glucose 5.8 mmol/L. With the earlier weights the estimate is 34.5%, and 33.2% to 36.2% across the five networks. Since 2 January: 31.8%, and 30.7% to 33.6%.
 
 - **Guaranteed reasons:** sex, age, smoking, total cholesterol and systolic pressure alone keep it at 23.3% or more.
-- **What-if:** the model gives 28.5% with 130 mmHg, 23.1% as a non-smoker and 18.6% with both (17.6% to 19.8% across the five).
+- **What-if:** the model gives 28.5% with 130 mmHg, 23.1% as a non-smoker and 18.6% with both (17.6% to 19.8% across the five). Since 2 January: 26.2%, 22.0% and 17.2%.
 
 Rules if these are built:
 

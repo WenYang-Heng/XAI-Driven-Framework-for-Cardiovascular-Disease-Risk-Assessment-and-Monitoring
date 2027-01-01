@@ -117,7 +117,8 @@ def required_inputs(model_name: str) -> list[str]:
 
 
 def model_version(model_name: str) -> str:
-    return f"{'tehran' if model_name == TEHRAN_MODEL else 'framingham'}-cvd10-{model_name}"
+    """Must match server-ml. "-keras" tells the Tehran weights of 2 January 2027 from the ones saved assessments used before."""
+    return f"tehran-cvd10-{model_name}-keras" if model_name == TEHRAN_MODEL else f"framingham-cvd10-{model_name}"
 
 
 def model_dataset(model_name: str) -> str:

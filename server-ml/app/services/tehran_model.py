@@ -6,8 +6,8 @@ raised blood sugar (fasting 100 mg/dL or more, or diabetes), or earlier heart di
 attack, unstable angina, coronary disease seen on an angiogram, stroke or cardiovascular death within 10 years.
 
 Data: Sardarinia et al. 2016, PLoS ONE 11(12):e0167623 (doi 10.1371/journal.pone.0167623), CC BY 4.0.
-scripts/save_tehran_model.py trains the model and writes both files read here. Tests and limits are in
-docs/CVD_Dataset_Options.md.
+scripts/save_tehran_model.py trains the model in Keras and writes both files read here. The service does not need Keras.
+Tests and limits are in docs/CVD_Dataset_Options.md.
 """
 
 import json
@@ -23,7 +23,7 @@ NETWORK_PATH = RESOURCES / "tehran_network.json"
 PEOPLE_PATH = RESOURCES / "tehran_people.csv"
 
 MODEL_NAME = "tehran_network"
-MODEL_VERSION = "tehran-cvd10-tehran_network"
+MODEL_VERSION = "tehran-cvd10-tehran_network-keras"  # without "-keras": the SciPy weights used until 2 January 2027
 DATASET_NAME = "Tehran Lipid and Glucose Study"
 EARLIER_DISEASE = "earlier_disease"
 # Nobody in the study was younger than 30. Above 79 there are too few people of the same age to compare with.
@@ -31,7 +31,7 @@ AGE_RANGE = (30, 79)
 
 
 class TehranNetwork:
-    """Works out the risk from the saved weights. The training code stays in scripts/tlgs_risk_model.py."""
+    """Works out the risk from the saved weights. The training code is in scripts/tehran_keras.py."""
 
     def __init__(self, saved: Mapping[str, Any]):
         self.inputs: list[str] = list(saved["inputs"])

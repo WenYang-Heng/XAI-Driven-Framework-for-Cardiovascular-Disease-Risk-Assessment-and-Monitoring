@@ -15,7 +15,7 @@ from tests.test_clinician import (  # noqa: F401
 )
 
 
-TEHRAN_VERSION = "tehran-cvd10-tehran_network"
+TEHRAN_VERSION = "tehran-cvd10-tehran_network-keras"
 TEHRAN_INPUTS = {
     "sex", "age", "current_smoker", "bp_meds", "diabetes", "tot_chol", "hdl", "sys_bp", "glucose", "earlier_disease",
 }
@@ -389,11 +389,17 @@ def test_the_new_answers_have_columns_with_the_limits_the_api_uses():
 
 def test_the_default_changes_only_in_its_own_migration_after_the_first():
     """The first file is applied before the release. The version that is live then does not know the new model."""
-    adds, switches = [path for path in MIGRATIONS if "tehran" in path.name]
+    adds, switches, *_ = [path for path in MIGRATIONS if "tehran" in path.name]
 
     assert "is_default = true" not in adds.read_text() and "not is_default" not in adds.read_text()
     assert "set is_default = true where model_name = 'tehran_network'" in switches.read_text()
     assert not any("set is_default = true" in path.read_text() for path in MIGRATIONS if path.name > switches.name)
+
+
+def test_the_database_gets_the_version_the_code_expects():
+    """The global chart is hidden when the two differ."""
+    versions = [version for path in MIGRATIONS for version in re.findall(r"'(tehran-cvd10-[a-z_-]+)'", path.read_text())]
+    assert versions[-1] == features.model_version("tehran_network")
 
 
 def test_batch_prediction_and_its_tables_are_gone():
