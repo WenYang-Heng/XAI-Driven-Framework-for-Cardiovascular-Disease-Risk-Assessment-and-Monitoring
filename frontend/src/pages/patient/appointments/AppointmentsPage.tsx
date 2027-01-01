@@ -14,6 +14,9 @@ import { StepHeader } from "./components/StepHeader";
 import { UpcomingAppointments } from "./components/UpcomingAppointments";
 import { useMyAppointments } from "./hooks/useMyAppointments";
 
+/** The "Consider booking a follow-up" card after a high or moderate result. Hidden for now; booking itself is unchanged. */
+const SHOW_FOLLOW_UP_PROMPT = false;
+
 type View =
   | { kind: "overview" }
   /** Before a first booking: the patient picks their clinician. */
@@ -194,7 +197,7 @@ function AppointmentsWorkspace({
       <div className="grid min-w-0 gap-6 [grid-area:main]">
       {message ? <Notice tone="success">{message}</Notice> : null}
 
-      {data && latest && data.upcoming.length === 0 ? (
+      {SHOW_FOLLOW_UP_PROMPT && data && latest && data.upcoming.length === 0 ? (
         <FollowUpPrompt
           key={latest.assessment_id}
           userId={userId}
