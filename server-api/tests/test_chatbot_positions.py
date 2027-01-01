@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from app.services import chatbot_ai_service, chatbot_positions, chatbot_rag_service, chatbot_service, chatbot_suggestions, chatbot_teaching
+from app.services import chatbot_ai_service, chatbot_lookups, chatbot_positions, chatbot_rag_service, chatbot_service, chatbot_suggestions, chatbot_teaching
 from app.services.chatbot_citations import check_citations, support_citations
 from app.services.chatbot_numbers import first_unsupported_figure
 from app.services.chatbot_records import Limits
@@ -60,12 +60,34 @@ def test_other_questions_and_medicines_are_left_alone(question):
 
 
 def test_the_gps_question(chat, ai):  # noqa: F811
+    body = chat.ask("Which is more important, HDL or LDL?")
+    assert body["reply"] == chatbot_positions.reply(chatbot_positions.positions()["ldl_or_hdl"]) and ai == [] and chat.searches == []
+    assert {source["name"] for source in body["sources"]} == {"Malaysian Dyslipidaemia CPG 2023", "US NHLBI Blood Cholesterol Causes"}
+    assert body["suggested_questions"] and "Which is more important, HDL or LDL?" not in body["suggested_questions"]
+
+
+@pytest.mark.parametrize("name,question", PAIRS)
+def test_a_prepared_answer_is_shown_word_for_word_without_ai(name, question, chat, ai):  # noqa: F811
+    assert chat.ask(question)["reply"] == chatbot_positions.reply(chatbot_positions.positions()[name]) and ai == []
+
+
+def test_the_next_question_goes_on_with_the_ai(chat, ai):  # noqa: F811
     chat.ask("Which is more important, HDL or LDL?")
-    known = context(ai[-1])
-    assert known["settled_answer"]["verdict"] == "LDL matters more." and "decide" in known["how_to_explain"] and "patient" not in known
-    first = json.loads(outgoing(ai[-1])[0]["content"])["trusted_knowledge"][0]
-    assert first["cite_as"] == "Malaysian Dyslipidaemia CPG 2023" and "causal role" in first["content"]
-    assert chat.searches[-1][1]["guidelines"] is False and len(ai) == 1
+    chat.ask("Why?")
+    assert len(ai) == 1 and "LDL matters more" in json.dumps(outgoing(ai[-1]))
+
+
+@pytest.mark.parametrize("limits,question,says_light,gone", [
+    (Limits(exercise="light", reason="high_estimated_risk"), "Which is better for the heart, walking or lifting weights?", True, None),
+    (Limits(exercise="light", reason="high_estimated_risk"), "Are eggs bad for the heart?", False, None),
+    (Limits(exercise="off", reason="doctor_instruction"), "Which is more important, HDL or LDL?", False, "Exercise and losing weight"),
+])
+def test_a_prepared_answer_keeps_to_the_patients_limits(limits, question, says_light, gone, chat, ai, monkeypatch):  # noqa: F811
+    async def found(_turn):
+        return limits
+    monkeypatch.setattr(chatbot_service, "_limits", found)
+    reply = chat.ask(question)["reply"]
+    assert (chatbot_lookups.safety_text(limits) in reply) == says_light and ai == [] and (gone is None or gone not in reply)
 
 
 @pytest.mark.parametrize("question", [question for question in OPEN if "protein" not in question])
@@ -98,8 +120,7 @@ def test_the_year_of_a_cited_guideline_is_not_a_made_up_figure(chat, says, monke
 
 def test_which_is_better_after_naming_them(chat, ai):  # noqa: F811
     chat.ask("What is the difference between LDL and HDL?")
-    chat.ask("So is LDL worse than HDL?")
-    assert context(ai[-1])["settled_answer"]["verdict"] == "LDL matters more."
+    assert chat.ask("So is LDL worse than HDL?")["reply"].startswith("**LDL matters more.**")
 
 
 def test_the_settled_answer_is_shown_when_the_ai_fails(chat, monkeypatch):  # noqa: F811
@@ -111,9 +132,10 @@ def test_the_settled_answer_is_shown_when_the_ai_fails(chat, monkeypatch):  # no
     assert body["reply"].startswith("**LDL matters more.**") and {source["name"] for source in body["sources"]} == {"Malaysian Dyslipidaemia CPG 2023", "US NHLBI Blood Cholesterol Causes"}
 
 
-def test_a_refused_claim_about_their_ldl_falls_back_to_it(chat, says):  # noqa: F811
-    says("LDL matters more. Your LDL is high.")
-    assert chat.ask("Which is more important, HDL or LDL?")["reply"].startswith("**LDL matters more.**")
+@pytest.mark.parametrize("item", DATA["positions"], ids=lambda item: item["id"])
+def test_no_prepared_answer_suggests_exercise_to_someone_told_not_to(item):
+    text = chatbot_service._within_limits(chatbot_positions.reply(item), Limits(exercise="off", reason="doctor_instruction"))
+    assert text and not re.search(r"\b(?:exercis\w*|walk\w*|activity|active)\b", text, re.IGNORECASE)
 
 
 def test_why_the_app_asks_for_hdl_needs_no_ai(chat, ai, monkeypatch):  # noqa: F811
@@ -177,7 +199,7 @@ def test_a_source_with_and_in_its_name_is_kept_whole():
     assert text == "Sugar harms vessels (US NIDDK Diabetes and Heart Disease)." and [source["name"] for source in sources] == ["US NIDDK Diabetes and Heart Disease"]
 
 
-@pytest.mark.parametrize("question,told", [("Is frozen fruit as good as fresh fruit?", False), ("Which is better for the heart, walking or lifting weights?", True)])
+@pytest.mark.parametrize("question,told", [("Is frozen fruit as good as fresh fruit?", False), ("Is swimming better than cycling for the heart?", True)])
 def test_the_exercise_limit_is_only_mentioned_when_it_matters(question, told, chat, ai, monkeypatch):  # noqa: F811
     monkeypatch.setattr(chatbot_service, "_limits", light_only)
     chat.ask(question)

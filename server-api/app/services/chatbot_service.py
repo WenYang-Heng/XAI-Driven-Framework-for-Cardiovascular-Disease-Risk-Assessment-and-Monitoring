@@ -592,6 +592,13 @@ async def _prepare_question(turn: PreparedTurn, recent: list[ChatbotHistoryMessa
         if turn.limits.urgent or (turn.limits.exercise == "off" and EXERCISE_WORDS.search(asked)):
             turn.prepared = chatbot_lookups.safety_text(turn.limits)
             return
+    if turn.position is not None and not turn.past_symptom:
+        # Word for word, without the AI: what a tester has read is what every patient sees.
+        answer = _within_limits(chatbot_positions.reply(turn.position), turn.limits)
+        if turn.limits is not None and turn.limits.exercise == "light" and EXERCISE_WORDS.search(asked):
+            answer = f"{answer}\n\n{chatbot_lookups.safety_text(turn.limits)}"
+        turn.prepared, turn.retrieved_knowledge = answer, chatbot_positions.excerpts(turn.position)
+        return
     if turn.records is not None:
         if not concept:
             turn.context.update(await run_in_threadpool(_patient_context, turn.records, about, asked))
