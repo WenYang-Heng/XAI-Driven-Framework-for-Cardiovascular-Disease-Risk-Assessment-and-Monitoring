@@ -61,7 +61,7 @@ The first build can take tens of minutes while it computes the charts on 300 exa
 
 A timer on the server can release for you. Every 5 minutes it looks at `main`. If there is a new commit and its push run passed, the server downloads it, builds it with [setup.sh](setup.sh) and checks scoring, the login page and the API. If any of this fails, the previous containers come back. GitHub needs no key and no port has to be opened.
 
-**Merging into `main` is the release.** Keep daily work on `dev-wy`. Apply any new Supabase migration before merging, because the timer does not touch the database. The Tehran model has two: apply `20261228020000_tehran_model.sql` before merging, and `20261228020100_tehran_model_default.sql` once the release is live. The older version cannot run the new default.
+**Merging into `main` is the release.** Keep daily work on `dev-wy`. Apply any new Supabase migration before merging, because the timer does not touch the database. The Tehran model has two: apply `20261228020000_tehran_model.sql` before merging, and `20261228020100_tehran_model_default.sql` once the release is live. The older version cannot run the new default. `20270102090000_tehran_model_keras.sql` goes together with the release that contains the Keras weights: until both are in place, the admin page has no global chart for this model.
 
 Install once after a normal release, from the project folder on your Mac. This leaves the timer off:
 

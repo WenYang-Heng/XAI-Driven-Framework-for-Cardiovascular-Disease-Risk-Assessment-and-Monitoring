@@ -142,7 +142,7 @@ Frontend stack: React 19, TypeScript/TSX, Vite, Tailwind CSS v4, `lucide-react`,
 -   `app/main.py`: FastAPI application and route registration. Legacy `/api/v1` aliases are also registered; preserve them unless intentionally changing API versioning.
 -   `app/schemas.py`: Pydantic ML request/response schemas.
 -   `services/dataset.py`: loads `resources/framingham_cvd.csv`, cleans it and creates the dataset summary.
--   `services/tehran_model.py`: the default clinician model. Reads the saved `resources/tehran_network.json` and never trains in the service; `scripts/save_tehran_model.py` makes the file.
+-   `services/tehran_model.py`: the default clinician model. Reads the saved `resources/tehran_network.json` and never trains in the service; `scripts/save_tehran_model.py` makes the file, with the Keras network in `scripts/tehran_keras.py`. Training needs its own environment (`requirements-keras.txt`); the service does not use TensorFlow. After retraining, run `scripts/check_tehran_model.py`, change the model version here and in `server-api/app/features.py`, and add a migration for the saved metrics.
 -   `services/risk_model.py`: model construction, cached training, evaluation metrics, prediction, risk-level assignment, and SHAP/LIME explanation construction.
 -   `routers/`: thin HTTP handlers; keep model/data logic in services.
 

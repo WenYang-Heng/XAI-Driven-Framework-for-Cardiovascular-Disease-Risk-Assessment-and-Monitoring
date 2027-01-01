@@ -1,6 +1,6 @@
 # Is the Tehran model's risk percentage valid?
 
-Checked on 28 December 2026.
+Checked on 28 December 2026, and again on 2 January 2027 after the model was trained again in Keras (`server-ml/scripts/check_tehran_model.py`).
 
 **Short answer:** papers support the *method*. Only a comparison with what really happened can support *this model's* percentages. On people from the same study that the model had not seen, they match well. They have not been checked on Malaysian patients.
 
@@ -12,28 +12,28 @@ This check is called calibration. "20%" is right if about 20 in 100 such people 
 
 | Estimated risk | People | Average estimate | Had an event (95% interval) |
 |---|---:|---:|---:|
-| Under 5% | 681 | 2.2% | 2.5% (1.6–4.0) |
-| 5–10% | 302 | 7.5% | 7.3% (4.9–10.8) |
-| 10–20% | 590 | 15.0% | 16.6% (13.8–19.8) |
-| 20–30% | 390 | 24.7% | 25.6% (21.6–30.2) |
-| 30% or more | 462 | 41.0% | 37.4% (33.2–41.9) |
-| **All** | **2,425** | **17.0%** | **16.9%** |
+| Under 5% | 698 | 2.4% | 2.7% (1.7–4.2) |
+| 5–10% | 259 | 7.4% | 7.3% (4.7–11.2) |
+| 10–20% | 592 | 15.1% | 14.7% (12.1–17.8) |
+| 20–30% | 415 | 24.5% | 26.0% (22.0–30.5) |
+| 30% or more | 461 | 40.4% | 38.4% (34.1–42.9) |
+| **All** | **2,425** | **17.1%** | **16.9%** |
 
 | Measure | Target | These 2,425 | Saved model, 468 held-out people (87 events) |
 |---|---|---|---|
-| Average estimate / had an event | equal | 17.0% / 16.9% | 17.6% / 18.6% |
-| Calibration intercept | 0 | −0.01 (−0.13 to 0.11) | 0.08 (−0.18 to 0.32) |
-| Calibration slope | 1 | 0.92 (0.81 to 1.03) | 0.98 (0.75 to 1.25) |
-| Average gap between estimate and smoothed outcome | 0 | 1.2 points | 3.0 points |
-| AUC | higher is better | 0.768 (0.747 to 0.789) | 0.779 (0.728 to 0.824) |
+| Average estimate / had an event | equal | 17.1% / 16.9% | 17.5% / 18.6% |
+| Calibration intercept | 0 | −0.01 (−0.13 to 0.10) | 0.09 (−0.17 to 0.34) |
+| Calibration slope | 1 | 0.94 (0.81 to 1.06) | 1.04 (0.75 to 1.32) |
+| Average gap between estimate and smoothed outcome (earlier weights, not measured again) | 0 | 1.2 points | 3.0 points |
+| AUC | higher is better | 0.767 (0.744 to 0.788) | 0.785 (0.739 to 0.829) |
 
-- **By group, estimate / had an event:** women 14.2 / 14.0%, men 20.8 / 20.8%, under 50 7.0 / 6.9%, 50–59 19.4 / 19.2%, 60 or over 27.4 / 27.4%, diabetes 31.7 / 30.5%, no diabetes 12.6 / 12.8%.
-- **People who left early:** 199 people were lost before 10 years and are not in the tables. Counting the time they were followed, the event rate is 16.3% instead of 16.9%, and the saved model's average is 16.6%. In the held-out families alone it is 17.6% estimated and 17.9% happened.
+- **By group, estimate / had an event:** women 14.3 / 14.0%, men 20.7 / 20.8%, under 50 7.0 / 6.9%, 50–59 19.4 / 19.2%, 60 or over 27.5 / 27.4%, diabetes 31.4 / 30.5%, no diabetes 12.8 / 12.8%.
+- **People who left early** (earlier weights, not measured again)**:** 199 people were lost before 10 years and are not in the tables. Counting the time they were followed, the event rate is 16.3% instead of 16.9%, and the saved model's average is 16.6%. In the held-out families alone it is 17.6% estimated and 17.9% happened.
 
 **Weak points to report:**
 
-- In the held-out people, the 20–30% band was too low: 25.2% estimated, 34.9% happened (25.6–45.7; 83 people). The larger check above does not show this.
-- Estimates of 30% or more are a little too high (41.0% against 37.4%).
+- In the held-out people, the 20–30% band was too low: 25.2% estimated, 35.7% happened (26.3–46.4; 84 people). The larger check above does not show this.
+- Estimates of 30% or more are a little too high (40.4% against 38.4%).
 - This is an internal check: other families, but the same study and city.
 
 ## 2. Papers that use neural networks for a risk percentage
@@ -72,6 +72,6 @@ Our network meets the training conditions: cross-entropy loss, sigmoid output, a
 
 ## Wording for the report
 
-> The model is an average of five small feed-forward networks trained with cross-entropy loss, whose outputs estimate the probability of the outcome (Richard and Lippmann, 1991). Neural networks have been used before to estimate 10-year cardiovascular risk (Voss et al., 2002; Weng et al., 2017; Steinfeldt et al., 2022). Following Van Calster et al. (2019), we checked calibration. In 2,425 people from the Tehran Lipid and Glucose Study without earlier disease, using networks that had not seen their families, the average estimated risk was 17.0% and 16.9% had an event (intercept −0.01, slope 0.92). This is internal validation. The model has not been validated or recalibrated for Malaysians.
+> The model is an average of five small feed-forward networks trained with cross-entropy loss, whose outputs estimate the probability of the outcome (Richard and Lippmann, 1991). Neural networks have been used before to estimate 10-year cardiovascular risk (Voss et al., 2002; Weng et al., 2017; Steinfeldt et al., 2022). Following Van Calster et al. (2019), we checked calibration. In 2,425 people from the Tehran Lipid and Glucose Study without earlier disease, using networks that had not seen their families, the average estimated risk was 17.1% and 16.9% had an event (intercept −0.01, slope 0.94). This is internal validation. The model has not been validated or recalibrated for Malaysians.
 
 Do not write "proven valid" or "accurate for Malaysian patients".

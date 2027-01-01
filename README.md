@@ -43,7 +43,7 @@ As an admin, open **Clinician requests** at `/admin?tab=applications`. The menu 
 
 The signup field `requested_role` records intent only. The API verifies the session and the current administrator-controlled role with Supabase on each protected request. The browser uses the signed-in user's session and the publishable key. Keep server credentials out of the frontend.
 
-Apply the [Tehran model migration](supabase/migrations/20261228020000_tehran_model.sql) before releasing this version, and [the one that makes it the default](supabase/migrations/20261228020100_tehran_model_default.sql) after the release is live.
+Apply the [Tehran model migration](supabase/migrations/20261228020000_tehran_model.sql) before releasing this version, and [the one that makes it the default](supabase/migrations/20261228020100_tehran_model_default.sql) after the release is live. Apply [the results of the Keras weights](supabase/migrations/20270102090000_tehran_model_keras.sql) together with the release that contains them.
 
 Apply the [clinical visit migration](supabase/migrations/20261211070037_clinical_visit_receipts.sql) before starting the updated services. It adds retry receipts and records the prediction outcome. Older Framingham results share a version identifier across two outcomes, so they display as historical predictions with an unverified outcome. The CVD trend uses confirmed CVD predictions.
 

@@ -102,7 +102,7 @@ Each request runs one model and needs only that model's inputs. `hdl` and `preva
 
 ### Tehran model (the clinician default)
 
-`tehran_network` is the average of five small networks (`app/services/tehran_model.py`). Each input can only move the estimate in its known direction: for example, a higher blood pressure never lowers the risk.
+`tehran_network` is the average of five small neural networks, written and trained in Keras (`scripts/tehran_keras.py`). The service reads the saved weights (`app/services/tehran_model.py`) and does not need Keras. Each input can only move the estimate in its known direction: for example, a higher blood pressure never lowers the risk.
 
 | | |
 | --- | --- |
@@ -115,14 +115,16 @@ Results at the 20% line:
 
 | People | Sensitivity | Specificity | AUC |
 | --- | ---: | ---: | ---: |
-| Held-out, at raised risk (549, 133 events) | 82.7% | 64.7% | 0.805 |
-| Cross-checked, at raised risk, 50 repeats | 76.5% | 65.5% | 0.783 |
-| Same group without earlier heart disease or stroke (2,425, 410 events) | 66.6% | 71.3% | 0.768 |
-| Everyone aged 30+ (6,147, 743 events) | 62.3% | 84.7% | 0.838 |
+| Held-out, at raised risk (549, 133 events) | 83.5% | 65.1% | 0.809 |
+| Cross-checked, at raised risk, 10 repeats | 77.0% | 65.5% | 0.784 |
+| Same group without earlier heart disease or stroke (2,425, 410 events) | 69.5% | 70.7% | 0.767 |
+| Everyone aged 30+ (6,147, 743 events) | 64.2% | 84.2% | 0.838 |
 
-The app shows a percentage only to people without earlier heart disease or stroke, so the third row describes the percentages clinicians see. It is below the 70% sensitivity target. Not tested on Malaysian patients. Nobody in the study was under 30.
+The app shows a percentage only to people without earlier heart disease or stroke, so the third row describes the percentages clinicians see. It is just below the 70% sensitivity target. Not tested on Malaysian patients. Nobody in the study was under 30.
 
-The service never trains this model. To make the two files again from the study's own data, run `scripts/save_tehran_model.py --help`.
+The service never trains this model. To train it again from the study's own data (about 2 minutes), make the environment in `requirements-keras.txt` and run `scripts/save_tehran_model.py`. Then run `scripts/check_tehran_model.py` in the service's environment for the accuracy, calibration, SHAP and LIME results, and the training tests with `.venv-keras/bin/python -m pytest tests/test_tehran_keras.py` (skipped where TensorFlow is missing, also in CI).
+
+The weights changed on 2 January 2027, from SciPy to Keras training with the same design. The model version now ends in `-keras`; assessments saved before that keep the old version and their saved results. [Comparison](../docs/CVD_Dataset_Options.md#the-same-network-written-in-keras-2-january-2027).
 
 ### FasterRisk score card
 

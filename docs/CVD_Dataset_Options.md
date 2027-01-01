@@ -169,6 +169,28 @@ Same people, outcome and 20% line. 35 changes were compared on the training fami
 - **Adding diastolic pressure as an 11th input changes nothing that matters.** Same rule as before (it had to lower the log loss by more than 0.001 on the training families; it was 0.0003 worse). All 2,793 people, 50 repeats: AUC 0.783 for both, 76.6% / 65.5% with 10 inputs and 76.6% / 65.7% with 11, all targets met in 50 of 50 for both. Held-out families: 82.7% / 65.4%, AUC 0.806. Left free to push either way, a higher diastolic pressure lowered the risk for 40% of people, so an 11-input version should only let it raise risk (then +10 mmHg adds about 1 point). On its own diastolic pressure hardly separates people in this group (AUC 0.508, against 0.607 for systolic).
 - Not in the app. The comparison was run with temporary scripts that are not in the repository.
 
+### The same network written in Keras (2 January 2027)
+
+**In the app since 2 January 2027** (not released to the live site yet). The network was rewritten in Keras so that it is easier to explain. People, inputs and design are the same: 59 weights, fixed directions, average of five. All other sections on this page that name the Tehran model used the SciPy weights.
+
+| | SciPy (before) | Keras (now) |
+|---|---|---|
+| Held-out families (549): AUC, sensitivity / specificity | 0.805, 82.7% / 64.7% | 0.809, 83.5% / 65.1% |
+| Average of 10 repeats (2,793): AUC, sensitivity / specificity | 0.783, 76.4% / 65.5% | 0.784, 77.0% / 65.5% |
+| Both targets met | 10 of 10 | 10 of 10 |
+| Log loss, 10 repeats | 0.4225 | 0.4226 |
+| No earlier heart disease or stroke (2,425), 10 repeats | 0.767, 67.3% / 70.9% | 0.768, 68.2% / 70.9% |
+| Men who smoke, 10 repeats: estimate (28.1% had an event) | 28.3% | 28.3% |
+| People for whom an input acts the wrong way | 0 | 0 |
+| Events found at the specificity of the published Framingham score, which finds 62.5% (2,367 people; 20 repeats before, 10 now) | 63.6% | 64.7% |
+
+- **Accuracy is the same.** The differences are too small to mean anything, so do not write that Keras is more accurate.
+- **The estimates are not the same.** Half of the people move by less than 0.8 points, 56% by at most 1, and the largest change is 10.9. 64 of 2,793 cross the 20% line. A made-up man of 55 with 148 mmHg stays at 17.2%; if he smokes he goes from 31.1% to 29.6%.
+- **The rule set before the trial was not met:** at least 95% of estimates had to stay within 1 point. The owner switched anyway, because the Keras code is easier to explain.
+- **Settings:** the lowest error on the training people among ten settings. The learning rate was then made to slow down to 0. With a constant rate the last steps were still moving: the average estimate for the training people was 19.94% instead of 20.10%. This was noticed because a calibration test on the held-out people failed by 0.01 points; the fix was chosen on the training people only.
+- **The service does not need TensorFlow.** It reads the same kind of file as before.
+- Code: `server-ml/scripts/tehran_keras.py` and `save_tehran_model.py`. Results: `scripts/check_tehran_model.py`. The 10 repeats, the Framingham comparison, the ten settings and the comparison of single estimates were temporary scripts.
+
 ### The app's current model beside this Tehran model (27 December 2026)
 
 Current: logistic regression, 14 inputs, Framingham. Tehran: the 10-input network above, trained on the training families only. The app also has safety rules: diabetes, a previous stroke or 180/110 and above is shown as high whatever the model says. Both models are shown with them.
