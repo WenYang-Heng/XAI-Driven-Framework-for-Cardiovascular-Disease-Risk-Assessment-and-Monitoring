@@ -27,13 +27,28 @@ _LONGEST = 80
 
 def split(text: str) -> tuple[str, list[str]]:
     """(the reply, the questions the AI proposed)."""
-    reply, _, tail = text.partition(MARK)
+    reply, mark, tail = text.partition(MARK)
+    reply, loose = without_loose_line(reply)  # also when it wrote the line twice, with and without brackets
+    if not mark:
+        tail = loose.removeprefix(MARK)
     questions = [re.sub(r"\s+", " ", part).strip(" -•\"'\n") for part in tail.split("]]")[0].split("|")]
     return reply.rstrip(), [question for question in questions if question.endswith("?")]  # a cut-off one has no question mark
 
 
+_LOOSE_LINE = re.compile(r"\n\s*([^\n|?]+\?(?:\s*\|\s*[^\n|?]+\?)+)\s*$")
+
+
+def without_loose_line(text: str) -> tuple[str, str]:
+    """The AI sometimes leaves out the brackets: a last line of questions between bars is still not part of the reply.
+    (the reply, that line with its brackets, or "")."""
+    if MARK in text or not (found := _LOOSE_LINE.search(text)):
+        return text, ""
+    return text[: found.start()].rstrip(), f"{MARK}{found.group(1)}]]"
+
+
 def written(text: str) -> int:
     """How many questions the hidden line holds, also those that can't be used (cut off, not a question)."""
+    text = text if MARK in text else without_loose_line(text)[1]
     return sum(bool(part.strip()) for part in text.partition(MARK)[2].split("]]")[0].split("|"))
 
 

@@ -25,6 +25,7 @@ from app.services import (
     chatbot_emergency,
     chatbot_fallback_service,
     chatbot_lookups,
+    chatbot_positions,
     chatbot_rag_service,
     chatbot_readings,
     chatbot_self_harm,
@@ -108,6 +109,7 @@ class PreparedTurn:
     topic: str = ""  # the earlier question a follow-up is about: "is mine high?" names no subject itself
     after_scenario: list[str] | None = None  # next questions after one about a what-if
     explains: bool = False  # a general explanation: the limits still guard the reply, but it does not talk about them
+    position: dict[str, Any] | None = None  # what the guidelines settle about this question: given to the AI, and the backup
     claimed_ldl: bool = False  # the reply was refused for saying how the patient's LDL is
     asked: list[str] = field(default_factory=list)  # what the patient has asked so far, this message included
     about: list[str] = field(default_factory=list)  # which records the question was about, for the links under the reply
@@ -292,7 +294,7 @@ def _wrong_number(turn: PreparedTurn, text: str, known: str) -> str | None:
 
 def _known_figures(turn: PreparedTurn) -> str:
     """Everything the AI was given, as text: a risk figure in its reply has to come from here."""
-    excerpts = " ".join(str(item.get("content", "")) for item in turn.retrieved_knowledge)
+    excerpts = " ".join(f"{item.get('source_name', '')} {item.get('content', '')}" for item in turn.retrieved_knowledge)  # the year in "CPG 2017" is no made-up figure
     conversation = " ".join(item.content for item in turn.history)
     return f"{json.dumps(turn.context, default=str)} {excerpts} {conversation} {turn.message}"
 
@@ -322,8 +324,9 @@ def stream_chatbot_events(turn: PreparedTurn) -> Iterator[str]:
         for piece in _safe_pieces(turn, chatbot_suggestions.hold_back(chatbot_ai_service.stream_ai_reply(**_ai_arguments(turn)), tail), known):
             shown += piece
             yield _sse("delta", {"text": piece})
+        shown, loose = chatbot_suggestions.without_loose_line(shown)
         reply = _checked(turn, shown)
-        _take_proposals(turn, "".join(tail))
+        _take_proposals(turn, "".join(tail) or loose)
         _log(f"openai_stream_success latency_ms={int((time.perf_counter() - turn.started_at) * 1000)}")
     except Exception as error:
         _ai_failed(turn, error, f" streamed_chars={len(shown)}")
@@ -530,6 +533,10 @@ async def _prepare_question(turn: PreparedTurn, recent: list[ChatbotHistoryMessa
             await _prepare_what_if(turn, offered, [], actor)
             return
 
+    if patient_model.uses_tehran() and (fixed := chatbot_positions.about_the_form(question)):
+        turn.prepared = fixed
+        return
+
     # The AI sees the conversation as well; answers from records and what-if numbers are taken out of it.
     turn.history = chatbot_conversation.safe_history(recent, lambda text: safety_payload(text) is not None) if actor else recent
     if turn.records is not None and await _talk_it_through(turn, recent, subject):
@@ -570,11 +577,16 @@ async def _prepare_question(turn: PreparedTurn, recent: list[ChatbotHistoryMessa
         if found.intent == "follow_up":
             about = route(subject.message)
     asked = f"{query_before or ''} {question}".strip()
-    concept = _teaches(found, question, subject)
+    decides = about.search and about.intent in {"education", "assessment", "unknown"} and chatbot_positions.wants_a_decision(question)
+    if decides:
+        turn.position = chatbot_positions.find(question, query_before or "" if found.intent == "follow_up" else "")
+    concept = _teaches(found, question, subject) or (decides and about.intent == "education" and not chatbot_positions.about_them(question))
     turn.explains = concept and not _WHAT_HELPS.search(normalise(question))
-    if how := chatbot_teaching.guidance(question, concept, found.intent == "follow_up"):
+    if turn.position is not None:
+        turn.context["settled_answer"] = chatbot_positions.for_ai(turn.position)
+    if how := chatbot_positions.guidance(question, turn.position) if decides else chatbot_teaching.guidance(question, concept, found.intent == "follow_up"):
         turn.context["how_to_explain"] = how
-    advice = _may_give_advice(about, asked)
+    advice = decides or _may_give_advice(about, asked)  # a verdict is advice: the patient's limits hold for it too
     if turn.records is not None and advice:
         turn.limits = await _limits(turn)
         if turn.limits.urgent or (turn.limits.exercise == "off" and EXERCISE_WORDS.search(asked)):
@@ -583,13 +595,19 @@ async def _prepare_question(turn: PreparedTurn, recent: list[ChatbotHistoryMessa
     if turn.records is not None:
         if not concept:
             turn.context.update(await run_in_threadpool(_patient_context, turn.records, about, asked))
-        if about.intent != "unknown" and not turn.explains and (rules := limit_rules(turn.limits)):
+        rules = limit_rules(turn.limits)
+        if decides and turn.limits is not None and turn.limits.exercise == "light" and chatbot_suggestions.subjects(asked) and not EXERCISE_WORDS.search(asked):
+            rules = [rule for rule in rules if "exercise" not in rule]  # eggs or fruit: the AI would add a word on exercise; the reply is still checked
+        if about.intent != "unknown" and not turn.explains and rules:
             turn.context["limits"] = rules
     query = turn.ai_message or turn.message
     if query_before and asks_to_simplify(question):
         query, query_before = query_before, None  # the same evidence again: "in simpler words" is no topic
-    await _retrieve(turn, query, query_before, guidelines=about.search, keywords=chatbot_teaching.clinical_words(asked) if concept else "")
-    if turn.explains:
+    # A settled answer brings its own sources: a search would only add passages that are beside the point.
+    await _retrieve(turn, query, query_before, guidelines=about.search and turn.position is None, keywords=chatbot_teaching.clinical_words(asked) if concept else "")
+    if turn.position is not None:
+        turn.retrieved_knowledge = [*chatbot_positions.excerpts(turn.position), *turn.retrieved_knowledge]
+    elif turn.explains:
         named = question if chatbot_suggestions.subjects(question) else asked
         turn.retrieved_knowledge = [*chatbot_education.passages_for(named, chatbot_suggestions.subjects(named)), *turn.retrieved_knowledge]
     if found.intent == "follow_up" and subject is not None:
@@ -634,6 +652,12 @@ async def _talk_it_through(turn: PreparedTurn, recent: list[ChatbotHistoryMessag
         topic, name = "plan", "plan"
     elif name is None and chatbot_conversation.asks_about_the_result(turn.message):
         topic, name = "risk", "why_risk"
+    chooses = (
+        name is None and topic is None and found.intent in {"education", "assessment", "unknown"}
+        and chatbot_positions.compares(turn.message) and chatbot_positions.about_them(turn.message) and chatbot_positions.find(turn.message) is None
+    )
+    if chooses:  # "my cholesterol or my blood pressure?": what weighs most in their own estimate decides it
+        topic, name = "risk", "why_risk"
     if name is None and found.intent not in {"reminder", "appointment", "app_help"} and (found.refers_back or found.intent == "unknown" or _PERSONAL.search(text)):
         # Nothing by name, but still on the subject: "that one is too hard for me".
         if subject is None or subject.kind in {"question", "lookup"}:
@@ -663,6 +687,10 @@ async def _talk_it_through(turn: PreparedTurn, recent: list[ChatbotHistoryMessag
         turn.context["limits"] = rules
     if asks_to_simplify(turn.message):
         turn.context["how_to_explain"] = chatbot_teaching.guidance(turn.message, False, True)
+    elif chooses:
+        if first := chatbot_positions.first_to_change(turn.message, saved["raising_it_biggest_first"]):
+            turn.record_text = f"{first}\n\n{turn.record_text}"
+        turn.context["how_to_explain"] = chatbot_positions.guidance(turn.message, None)
     _log(f"conversation topic={topic} name={name or '-'} history={len(turn.history)}")
     # A question about the result is also one about heart disease: the guidelines are searched for the factors that raise it.
     labels = "; ".join(item["factor"] for item in saved.get("raising_it_biggest_first", []) if item["can_change"])
@@ -1066,6 +1094,8 @@ def _fallback_reply(turn: PreparedTurn) -> str:
         return turn.prepared
     if turn.limits is not None and turn.limits.urgent:
         return chatbot_lookups.safety_text(turn.limits) or ""
+    if turn.position is not None:
+        return chatbot_positions.reply(turn.position)
     if turn.claimed_ldl and not turn.record_text:
         return chatbot_fallback_service.ldl_not_known_reply()
     if turn.record_text or turn.backup:

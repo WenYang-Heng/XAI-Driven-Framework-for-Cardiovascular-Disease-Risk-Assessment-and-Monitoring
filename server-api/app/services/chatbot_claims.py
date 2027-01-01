@@ -30,7 +30,7 @@ _STATES = {name: re.compile(pattern, re.IGNORECASE) for name, pattern in {
 # Where every explanation ends. Nearly every source names them, so they say little about whether it supports the sentence.
 _OUTCOMES = {"heart attack", "stroke"}
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
-_SENTENCE_START = re.compile(r"(?<=[.!?])\s+|\n+")
+_SENTENCE_START = re.compile(r"(?<=[.!?])\s+|(?<=[.!?]\*\*)\s+|\n+")  # also after a sentence in bold
 _BRACKETS = re.compile(r"[ \t]*\(([^()]*)\)")
 
 

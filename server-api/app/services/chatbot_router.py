@@ -98,7 +98,7 @@ _APP = re.compile(
 # "What should I do first?": general advice for this patient's main factors.
 _PRIORITY = re.compile(
     r"\bfocus on\b|\bwhat should i (?:do|change|monitor|start)\b|\bwhere (?:should|do|can) i (?:start|begin)\b|\bchanges? would help\b|\bnext step\b|\bpriorit\w+\b|\bmost important (?:thing|change|factor)\b"
-    r"|\b(?:lower|reduce|improve|keep|bring down|cut) (?:my |the |down )*(?:\w+ )?risk\b|\bhealthy habits\b|\bwhich change\b"
+    r"|\b(?:lower|reduce|improve|keep|bring down|cut) (?:my |the |down )*(?:\w+ )?risk\b|\bhealthy habits\b|\bwhich change\b|\b(?:one|single|main|first) thing\b.*\bi (?:\w+ ){0,2}(?:change|fix|do|tackle|work on)\b|\bi (?:change|fix|tackle) first\b"
 )
 _ASSESSMENT = re.compile(
     r"\brisk\b|\bscores?\b|\bestimates?\b|\bconfidence\b|\bmy (?:\w+ )?(?:results?|category|percentage|check-?ins?|assessment)\b|\b(?:latest|last|past|previous) (?:results?|check-?ins?|assessment)\b"

@@ -90,12 +90,17 @@ def _mentions(text: str, source: GuidelineSource) -> bool:
     return any(re.search(_bounded(alias), text, flags=re.IGNORECASE) for alias in _aliases(source))
 
 
+_NAMES_WITH_AND = re.compile("|".join(re.escape(alias) for source in CITABLE for alias in _aliases(source) if " and " in alias) or r"(?!)", re.IGNORECASE)
+
+
 def _clean_parentheticals(text: str, ungrounded: list[str]) -> str:
     """In each "(...)" drop the parts naming an ungrounded guideline; drop the brackets if nothing is left.
     "(Malaysian Hypertension CPG 2018; WHO Salt Substitutes Guideline 2025)" -> "(Malaysian Hypertension CPG 2018)"."""
 
     def clean(match: re.Match[str]) -> str:
-        parts = re.split(r"\s*;\s*|\s*,\s*|\s+and\s+", match.group(1))
+        # "and" inside a name is no separator: "US NIDDK Diabetes and Heart Disease".
+        named = _NAMES_WITH_AND.sub(lambda name: name.group().replace(" and ", " \0 "), match.group(1))
+        parts = [part.replace("\0", "and") for part in re.split(r"\s*;\s*|\s*,\s*|\s+and\s+", named)]
         kept = [
             part
             for part in parts
