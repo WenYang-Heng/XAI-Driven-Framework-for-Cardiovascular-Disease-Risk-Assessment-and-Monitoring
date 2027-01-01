@@ -301,7 +301,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 **New, 2027-01-01 (viva on Friday 2027-01-08, as understood):** the 12 prepared chat answers and the before-and-after replies are in `docs/qa/verdict-check-2027-01-01.md`, with a sheet for testers. No clinician has checked them: say so, and keep `clinician_review` in `positions.json` as it is. Good viva example of feedback, change and result.
 
 **Start here, in this order**
-1. **Before running the app on the live database:** apply `20261230120000_patient_tehran_inputs.sql` (ask the owner first), or set `PATIENT_RISK_MODEL=fasterrisk_score_card` in `server-api/.env` to keep the old card. Otherwise a patient check-in can't be saved. To try the new version without any database: `docs/qa/qa_server.py` with `QA_PORT=8000`.
+1. **Done (checked 2027-01-01, read-only):** the live database the local `.env` uses has all five columns of `20261230120000_patient_tehran_inputs.sql`, and `tehran_network` is its default model. To try the app without any database: `docs/qa/qa_server.py` with `QA_PORT=8000`.
 2. **Short real-AI check** of the new version (review 2, phase B: three chat questions and one plan). Needs the owner's yes and an RM limit; the reviewer suggested at most USD 0.25.
 3. **Booking and clinician pages** have not been opened since `main` was merged: the saved password of the test clinician account is refused. The owner gives a working one or clicks through.
 4. **Merge into `main` only after 1 to 3.** It can release to the live site by itself.
@@ -333,7 +333,7 @@ Design: `docs/action-plan-clinician-review.md`. Phases: 1 backend core, 2 review
 - The supervisor's answer on ethics and consent (the study can't start without it), the exact viva slot and the upload deadline.
 - **Live site or laptop for the demo?** The guideline search index is not in Git, so it is not in the release images: the live chat answers without guideline sources. The repository is public and the index holds text from the guideline PDFs, so don't just commit it.
 - A clinician has not read: the high-risk rules marked `VERIFY` in `clinical_safety.py`; the 20% cut-off (43 of 67 test events are below it); "see a doctor within one week" for 190/115 without symptoms; the emergency and self-harm wording in both languages; the excerpts in `patient_education.json`. The owner decided no kit is needed for the cardiologist session planned for 2026-12-24.
-- To ask Yen Hua Shen: migration `20261221155333_domain_expert_applications.sql` is not in the live database the local `.env` uses. Apply it before a release; not applied by us.
+- Settled: the table of migration `20261221155333_domain_expert_applications.sql` is in the live database (checked 2027-01-01, read-only).
 
 **Releases**
 - **Merging into `main` can release to the live site:** a server timer takes any new `main` commit whose push run passed (`deploy/lightsail/README.md` on `main`). Turn the timer off before a user test or demo.
