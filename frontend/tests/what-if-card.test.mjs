@@ -19,7 +19,10 @@ const FOLDER = '/src/pages/patient/chatbot/what-if';
 const { WhatIfCard } = await vite.ssrLoadModule(`${FOLDER}/WhatIfCard.tsx`);
 const { RiskComparison } = await vite.ssrLoadModule(`${FOLDER}/RiskComparison.tsx`);
 const { adviceText, triedText } = await vite.ssrLoadModule(`${FOLDER}/replyText.ts`);
-const { scenarioTitle } = await vite.ssrLoadModule(`${FOLDER}/whatIfText.ts`);
+const { SHOW_HOW_TO_GET_THERE, scenarioTitle } = await vite.ssrLoadModule(`${FOLDER}/whatIfText.ts`);
+const { worthReaching } = await vite.ssrLoadModule(`${FOLDER}/simulationInsights.ts`);
+/** "How do I get there?" can be switched off; the rule for when it may be offered holds either way. */
+const HOW = Number(SHOW_HOW_TO_GET_THERE);
 
 const change = (lever, label, from_value, to_value, effect, more = {}) => ({ lever, label, from_value, to_value, change_text: 'x', rank: 1, small_crossing: false, effect, ...more });
 const quit = change('smoking', 'Smoking', 'smoker (10 or more a day)', 'non-smoker', -1);
@@ -72,7 +75,7 @@ test('one insight is shown; the other reasons wait behind "Why this changed"', (
 
 test('one main action; the other suggestions wait behind "More"', () => {
   const shown = text(html());
-  assert.equal(count(shown, 'How do I get there?'), 1);
+  assert.equal(count(shown, 'How do I get there?'), HOW);
   assert.doesNotMatch(shown, /Cholesterol below 200|Which change should I start with|Start over|Reset|Fine-tune/);
   for (const name of ['Why', 'More', 'Compare']) assert.match(shown, new RegExp(name));
 });
@@ -111,7 +114,9 @@ test('one or two changes are adjusted on the card; more, or every factor at once
 
 test('the main question is not offered twice, nor towards an unsafe scenario', () => {
   assert.doesNotMatch(text(html(base, { howOffered: true })), /How do I get there/);
-  assert.match(text(html(base)), /How do I get there/);
+  assert.equal(count(text(html(base)), 'How do I get there'), HOW);
+  assert.equal(worthReaching(base), true);
+  assert.equal(worthReaching({ ...base, warnings: [danger] }), false);
 });
 
 // ---------- never hidden ----------
@@ -152,7 +157,9 @@ test('a change for the worse is not offered as something to reach, even when the
   const gain = change('weight', 'Body weight', '82 kg', '90 kg', 0, { worse: true });
   const same = { scenario_percentage: 36, scenario_label: '36%', change_text: 'No change on this score', change_direction: 0, moved: [], unchanged: [] };
   assert.doesNotMatch(text(html({ ...base, ...same, changes: [gain] })), /How do I get there/);
-  assert.match(text(html({ ...base, ...same, changes: [lose] })), /How do I get there/); // healthy, but no cut-off crossed
+  assert.equal(worthReaching({ ...base, ...same, changes: [gain] }), false);
+  assert.equal(worthReaching({ ...base, ...same, changes: [lose] }), true); // healthy, but no cut-off crossed
+  assert.equal(count(text(html({ ...base, ...same, changes: [lose] })), 'How do I get there'), HOW);
 });
 
 // ---------- directions ----------

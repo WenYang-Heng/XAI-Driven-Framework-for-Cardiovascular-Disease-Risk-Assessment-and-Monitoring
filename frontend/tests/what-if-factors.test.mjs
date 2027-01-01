@@ -18,6 +18,7 @@ const { InlineControls } = await vite.ssrLoadModule(`${FOLDER}/InlineControls.ts
 const { SimulatorActions } = await vite.ssrLoadModule(`${FOLDER}/SimulatorActions.tsx`);
 const { ScenarioBreakdown, ScenarioChanges } = await vite.ssrLoadModule(`${FOLDER}/ScenarioBreakdown.tsx`);
 const { compareScenarios, scenariosFrom } = await vite.ssrLoadModule(`${FOLDER}/scenarios.ts`);
+const { SHOW_HOW_TO_GET_THERE } = await vite.ssrLoadModule(`${FOLDER}/whatIfText.ts`);
 const { resultInsight, worthReaching } = await vite.ssrLoadModule(`${FOLDER}/simulationInsights.ts`);
 const { absoluteLevers, liveCard, scenarioFor, withLever } = await vite.ssrLoadModule(`${FOLDER}/fineTune.ts`);
 
@@ -362,9 +363,12 @@ test('the controls and the chat call the same changes worse (one table for both)
 test('the simulator offers coaching by the same rule, and nothing on an old result', () => {
   const html = (card, state = {}) => renderToStaticMarkup(createElement(SimulatorActions, { card, changed: card.changes.length > 0, settled: true, busy: false, onShow() {}, onAsk() {}, ...state }));
   const on = (markup, name) => !new RegExp(`disabled=""[^>]*>(?:(?!</button>).)*${name}`).test(markup);
-  const ask = (card, state) => on(html(card, state), 'How do I get there');
-  assert.equal(ask(preview({ smoking: { action: 'quit' } }, 36, 24)), true);
-  assert.equal(ask(preview({ weight: { kg: 80 } }, 36, 36)), true);
+  const ask = (card, state) => html(card, state).includes('How do I get there') && on(html(card, state), 'How do I get there');
+  for (const card of [preview({ smoking: { action: 'quit' } }, 36, 24), preview({ weight: { kg: 80 } }, 36, 36)]) {
+    assert.equal(worthReaching(card), true);
+    assert.equal(ask(card), SHOW_HOW_TO_GET_THERE); // the button can be switched off
+  }
+  for (const card of [preview({ blood_pressure: { systolic: 150, diastolic: 105 } }, 36, 57), preview({ weight: { kg: 90 } }, 36, 36)]) assert.equal(worthReaching(card), false);
   assert.equal(ask(preview({ blood_pressure: { systolic: 150, diastolic: 105 } }, 36, 57)), false);
   assert.equal(ask(preview({ weight: { kg: 90 } }, 36, 36)), false);
   assert.equal(ask(preview({ blood_pressure: { systolic: 85, diastolic: 50 } }, 36, 36, { warnings: [low] })), false);
