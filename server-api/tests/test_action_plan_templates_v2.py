@@ -108,7 +108,9 @@ def test_every_evidence_entry_matches_its_index_chunk(chunks):
         assert chunk["source_id"] == claim["source_id"] and int(chunk["page"]) == claim["page"], claim_id
         assert hashlib.sha256(chunk["text"].encode("utf-8")).hexdigest()[:16] == claim["digest"], f"{claim_id}: index text changed"
         number = re.match(r"(Table [\w-]+|[\d.]+)", claim["section"])[1]
-        assert chunk["section"].startswith(number) or number in chunk["text"][:120], claim_id
+        # A table's name can be printed under it, in a later passage of the same page.
+        label = chunks.get(claim.get("label_chunk_id"))
+        assert chunk["section"].startswith(number) or number in chunk["text"][:120] or (label and label["page"] == chunk["page"] and number in label["text"]), claim_id
         assert claim["status"] in {"pdf", "index", "verify"} and claim["claim"].strip(), claim_id
         assert set(claim["templates"]) <= valid_keys, (claim_id, set(claim["templates"]) - valid_keys)
 
@@ -125,6 +127,16 @@ def test_v2_templates_only_cite_accepted_claims_approved_for_their_card(rendered
             claim_id, claim = evidence.claim_for(source)
             assert claim["status"] in evidence.ACCEPTED, (label, key_of(item), claim_id)
             assert key_of(item) in claim["templates"], (label, key_of(item), claim_id)
+
+
+@pytest.mark.parametrize("card,guideline", [
+    ("cholesterol:diet", "Dyslipidaemia"), ("glucose:diet", "Dyslipidaemia"), ("smoking:habits", "CVD Prevention"), ("activity:exercise", "CVD Prevention"), ("weight:diet", "CVD Prevention"), ("blood_pressure:diet", "Hypertension"),
+])
+def test_v2_a_card_cites_the_guideline_on_its_own_subject(card, guideline, rendered):
+    cited = [[source["source_name"] for source in item["guideline_sources"]] for _, item, *_ in rendered if key_of(item) == card and item.get("source") != "doctor"]
+    assert cited and all(any(guideline in name for name in names) for names in cited), cited[:3]
+    if card == "cholesterol:diet":
+        assert not any("Hypertension" in name for names in cited for name in names)
 
 
 def test_v2_follow_up_timing_is_cited_only_at_or_above_140_90(rendered):

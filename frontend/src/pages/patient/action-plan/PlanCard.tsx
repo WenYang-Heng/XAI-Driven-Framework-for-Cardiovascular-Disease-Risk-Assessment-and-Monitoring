@@ -4,35 +4,24 @@ import {
   CalendarPlus,
   Check,
   CheckCircle2,
-  ChevronDown,
-  Flag,
   LayoutGrid,
-  LifeBuoy,
   Loader2,
   Lock,
   MoreHorizontal,
   RefreshCw,
   ShieldCheck,
   Sparkles,
-  Target,
   Trash2,
-  type LucideIcon,
 } from "lucide-react";
 import { Button } from "../../../components/ui/Button";
 import { SURFACE } from "../../../components/ui/surface";
 import { alsoHelpsWithText, categoryStyle, PILLAR_ORDER, PILLAR_STYLES } from "./categoryStyle";
 import { countThisWeek, goalLabel, isOneOff, isSafetyRequired, sentenceCase, todayKey, type ProgressLog } from "./progress";
 import { noExerciseNote } from "./safetyMessages";
-import type { ActionPlanBarrier, Pillar, PlanItem, RiskDriver } from "./types";
+import type { ActionPlanBarrier, GuidelineSource, Pillar, PlanItem, RiskDriver } from "./types";
 
 /** The "Your goal" box under each card. Hidden for now: its target often repeats the card title. */
 const SHOW_GOAL_BOX = false;
-
-/** "How to start", "How to track" and "If it gets hard" under "More". Hidden for now, here and in the clinician's review (PlanReviewPage). */
-const SHOW_COACHING_STEPS = false;
-
-/** The "More" button on the patient's cards, which also opens the guideline sources. Hidden for now. */
-const SHOW_MORE_BUTTON = false;
 
 const BARRIER_LABELS: Record<ActionPlanBarrier, string> = {
   busy: "Busy",
@@ -183,7 +172,6 @@ export function PillarHeading({ pillar, action }: { pillar: Pillar; action?: Rea
 }
 
 function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemActions; delay: number }) {
-  const [moreOpen, setMoreOpen] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const busy = actions.busyItemId === plan.id;
   const goal = plan.goal;
@@ -198,7 +186,6 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
   // Set by the doctor: no swap or remove (server-api refuses them too).
   const fromDoctor = plan.locked || plan.source === "doctor";
   const showMenu = !safety && !fromDoctor;
-  const hasMore = SHOW_MORE_BUTTON && (SHOW_COACHING_STEPS || Boolean(plan.guidelineSources?.length));
 
   return (
     <article
@@ -255,17 +242,6 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
         {actions.renderReminder(plan)}
 
         <div className="ml-auto flex items-center gap-1">
-          {hasMore ? (
-            <button
-              type="button"
-              aria-expanded={moreOpen}
-              onClick={() => setMoreOpen((open) => !open)}
-              className="flex min-h-11 items-center gap-1.5 rounded-2xl px-3 text-sm font-semibold text-cyan-700 transition hover:bg-cyan-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100"
-            >
-              {moreOpen ? "Less" : "More"}
-              <ChevronDown aria-hidden="true" className={`h-4 w-4 motion-safe:transition-transform ${moreOpen ? "rotate-180" : ""}`} />
-            </button>
-          ) : null}
           {showMenu ? (
             <CardMenu
               title={plan.title}
@@ -275,10 +251,7 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
               onSwap={() => actions.onSwap(plan)}
               onRemove={() => setConfirmRemove(true)}
             />
-          ) : (
-            // Same width as the ⋯ button, so "More" lines up on every card.
-            <span aria-hidden="true" className="h-11 w-11" />
-          )}
+          ) : null}
         </div>
       </footer>
 
@@ -308,7 +281,7 @@ function ActionCard({ plan, actions, delay }: { plan: PlanItem; actions: ItemAct
         </p>
       ) : null}
 
-      {moreOpen && hasMore ? <MoreDetails plan={plan} showSteps={SHOW_COACHING_STEPS} /> : null}
+      <SourceLine sources={plan.guidelineSources} />
     </article>
   );
 }
@@ -423,80 +396,21 @@ function CardMenu({
   );
 }
 
-/** Coaching steps in the order you'd use them: start, then track, then what to do when it gets hard. */
-export function MoreDetails({ plan, showSteps = true }: { plan: PlanItem; showSteps?: boolean }) {
-  const steps = [
-    plan.goal && plan.nextStep ? { label: "How to start", icon: Flag, tone: "indigo" as const, text: plan.nextStep } : null,
-    plan.measure ? { label: "How to track", icon: Target, tone: "emerald" as const, text: plan.measure } : null,
-    plan.barrier ? { label: "If it gets hard", icon: LifeBuoy, tone: "amber" as const, text: plan.barrier } : null,
-  ].filter((step): step is NonNullable<typeof step> => step !== null);
-  const sources = plan.guidelineSources ?? [];
-
+/** "Based on Malaysian Dyslipidaemia CPG 2023 (p. 27)": where the advice comes from, always in view. One entry for each guideline. */
+export function SourceLine({ sources }: { sources?: GuidelineSource[] }) {
+  if (!sources?.length) return null;
+  const pages = new Map<string, Set<number>>();
+  for (const { source_name, page } of sources) {
+    const known = pages.get(source_name) ?? new Set<number>();
+    if (page) known.add(page);
+    pages.set(source_name, known);
+  }
+  const names = [...pages].map(([name, found]) => (found.size ? `${name} (p.\u00a0${[...found].sort((a, b) => a - b).join(", ")})` : name));
   return (
-    <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4 motion-safe:animate-rise-in">
-      {showSteps && steps.length ? (
-        <ol className="grid gap-2 sm:grid-cols-3">
-          {steps.map((step, index) => (
-            <Detail key={step.label} number={index + 1} label={step.label} icon={step.icon} tone={step.tone}>
-              {sentenceCase(step.text)}
-            </Detail>
-          ))}
-        </ol>
-      ) : null}
-
-      {sources.length ? (
-        <details className="group px-1 text-xs text-slate-600">
-          <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-full px-2 py-1 font-semibold text-slate-700 hover:bg-slate-100 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100">
-            <BookOpen aria-hidden="true" className="h-3.5 w-3.5" />
-            Sources ({sources.length})
-            <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 motion-safe:transition-transform group-open:rotate-180" />
-          </summary>
-          <ul className="mt-1.5 grid gap-1 pl-3 leading-5">
-            {sources.map((source, index) => (
-              <li key={`${source.source_name}-${index}`} className="list-disc marker:text-slate-400">
-                {source.source_name}
-                {source.page ? `, p. ${source.page}` : ""}
-                {source.section ? <span className="text-slate-500"> ({source.section})</span> : null}
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
-    </div>
-  );
-}
-
-const DETAIL_TONES = {
-  indigo: { box: "bg-indigo-50/70", icon: "bg-indigo-100 text-indigo-700" },
-  emerald: { box: "bg-emerald-50/70", icon: "bg-emerald-100 text-emerald-700" },
-  amber: { box: "bg-amber-50/70", icon: "bg-amber-100 text-amber-800" },
-} as const;
-
-/** One numbered coaching step: soft tinted background (no border), small coloured icon, short heading. */
-function Detail({
-  number,
-  label,
-  icon: Icon,
-  tone,
-  children,
-}: {
-  number: number;
-  label: string;
-  icon: LucideIcon;
-  tone: keyof typeof DETAIL_TONES;
-  children: ReactNode;
-}) {
-  const style = DETAIL_TONES[tone];
-  return (
-    <li className={`rounded-xl p-3 ${style.box}`}>
-      <h4 className="flex items-center gap-2 text-xs font-semibold text-slate-900">
-        <span aria-hidden="true" className={`grid h-6 w-6 shrink-0 place-items-center rounded-md ${style.icon}`}>
-          <Icon className="h-3.5 w-3.5" />
-        </span>
-        {number}. {label}
-      </h4>
-      <p className="mt-1.5 text-sm leading-5 text-slate-700">{children}</p>
-    </li>
+    <p className="mt-4 flex items-start gap-1.5 border-t border-slate-100 pt-3 text-xs leading-5 text-slate-600">
+      <BookOpen aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+      <span>Based on {names.join("; ")}</span>
+    </p>
   );
 }
 

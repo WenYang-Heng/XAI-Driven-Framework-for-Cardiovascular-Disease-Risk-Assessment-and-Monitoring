@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, ClipboardCheck, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronRight, ClipboardCheck, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { Button } from "../../../components/ui/Button";
 import { Card } from "../../../components/ui/Card";
 import { SURFACE } from "../../../components/ui/surface";
 import { alsoHelpsWithText, categoryStyle } from "../../patient/action-plan/categoryStyle";
-import { DoctorChip, MoreDetails, PillarHeading, SafetyChip } from "../../patient/action-plan/PlanCard";
+import { DoctorChip, PillarHeading, SafetyChip, SourceLine } from "../../patient/action-plan/PlanCard";
 import { ReviewChip, type ReviewChipKind } from "../../patient/action-plan/ReviewStatus";
 import { SCREENING_QUESTIONS } from "../../patient/action-plan/safetyMessages";
 import type { PlanItem } from "../../patient/action-plan/types";
@@ -32,10 +32,6 @@ import { StandingInstructionsPanel } from "./StandingInstructionsPanel";
 const MAX_ITEMS = 10;
 /** Standing instructions (header button, left-column card and panel). Hidden for now. */
 const SHOW_STANDING_INSTRUCTIONS = false;
-
-/** "How to start", "How to track" and "If it gets hard" under each card's "More". Hidden for now, as on the patient's plan;
- * "More" then only opens the guideline sources, and only when there are some. */
-const SHOW_COACHING_STEPS = false;
 
 const STATUS_TEXT: Record<ReviewStatus, string> = {
   not_reviewed: "Not reviewed yet",
@@ -469,7 +465,7 @@ function latestVerdict(feedback: ItemFeedback[], itemId: string) {
   return rows[rows.length - 1] ?? null;
 }
 
-/** Same card as the patient sees (icon tile, chips, goal box, numbered details), with the doctor's controls. */
+/** Same card as the patient sees (icon tile, chips, sources), with the doctor's controls. */
 function ItemCard({
   item,
   feedback,
@@ -483,13 +479,11 @@ function ItemCard({
   onEdit: () => void;
   onRemove: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const plan = asPlanItem(item);
   const category = categoryStyle(item.factor_key);
   const CategoryIcon = category.icon;
   const verdict = latestVerdict(feedback, item.action_item_id);
   const fromDoctor = item.locked || item.source === "doctor";
-  const hasMore = SHOW_COACHING_STEPS || Boolean(plan.guidelineSources?.length);
 
   return (
     <article className={`${SURFACE} p-5 sm:p-6`}>
@@ -530,20 +524,9 @@ function ItemCard({
           <Trash2 aria-hidden="true" className="h-4 w-4" />
           Remove
         </Button>
-        {hasMore ? (
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setOpen((value) => !value)}
-          className="ml-auto flex min-h-11 items-center gap-1.5 rounded-2xl px-3 text-sm font-semibold text-cyan-700 transition hover:bg-cyan-50 focus:outline-none focus-visible:ring-4 focus-visible:ring-cyan-100"
-        >
-          {open ? "Less" : "More"}
-          <ChevronDown aria-hidden="true" className={`h-4 w-4 motion-safe:transition-transform ${open ? "rotate-180" : ""}`} />
-        </button>
-        ) : null}
       </footer>
 
-      {open && hasMore ? <MoreDetails plan={plan} showSteps={SHOW_COACHING_STEPS} /> : null}
+      <SourceLine sources={plan.guidelineSources} />
     </article>
   );
 }

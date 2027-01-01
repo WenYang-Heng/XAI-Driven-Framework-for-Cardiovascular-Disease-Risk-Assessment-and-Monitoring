@@ -34,6 +34,7 @@ from app.services.food_swaps import swap_examples, swap_text
 
 HYPERTENSION_CPG = "Malaysian Hypertension CPG 2018"
 CVD_PREVENTION_CPG = "Malaysian CVD Prevention CPG 2017"
+DYSLIPIDAEMIA_CPG = "Malaysian Dyslipidaemia CPG 2023"
 
 
 def _cite(page: int, section: str, source: str = HYPERTENSION_CPG) -> dict[str, Any]:
@@ -43,12 +44,15 @@ def _cite(page: int, section: str, source: str = HYPERTENSION_CPG) -> dict[str, 
 HOME_BP_SOURCE = _cite(32, "2.2 Home BP Measurement (HBPM) Using Electronic Devices")
 FOLLOW_UP_SOURCE = _cite(38, "Table 3-E Recommended Follow-Up Based on Initial Blood Pressure")
 HEALTHY_LIVING_SOURCE = _cite(41, "4.9 Healthy living recommendations")
-HEALTHY_EATING_SOURCE = _cite(40, "4.5 Healthy Eating")
+LIPID_SOURCE = _cite(27, "Table 5 Recommendations for Therapeutic Lifestyle Changes", DYSLIPIDAEMIA_CPG)
 POTASSIUM_SOURCE = _cite(41, "4.8 Dietary Potassium Intake")
 ACTIVITY_SOURCE = _cite(40, "4.4 Regular Physical Activity")
 WEIGHT_SOURCE = _cite(39, "4.1 Weight Reduction")
 ALCOHOL_SOURCE = _cite(40, "4.3 Alcohol Consumption")
 SMOKING_SOURCE = _cite(40, "4.6 Cessation of Smoking")
+SMOKING_CVD_SOURCE = _cite(75, "8.3 Smoking Intervention", CVD_PREVENTION_CPG)
+ACTIVITY_CVD_SOURCE = _cite(70, "8.2 Physical activity", CVD_PREVENTION_CPG)
+WEIGHT_CVD_SOURCE = _cite(80, "8.4.1 Management of Overweight and Obesity", CVD_PREVENTION_CPG)
 RELAXATION_SOURCE = _cite(40, "4.7 Relaxation Therapy")
 PLATE_SOURCE = _cite(69, "8.1.3.5 Malaysian Healthy Eating Recommendations - #QuarterQuarterHalf", CVD_PREVENTION_CPG)
 WHOLE_GRAIN_SOURCE = _cite(62, "8.1.2.1 Whole Grains and Dietary Fibre", CVD_PREVENTION_CPG)
@@ -680,7 +684,7 @@ def _smoking_item(factor: RiskFactor, assessment_input: dict[str, Any], preferen
         "next_step": "Pick your most common trigger and delay that cigarette by 10 minutes this week.",
         "barrier_plan": "If cravings are strong, ask a clinic or pharmacist about quit support rather than relying on willpower alone.",
         "measure": "Cigarettes delayed or skipped per day",
-        "guideline_sources": [SMOKING_SOURCE],
+        "guideline_sources": [SMOKING_CVD_SOURCE, SMOKING_SOURCE],
     }
 
 
@@ -704,7 +708,7 @@ def _cholesterol_item(factor: RiskFactor, assessment_input: dict[str, Any], pref
         "next_step": "Add one fibre-rich food to breakfast or lunch tomorrow, and swap one fried dish this week.",
         "barrier_plan": "Eating out? Pick a dish with vegetables and skip the fried side or extra santan.",
         "measure": "Fibre-rich meals and fried-food swaps",
-        "guideline_sources": [HEALTHY_EATING_SOURCE],
+        "guideline_sources": [LIPID_SOURCE],
     }
 
 
@@ -728,7 +732,7 @@ def _glucose_item(factor: RiskFactor, assessment_input: dict[str, Any], preferen
         "next_step": "Replace one sweetened drink a day with plain water or a 'kosong' drink this week.",
         "barrier_plan": "If you crave sweet drinks, step down gradually: 'kurang manis' first, then 'kosong'.",
         "measure": "Sweet drinks replaced per day",
-        "guideline_sources": [SUGAR_SOURCE],
+        "guideline_sources": [SUGAR_SOURCE, LIPID_SOURCE],
     }
 
 
@@ -739,7 +743,7 @@ def _activity_item(factor: RiskFactor, assessment_input: dict[str, Any], prefere
         "factor": factor.label,
         "difficulty": "easy",
         "reason": (
-            "You reported low physical activity. The Malaysian hypertension guideline advises at least 150 minutes of "
+            "You reported low physical activity. Malaysian guidelines advise at least 150 minutes of "
             "moderate-intensity activity a week, built up from short sessions."
         ),
         "timeframe": "Start this week",
@@ -752,7 +756,7 @@ def _activity_item(factor: RiskFactor, assessment_input: dict[str, Any], prefere
         "next_step": "Do three 10-minute walks this week.",
         "barrier_plan": "If it rains or is too hot, walk indoors (mall, corridor) or do chair exercises at home.",
         "measure": "Active minutes per week",
-        "guideline_sources": [ACTIVITY_SOURCE],
+        "guideline_sources": [ACTIVITY_CVD_SOURCE, ACTIVITY_SOURCE],
     }
 
 
@@ -776,7 +780,7 @@ def _weight_activity_item(factor: RiskFactor, assessment_input: dict[str, Any], 
         "next_step": "Take three short walks after meals this week.",
         "barrier_plan": "Too hot outside? Walk in a mall or along a covered corridor.",
         "measure": "Walks completed this week",
-        "guideline_sources": [WEIGHT_SOURCE, ACTIVITY_SOURCE],
+        "guideline_sources": [WEIGHT_SOURCE, ACTIVITY_CVD_SOURCE],
     }
 
 
@@ -802,7 +806,7 @@ def _weight_diet_item(factor: RiskFactor, assessment_input: dict[str, Any], pref
         "next_step": "Weigh yourself once this week, then make one portion change.",
         "barrier_plan": "If the scale doesn't move, track waist size or how clothes fit; progress is often slow at first.",
         "measure": "Weekly weight recorded",
-        "guideline_sources": [WEIGHT_SOURCE],
+        "guideline_sources": [WEIGHT_CVD_SOURCE, WEIGHT_SOURCE],
     }
 
 

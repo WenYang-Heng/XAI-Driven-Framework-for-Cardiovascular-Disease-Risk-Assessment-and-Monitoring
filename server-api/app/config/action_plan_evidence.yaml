@@ -5,7 +5,7 @@
 # templates: the template slots (factor:pillar) the claim may be cited on. digest: first 16 hex of the
 #   SHA-256 of the chunk text; a rebuilt index with different text invalidates the entry (test).
 # applies_when: a condition on the patient's reading that must hold for the citation to be shown.
-version: "2026-12-21"
+version: "2027-01-01"
 claims:
   home_bp_technique:
     source_name: "Malaysian Hypertension CPG 2018"
@@ -239,3 +239,48 @@ claims:
     templates: ["high_risk:habits"]
     claim: "People should be assessed and counselled at regular intervals to check adherence and treatment goals."
     rationale: ""
+  lipid_lifestyle:
+    source_name: "Malaysian Dyslipidaemia CPG 2023"
+    source_id: dyslipidaemia_2023
+    page: 27
+    section: "Table 5 Recommendations for Therapeutic Lifestyle Changes"
+    chunk_id: "dyslipidaemia_2023:p27:32"
+    label_chunk_id: "dyslipidaemia_2023:p27:34"  # the table's name is printed under it
+    digest: "5fcc661ac224a837"
+    status: index
+    templates: ["cholesterol:diet", "glucose:diet"]
+    claim: "Replace saturated fat; choose whole grains, legumes and beans; reduce refined carbohydrates and sweetened beverages."
+    rationale: "Fruit, vegetables and fibre are in the next passage of the same table (p27:33). The lipid-test question in the card is a product prompt."
+  smoking_cvd:
+    source_name: "Malaysian CVD Prevention CPG 2017"
+    source_id: cvd_prevention_2017
+    page: 75
+    section: "8.3 Smoking Intervention"
+    chunk_id: "cvd_prevention_2017:p75:133"
+    digest: "2d2d59f38dade684"
+    status: index
+    templates: ["smoking:habits"]
+    claim: "Smoking is a major cause of cardiovascular disease; the risk falls within months of stopping."
+    rationale: "The 10-minute delay is a product step."
+  activity_duration:
+    source_name: "Malaysian CVD Prevention CPG 2017"
+    source_id: cvd_prevention_2017
+    page: 70
+    section: "8.2 Physical activity"
+    chunk_id: "cvd_prevention_2017:p70:123"
+    digest: "428780ebe42fbb6e"
+    status: index
+    templates: ["activity:exercise", "weight:exercise"]
+    claim: "At least 150 minutes a week of moderate-intensity activity for adults."
+    rationale: "Short sessions are a product step towards it."
+  weight_goal:
+    source_name: "Malaysian CVD Prevention CPG 2017"
+    source_id: cvd_prevention_2017
+    page: 80
+    section: "8.4.1 Management of Overweight and Obesity"
+    chunk_id: "cvd_prevention_2017:p80:146"
+    digest: "b236cf0352ec2294"
+    status: index
+    templates: ["weight:diet"]
+    claim: "The goal is 5 to 10% weight loss, kept for 1 to 2 years before losing more."
+    rationale: "The card gives no personal target. Portion changes are a product step."
