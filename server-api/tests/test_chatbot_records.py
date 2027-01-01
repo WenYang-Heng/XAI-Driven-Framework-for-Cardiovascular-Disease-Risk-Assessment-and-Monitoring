@@ -354,10 +354,17 @@ def test_the_doctors_exercise_limit_is_respected(chat, ai):  # noqa: F811
 
 
 def test_a_yes_to_a_safety_question_keeps_activity_light(chat, plan, ai):  # noqa: F811
-    plan["generation_metadata"] = {"preferences": {**ActionPlanPreferences().model_dump(), "screening": {"chest_pain": True}}}
+    plan["generation_metadata"] = {"preferences": {**ActionPlanPreferences().model_dump(), "screening": {"palpitations": True}}}
     assert "talk to your doctor before you start any new exercise" in chat.ask("Can I start exercising?")["reply"] and ai == []
     chat.ask("How can I lower my risk safely?")
-    assert "Suggest light activity only" in sent(ai[-1]) and "chest" not in sent(ai[-1])
+    assert "Suggest light activity only" in sent(ai[-1]) and "palpitations" not in sent(ai[-1])
+
+
+@pytest.mark.parametrize("question", ["Can I start exercising?", "Is a short walk good for me?", "Which is better for the heart, walking or lifting weights?"])
+def test_a_warning_sign_stops_exercise_advice_in_the_chat(question, chat, plan, ai):  # noqa: F811
+    plan["generation_metadata"] = {"preferences": {**ActionPlanPreferences().model_dump(), "screening": {"chest_pain": True}}}
+    reply = chat.ask(question)["reply"]
+    assert "see a doctor before you start any exercise" in reply and "150" not in reply and ai == []
 
 
 def test_ai_text_that_breaks_a_limit_is_replaced(chat, monkeypatch):

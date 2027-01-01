@@ -20,14 +20,21 @@ export const SEE_DOCTOR_BANNER = {
   body: "You answered yes to a health question. Keep activity light and talk to a doctor before you start any new exercise.",
 };
 
+/** The same banner for a warning sign (chest pain, fainting, breathlessness, told to avoid exercise): no exercise at all. */
+export const WARNING_SIGN_BANNER = {
+  title: "See a doctor before you exercise",
+  body: "You reported a warning sign, or a doctor told you to avoid exercise. Your plan has no exercise until a doctor has checked you. If you have chest pain, fainting or trouble breathing now, call 999.",
+};
+
 /** Exercise area when the plan has no exercise actions, by `constraints.exercise.restricted_reason`. */
 export const NO_EXERCISE_NOTES = {
   very_high_blood_pressure:
     "No exercise actions for now: your blood pressure reading is very high. See a doctor soon; they can tell you when it is safe to start.",
+  warning_sign: "No exercise actions for now: you reported a warning sign, or a doctor told you to avoid exercise. See a doctor first.",
   doctor_instruction: "Your doctor asked you not to start new exercise for now. Ask them when it's safe to start.",
   fallback: "No exercise actions in this plan for now. Ask your doctor when it's safe to start.",
 } as const;
 
 export function noExerciseNote(reason?: string | null) {
-  return reason === "very_high_blood_pressure" || reason === "doctor_instruction" ? NO_EXERCISE_NOTES[reason] : NO_EXERCISE_NOTES.fallback;
+  return reason === "very_high_blood_pressure" || reason === "warning_sign" || reason === "doctor_instruction" ? NO_EXERCISE_NOTES[reason] : NO_EXERCISE_NOTES.fallback;
 }

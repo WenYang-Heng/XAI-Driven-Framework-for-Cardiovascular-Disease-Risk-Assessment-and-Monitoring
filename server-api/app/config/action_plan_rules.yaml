@@ -52,11 +52,15 @@ exercise:
   # Activity instructions not allowed in any action's target or first step when exercise is off.
   no_exercise_disallowed_terms: [walk, walks, walking, jog, jogging, run, running, cycle, cycling, swim, swimming, stairs, workout, workouts, stretch, stretching, aerobics, dance, dancing, gym, exercise, exercises]
 
-  # Pre-exercise safety questions in the questionnaire (yes/no). Any "yes" -> restricted (light activity only)
-  # and a banner asking the user to see a doctor before starting new exercise.
+  # Pre-exercise safety questions in the questionnaire (yes/no). A "yes" to one in `stop_exercise` -> no exercise actions and a
+  # "see a doctor before you exercise" card; any other "yes" -> light activity only. Both show a banner.
   screening:
     questions: [chest_pain, fainting, breathlessness, palpitations, heart_disease_or_stroke, advised_no_exercise]
+    stop_exercise: [chest_pain, fainting, breathlessness, advised_no_exercise]
+    # Cautious product decision (2027-01-01), not confirmed by a clinician. The T2DM CPG 2020, p. 213, refers people whose
+    # cardiovascular symptoms cause concern for further assessment before intense exercise.
     source: "Prototype pre-exercise screening (questions in the style of the PAR-Q+); not in the indexed CPG"  # verify
+  stop_description: "You reported a warning sign, or a doctor told you to avoid exercise, so there are no exercise actions for now. Please see a doctor first."
   screening_description: "You answered yes to a health question, so activity stays light. Please see a doctor before starting new exercise."
   # Words that mean more than light activity; not allowed in exercise items when restricted.
   restricted_disallowed_terms: [brisk, jog, jogging, run, running, vigorous, hiit, sprint, sprinting, intense, high-intensity, uphill, skipping, hiking]
@@ -123,6 +127,7 @@ directives:
     moderate: "Your doctor cleared you for moderate activity."
   suspended_descriptions:
     very_high_blood_pressure: "Your doctor's exercise clearance is on hold: your latest blood pressure reading is very high. Your doctor has been asked to review your plan."
+    warning_sign: "Your doctor's exercise clearance is on hold because of a new answer to the safety questions. No exercise until your doctor reviews your plan."
     new_safety_answer: "Your doctor's exercise clearance is on hold because of a new answer to the safety questions. Activity stays light until your doctor reviews your plan."
 
 habits:

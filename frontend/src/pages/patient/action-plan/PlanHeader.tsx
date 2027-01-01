@@ -7,7 +7,7 @@ import { Button } from "../../../components/ui/Button";
 import { SURFACE } from "../../../components/ui/surface";
 import { categoryStyle } from "./categoryStyle";
 import { DoctorNotesFooter, ReviewActionButton, ReviewStatusText } from "./ReviewStatus";
-import { SEE_DOCTOR_BANNER } from "./safetyMessages";
+import { SEE_DOCTOR_BANNER, WARNING_SIGN_BANNER } from "./safetyMessages";
 import type { ActionPlanPreferences, GeneratedActionPlan, PlanConstraints, Reassessment } from "./types";
 
 const PREFERENCE_LABELS = {
@@ -17,9 +17,9 @@ const PREFERENCE_LABELS = {
   diets: { halal: "Halal", vegetarian: "Vegetarian" },
 } as const;
 
-function preferenceChips(preferences: ActionPlanPreferences) {
+function preferenceChips(preferences: ActionPlanPreferences, exerciseAllowed: boolean) {
   return [
-    PREFERENCE_LABELS.time_per_day[preferences.time_per_day],
+    exerciseAllowed ? PREFERENCE_LABELS.time_per_day[preferences.time_per_day] : null,
     PREFERENCE_LABELS.readiness[preferences.readiness],
     ...preferences.main_barriers.map((barrier) => PREFERENCE_LABELS.main_barriers[barrier]),
     ...preferences.diets.map((diet) => PREFERENCE_LABELS.diets[diet]),
@@ -78,9 +78,10 @@ export function PlanHeader({
   /** The doctor asked for a visit: opens appointment booking. */
   onBookVisit?: () => void;
 }) {
-  const chips = plan.preferences ? preferenceChips(plan.preferences) : [];
+  const chips = plan.preferences ? preferenceChips(plan.preferences, plan.constraints?.exercise.allowed !== false) : [];
   const checked = plan.quality?.checked;
   const screeningFlagged = Boolean(plan.constraints?.exercise.screening_flags?.length);
+  const banner = plan.constraints?.exercise.restricted_reason === "warning_sign" ? WARNING_SIGN_BANNER : SEE_DOCTOR_BANNER;
 
   return (
     <section className={`${SURFACE} overflow-hidden motion-safe:animate-fade-in`} aria-labelledby="action-plan-title">
@@ -89,7 +90,7 @@ export function PlanHeader({
           <div role="alert" className="mb-5 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
             <OctagonAlert aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
             <p>
-              <strong className="font-semibold">{SEE_DOCTOR_BANNER.title}.</strong> {SEE_DOCTOR_BANNER.body}
+              <strong className="font-semibold">{banner.title}.</strong> {banner.body}
             </p>
           </div>
         ) : null}

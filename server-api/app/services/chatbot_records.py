@@ -42,7 +42,7 @@ class Limits:
     """What the chat may advise this patient, from the same rules as the action plan (action_plan_constraints)."""
 
     exercise: str = "open"  # open | light | off
-    reason: str | None = None  # why it is limited: very_high_blood_pressure | screening_answer | doctor_instruction | high_estimated_risk | not_checked
+    reason: str | None = None  # why it is limited: very_high_blood_pressure | warning_sign | screening_answer | doctor_instruction | high_estimated_risk | not_checked
     urgent: bool = False  # the highest blood pressure band: medical review before any lifestyle advice
     reading: str | None = None
     checked_on: Any = None  # when that reading was saved

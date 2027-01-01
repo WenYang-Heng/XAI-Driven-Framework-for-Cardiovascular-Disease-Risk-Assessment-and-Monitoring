@@ -406,7 +406,9 @@ function PlanItems({
                 {blocked
                   ? exercise?.restricted_reason === "doctor_instruction"
                     ? "No exercise actions: your standing instruction says no exercise."
-                    : "No exercise actions while blood pressure is very high."
+                    : exercise?.restricted_reason === "warning_sign"
+                      ? "No exercise actions: the patient reported a warning sign or was told to avoid exercise."
+                      : "No exercise actions while blood pressure is very high."
                   : "No actions here."}
               </p>
             )}

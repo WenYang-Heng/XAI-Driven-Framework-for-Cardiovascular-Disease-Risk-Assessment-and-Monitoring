@@ -33,7 +33,7 @@ class ExerciseConstraints(BaseModel):
     intensity_description: str
     # Light activity only (high estimated risk, a "yes" screening answer, or no exercise at all).
     restricted: bool
-    # very_high_blood_pressure | screening_answer | doctor_instruction | high_estimated_risk
+    # very_high_blood_pressure | warning_sign | screening_answer | doctor_instruction | high_estimated_risk
     restricted_reason: str | None = None
     weekly_target_minutes: int
     # False -> no exercise actions at all (very high blood pressure). Older plans have no field: treat as True.
@@ -156,7 +156,7 @@ def build_constraints(
     very_high_bp = _very_high_bp(assessment_input, exercise_rules["no_exercise"])
     clearance = getattr(directive, "exercise_clearance", None)
     allowed, restricted, restricted_reason = _exercise_status(
-        assessment, very_high_bp, screening_flags, clearance, exercise_rules["restricted"]
+        assessment, very_high_bp, screening_flags, clearance, exercise_rules["restricted"], exercise_rules["screening"]["stop_exercise"]
     )
 
     intensity: Intensity = "light" if restricted else exercise_rules["intensity_by_readiness"].get(readiness, "moderate")
@@ -182,7 +182,7 @@ def build_constraints(
     required_keys = [key for key in flagged_keys if key in required_by_factor]
     if restricted_reason == "very_high_blood_pressure":
         required_keys.insert(0, "bp_urgent")  # see a doctor soon; no exercise, so no activity question either
-    elif restricted and restricted_reason != "doctor_instruction" and allowed:
+    elif restricted_reason == "warning_sign" or (restricted and restricted_reason != "doctor_instruction" and allowed):
         required_keys.append("activity_safety")  # not when the doctor already decided the activity level
 
     description = exercise_rules["intensity_descriptions"][intensity]
@@ -244,19 +244,23 @@ def _exercise_status(
     screening_flags: list[str],
     clearance: str | None,
     rule: dict[str, Any],
+    stops: list[str],
 ) -> tuple[bool, bool, str | None]:
     """(allowed, restricted, reason), most serious reason first.
 
     1. Very high blood pressure: no exercise, whatever the doctor set before.
     2. The doctor said no exercise.
-    3. A "yes" safety answer the doctor has not seen: light only (suspends a doctor's clearance).
-    4. The doctor said light, or cleared moderate activity (which lifts the high-estimate rule).
-    5. Rules: light only at a high estimated risk.
+    3. A warning sign the doctor has not seen (chest pain, fainting, breathlessness, told to avoid exercise): no exercise.
+    4. Another "yes" safety answer the doctor has not seen: light only. Both suspend a doctor's clearance.
+    5. The doctor said light, or cleared moderate activity (which lifts the high-estimate rule).
+    6. Rules: light only at a high estimated risk.
     """
     if very_high_bp:
         return False, True, "very_high_blood_pressure"
     if clearance == "none":
         return False, True, "doctor_instruction"
+    if any(key in stops for key in screening_flags):
+        return False, True, "warning_sign"
     if screening_flags:
         return True, True, "screening_answer"
     if clearance == "light":
@@ -286,6 +290,8 @@ def _why(
     ]
     if reason == "very_high_blood_pressure":
         why = [exercise_rules["no_exercise_description"]]
+    elif reason == "warning_sign":
+        why = [exercise_rules["stop_description"]]
     elif not allowed:
         why = []  # the doctor said no exercise; the doctor's line says so
     elif restricted and reason != "doctor_instruction":
@@ -314,7 +320,8 @@ def _doctor_constraints(
 
     why: list[str] = []
     if suspended:
-        why.append(texts["suspended_descriptions"]["very_high_blood_pressure" if very_high_bp else "new_safety_answer"])
+        stops = any(key in config["exercise"]["screening"]["stop_exercise"] for key in screening_flags)
+        why.append(texts["suspended_descriptions"]["very_high_blood_pressure" if very_high_bp else "warning_sign" if stops else "new_safety_answer"])
     elif clearance:
         why.append(texts["clearance_descriptions"][clearance])
     why += [config["clinical_diet_tags"][tag]["why"] for tag in tags]

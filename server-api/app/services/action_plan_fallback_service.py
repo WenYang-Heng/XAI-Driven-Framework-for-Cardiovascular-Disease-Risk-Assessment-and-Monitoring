@@ -206,11 +206,12 @@ def finalise_items(
     required = list(constraints.habits.required_factor_keys) if constraints else []
     included = list(constraints.doctor.topics_include) if constraints is not None and constraints.doctor else []
     exercise_off = constraints is not None and not constraints.exercise.allowed
+    warning_sign = constraints is not None and constraints.exercise.restricted_reason == "warning_sign"
     if "bp_urgent" in required:
         keys.insert(0, "bp_urgent")  # see a doctor soon comes first
     if "activity_safety" in required:
         # Right after the high-risk follow-up (or first, if there is none).
-        keys.insert(1 if keys[:1] == ["high_risk"] else 0, "activity_safety")
+        keys.insert(1 if keys[:1] == ["high_risk"] and not warning_sign else 0, "activity_safety")
     rank = {key: index for index, key in enumerate(keys)}
 
     # Required habits the items do not cover get their vetted template.
@@ -260,6 +261,7 @@ def finalise_items(
             closed_pillars={"exercise"} if exercise_off else set(),
             drivers=[key for key in shap_drivers(assessment) if key in flagged],
             text_allowed=lambda text: not (pattern and pattern.search(text)),
+            standalone="activity_safety" if warning_sign else None,
         )
         cover_barriers(composed, constraints)
         return composed
@@ -308,7 +310,7 @@ def fallback_item_for(
     """
     preferences = preferences or {}
     if factor_key == "activity_safety":
-        return _finish(_activity_safety_item(), "activity_safety:habits", "activity_safety", "habits", preferences, constraints,
+        return _finish(_activity_safety_item(getattr(getattr(constraints, "exercise", None), "restricted_reason", None) == "warning_sign"), "activity_safety:habits", "activity_safety", "habits", preferences, constraints,
                        assessment_input=assessment_input)
     if factor_key == "bp_urgent":
         return _finish(_bp_urgent_item(assessment_input), "bp_urgent:habits", "bp_urgent", "habits", preferences, constraints,
@@ -1031,7 +1033,22 @@ TEMPLATES: dict[tuple[str, Pillar], Callable[[RiskFactor, dict[str, Any], dict[s
 }
 
 
-def _activity_safety_item() -> dict[str, Any]:
+def _activity_safety_item(warning_sign: bool = False) -> dict[str, Any]:
+    if warning_sign:
+        return {
+            "title": "See a doctor before you exercise",
+            "priority": "high",
+            "factor": "Activity safety",
+            "difficulty": "easy",
+            "reason": "You reported a warning sign, or a doctor told you to avoid exercise. Let a doctor check you first. "
+                      "If you have chest pain, fainting or trouble breathing now, get emergency help.",
+            "timeframe": "Soon",
+            "specific_examples": ["Say what you feel and when it happens", "Say how long it has been going on", "Bring this plan and your results"],
+            "next_step": "Book a visit this week at a klinik kesihatan or your usual GP.",
+            "barrier_plan": "Can't get an appointment? Ask the clinic for the earliest one and say what you feel.",
+            "measure": "Visit booked and attended",
+            "guideline_sources": [],
+        }
     return {
         "title": "Ask your doctor which activity is safe for you",
         "priority": "high",

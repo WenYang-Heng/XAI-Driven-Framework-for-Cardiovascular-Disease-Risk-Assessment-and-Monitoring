@@ -178,12 +178,20 @@ def test_acknowledged_safety_answer_keeps_the_clearance():
 
 def test_new_safety_answer_suspends_the_clearance():
     directive = CareDirective(exercise_clearance="moderate", acknowledged_safety_flags=["heart_disease_or_stroke"])
-    limits = constraints_for(directive, prefs=screened(heart_disease_or_stroke=True, chest_pain=True))
+    limits = constraints_for(directive, prefs=screened(heart_disease_or_stroke=True, palpitations=True))
     assert limits.exercise.restricted is True and limits.exercise.intensity == "light"
     assert limits.exercise.restricted_reason == "screening_answer"
-    assert limits.exercise.screening_flags == ["chest_pain"]  # only the answer the doctor has not seen
+    assert limits.exercise.screening_flags == ["palpitations"]  # only the answer the doctor has not seen
     assert limits.doctor.clearance_suspended is True and limits.doctor.review_flags == ["new_safety_answer"]
     assert "activity_safety" in limits.habits.required_factor_keys
+
+
+def test_a_new_warning_sign_suspends_the_clearance_and_stops_exercise():
+    directive = CareDirective(exercise_clearance="moderate", acknowledged_safety_flags=["heart_disease_or_stroke"])
+    limits = constraints_for(directive, prefs=screened(heart_disease_or_stroke=True, chest_pain=True))
+    assert limits.exercise.allowed is False and limits.exercise.restricted_reason == "warning_sign"
+    assert limits.doctor.clearance_suspended is True and limits.doctor.review_flags == ["new_safety_answer"]
+    assert any("No exercise until your doctor reviews" in line for line in limits.doctor.why)
 
 
 def test_new_safety_answer_with_no_clearance_still_asks_for_review():
@@ -261,7 +269,7 @@ def test_very_high_bp_requeues_the_plan_for_review(client, patient, assigned):
 
 def test_new_safety_answer_requeues_and_keeps_activity_light(client, patient, assigned):
     assigned(exercise_clearance="moderate", acknowledged_safety_flags=["heart_disease_or_stroke"])
-    plan = generate(client, screened(heart_disease_or_stroke=True, fainting=True))
+    plan = generate(client, screened(heart_disease_or_stroke=True, palpitations=True))
     assert plan["review"]["flags"] == ["new_safety_answer"]
     exercise = [entry for entry in plan["items"] if entry["pillar"] == "exercise"]
     assert exercise and all("brisk" not in all_text(entry) for entry in exercise)

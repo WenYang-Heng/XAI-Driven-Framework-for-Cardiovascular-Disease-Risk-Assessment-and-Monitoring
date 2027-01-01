@@ -19,7 +19,7 @@ def screened(**answers):
 # ---------- Screening answers ----------
 
 
-@pytest.mark.parametrize("question", QUESTIONS)
+@pytest.mark.parametrize("question", [key for key in QUESTIONS if key not in rules()["exercise"]["screening"]["stop_exercise"]])  # the others: test_warning_signs
 def test_each_yes_answer_restricts_exercise_and_flags_the_plan(client, patient, question):
     patient(make_assessment(top_factors=[]), CALM_INPUT)
     plan = generate(client, screened(**{question: True}))

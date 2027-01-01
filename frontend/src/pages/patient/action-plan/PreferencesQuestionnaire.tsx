@@ -82,7 +82,7 @@ const STEPS: {
     id: "safety",
     tab: "Safety",
     title: "Before you exercise",
-    hint: "Answer each one. Any yes keeps activity light.",
+    hint: "Answer each one. A yes keeps activity light, or leaves exercise out until you have seen a doctor.",
   },
   {
     id: "review",

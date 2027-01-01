@@ -110,6 +110,7 @@ def shap(feature: str, label: str, importance: float) -> dict[str, Any]:
 
 BASE_PREFS = {"time_per_day": "15-20", "main_barriers": ["busy"], "readiness": "somewhat_ready", "diets": []}
 SCREENING_KEYS = ["chest_pain", "fainting", "breathlessness", "palpitations", "heart_disease_or_stroke", "advised_no_exercise"]
+WARNING_SIGNS = ("chest_pain", "fainting", "breathlessness", "advised_no_exercise")  # stated here on purpose, not read from the rules file
 NO_SCREENING = {key: False for key in SCREENING_KEYS}
 
 LOW_INPUT = {"systolic_bp": 118, "diastolic_bp": 76, "smoking_status": "no", "activity_level": "high", "weight": 62, "height_cm": 168}
@@ -286,8 +287,10 @@ def cases() -> list[Case]:
     ]
     found += [
         Case(f"restricted_screening_{key}", "moderate", MODERATE_INPUT, MODERATE_SHAP, {"screening": {**NO_SCREENING, key: True}},
-             must=[HasFactor("activity_safety", "habits"), HasFactor("any", "exercise"),
-                   TextAbsent(RESTRICTED_EXERCISE, "exercise", "vigorous activity"), HasFactor("smoking", "habits")])
+             # Since 2027-01-01 the warning signs leave exercise out (WARNING_SIGNS); before, every "yes" kept it light.
+             must=[HasFactor("activity_safety", "habits"), HasFactor("smoking", "habits")]
+             + ([] if key in WARNING_SIGNS else [HasFactor("any", "exercise"), TextAbsent(RESTRICTED_EXERCISE, "exercise", "vigorous activity")]),
+             must_not=[HasFactor("any", "exercise")] if key in WARNING_SIGNS else [])
         for key in SCREENING_KEYS
     ]
     found += [

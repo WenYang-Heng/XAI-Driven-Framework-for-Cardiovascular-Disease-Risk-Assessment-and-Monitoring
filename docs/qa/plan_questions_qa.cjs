@@ -32,5 +32,22 @@ let failed = 0; const check = (name, ok, detail = "") => { if (!ok) failed += 1;
     check(`${width}: the saved plan uses the check-in's answer`, plan.preferences.screening.heart_disease_or_stroke === (stroke === "yes") && plan.constraints.exercise.restricted === (stroke === "yes"), [plan.preferences, plan.constraints.exercise]);
     await context.close();
   }
+  // A warning sign (chest pain): no exercise, and "see a doctor" first.
+  const saved = await fetch(`${API}/api/patient-assessments`, { method: "POST", headers, body: JSON.stringify(BODY) }); const body = await saved.json(), id = body.assessment?.assessment_id ?? body.assessment_id;
+  const screening = { chest_pain: true, fainting: false, breathlessness: false, palpitations: false, heart_disease_or_stroke: false, advised_no_exercise: false };
+  const made = await fetch(`${API}/api/action-plans/generate`, { method: "POST", headers, body: JSON.stringify({ assessment_id: id, user_id: BODY.user_id, regenerate: true, preferences: { time_per_day: "15-20", main_barriers: ["busy"], readiness: "somewhat_ready", diets: [], screening } }) });
+  check("warning sign: a plan is made", made.ok, made.status);
+  for (const width of [1440, 375]) {
+    const context = await browser.newContext({ viewport: { width, height: 950 } });
+    await context.route("http://localhost:8000/**", (r) => r.continue({ url: r.request().url().replace("localhost:8000", `localhost:${PORT}`) }));
+    const p = await context.newPage(); p.setDefaultTimeout(10000);
+    await p.goto("http://localhost:5173/"); await p.fill('input[type="email"]', P); await p.locator('input[type="password"]').first().fill(pw); await p.locator('button[type="submit"]').click();
+    await p.getByRole("button", { name: /^Action Plan/ }).locator("visible=true").first().click(); await p.locator("article").first().waitFor(); await p.waitForTimeout(800);
+    const cards = await p.locator("article").allInnerTexts(), page = await p.locator("main").innerText();
+    check(`warning sign ${width}: see a doctor comes first`, /See a doctor before you exercise/.test(cards[0]), cards[0]);
+    check(`warning sign ${width}: no card asks for exercise`, !cards.slice(1).some((c) => /walk|strength|stretch|jog|stairs/i.test(c)), cards);
+    check(`warning sign ${width}: the page says why, with 999`, /no exercise until a doctor has checked you/.test(page) && !/min exercise/.test(page) && /999/.test(page) && !/light activity/i.test(page), page.slice(0, 900));
+    await p.screenshot({ path: path.join(SHOTS, `plan-warning-${width}.png`), fullPage: true }); await context.close();
+  }
   await browser.close(); console.log(failed ? `${failed} FAILED` : "ALL PASS"); process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log("STOPPED", e.message); process.exit(1); });

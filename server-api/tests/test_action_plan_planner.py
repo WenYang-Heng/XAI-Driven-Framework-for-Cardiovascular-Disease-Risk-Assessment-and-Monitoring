@@ -312,6 +312,6 @@ def test_templates_quote_the_patients_own_value():
     items = {(item["factor_key"], item["pillar"]): item for item in compose_template_items(assessment, assessment_input, preferences, constraints)}
     assert "150/95" in items[("blood_pressure", "habits")]["reason"]
     assert "low physical activity" in items[("activity", "exercise")]["reason"]  # the light-only version too
-    screening = setup(prefs={"screening": {"chest_pain": True}})
+    screening = setup(prefs={"screening": {"palpitations": True}})
     weight = next(item for item in compose_template_items(*screening) if item["factor_key"] == "weight" and item["pillar"] == "exercise")
     assert "31.8" in weight["reason"] and "easy" in weight["title"].lower()

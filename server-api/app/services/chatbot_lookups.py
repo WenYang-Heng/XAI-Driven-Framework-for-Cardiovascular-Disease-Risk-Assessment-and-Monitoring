@@ -141,6 +141,11 @@ def safety_text(limits: Limits) -> str | None:
     if limits.reason == "very_high_blood_pressure":
         when = limits.follow_up or "soon"
         return f"{saved}, which is very high. Please see a doctor {when}, and don't start new exercise until they tell you it is safe."
+    if limits.reason == "warning_sign":
+        return (
+            "You reported a warning sign in your action plan, or said a doctor told you to avoid exercise. Please see a doctor before you start any exercise. "
+            "If you have chest pain, fainting or trouble breathing now, call 999."
+        )
     if limits.exercise == "off" and limits.reason == "doctor_instruction":
         return "Your doctor asked you not to start new exercise for now. Ask them when it's safe to start."
     if limits.exercise == "off":

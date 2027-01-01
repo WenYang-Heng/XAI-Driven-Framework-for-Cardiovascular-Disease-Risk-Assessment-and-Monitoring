@@ -94,11 +94,12 @@ def allocate(
     top_up: Callable[[Pillar], dict[str, Any] | None],
     drivers: list[str],
     text_allowed: Callable[[str], bool] = lambda text: True,
+    standalone: str | None = None,
 ) -> list[dict[str, Any]]:
     """The plan's items: duties and locks first, at most the cap, every driver covered where a rule allows.
 
     `drivers`: the risk drivers the plan should cover, most important first. `text_allowed`: False for a phrase
-    the doctor's food limits block. Raises PlanUnbuildable when the duties, locks and open pillars cannot fit.
+    the doctor's food limits block. `standalone`: a duty that is always its own card, even one over the cap. Raises PlanUnbuildable when the duties, locks and open pillars cannot fit.
     """
     cap = START_SMALL_CAP if start_small else max_items
     pool = candidate_pool(items, closed_pillars, top_up)
@@ -143,12 +144,12 @@ def allocate(
         if combination.short_only and not start_small:
             continue
         duty = next((item for item in selected if not item.get("locked") and serves(item, combination.duty, "habits")), None)
-        if duty is None or combination.duty in included:
+        if duty is None or combination.duty in included or combination.duty == standalone:
             continue  # the doctor asked for this topic as its own action
         if _embed_in_host(selected, combination, text_allowed, exclude=duty):
             selected = [item for item in selected if item is not duty]
             folded.add(combination.duty)
-    if machine_count() > cap:
+    if machine_count() > cap + (standalone in required):
         raise PlanUnbuildable(f"{machine_count()} required actions do not fit {cap} places")
 
     def covered(key: str) -> bool:
