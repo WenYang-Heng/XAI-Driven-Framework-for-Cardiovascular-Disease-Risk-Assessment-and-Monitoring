@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-SYNONYMS_VERSION = "2026-12-21"
+SYNONYMS_VERSION = "2027-01-01"
 
 # Multi-word phrases first (longest wins), then single words. Values are canonical tokens.
 PHRASES = {
@@ -21,6 +21,7 @@ PHRASES = {
     "midday meal": "lunch", "makan tengah hari": "lunch", "morning meal": "breakfast", "sarapan": "breakfast",
     "blood pressure": "bp", "home bp": "bp", "take the stairs": "stairs", "climb the stairs": "stairs",
     "instead of": "swap", "swap out": "swap", "cut down": "less", "cut back": "less", "lower in": "less",
+    "quit smoking service": "mquit", "quit service": "mquit", "quitline": "mquit", "jomquit": "mquit",
     "go for": "", "have a": "", "take a": "",
 }
 WORDS = {
@@ -38,7 +39,7 @@ WORDS = {
     "drinks": "drink", "drinking": "drink", "meals": "meal", "minutes": "minute", "mins": "minute",
 }
 # Canonical action words. GENERIC actions never make two cards the same on their own.
-ACTIONS = {"walk", "stretch", "stairs", "cycle", "swim", "dance", "measure", "swap", "less", "more", "delay",
+ACTIONS = {"walk", "stretch", "stairs", "cycle", "swim", "dance", "measure", "swap", "less", "more", "delay", "mquit",
            "sleep", "breathe", "stand", "ask", "book", "record", "remind", "plan", "track", "choose", "eat", "drink"}
 GENERIC_ACTIONS = {"record", "remind", "plan", "track", "ask", "book", "choose", "eat", "drink"}
 TIMING = {"breakfast", "lunch", "dinner", "morning", "evening", "night", "bedtime", "weekend", "work"}

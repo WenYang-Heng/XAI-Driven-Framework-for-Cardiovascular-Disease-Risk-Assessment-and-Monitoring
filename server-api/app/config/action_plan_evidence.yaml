@@ -170,7 +170,7 @@ claims:
     chunk_id: "cvd_prevention_2017:p80:148"
     digest: "1bbe04b9f10075d6"
     status: index
-    templates: ["strength:exercise"]
+    templates: ["weight:exercise", "strength:exercise"]
     claim: "Strength training 2 to 3 times a week as part of weight management."
     rationale: "Weight-loss context."
   sedentary_time:
@@ -191,10 +191,10 @@ claims:
     section: "6.5 Sleep Disorders"
     chunk_id: "cvd_prevention_2017:p45:55"
     digest: "be040e734844340f"
-    status: verify
+    status: index
     templates: ["sleep:habits"]
-    claim: "Sleep shorter than 7 or longer than 9 hours is associated with poorer cardiometabolic outcomes."
-    rationale: "Describes associations; a 7-9 hour target is not given as the guideline's advice. Not cited until verified."
+    claim: "Sleep under 7 or over 9 hours is associated with poorer outcomes; at least 7 hours a night is promoted for adults."
+    rationale: "The card asks for at least 7 hours and nothing more."
   psychosocial_stress:
     source_name: "Malaysian CVD Prevention CPG 2017"
     source_id: cvd_prevention_2017
@@ -284,3 +284,80 @@ claims:
     templates: ["weight:diet"]
     claim: "The goal is 5 to 10% weight loss, kept for 1 to 2 years before losing more."
     rationale: "The card gives no personal target. Portion changes are a product step."
+  activity_start:
+    source_name: "Malaysian CVD Prevention CPG 2017"
+    source_id: cvd_prevention_2017
+    page: 73
+    section: "Table 10 Recommendation of PA in Adult for CVD Prevention"
+    chunk_id: "cvd_prevention_2017:p73:129"
+    digest: "12c028d92d6c140f"
+    status: index
+    templates: ["activity:exercise"]
+    claim: "Unfit or inactive people start with low-intensity activity they can sustain, for example 10 minutes daily, and build up to 150 minutes a week."
+    rationale: "The days of the week are a product schedule."
+  activity_breaks:
+    source_name: "Malaysian CVD Prevention CPG 2017"
+    source_id: cvd_prevention_2017
+    page: 74
+    section: "Table 11 Practical Physical Activity Tips"
+    chunk_id: "cvd_prevention_2017:p74:131"
+    digest: "e377e06373bda8a9"
+    status: index
+    templates: ["sitting:exercise"]
+    claim: "Walk five minutes at least every two hours."
+    rationale: ""
+  sugar_amount:
+    source_name: "Malaysian CVD Prevention CPG 2017"
+    source_id: cvd_prevention_2017
+    page: 63
+    section: "8.1.2.2 Sugar"
+    chunk_id: "cvd_prevention_2017:p63:104"
+    digest: "f69ceec7bb57dd40"
+    status: index
+    templates: ["glucose:diet"]
+    claim: "Adults: under 10% of energy from added sugar, around 12 level teaspoons."
+    rationale: "For a person of healthy weight eating about 2000 calories."
+  sugary_drinks:
+    source_name: "Malaysian T2DM CPG 2020"
+    source_id: t2dm_2020
+    page: 45
+    section: "3.5.1 Medical nutrition therapy (MNT)"
+    chunk_id: "t2dm_2020:p45:56"
+    digest: "b6a87eab90764499"
+    status: index
+    templates: ["glucose:diet"]
+    claim: "Avoid sugar-sweetened beverages; replacing them with plain water lowers the risk of type 2 diabetes."
+    rationale: ""
+  salt_amount:
+    source_name: "Malaysian CVD Prevention CPG 2017"
+    source_id: cvd_prevention_2017
+    page: 66
+    section: "8.1.2.7 Salt - Sodium and Potassium"
+    chunk_id: "cvd_prevention_2017:p66:111"
+    digest: "20afd6403c23324a"
+    status: index
+    templates: ["blood_pressure:diet"]
+    claim: "Less than 2000 mg of sodium a day: 5 g of salt, one levelled teaspoon."
+    rationale: "WHO figure quoted by the guideline."
+  fruit_and_vegetables:
+    source_name: "Malaysian CVD Prevention CPG 2017"
+    source_id: cvd_prevention_2017
+    page: 64
+    section: "8.1.2.3 Vegetables and Fruits"
+    chunk_id: "cvd_prevention_2017:p64:105"
+    digest: "b24f86dc4e1a13f1"
+    status: index
+    templates: ["healthy_plate:diet"]
+    claim: "Five servings a day: three of vegetables and two of fruit."
+    rationale: "WHO figure quoted by the guideline."
+  quit_services:
+    source_name: "Malaysian CVD Prevention CPG 2017"
+    source_id: cvd_prevention_2017
+    page: 76
+    section: "8.3.1.1 Psychosocial counselling"
+    chunk_id: "cvd_prevention_2017:p76:138"
+    digest: "0e5d7c82fc1fda11"
+    status: index
+    templates: ["smoking:habits"]
+    claim: "Refer smokers to mQuit: all health clinics, selected pharmacies and online (JomQuit.com.my)."
+    rationale: "Cutting down first gives similar quit rates to stopping at once (p76:135)."

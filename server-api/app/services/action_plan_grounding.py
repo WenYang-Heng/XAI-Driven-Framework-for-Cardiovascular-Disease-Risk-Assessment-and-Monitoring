@@ -41,9 +41,9 @@ class Allowlist:
 _NUMBER = re.compile(r"(?<!\w)\d+(?:\.\d+)?(?:\s*/\s*\d+)?")
 _WEEKLY = re.compile(r"\s*(?:(?:this|per|each|every|a) week|weekly|/\s*week)\b")
 _UNIT = re.compile(
-    r"\s*-?\s*(?:(?:lower-salt|fibre-rich|extra|sweet|home bp|home blood pressure|home|blood pressure|bp|short|easy|brisk)\s+)?"
+    r"\s*-?\s*(?:(?:lower-salt|fibre-rich|extra|sweet|home bp|home blood pressure|home|blood pressure|bp|short|easy|brisk|level)\s+)?"
     r"(kg/m[²2]|mmol/l|mg/dl|mmhg|kg|cm|minutes?|mins?|hours?|days?|weeks?|months?|"
-    r"meals?|servings?|readings?|drinks?|questions?|floors?|walks?|times?|sessions?)\b|\s*(%)"
+    r"meals?|servings?|teaspoons?|readings?|drinks?|questions?|floors?|walks?|times?|sessions?)\b|\s*(%)"
 )
 _WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
           "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13,

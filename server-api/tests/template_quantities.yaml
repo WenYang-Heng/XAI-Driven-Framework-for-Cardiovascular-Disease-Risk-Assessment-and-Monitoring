@@ -27,6 +27,7 @@ blood_pressure:diet:
   session 3: "product: three meals this week (first step)"
   sessions 3: "product: Monday, Wednesday, Friday"
   day 7: "product: 'Next 7 days' planning window"
+  teaspoon 1: "guideline: salt_amount (5 g of salt, one levelled teaspoon a day)"
 blood_pressure:habits:
   reading 2: "guideline: home_bp_technique (two readings per occasion)"
   minute 1: "guideline: home_bp_technique (seated 1 minute; readings 1 minute apart)"
@@ -74,9 +75,12 @@ glucose:diet:
   day 14: "product: 'Next 14 days' planning window"
   sessions 5: "product: weekdays"
   sessions 3: "product: start small keeps habits to three a week"
+  teaspoon 12: "guideline: sugar_amount (around 12 level teaspoons)"
 healthy_plate:diet:
   meal 1: "product: one #QuarterQuarterHalf meal per session"
   sessions 3: "product: Monday, Wednesday, Friday"
+  serving 3: "guideline: fruit_and_vegetables (3 servings of vegetables)"
+  serving 2: "guideline: fruit_and_vegetables (2 servings of fruit)"
 high_risk:habits:
   sessions 1: "product: one-off visit"
   question 2: "product: write down 2-3 questions"
@@ -91,36 +95,37 @@ missing_inputs:habits:
   sessions 1: "product: get one missing value"
   day 14: "product: 'Next 14 days' planning window"
 sitting:exercise:
-  minute 30: "rules: lifestyle.sitting.break_every_minutes (a break interval, never capped)"
   minute 10: "product: light-activity variant, 10-minute easy walk"
-  minute 5: "product: light-activity variant fitted to the doctor's 5-minute cap"
   sessions 5: "product: weekdays"
   sessions 3: "product: start small, or the light-activity variant"
   sessions 2: "product: fitted to the doctor's 2-session cap"
+  hour 2: "guideline: activity_breaks (at least every two hours)"
+  minute 5: "guideline: activity_breaks (walk five minutes), or the light-activity variant"
 sleep:habits:
-  hour 7: "rules: lifestyle.sleep.hours_min (claim sleep_duration still 'verify', not cited)"
-  hour 9: "rules: lifestyle.sleep.hours_max (claim sleep_duration still 'verify', not cited)"
   sessions 5: "product: Sunday to Thursday nights"
   sessions 3: "product: start small"
+  hour 7: "guideline: sleep_duration (at least 7 hours)"
 smoking:habits:
-  minute 10: "product: delay a cigarette by 10 minutes (GOALS)"
   day 7: "product: 'Next 7 days' planning window"
-  sessions 5: "product: weekdays"
-  sessions 3: "product: start small"
+  sessions 1: "product: one-off contact with a quit service"
 strength:exercise:
   session 2: "guideline: strength_contraindications / strength_frequency (2 days a week)"
   sessions 2: "guideline: strength twice a week (Tuesday, Thursday)"
   sessions 3: "product: none expected; listed for the light-activity variant (3 easy walks)"
   minute 10: "product: light-activity variant, 10-minute easy walk"
   minute 5: "product: light-activity variant fitted to the doctor's 5-minute cap"
+  week 4: "guideline: strength_contraindications (at least 4 weeks of aerobic activity first)"
 stress:habits:
   minute 5: "rules: lifestyle.stress.minutes_per_day"
   sessions 5: "product: weekdays"
   sessions 3: "product: start small"
 weight:diet:
+  "% 5": "guideline: weight_goal (5 to 10% weight loss)"
+  "% 10": "guideline: weight_goal (5 to 10% weight loss)"
   sessions 3: "product: half-plate vegetables on Monday, Wednesday, Friday"
   session 1: "product: weigh yourself once this week (first step)"
 weight:exercise:
+  session 3: "product: three short walks this week (first step)"
   minute 10: "product: 10-minute walk after a meal (GOALS), capped by the session time"
   minute 5: "product: fitted to the doctor's 5-minute cap"
   walk 3: "product: three short walks this week (first step)"

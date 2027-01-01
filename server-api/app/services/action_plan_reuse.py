@@ -22,7 +22,7 @@ from app.services.lab_units import in_mmol
 
 KEY_VERSION = 1
 # Bump when templates, allocation or checks change what a plan would contain for the same inputs.
-GENERATOR_REVISION = "commit7f4-2026-12-22"
+GENERATOR_REVISION = "sourced-only-2027-01-01"
 _CONFIG = Path(__file__).resolve().parent.parent / "config"
 CONTENT_FIELDS = ("title", "priority", "factor", "difficulty", "reason", "timeframe", "specific_examples", "next_step",
                   "barrier_plan", "measure", "source", "locked")

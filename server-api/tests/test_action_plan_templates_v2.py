@@ -130,7 +130,7 @@ def test_v2_templates_only_cite_accepted_claims_approved_for_their_card(rendered
 
 
 @pytest.mark.parametrize("card,guideline", [
-    ("cholesterol:diet", "Dyslipidaemia"), ("glucose:diet", "Dyslipidaemia"), ("smoking:habits", "CVD Prevention"), ("activity:exercise", "CVD Prevention"), ("weight:diet", "CVD Prevention"), ("blood_pressure:diet", "Hypertension"),
+    ("cholesterol:diet", "Dyslipidaemia"), ("glucose:diet", "T2DM"), ("smoking:habits", "CVD Prevention"), ("activity:exercise", "CVD Prevention"), ("weight:diet", "CVD Prevention"), ("blood_pressure:diet", "Hypertension"),
 ])
 def test_v2_a_card_cites_the_guideline_on_its_own_subject(card, guideline, rendered):
     cited = [[source["source_name"] for source in item["guideline_sources"]] for _, item, *_ in rendered if key_of(item) == card and item.get("source") != "doctor"]
@@ -150,7 +150,7 @@ def test_v2_follow_up_timing_is_cited_only_at_or_above_140_90(rendered):
 
 def test_v2_unverified_or_mismatched_citations_are_not_shown(rendered):
     shown = {(key_of(item), evidence.claim_for(source)[0]) for _, item, *_ in rendered for source in item.get("guideline_sources") or []}
-    assert not any(claim in {"sleep_duration", "risk_screening"} for _, claim in shown)
+    assert not any(claim == "risk_screening" for _, claim in shown)
     assert ("activity_safety:habits", "bp_follow_up_timing") not in shown
 
 
@@ -175,9 +175,9 @@ def test_v2_weight_reason_promises_no_personal_bp_effect(rendered):
 
 
 def test_v2_sitting_break_interval_is_never_capped(rendered):
-    interval = int(rules()["lifestyle"]["sitting"]["break_every_minutes"])
+    interval = int(rules()["lifestyle"]["sitting"]["break_every_hours"])
     steps = {item["next_step"] for _, item, *_ in rendered if item.get("title") == "Break up long sitting"}
-    assert steps and all(f"every {interval} minutes" in step for step in steps)
+    assert steps and all(f"every {interval} hours" in step for step in steps)
 
 
 # ---------- number inventory (§7.2) ----------
@@ -246,5 +246,5 @@ def test_flag_off_templates_keep_their_original_text(monkeypatch):
     prefs = template_grid.PREFERENCES[0]
     bp = fallback.fallback_item_for("blood_pressure", "habits", assessment, inputs, prefs)
     weight = fallback.fallback_item_for("weight", "diet", assessment, inputs, prefs)
-    assert bp["barrier_plan"].startswith("No home monitor? Use the free BP machine") and "1 mmHg" in weight["reason"]
+    assert bp["barrier_plan"].startswith("No home monitor? Use the free BP machine") and "5 to 10%" in weight["reason"]
     assert fallback.FOLLOW_UP_SOURCE in fallback.fallback_item_for("activity_safety", "habits", assessment, inputs, prefs)["guideline_sources"]

@@ -199,6 +199,13 @@ def _stored(plan_id, item_id):
     return dict(next(item for item in storage._action_items if item["action_item_id"] == item_id))
 
 
+def test_contacting_mquit_is_one_action_and_delaying_a_cigarette_another():
+    from app.services.action_plan_duplicates import same_action
+    card = {"pillar": "habits", "title": "Get help to quit smoking", "next_step": "Contact mQuit online, or ask at a klinik kesihatan this week."}
+    assert same_action(card, {"pillar": "habits", "title": "Reach a quit service", "next_step": "Visit JomQuit.com.my for smoking support."}, with_goal=False)
+    assert not same_action(card, {"pillar": "habits", "title": "Delay cigarettes to quit smoking", "next_step": "Delay the first cigarette."}, with_goal=False)
+
+
 def test_v2_legacy_swap_that_restates_the_card_is_refused_and_nothing_changes(client, patient, monkeypatch):
     monkeypatch.setenv("ACTION_PLAN_GENERATOR", "legacy")
     plan = generate(client)
@@ -208,8 +215,8 @@ def test_v2_legacy_swap_that_restates_the_card_is_refused_and_nothing_changes(cl
 
     def restated(assessment, assessment_input, current, others, preferences, feedback=None, constraints=None):
         calls.append(feedback)
-        return ActionPlanItemPayload(**ai_item("smoking", "habits", "Delay your cigarettes",
-                                               next_step="Delay that cigarette by 10 minutes when a trigger comes.",
+        return ActionPlanItemPayload(**ai_item("smoking", "habits", "Get some help to quit smoking",
+                                               next_step="Contact mQuit online or ask at a klinik kesihatan.",
                                                **template_goal("smoking", "habits"))), set()
 
     monkeypatch.setattr(ai, "openai_available", lambda: True)

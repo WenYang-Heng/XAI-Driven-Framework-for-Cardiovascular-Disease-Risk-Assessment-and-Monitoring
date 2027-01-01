@@ -35,6 +35,7 @@ from app.services.food_swaps import swap_examples, swap_text
 HYPERTENSION_CPG = "Malaysian Hypertension CPG 2018"
 CVD_PREVENTION_CPG = "Malaysian CVD Prevention CPG 2017"
 DYSLIPIDAEMIA_CPG = "Malaysian Dyslipidaemia CPG 2023"
+DIABETES_CPG = "Malaysian T2DM CPG 2020"
 
 
 def _cite(page: int, section: str, source: str = HYPERTENSION_CPG) -> dict[str, Any]:
@@ -52,6 +53,13 @@ ALCOHOL_SOURCE = _cite(40, "4.3 Alcohol Consumption")
 SMOKING_SOURCE = _cite(40, "4.6 Cessation of Smoking")
 SMOKING_CVD_SOURCE = _cite(75, "8.3 Smoking Intervention", CVD_PREVENTION_CPG)
 ACTIVITY_CVD_SOURCE = _cite(70, "8.2 Physical activity", CVD_PREVENTION_CPG)
+QUIT_SERVICES_SOURCE = _cite(76, "8.3.1.1 Psychosocial counselling", CVD_PREVENTION_CPG)
+ACTIVITY_START_SOURCE = _cite(73, "Table 10 Recommendation of PA in Adult for CVD Prevention", CVD_PREVENTION_CPG)
+ACTIVITY_BREAKS_SOURCE = _cite(74, "Table 11 Practical Physical Activity Tips", CVD_PREVENTION_CPG)
+SUGAR_AMOUNT_SOURCE = _cite(63, "8.1.2.2 Sugar", CVD_PREVENTION_CPG)
+SUGARY_DRINKS_SOURCE = _cite(45, "3.5.1 Medical nutrition therapy (MNT)", DIABETES_CPG)
+SALT_AMOUNT_SOURCE = _cite(66, "8.1.2.7 Salt - Sodium and Potassium", CVD_PREVENTION_CPG)
+FRUIT_VEGETABLES_SOURCE = _cite(64, "8.1.2.3 Vegetables and Fruits", CVD_PREVENTION_CPG)
 WEIGHT_CVD_SOURCE = _cite(80, "8.4.1 Management of Overweight and Obesity", CVD_PREVENTION_CPG)
 RELAXATION_SOURCE = _cite(40, "4.7 Relaxation Therapy")
 PLATE_SOURCE = _cite(69, "8.1.3.5 Malaysian Healthy Eating Recommendations - #QuarterQuarterHalf", CVD_PREVENTION_CPG)
@@ -83,11 +91,11 @@ GOALS: dict[str, tuple[str, int, list[str]]] = {
     "high_risk:habits": ("Book and attend a check-up", 1, []),
     "blood_pressure:diet": ("1 lower-salt meal", 3, MWF),
     "blood_pressure:habits": ("2 home BP readings", 2, ["monday", "thursday"]),
-    "smoking:habits": ("Delay a cigarette by 10 minutes", 5, WEEKDAYS),
+    "smoking:habits": ("Contact a quit-smoking service", 1, []),
     "cholesterol:diet": ("1 fibre-rich meal", 3, MWF),
     "glucose:diet": ("Swap 1 sweet drink for water", 5, WEEKDAYS),
-    "activity:exercise": ("10-minute brisk walk", 3, MWF),
-    "weight:exercise": ("10-minute walk after a meal", 3, MWF),
+    "activity:exercise": ("10-minute easy walk", 3, MWF),
+    "weight:exercise": ("10-minute walk", 3, MWF),
     "weight:diet": ("Half-plate vegetables at dinner", 3, MWF),
     "alcohol:habits": ("Alcohol-free day", 2, ["tuesday", "thursday"]),
     "missing_inputs:habits": ("Get one missing health value", 1, []),
@@ -353,7 +361,7 @@ SHORT_BARRIER_PLANS = {
         "Eating out? Ask for more vegetables, less rice, nothing deep-fried.",
     "If cravings are strong, ask a clinic or pharmacist about quit support rather than relying on willpower alone.":
         "Strong cravings? Ask a clinic or pharmacist about quit support.",
-    "If it rains or is too hot, walk indoors (mall, corridor) or do chair exercises at home.":
+    "If it rains or is too hot, walk indoors, such as in a mall or corridor.":
         "Rain or heat? Walk indoors or do chair exercises at home.",
     "Shift work or a late night? Get back to your routine the next day rather than sleeping in.":
         "Late night or shift work? Return to your routine the next day.",
@@ -585,7 +593,7 @@ def _follow_up_item(factor: RiskFactor, assessment_input: dict[str, Any], prefer
             "Your risk category is High. A healthcare provider can assess your overall cardiovascular risk "
             "properly and tell you which of these changes matter most for you."
         ),
-        "timeframe": timing.capitalize() if timing else "Within the next 2 weeks",
+        "timeframe": timing.capitalize() if timing else "Soon",
         "specific_examples": [
             "Book at a klinik kesihatan or your usual GP",
             "Bring this assessment and recent results",
@@ -607,8 +615,8 @@ def _follow_up_item(factor: RiskFactor, assessment_input: dict[str, Any], prefer
 def _salt_item(factor: RiskFactor, assessment_input: dict[str, Any], preferences: dict[str, Any]) -> dict[str, Any]:
     reading = bp_reading(assessment_input)
     reason = (f"Your reported reading was {reading}. " if reading else "Your blood pressure was reported as above normal. ") + (
-        "The Malaysian hypertension guideline recommends less salt and more fruit, vegetables and legumes to help "
-        "lower blood pressure."
+        "Malaysian guidelines advise less salt, under one level teaspoon a day, and more fruit, vegetables and legumes "
+        "to help lower blood pressure."
     )
     return {
         "title": "Cut salt in your meals",
@@ -626,7 +634,7 @@ def _salt_item(factor: RiskFactor, assessment_input: dict[str, Any], preferences
         "next_step": "Choose three meals this week to make lower in salt.",
         "barrier_plan": "Eating out? Ask for less kuah or sauce, or have it on the side.",
         "measure": "Lower-salt meals this week",
-        "guideline_sources": [HEALTHY_LIVING_SOURCE, POTASSIUM_SOURCE],
+        "guideline_sources": [HEALTHY_LIVING_SOURCE, SALT_AMOUNT_SOURCE, POTASSIUM_SOURCE],
     }
 
 
@@ -666,25 +674,25 @@ def _bp_monitoring_item(factor: RiskFactor, assessment_input: dict[str, Any], pr
 
 def _smoking_item(factor: RiskFactor, assessment_input: dict[str, Any], preferences: dict[str, Any]) -> dict[str, Any]:
     return {
-        "title": "Take a first step towards quitting smoking",
+        "title": "Get help to quit smoking",
         "priority": "high",
         "factor": factor.label,
         "difficulty": "hard",
         "reason": (
-            "Smoking raises blood pressure in the short term, and stopping is one of the most important ways to "
-            "reduce overall cardiovascular risk."
+            "Smoking is a major cause of heart and blood vessel disease, and the risk starts to fall within months of "
+            "stopping. The mQuit service can help."
         ),
         "timeframe": "Next 7 days",
         "specific_examples": [
-            "Note when and where you usually smoke",
-            "Delay each cigarette by 10 minutes",
-            "Swap one trigger for a short walk",
-            "Ask about mQuit services at a klinik kesihatan",
+            "Visit JomQuit.com.my",
+            "Ask at a klinik kesihatan",
+            "Ask a pharmacist about mQuit",
+            "Stay away from other people's smoke",
         ],
-        "next_step": "Pick your most common trigger and delay that cigarette by 10 minutes this week.",
-        "barrier_plan": "If cravings are strong, ask a clinic or pharmacist about quit support rather than relying on willpower alone.",
-        "measure": "Cigarettes delayed or skipped per day",
-        "guideline_sources": [SMOKING_CVD_SOURCE, SMOKING_SOURCE],
+        "next_step": "Contact mQuit online, or ask at a klinik kesihatan this week.",
+        "barrier_plan": "Stopping at once too hard? Cutting down step by step can also lead to quitting.",
+        "measure": "Quit service contacted",
+        "guideline_sources": [SMOKING_CVD_SOURCE, QUIT_SERVICES_SOURCE],
     }
 
 
@@ -696,7 +704,7 @@ def _cholesterol_item(factor: RiskFactor, assessment_input: dict[str, Any], pref
         "difficulty": "easy",
         "reason": (
             f"{factor.detail} Eating patterns rich in fruit, vegetables, whole grains and legumes, with less "
-            "saturated fat, support heart health. Ask a healthcare provider whether to repeat a lipid test."
+            "saturated fat, lower the risk of heart disease."
         ),
         "timeframe": "Next 7 days",
         "specific_examples": _food_examples(
@@ -719,8 +727,8 @@ def _glucose_item(factor: RiskFactor, assessment_input: dict[str, Any], preferen
         "factor": factor.label,
         "difficulty": "moderate",
         "reason": (
-            f"{factor.detail} Raised blood sugar adds to cardiovascular risk. Fewer sugary drinks is a simple first "
-            "change, and a healthcare provider can advise on testing."
+            f"{factor.detail} Keep added sugar under about 12 teaspoons a day, and choose plain water over sweet "
+            "drinks."
         ),
         "timeframe": "Next 14 days",
         "specific_examples": _food_examples(
@@ -732,7 +740,7 @@ def _glucose_item(factor: RiskFactor, assessment_input: dict[str, Any], preferen
         "next_step": "Replace one sweetened drink a day with plain water or a 'kosong' drink this week.",
         "barrier_plan": "If you crave sweet drinks, step down gradually: 'kurang manis' first, then 'kosong'.",
         "measure": "Sweet drinks replaced per day",
-        "guideline_sources": [SUGAR_SOURCE, LIPID_SOURCE],
+        "guideline_sources": [SUGARY_DRINKS_SOURCE, SUGAR_SOURCE, SUGAR_AMOUNT_SOURCE],
     }
 
 
@@ -743,32 +751,31 @@ def _activity_item(factor: RiskFactor, assessment_input: dict[str, Any], prefere
         "factor": factor.label,
         "difficulty": "easy",
         "reason": (
-            "You reported low physical activity. Malaysian guidelines advise at least 150 minutes of "
-            "moderate-intensity activity a week, built up from short sessions."
+            "You reported low physical activity. The guideline advises starting with light activity you can keep up, then "
+            "building to at least 150 minutes of moderate-intensity activity a week."
         ),
         "timeframe": "Start this week",
         "specific_examples": [
-            "10-minute brisk walk after dinner",
-            "Take the stairs instead of the lift",
-            "Chair exercises during TV time",
-            "Wall push-ups or sit-to-stand",
+            "10-minute easy walk after dinner",
+            "Sweep or mop the floor",
+            "Walk while on a phone call",
+            "Gentle stretching",
         ],
-        "next_step": "Do three 10-minute walks this week.",
-        "barrier_plan": "If it rains or is too hot, walk indoors (mall, corridor) or do chair exercises at home.",
+        "next_step": "Do three easy 10-minute walks this week.",
+        "barrier_plan": "If it rains or is too hot, walk indoors, such as in a mall or corridor.",
         "measure": "Active minutes per week",
-        "guideline_sources": [ACTIVITY_CVD_SOURCE, ACTIVITY_SOURCE],
+        "guideline_sources": [ACTIVITY_START_SOURCE, ACTIVITY_CVD_SOURCE],
     }
 
 
 def _weight_activity_item(factor: RiskFactor, assessment_input: dict[str, Any], preferences: dict[str, Any]) -> dict[str, Any]:
     return {
-        "title": "Walk after meals to support your weight",
+        "title": "Walk more to support your weight",
         "priority": "medium",
         "factor": factor.label,
         "difficulty": "easy",
         "reason": (
-            f"{factor.detail} Regular activity helps with gradual weight loss, which the Malaysian hypertension "
-            "guideline links to lower blood pressure."
+            f"{factor.detail} Physical activity helps keep lost weight off. Start slowly and do a little more each week."
         ),
         "timeframe": "Start this week",
         "specific_examples": [
@@ -777,10 +784,10 @@ def _weight_activity_item(factor: RiskFactor, assessment_input: dict[str, Any], 
             "Take the stairs for one or two floors",
             "Walk while on a phone call",
         ],
-        "next_step": "Take three short walks after meals this week.",
+        "next_step": "Take three short walks this week.",
         "barrier_plan": "Too hot outside? Walk in a mall or along a covered corridor.",
         "measure": "Walks completed this week",
-        "guideline_sources": [WEIGHT_SOURCE, ACTIVITY_CVD_SOURCE],
+        "guideline_sources": [STRENGTH_FREQUENCY_SOURCE, ACTIVITY_CVD_SOURCE],
     }
 
 
@@ -791,10 +798,9 @@ def _weight_diet_item(factor: RiskFactor, assessment_input: dict[str, Any], pref
         "factor": factor.label,
         "difficulty": "moderate",
         "reason": (
-            f"{factor.detail} The Malaysian hypertension guideline notes that losing weight lowers blood pressure."
-            if v2_enabled()  # no projected personal effect (design §7.1)
-            else f"{factor.detail} The Malaysian hypertension guideline notes that losing weight lowers blood pressure, "
-            "roughly 1 mmHg systolic for every 1 kg lost."
+            # No projected personal effect (design §7.1).
+            f"{factor.detail} The guideline goal is to lose 5 to 10% of your weight and keep it off. Losing weight also lowers "
+            "blood pressure."
         ),
         "timeframe": "Start this week",
         "specific_examples": _food_examples(
@@ -878,8 +884,8 @@ def _healthy_plate_item(factor: RiskFactor, assessment_input: dict[str, Any], pr
         "factor": factor.label,
         "difficulty": "easy",
         "reason": (
-            "The Malaysian healthy plate fills half the plate with vegetables and fruit, a quarter with whole grains "
-            "and a quarter with protein, with plain water to drink."
+            "The Malaysian healthy plate is half vegetables and fruit, a quarter protein and a quarter rice or other grains. "
+            "Aim for 3 servings of vegetables and 2 servings of fruit a day."
         ),
         "timeframe": "This week",
         "specific_examples": _diet_safe(
@@ -889,7 +895,7 @@ def _healthy_plate_item(factor: RiskFactor, assessment_input: dict[str, Any], pr
         "next_step": "Build one meal a day this way.",
         "barrier_plan": "Eating out? Ask for extra vegetables and less rice, and pick a dish that isn't deep-fried.",
         "measure": "Healthy-plate meals",
-        "guideline_sources": [PLATE_SOURCE, WHOLE_GRAIN_SOURCE],
+        "guideline_sources": [PLATE_SOURCE, FRUIT_VEGETABLES_SOURCE, WHOLE_GRAIN_SOURCE],
         "target": "One Suku-Suku Separuh meal",
         "sessions_per_week": 3,
         "suggested_days": list(MWF),
@@ -923,7 +929,7 @@ def _strength_item(factor: RiskFactor, assessment_input: dict[str, Any], prefere
         "priority": "low",
         "factor": factor.label,
         "difficulty": "moderate",
-        "reason": "Strength exercises, alongside walking, help blood pressure, cholesterol and blood sugar, and keep your muscles strong.",
+        "reason": f"The guideline advises strength exercise {days} days a week or more, once you have been active for at least 4 weeks. Ask a doctor first if you have a joint or muscle problem.",
         "timeframe": "This week",
         "specific_examples": ["Sit-to-stand from a chair", "Wall push-ups", "Lift water bottles or a bag of rice", "Step-ups on the bottom stair"],
         "next_step": "Do a few simple strength moves at home, breathing normally (never hold your breath).",
@@ -937,20 +943,20 @@ def _strength_item(factor: RiskFactor, assessment_input: dict[str, Any], prefere
 
 
 def _sitting_item(factor: RiskFactor, assessment_input: dict[str, Any], preferences: dict[str, Any]) -> dict[str, Any]:
-    minutes = int(rules()["lifestyle"]["sitting"]["break_every_minutes"])
+    hours, minutes = int(rules()["lifestyle"]["sitting"]["break_every_hours"]), int(rules()["lifestyle"]["sitting"]["walk_minutes"])
     return {
         "title": "Break up long sitting",
         "priority": "low",
         "factor": factor.label,
         "difficulty": "easy",
-        "reason": "Long hours of sitting and screen time are linked to heart disease, and any movement is better than none.",
+        "reason": f"Long hours of sitting and screen time are linked to heart disease. Walk for {minutes} minutes at least every {hours} hours.",
         "timeframe": "This week",
         "specific_examples": ["Stand up during TV ad breaks", "Walk around while on a phone call", "Set a timer at your desk", "Swap some screen time for a stroll"],
-        "next_step": f"When sitting for a long time, stand up and move about every {minutes} minutes.",
+        "next_step": f"When sitting for a long time, walk for {minutes} minutes at least every {hours} hours.",
         "barrier_plan": "Busy at a desk? Stand for calls or walk to a colleague instead of messaging.",
         "measure": "Days with regular breaks",
-        "guideline_sources": [INACTIVITY_SOURCE],
-        "target": f"Stand up every {minutes} minutes",
+        "guideline_sources": [ACTIVITY_BREAKS_SOURCE, INACTIVITY_SOURCE],
+        "target": f"Walk {minutes} minutes every {hours} hours",
         "sessions_per_week": 5,
         "suggested_days": list(WEEKDAYS),
     }
@@ -958,28 +964,27 @@ def _sitting_item(factor: RiskFactor, assessment_input: dict[str, Any], preferen
 
 def _sleep_item(factor: RiskFactor, assessment_input: dict[str, Any], preferences: dict[str, Any]) -> dict[str, Any]:
     sleep = rules()["lifestyle"]["sleep"]
-    low, high = int(sleep["hours_min"]), int(sleep["hours_max"])
+    low = int(sleep["hours_min"])
     return {
-        "title": "Keep a regular sleep routine",
+        "title": f"Aim for at least {low} hours of sleep",
         "priority": "low",
         "factor": factor.label,
         "difficulty": "easy",
         "reason": (
-            f"Sleeping less than {low} or more than {high} hours a night is linked to poorer heart health. "
+            f"Sleep at least {low} hours a night: too little is linked to poorer heart health. "
             "If you snore and often feel sleepy in the day, ask a doctor about sleep apnoea."
         ),
         "timeframe": "This week",
         "specific_examples": [
-            "Same bedtime and wake-up time",
-            "Screens away before bed",
-            "Less caffeine late in the day",
+            f"At least {low} hours a night",
             "Snore and sleepy by day? Ask about sleep apnoea",
+            "Often can't sleep? Tell your doctor",
         ],
-        "next_step": f"Pick a bedtime that gives you {low} to {high} hours of sleep, and keep it.",
+        "next_step": f"Pick a bedtime that gives you at least {low} hours of sleep.",
         "barrier_plan": "Shift work or a late night? Get back to your routine the next day rather than sleeping in.",
         "measure": "Nights at your bedtime",
         "guideline_sources": [SLEEP_SOURCE],
-        "target": f"{low} to {high} hours of sleep",
+        "target": f"At least {low} hours of sleep",
         "sessions_per_week": 5,
         "suggested_days": ["sunday", "monday", "tuesday", "wednesday", "thursday"],
     }

@@ -30,10 +30,7 @@ def test_every_topic_has_a_cited_template_that_passes_the_checks(key, pillar):
     constraints = constraints_for(CALM)
     item = fallback_item_for(key, pillar, make_assessment(), CALM, PREFS, constraints)
     assert item["factor_key"] == key and item["pillar"] == pillar
-    if v2_enabled() and key == "sleep":
-        assert item["guideline_sources"] == []  # V2: the sleep claim is still "verify" (action_plan_evidence.yaml)
-    else:
-        assert item["guideline_sources"] and all(source["page"] for source in item["guideline_sources"])
+    assert item["guideline_sources"] and all(source["page"] for source in item["guideline_sources"])
     issues = [issue for issue in review_item(item, set(), constraints) if issue.code != "unsupported_figure"]
     assert issues == []
 
@@ -41,7 +38,7 @@ def test_every_topic_has_a_cited_template_that_passes_the_checks(key, pillar):
 def test_template_numbers_come_from_the_rules_file():
     life = rules()["lifestyle"]
     sleep = fallback_item_for("sleep", "habits", make_assessment(), CALM, PREFS)
-    assert f"{life['sleep']['hours_min']} to {life['sleep']['hours_max']} hours" in sleep["target"]
+    assert f"At least {life['sleep']['hours_min']} hours" in sleep["target"]
     strength = fallback_item_for("strength", "exercise", make_assessment(), CALM, PREFS, constraints_for(CALM))
     assert strength["sessions_per_week"] == life["strength"]["days_per_week"]
     assert "sleep apnoea" in sleep["reason"]

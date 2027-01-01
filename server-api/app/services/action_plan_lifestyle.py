@@ -71,6 +71,8 @@ def lifestyle_topics(
             continue
         if key == "strength" and (restricted or _bp_at_or_above(assessment_input, config["strength"])):
             continue  # strength training: not with restricted exercise or uncontrolled blood pressure
+        if key == "strength" and config["strength"]["not_if_inactive"] and assessment_input.get("activity_level") == "low":
+            continue  # the guideline asks for some weeks of regular activity first
         if key == "fish" and "vegetarian" in diets:
             continue
         topics.append(TOPICS[key])
