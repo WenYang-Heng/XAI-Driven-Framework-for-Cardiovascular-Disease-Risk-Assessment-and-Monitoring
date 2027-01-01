@@ -12,7 +12,7 @@ export type ActionPlanPageProps = {
   onBookAppointment?: (request: { reason: string; suggestBefore: Date }) => void;
   /** Called with the doctor's name when a first review request makes the chosen clinician the patient's doctor. */
   onDoctorChosen?: (name: string) => void;
-  /** Latest assessment, to mark which "How to reach your targets" topics apply ("For you"). */
+  /** Latest assessment: its heart history is not asked again, and it marks which "How to reach your targets" topics apply. */
   guidanceAssessment?: AssessmentHistoryItem | null;
 };
 

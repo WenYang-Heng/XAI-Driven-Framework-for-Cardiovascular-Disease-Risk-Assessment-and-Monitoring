@@ -121,6 +121,17 @@ class PlanConstraints(BaseModel):
     doctor: DoctorConstraints | None = None
 
 
+def with_check_in_history(preferences: dict[str, Any] | None, assessment_input: dict[str, Any]) -> dict[str, Any] | None:
+    """The plan's answers with earlier heart disease or a stroke taken from the check-in, which already asks. The check-in decides
+    whatever the plan's form sent; older check-ins do not say, and then the form's answer stays."""
+    answers = [assessment_input.get("earlier_heart_disease"), assessment_input.get("earlier_stroke")]
+    known = True if "yes" in answers else False if answers == ["no", "no"] else None
+    screening = (preferences or {}).get("screening")
+    if known is None or (screening is None and not known):
+        return preferences
+    return {**(preferences or {}), "screening": {**(screening or {}), "heart_disease_or_stroke": known}}
+
+
 def build_constraints(
     assessment: dict[str, Any],
     assessment_input: dict[str, Any],

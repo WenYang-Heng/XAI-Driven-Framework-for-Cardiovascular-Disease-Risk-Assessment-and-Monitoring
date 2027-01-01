@@ -32,9 +32,9 @@ const STEPS: {
 }[] = [
   {
     id: "time",
-    tab: "Time",
-    title: "Time per day?",
-    hint: "Pick one.",
+    tab: "Exercise time",
+    title: "How long can you exercise at one time?",
+    hint: "Walking counts. Your plan keeps each exercise session within this. Pick one.",
     options: [
       { value: "5-10", label: "5–10 minutes" },
       { value: "15-20", label: "15–20 minutes" },
@@ -142,12 +142,15 @@ export function PreferencesQuestionnaire({
   userId,
   initial,
   regenerating,
+  heartHistory,
   onClose,
   onSubmit,
 }: {
   open: boolean;
   userId: string;
   initial: ActionPlanPreferences;
+  /** Earlier heart disease or stroke, as answered in the check-in. Not asked again; undefined when the check-in does not say. */
+  heartHistory?: boolean;
   regenerating: boolean;
   onClose: () => void;
   onSubmit: (preferences: ActionPlanPreferences) => void;
@@ -160,7 +163,7 @@ export function PreferencesQuestionnaire({
       compactHeader
       title="Tailor your plan"
     >
-      {open ? <Wizard userId={userId} initial={initial} regenerating={regenerating} onSubmit={onSubmit} /> : null}
+      {open ? <Wizard userId={userId} initial={initial} regenerating={regenerating} heartHistory={heartHistory} onSubmit={onSubmit} /> : null}
     </Dialog>
   );
 }
@@ -184,16 +187,19 @@ function Wizard({
   userId,
   initial,
   regenerating,
+  heartHistory,
   onSubmit,
 }: {
   userId: string;
   initial: ActionPlanPreferences;
   regenerating: boolean;
+  heartHistory?: boolean;
   onSubmit: (preferences: ActionPlanPreferences) => void;
 }) {
   const [answers, setAnswers] = useState<ActionPlanPreferences>(initial);
   // Asked fresh every time (health can change), so not pre-filled from earlier answers.
-  const [screening, setScreening] = useState<Partial<Screening>>({});
+  const [answered, setScreening] = useState<Partial<Screening>>({});
+  const screening: Partial<Screening> = heartHistory === undefined ? answered : { ...answered, heart_disease_or_stroke: heartHistory };
   const screeningDone = SCREENING_QUESTIONS.every((question) => screening[question.key] !== undefined);
   const [index, setIndex] = useState(0);
   const step = STEPS[index];
@@ -252,7 +258,14 @@ function Wizard({
           <ReviewList answers={answers} screening={screening} onEdit={goTo} />
         ) : step.id === "safety" ? (
           <>
+            {heartHistory !== undefined ? (
+              <p className="rounded-2xl bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-700">
+                <span className="font-semibold text-slate-900">From your check-in:</span>{" "}
+                {heartHistory ? "you have had heart disease or a stroke." : "no earlier heart disease or stroke."} If this is not right, take a new check-in first.
+              </p>
+            ) : null}
             <ScreeningQuestions
+              questions={SCREENING_QUESTIONS.filter((question) => question.key !== "heart_disease_or_stroke" || heartHistory === undefined)}
               answers={screening}
               onAnswer={(key, value) => setScreening((current) => ({ ...current, [key]: value }))}
             />
@@ -368,15 +381,17 @@ function OptionCard({ option, multi, selected, onToggle }: { option: Option; mul
 
 /** Yes / No for each pre-exercise question. */
 function ScreeningQuestions({
+  questions,
   answers,
   onAnswer,
 }: {
+  questions: typeof SCREENING_QUESTIONS;
   answers: Partial<Screening>;
   onAnswer: (key: ScreeningKey, value: boolean) => void;
 }) {
   return (
     <ul className="grid gap-2">
-      {SCREENING_QUESTIONS.map((question) => (
+      {questions.map((question) => (
         <li key={question.key} className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 px-4 py-3">
           <span id={`screen-${question.key}`} className="min-w-0 flex-1 text-sm font-semibold text-slate-900">
             {question.label}

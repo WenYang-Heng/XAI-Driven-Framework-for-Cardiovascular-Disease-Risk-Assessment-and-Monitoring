@@ -11,7 +11,7 @@ import { SEE_DOCTOR_BANNER } from "./safetyMessages";
 import type { ActionPlanPreferences, GeneratedActionPlan, PlanConstraints, Reassessment } from "./types";
 
 const PREFERENCE_LABELS = {
-  time_per_day: { "5-10": "5–10 min a day", "15-20": "15–20 min a day", "30+": "30+ min a day" },
+  time_per_day: { "5-10": "5–10 min exercise", "15-20": "15–20 min exercise", "30+": "30+ min exercise" },
   readiness: { start_small: "Start small", somewhat_ready: "Somewhat ready", very_ready: "Very ready" },
   main_barriers: { busy: "Busy", low_energy: "Low energy", cost: "Cost", forgetful: "Forgetful", motivation: "Motivation" },
   diets: { halal: "Halal", vegetarian: "Vegetarian" },

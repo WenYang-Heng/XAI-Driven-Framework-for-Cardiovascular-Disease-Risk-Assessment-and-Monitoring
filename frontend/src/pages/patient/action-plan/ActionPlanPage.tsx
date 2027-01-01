@@ -13,6 +13,7 @@ import { defaultReminderFor, ItemReminder } from "./ItemReminder";
 import { ActionPlanSkeleton, ActionPlanTable } from "./PlanCard";
 import { PlanHeader } from "./PlanHeader";
 import { isOneOff, readProgress, todayKey, writeProgress, type ProgressLog } from "./progress";
+import { heartHistoryOf } from "./heartHistory";
 import { PreferencesQuestionnaire, rememberedPreferences } from "./PreferencesQuestionnaire";
 import type { ActionPlanPageProps, ActionPlanPreferences, GeneratedActionPlan, Goal, PlanItem, PlanReview } from "./types";
 
@@ -317,6 +318,7 @@ export function ActionPlanPage({ userId, assessmentId, reminders = [], onReminde
           userId={userId}
           initial={rememberedPreferences(userId, plan?.preferences)}
           regenerating={plan !== null}
+          heartHistory={guidanceAssessment?.assessment_id === assessmentId ? heartHistoryOf(guidanceAssessment) : undefined}
           onClose={() => setQuestionnaireOpen(false)}
           onSubmit={(preferences) => void handleGenerate(preferences)}
         />

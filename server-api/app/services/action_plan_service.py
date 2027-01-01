@@ -23,7 +23,7 @@ from app.services import (
     score_card,
     storage,
 )
-from app.services.action_plan_constraints import PlanConstraints, build_constraints, rules
+from app.services.action_plan_constraints import PlanConstraints, build_constraints, rules, with_check_in_history
 from app.services.action_plan_allocation import PlanUnbuildable
 from app.services.action_plan_factors import (
     DOCTOR_FOLLOW_UP_KEY,
@@ -84,6 +84,7 @@ async def generate_action_plan(
             return existing
 
     assessment, assessment_input = assessment_bundle
+    preferences = with_check_in_history(preferences, assessment_input)
     directive, directive_row = action_plan_directives.load_directive(user_id)
     assessment_input = _with_doctor_follow_up(assessment_input, directive)
     constraints = _constraints_for(assessment, assessment_input, preferences, directive)
